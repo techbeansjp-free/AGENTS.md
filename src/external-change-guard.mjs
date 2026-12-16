@@ -1141,6 +1141,56 @@ const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc ca
  'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
 const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
 const AWK_RUNS=/\bsystem\s*\(|\bgetline\b|\|\s*&|\bprintf?\b[^;}\n]*\|/;
+// The text of an awk program with the body of each string masked (same places; null: a string is not closed), so a |, a
+// > or a name in a string is not read as code.
+function awkCode(t){
+ let code='';
+ for(let i=0;i<t.length;){
+  if(t[i]!=='"'){code+=t[i++];continue;}
+  let j=i+1;
+  for(;j<t.length&&t[j]!=='"';j++)if(t[j]==='\\')j++;
+  if(j>=t.length)return null;
+  code+=`"${'\x01'.repeat(j-i-1)}"`;i=j+1;
+ }
+ return code;
+}
+// Whether a sed or awk script runs a command that is not a written constant (with or without a standard input): awk's
+// system(), a command piped to getline and print or printf to a command (|, |&) whose command is not one written string,
+// and an indirect call of gawk (@f(…)); sed's e command without a command and the e flag of s (they run what is read).
+const STR='"\x01*"';
+function scriptRunsUnknown(n,t){
+ if(/^g?sed$/.test(n))return /(?:^|[;\n{}!]|[\d$/]\s*)\s*e\s*(?:[;\n}]|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/.test(t);
+ const code=awkCode(t);
+ if(code===null)return AWK_RUNS.test(t);
+ if(/@\s*[A-Za-z_]\w*\s*\(/.test(code))return true;
+ for(const m of code.matchAll(/\bsystem\s*\(/g))if(!new RegExp(`^\\s*${STR}\\s*\\)`).test(code.slice(m.index+m[0].length)))return true;
+ for(const m of code.matchAll(/\|&?/g)){
+  const at=m.index,before=code.slice(0,at),after=code.slice(at+m[0].length);
+  // || is an or
+  if(code[at-1]==='|'||m[0]==='|'&&code[at+1]==='|')continue;
+  // "cmd" | getline: the command is one string after a separator
+  if(/^\s*getline\b/.test(after)){if(!new RegExp(`(?:^|[({;,\\n!]|&&|\\|\\|)\\s*${STR}\\s*$`).test(before))return true;continue;}
+  // print … | "cmd": the command is one string that ends the statement
+  if(/\bprintf?\b[^;}\n]*$/.test(before)&&!new RegExp(`^\\s*${STR}\\s*(?:[;}\\n)]|$)`).test(after))return true;
+ }
+ return false;
+}
+// The files that a sed or awk script writes (sed w and W and the w flag of s, to the end of the line; awk print or
+// printf > and >>): the name of each, '*' for one that is not one written string. The standard streams are not files.
+function scriptWrites(n,t){
+ const out=[];
+ if(/^g?sed$/.test(n))for(const m of t.matchAll(/(?:^|[;\n{}!\d$/]|[gpIiMme]\s*)\s*[wW][ \t]+([^\n]+)/g))out.push(m[1].trim());
+ else{
+  const code=awkCode(t);
+  if(code===null)return /\bprintf?\b[^;}\n]*>/.test(t)?['*']:[];
+  for(const m of code.matchAll(/\bprintf?\b[^;}\n]*?>>?\s*/g)){
+   const at=m.index+m[0].length,s=new RegExp(`^${STR}(?=\\s*(?:[;}\\n)]|$))`).exec(code.slice(at));
+   const name=s?t.slice(at+1,at+s[0].length-1):'*';
+   out.push(/[$`\\]/.test(name)?'*':name);
+  }
+ }
+ return out.filter(x=>!/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x));
+}
 // The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
 // value, a value that is not code; suffix, the suffix of sed -i (BSD sed takes it from the next word when not glued). A
 // long name is also read from a prefix of it. An option that is not known takes no value.
@@ -1196,9 +1246,22 @@ function scriptWords(n,cw){
 // Whether the command cw (one reading; filled: its word i is filled by a variable or the input) only reads its standard
 // input as data (DATA_CONSUMERS with the conditions above). fns: the functions and aliases defined in the Bash command
 // (a function named grep runs its body).
+// Archives and patches read from the standard input as data (tar without a program it runs: -I, -F, --to-command,
+// --use-compress-program, --checkpoint-action and the like, also as a prefix of the long name; patch; pv). They are not
+// data commands for their operands (the files they unpack are written files).
+const STDIN_DATA=new Set(['tar','gtar','bsdtar','patch','gpatch','pv']),UNPACKS=/^(?:g|bsd)?tar$|^g?patch$/;
+const TAR_RUNS=['to-command','use-compress-program','checkpoint-action','info-script','new-volume-script','rsh-command','rmt-command'];
+const tarRuns=cw=>cw.some((v,i)=>{
+ if(v==='--')return false;
+ if(v.startsWith('--')){const name=v.slice(2).split('=')[0];return name.length>0&&TAR_RUNS.some(x=>x.startsWith(name)||name.startsWith(x));}
+ // the letters of a short option group (also the first word without -: tar xIf)
+ return (v.startsWith('-')||i===1)&&/[IF]/.test(v);
+});
 function consumes(cw,filled,fns){
  const n=base(cw[0]);
- if(fns?.has(cw[0])||!DATA_CONSUMERS.has(n))return false;
+ if(fns?.has(cw[0]))return false;
+ if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
+ if(!DATA_CONSUMERS.has(n))return false;
  if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
  if(/awk$/.test(n)){
   // a script file named by a literal path is not read (a stream or a variable asks: unknownCode)
@@ -1649,6 +1712,25 @@ function shellOption(w,lead,k,seen=new Set()){
  }
  return optionWays(spec,o,lead[k+1]).some(x=>shellOption(w,lead,k+1+x.take,seen));
 }
+// Whether the token t (a word of text) is only $NAME or ${NAME} whose value is set before it in text by statements that
+// only assign it fixed text (A=/p/x.mjs; node $A): one word with no expansion, glob or space that is not an option, every
+// use of NAME before t being such an assignment, and no parenthesis between the first of them and t (a subshell's
+// assignment does not stay).
+function fixedRef(t,text){
+ if(t?.start===undefined)return false;
+ const m=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(text.slice(t.start,t.adjacent));
+ if(!m)return false;
+ const name=m[1]??m[2],before=text.slice(0,t.start);
+ let first=-1;
+ for(const x of before.matchAll(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`,'g'))){
+  const lead=before.slice(0,x.index),rest=before.slice(x.index+name.length);
+  const val=/^=(?:'([^'\s*?[\\]*)'|"([^"\s*?[$`\\]*)"|([^\s;&|<>()$`'"\\*?[{]*))(?=\s*(?:;|&&|\|\||\n|$))/.exec(rest);
+  const value=val?val[1]??val[2]??val[3]:'';
+  if(!value||value.startsWith('-')||!/(?:^|[;&|\n]\s*|(?:^|[;&|\n]\s*)export\s+)$/.test(lead))return false;
+  if(first<0)first=x.index;
+ }
+ return first>=0&&!/[()]/.test(before.slice(first));
+}
 // Why the command (one reading, v: cw; tok(i): the token of cw[i]; lead: the wrapper words before cw) runs code that is
 // not known, or null. reps: the strings that the input of xargs, find or parallel fills; xa: xargs or parallel appends
 // its input; par: parallel runs it with its input. io: {piped, fds}: what its standard input gets from outside its own
@@ -1722,6 +1804,7 @@ function unknownCode(v,cmd,io,bound,text){
   // the script of sed or awk from a stream, a process substitution or a variable (with or without an input)
   if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0]))for(const x of scriptWords(n,cw))
    if(filled(x.i)||x.file&&(x.value==='-'||pathUnknown(x.value,x.i)))return UNKNOWN_CODE(`${n} のscriptが標準入力・process substitution・変数で決まる`);
+   else if(!x.file&&scriptRunsUnknown(n,x.value))return UNKNOWN_CODE(`${n} のscriptが、字句の定数でないcommand（変数・引数・環境・読んだ内容）を実行する`);
   // a git alias or setting that a shell runs: with a variable, a substitution or $ in its code, or an input from outside
   // (the shell may read it), it asks; the code written there is read (extraCode). A file of settings from a stream asks.
   if(n==='git'&&!bound.fns?.has(cw[0]))for(const p of gitSettings(cw).pairs){
@@ -1763,12 +1846,27 @@ function unknownCode(v,cmd,io,bound,text){
   // (consumes). The command that xargs or parallel runs does not get their input on its standard input.
   if(v.xa||v.par)return null;
   const s=stdin();
-  if(!s?.unknown||consumes(cw,filled,bound.fns))return null;
+  if(!s?.unknown)return null;
+  if(consumes(cw,filled,bound.fns)){
+   // the files that tar or patch writes from an input from outside (their names are not known)
+   if(UNPACKS.test(n))wrote(bound,'*');
+   return null;
+  }
   return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
  }
  const src=shell?shellSource(cw):interpSource(n,cw);
  const lit=texts=>!shell&&texts.some(t=>holds(HINT,t,bound)&&holds(PROGRAMS,t,bound)||runsCode(n,t))?UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る`):null;
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
+ // Words that may become options (up to the word that gives the code or the script): an expansion that may be split into
+ // words, or the input of xargs or parallel put at the start of a word, may give -c or -e with a code; the input that they
+ // append when no word gives the code or the script comes where the options are read. A quoted expansion is one word (a
+ // path), and so is the script named by $NAME set before it in the Bash command to one word of fixed text (fixedRef).
+ const last=src.file!==undefined?src.at:src.code!==undefined?src.code-1:cw.length-1;
+ for(let i=1;i<=last&&i<cw.length;i++)
+  if(f.split(i)&&!(i===src.at&&fixedRef(v.tok(i),text))||(v.xa||v.par)&&(v.reps??[]).some(x=>x&&cw[i].startsWith(x)))
+   return UNKNOWN_CODE(`${n} のoptionになり得る語が、分割される展開・xargs等の入力で決まる`);
+ const appends=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
+ if(appends&&src.stdin)return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のoption・codeになり得る`);
  if(src.code!==undefined){
   if(src.code<0)return v.xa?UNKNOWN_CODE(`${n} のcodeが入力で決まる`):null;
   if(filled(src.code))return UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`);
@@ -2003,6 +2101,11 @@ function recordWrites(cmd,vs,bound,text){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
+  // the files that a sed or awk script writes (what they write is read from their input: not known)
+  if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0])){
+   for(const x of scriptWords(n,cw))if(!x.file)for(const w of scriptWrites(n,x.value))wrote(bound,pathKey(w));
+   continue;
+  }
   if(!WRITERS.test(n))continue;
   const f=filler(v,text),ops=[];
   for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')||cw[i]==='-')ops.push(i);
@@ -2156,7 +2259,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // with the list outside it (saved) and where it runs (run). A move in a compound command makes the list outside not
  // known; parentheses give back the list outside them. bound.lost (a function or a trap may move later): never known.
  const fresh=d=>({dir:d,after:d,moved:false,or:false,prev:d});
- let S=fresh(start),anyMove=false;const frames=[];
+ // Each frame keeps the input that its commands get (eff: its own, else that of the frame around it) and the frames keep
+ // the count of parentheses among them, so a command reads them in constant time (not by a search of all the frames).
+ let S=fresh(start),anyMove=false,parens=0;const frames=[];
+ const push=f=>{f.eff=f.in!==undefined?f.in:frames.at(-1)?.eff;if(f.kind==='(')parens++;frames.push(f);};
+ const pop=()=>{const f=frames.pop();if(f?.kind==='(')parens--;return f;};
  const lost=()=>bound.lost===true;
  const connect=k=>{
   let run;
@@ -2185,12 +2292,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(cmd.scope==='('){
    // a function definition (name ( ) …): what it runs later is not followed
    if(list[ci+1]?.scope===')'){defined();ci++;continue;}
-   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run,lost:bound.lost,ci,in:coIn??frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);coIn=null;continue;
+   const run=connect(cmd.start);push({kind:'(',saved:S,run,lost:bound.lost,ci,in:coIn??frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);coIn=null;continue;
   }
   if(cmd.scope===')'){
    const f=frames.at(-1);
    // a ) in case is the end of a pattern
-   if(f?.kind==='('){frames.pop();S=f.saved;S.prev=f.run;bound.lost=f.lost;}
+   if(f?.kind==='('){pop();S=f.saved;S.prev=f.run;bound.lost=f.lost;}
    else if(f?.kind!=='case')unknown();
    continue;
   }
@@ -2206,12 +2313,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(CLOSERS.has(v)){
     const f=frames.at(-1);
     if(!f||OPENERS[f.kind]!==v){unknown();continue;}
-    frames.pop();S=f.saved;S.prev=run=f.run;
+    pop();S=f.saved;S.prev=run=f.run;
     if(f.moved||lost())unknown();
     continue;
    }
    if(Object.hasOwn(OPENERS,v)){
-    frames.push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
+    push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
     // the words of for, select and case are not commands
     if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
     continue;
@@ -2263,8 +2370,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // what the standard input of this command gets from outside its own redirections: a pipe into it (pipeText), else
   // the innermost frame with its own input, an exec before it, the command whose code this is (a pipe into a group
   // opened in this command reaches the group)
-  const fin=frames.findLast(f=>f.in!==undefined)?.in;
-  const pipeIn=co??(PIPE(cmd.start)&&!frames.some(f=>f.ci===ci)?pipeText(list[ci-1]):fin??shellIn??ctx.stdin??null);
+  const fin=frames.at(-1)?.eff;
+  // the frames opened in this command are the last ones (they are opened in the order of the commands)
+  const pipeIn=co??(PIPE(cmd.start)&&frames.at(-1)?.ci!==ci?pipeText(list[ci-1]):fin??shellIn??ctx.stdin??null);
   for(const rd of rds){
    const cw=rd.cw;
    // a reading after the first costs its words (so many readings of a long command are cut)
@@ -2386,8 +2494,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // the frames that are not subshells, also of those after them
    if(s){
     const inn=s.file?s:{unknown:s.unknown??'execで入れ替えた標準入力の内容をcodeとして読む'};
-    if(frames.length)frames.at(-1).in=inn;
-    if(!frames.some(x=>x.kind==='('))shellIn=inn;
+    // no frame is open inside the last one here, so no other frame takes its input from it
+    if(frames.length)frames.at(-1).in=frames.at(-1).eff=inn;
+    if(!parens)shellIn=inn;
    }
    if(cmd.redirs.some(x=>x.op.startsWith('<')&&x.fd!=null&&x.fd!==0))execFds=true;
   }

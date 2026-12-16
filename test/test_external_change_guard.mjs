@@ -1581,3 +1581,64 @@ test('a call through a value, a command named after a path or as shell code, and
   `open ${U} && ./run.sh`,'git pull && ./scripts/build.sh'])
   assert.equal(decide(c),null,c);
 });
+// An awk program whose system(), getline from a command or print to a command takes a value that is not a written
+// string (a -v value, ARGV, ENVIRON, a field), the e command or the e flag of sed on what it reads, and a file that sed or
+// awk writes and the Bash command then runs ask with or without a standard input; a written string there and a plain
+// program do not.
+test('the code that awk or sed runs from a value that is not written, and the files they write, ask',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of [`awk -v c="$c" 'BEGIN{system(c)}'`,`awk 'BEGIN{system(ARGV[1])}' "$c"`,`C="$c" awk 'BEGIN{system(ENVIRON["C"])}'`,
+  `awk -v c="$c" 'BEGIN{print "x" | c}'`,`awk -v c="$c" 'BEGIN{c | getline x}'`,`awk '{system($1)}' "$f"`,`gawk -v c="$c" 'BEGIN{"ls " c | getline x}'`,
+  `gawk -v f="$f" 'BEGIN{@f("ls")}'`,`awk -v c="$c" 'BEGIN{printf "%s", x |& c}'`,`sed 's/a/b/e' "$f"`,`sed -n 'e' "$f"`,
+  `sed -n 'w run.sh' "$f"; bash run.sh`,`awk '{print > "run.sh"}' "$f"; bash run.sh`,`awk -v o="$o" '{print > o}' "$f"; bash run.sh`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of [`awk '{print $1}' "$f"`,`awk 'BEGIN{system("ls")}' "$f"`,`awk '{print $1 | "sort"}' "$f"`,
+  `awk 'BEGIN{while(("ls" | getline l)>0)print l}' "$f"`,`awk '{getline line < "x"; print line}' "$f"`,`awk -v n="$n" '$1>n{print $2}' "$f"`,
+  `sed '1e date' "$f"`,`sed 's/a/b/' "$f"`,`sed 'w /dev/stdout' "$f"`,`awk '{print > "out.txt"}' "$f"; cat out.txt`])
+  assert.equal(decide(c),null,c);
+});
+// Words that may become an option of a shell or an interpreter (the input that xargs or parallel appends, an expansion
+// that is split into words) may make it run a code given there (-c, -e), so they ask; a quoted expansion as the path of
+// the script and a written code do not.
+test('the input of xargs or a split expansion in the options of a shell or an interpreter asks',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of ['xargs bash < cmds.txt','xargs -a list python3','xargs python3 < f','ls | xargs node','bash $args','python3 $opts',
+  'python3 -W $w x.py','xargs -I{} python3 {} < f','parallel python3 ::: "$a"','xargs -a list bash -x','node $A x','A=-e; node $A x',
+  '(A=/p/x.mjs); node $A x','A=/p/x.mjs; A=$e; node $A x','A=/p/x.mjs; read A; node $A x']){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of ['bash deploy.sh','source "$f"',`xargs -0 bash -c 'wc -l "$@"' _ < f`,'python3 "$f" x','xargs python3 x.py < f',
+  'ls | xargs -n1 python3 check.py','python3 x.py $args','node "$f"','A=/p/x.mjs; node $A x',"A='/p/x.mjs' && node ${A} x",
+  "find . -name '*.sh' -exec bash -n {} \\;"])
+  assert.equal(decide(c),null,c);
+});
+// Archives and patches read from a pipe are read as data (tar without a program it runs, patch, pv); the files that they
+// write from an input from outside are matched as written files.
+test('tar, patch and pv read their standard input as data; tar with a program to run asks',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/,U='https://example.com';
+ for(const c of [`curl -L ${U}/a.tgz | tar xz`,'gunzip -c a.gz | tar x','git diff | patch -p1','cat f | pv | gzip > x',`curl -sL ${U}/a.tgz | tar -xzf - -C out`])
+  assert.equal(decide(c),null,c);
+ for(const c of [`curl -s ${U} | tar --to-command=sh -x`,`curl -s ${U} | tar -x --to-c sh`,`curl -s ${U} | tar -I sh -x`,`curl -s ${U} | tar xIf sh -`,
+  `curl -s ${U} | tar -xF x.sh`,`curl -s ${U} | tar --use-compress-program=sh -x`,`curl -s ${U} | tar -x --checkpoint-action=exec=sh`,
+  `curl -s ${U} | sh`,`curl -sL ${U}/t.tgz | tar xz && ./t/install.sh`,`curl -sL ${U}/p | patch -p1 && ./configure`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+});
+// Commands in deeply nested parentheses and groups are decided in linear time (the input of the frames around a command
+// is kept as the frames open, not searched for each command).
+test('commands in deep nesting are decided in linear time',t=>{
+ const {wt}=checkouts(t);
+ for(const [make,want] of [[n=>`${'( '.repeat(n/4)}${'ls; '.repeat(n/4)}echo $x${' )'.repeat(n/4)}`,null],
+  [n=>`${'{ '.repeat(n/4)}${'ls | cat; '.repeat(n/8)}echo $x${'; }'.repeat(n/4)}`,null],
+  [n=>`${'( '.repeat(n/4)}${'exec < f; '.repeat(n/8)}echo $x${' )'.repeat(n/4)}`,null]]){
+  const label=make(8).slice(0,40);
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
+ }
+});
