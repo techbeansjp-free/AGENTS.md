@@ -10,9 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
+import {setTimeout} from 'node:timers';
 import {editContext,preToolUse,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
-import {deliveryOf,readMarker,pendingContent} from '../src/notice-delivery.mjs';
+import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
@@ -160,6 +161,25 @@ test('deliveryOf reads the records of the marker\'s call only',()=>{
  // Only the end of a long transcript was read and the call is not in it: unknown (counted as delivered, as before).
  assert.equal(deliveryOf([JSON.stringify(result('t9'))],m,{cut:true}),'unknown');
  assert.equal(deliveryOf([JSON.stringify(cancelled('t1'))],m,{cut:true}),'lost');
+});
+
+test('CodeRabbit: the call is matched by its ids, not by text quoting them; a cut tail infers nothing from a missing call; a removal keeps a newer marker',t=>{
+ const m={tool:'t1',pending:true,at:1000,probe:'ASCの案内'};
+ const later=new Date(5000).toISOString();
+ // Another call's result quotes t1 (t1 itself never recorded): not seen, so lost.
+ const quoting={...result('t5','see toolu t1 in the log'),timestamp:later};
+ assert.equal(deliveryOf([JSON.stringify(quoting)],m),'lost');
+ // The same in a cut tail: t1's records may be before it.
+ assert.equal(deliveryOf([JSON.stringify(quoting)],m,{cut:true}),'unknown');
+ // An explicit cancellation is lost even in a cut tail.
+ assert.equal(deliveryOf([JSON.stringify(cancelled('t1')),JSON.stringify(quoting)],m,{cut:true}),'lost');
+ // removeIfSame: a marker rewritten since the read is kept; the one read is removed; nothing is left aside.
+ const {d}=setup(t),file=path.join(d,'marker');
+ fs.writeFileSync(file,'new');removeIfSame(file,'old');
+ assert.equal(fs.readFileSync(file,'utf8'),'new');
+ removeIfSame(file,'new');
+ assert.equal(fs.existsSync(file),false);
+ assert.deepEqual(fs.readdirSync(d).filter(n=>n.endsWith('.lost')),[]);
 });
 
 // The real process: the hook makes its markers, then the Host kills it before taking its output (as at the timeout),

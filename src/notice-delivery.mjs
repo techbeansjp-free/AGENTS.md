@@ -76,36 +76,54 @@ const time=r=>{const t=Date.parse(r?.timestamp);return Number.isFinite(t)?t:null
 export function deliveryOf(lines,m,{cut=false}={}){
  let cancelled=false,seen=false,finished=false,later=false;
  for(const line of lines){
-  const own=m.tool?line.includes(m.tool):line.includes('UserPromptSubmit')||line.includes('"assistant"');
-  if(!own&&(later||!m.tool||!line.includes('tool_result')))continue;
+  // The text only narrows the lines read; a record is the call's own only by its ids (CodeRabbit: a result that quotes
+  // the id is another call's).
+  if(m.tool?!(line.includes(m.tool)||(!later&&line.includes('tool_result'))):!(line.includes('UserPromptSubmit')||line.includes('"assistant"')))continue;
   let r;try{r=JSON.parse(line);}catch{continue;}
-  if(!own){
-   // Another call's result written after the marker (review M1).
-   if(r?.type==='user'&&(time(r)??0)>m.at&&Array.isArray(r.message?.content)&&r.message.content.some(b=>b?.type==='tool_result'))later=true;
-   continue;
-  }
-  if(m.tool)seen=true;
   if(r?.type==='attachment'){
    const a=r.attachment;
    const mine=m.tool?a?.toolUseID===m.tool:a?.hookEvent==='UserPromptSubmit'&&(time(r)??0)>=m.at-CLOCK_SLACK;
    if(!mine)continue;
+   if(m.tool)seen=true;
    if(a.type==='hook_additional_context'&&(!m.probe||holds(a.content,m.probe)))return 'delivered';
    if(a.type==='hook_cancelled')cancelled=true;
   }else if(m.tool&&r?.type==='user'&&Array.isArray(r.message?.content)){
    for(const b of r.message.content){
-    if(b?.type!=='tool_result'||b.tool_use_id!==m.tool)continue;
+    if(b?.type!=='tool_result')continue;
+    if(b.tool_use_id!==m.tool){
+     // Another call's result written after the marker (review M1).
+     if((time(r)??0)>m.at)later=true;
+     continue;
+    }
+    seen=true;
     if(m.probe&&holds(b.content,m.probe))return 'delivered';
     finished=true;
    }
-  }else if(!m.tool&&r?.type==='assistant'&&(time(r)??0)>m.at)finished=true;
+  }else if(r?.type==='assistant'){
+   if(m.tool){if(Array.isArray(r.message?.content)&&r.message.content.some(b=>b?.type==='tool_use'&&b.id===m.tool))seen=true;}
+   else if((time(r)??0)>m.at)finished=true;
+  }
  }
- if(cancelled||(m.tool&&!seen&&later))return 'lost';
+ // A cancellation is lost whatever was read. The call never recorded is inferred only from the whole file (CodeRabbit:
+ // in a cut tail its records may be before the part read).
+ if(cancelled||(m.tool&&!seen&&later&&!cut))return 'lost';
  // A prompt's rule (no call): only a cancelled prompt hook after it shows it lost. The prompt hook's records may not be
  // written yet at the first call of the response (or carry no timestamp), and a pending rule would refuse that call
  // with the wrong reason (review M1 of the restarted review): delivered, as before #2325.
  if(!m.tool)return 'delivered';
  if(finished)return 'delivered';
- return cut&&m.tool&&!seen?'unknown':'pending';
+ return cut&&!seen?'unknown':'pending';
+}
+/** Removes the marker `file` only while it holds `raw` (CodeRabbit: a concurrent hook may have made a new one since the
+ * read). The marker is taken aside by an atomic rename first; one that is not the marker read is put back unless a newer
+ * one took its place meanwhile (a link never replaces a file). Never throws. */
+export function removeIfSame(file,raw){
+ const aside=`${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.lost`;
+ try{fs.renameSync(file,aside);}catch{return;}
+ try{
+  if(fs.readFileSync(aside,'utf8')!==raw){try{fs.linkSync(aside,file);}catch{/* a newer marker is there: it stays */}}
+ }catch{/* unreadable: removed */}
+ try{fs.unlinkSync(aside);}catch{/* gone */}
 }
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', or 'pending' (given by a call whose result is not known
@@ -124,7 +142,7 @@ export function noticeState(file,input,transcript){
  if(d==='delivered'){try{fs.writeFileSync(file,deliveredContent(m),{mode:0o600});}catch{/* checked again next time */}return 'delivered';}
  if(d==='lost'){
   // Removed only while it is still the marker read (another hook may have made a new one since).
-  try{if(fs.readFileSync(file,'utf8')===m.raw)fs.unlinkSync(file);}catch{/* gone already */}
+  removeIfSame(file,m.raw);
   return readMarker(file)?'pending':'none';
  }
  return 'pending';
