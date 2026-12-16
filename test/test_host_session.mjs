@@ -1803,7 +1803,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
    // (CodeRabbit 2nd on #2313) The paths are quoted as the note quotes them (a temporary directory may hold a space).
    const q=shellArg(w);
    const rr=`node ${shellArg('/cli.mjs')} review-run ${q}`;
-   assert(note.endsWith(`: ${rr} --host claude --pre-commit && git add -A && git commit -m '<msg>' && ${rr} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
+   assert(note.endsWith(`: ${rr} --host claude --pre-commit && git -C ${q} add -A && git -C ${q} commit -F '<commit messageのfile（worktreeの外）>' && ${rr} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
    const other=at(round,verdict,manual);
    assert(other.includes(`${shellArg('/cli.mjs')} host-session claude ${q} `)&&other.includes(`--previous-review ${shellArg(manual)}`)&&!other.includes('review-run'),other);
   }

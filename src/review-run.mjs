@@ -16,10 +16,12 @@
  * or a re-check's unresolved lines), the next step, and the paths; never the text of result.txt.
  *
  * #2179 (x2179h, x2179i): after an edit the parent ends its edit's own Bash call with one chain (commitChain of
- * src/guidance-section.mjs, run in the worktree: no `cd` in that call, #2313): `review-run <wt> --pre-commit && git add -A && git commit -m <msg> && review-run
- * <wt>`. --pre-commit runs the test on the working tree and stops the chain (exit 2) on a failure or a test that changed
- * the tree; the commit is the Host's own `git commit`, so the Host's permission rules and PreToolUse hooks judge it (a
- * commit made inside this CLI passed neither); the last call reuses the test when HEAD holds the tested tree. Measured
+ * src/guidance-section.mjs; no `cd` in that call, #2313): `review-run <wt> --pre-commit && git -C <wt> add -A &&
+ * git -C <wt> commit -F <file> && review-run <wt>`. --pre-commit runs the test on the working tree and stops the chain
+ * (exit 2) on a failure or a test that changed the tree; the commit is the Host's own Bash, so the Host judges it (its
+ * permission rules, the start directory's settings, PreToolUse hooks, the default ask; a commit made inside this CLI
+ * passed none of them, #2326 M1), from any shell directory (-C, #2326); the last call reuses the test when HEAD holds the
+ * tested tree. Measured
  * before (x2179fix, 4 of 4): the parent ran "edit + test" in one turn and "commit + review-run" in the next when the
  * printed command put the commit before the test; and a `sed …; git commit` committed a failing test.
  */
@@ -38,10 +40,10 @@ import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git add -A && git commit -m <msg> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
-const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>";
+const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
 const LINE_MAX=320;
 const TEST_TIMEOUT_MS=30*60*1000;
@@ -54,7 +56,7 @@ export function reviewRunArgs(args){
  for(let i=1;i<args.length;i++){
   const a=args[i];
   // #2179 (x2179i): the commit is the Host's own `git commit` (commitChain), never this CLI's.
-  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git commit\` in the Bash call (its permission rules and hooks judge it), in the worktree (no cd in that call): review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>. ${REVIEW_RUN_USAGE}`);
+  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git -C <worktree> commit\` in the Bash call (its permission rules and hooks judge it; no cd in that call): ${COMMIT_CHAIN_SHAPE}. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
   if(!(a in once)&&a!=='--uncertain')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
@@ -634,22 +636,40 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
+/**
+ * #2326: a commit on the default or merge-target branch is refused (the chain's --pre-commit, before its test):
+ * a detached HEAD, `main`, `master`, the base's branch, and each remote's default branch. Returns the stop line or null.
+ */
+export function commitBranchStop(worktree,base){
+ // CodeRabbit on #2335: the full ref (a tag named main would make --short say heads/main).
+ const full=git(worktree,['symbolic-ref','-q','HEAD']),branch=full?.startsWith('refs/heads/')?full.slice(11):null;
+ if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
+ const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
+ const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
+ const named=new Set(['main','master',local(base)]);
+ for(const m of remotes){const d=git(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
+ if(!named.has(branch))return null;
+ return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
+}
 export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
 /**
- * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git add -A && git commit` after it in the same
- * Bash call does (the Host's permission rules and hooks judge that commit). With changes: the test the next review-run
+ * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git -C <wt> add -A && git -C <wt> commit` after
+ * it in the same Bash call does (the Host judges that commit like every other command of its own). With changes: the test the next review-run
  * would run (testPlan), on the working tree; a failure or a test that changed the tree stops (exit 2, so the && chain
  * ends before the commit). A passed test is recorded (PRE_COMMIT_FILE: the tree, the plan, the chain it belongs to), so
  * the review-run after the commit does not run it again when HEAD holds that tree. Without changes: a stop as well (`git
  * commit` would fail with nothing to commit and end the chain): with a High or Medium open at the same HEAD the fix did
- * not reach the tree; else the command without the commit is named. The shell must be in this worktree (a `cd <wt>` of its own first):
- * the `git add -A` after this call stages the shell's checkout, which another checkout would make a commit there.
+ * not reach the tree; else the command without the commit is named. The shell's directory does not matter (#2326: the
+ * chain's git names the worktree with -C; the hook refuses a git add or commit after --pre-commit that does not,
+ * commitChainDecision of src/edit-context.mjs). A commit on the default or merge-target branch is refused first (commitBranchStop).
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd,forced=false}){
+export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
- const here=git(cwd,['rev-parse','--show-toplevel']),top=git(worktree,['rev-parse','--show-toplevel']);
- if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。\`cd ${shellArg(top??worktree)}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する（同じBashで\`cd\`の後に\`git commit\`を続けると、Claude Codeが確認を求め、headlessでは拒否する）。単独の\`cd\`の後も同じ理由で止まるなら、このHostはBashの呼出しの間で場所を保たない（サブエージェント等）。commitせずに、親（依頼者）へこの停止を報告する。`);
+ const top=git(worktree,['rev-parse','--show-toplevel']);
+ if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
+ const branchStop=commitBranchStop(worktree,base);
+ if(branchStop)return stop(branchStop);
  const status=git(worktree,['status','--porcelain']);
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
@@ -667,6 +687,9 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
+ const branchAfter=commitBranchStop(worktree,base);
+ if(branchAfter)return stop(branchAfter.replace('testしていない。',`testの後に確かめた（log: ${x.logFile}）。`));
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
  return {lines,record:{schema:PRE_COMMIT_SCHEMA,tree,base,chain:last?.outputDir??null,plan,x:{shown:x.shown,counts:x.counts,declared:x.declared,logFile:x.logFile}}};
@@ -1010,7 +1033,7 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart);
  if(o.preCommit){
-  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd,forced:forcedFull});
+  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();
