@@ -710,16 +710,38 @@ const failureCauses=[
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら依頼file・差分を小さくし（差分は上限を超えればASCが組に分ける）、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
- {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直して再実行する（差分が上限を超えればASCが組に分ける）。'},
+ {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|^Codex RPC timeout:|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直して再実行する（差分が上限を超えればASCが組に分ける）。'},
+ // The provider's own error texts (Claude Code's `API Error: <status>`, Codex's `last status: <status>`), not any number.
+ {cause:'rate-limit',pattern:/^API Error: 429\b|\bstatus:? 429\b|429 Too Many Requests|"type":"rate_limit_error"|\brate_limit_error\b|usage limit reached|hit your usage limit/i,action:'HostのAPIの利用上限（rate limit・usage limit）に達した。上限が戻ってから（usage limitは表示された時刻の後に）再実行する。'},
+ {cause:'provider-unavailable',pattern:/^API Error: 5\d\d\b|\bstatus:? 5\d\d\b|\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|\boverloaded_error\b|Selected model is at capacity/i,action:'HostのAPIの提供元が一時的に応答できない（過負荷・5xx・modelの容量不足）。時間をおいて再実行する。続く場合は提供元の障害情報を確かめる。'},
+ {cause:'network',pattern:/\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b|\bConnection error\b|\bsocket hang up\b/i,action:'HostがAPIへ接続できなかった（接続の切断・名前解決の失敗等）。network・proxy・DNSの設定を確かめて再実行する。'},
+ {cause:'disk-full',pattern:/\b(?:ENOSPC|EDQUOT)\b|no space left on device|disk quota exceeded/i,action:'書込み先の容量が足りない。出力先（--output-dir・一時領域）とHostの設定directoryの空きを確保してから、新しい出力先で再実行する。'},
+ // Process-level outcomes, taken only from host-session's own error and only when no output above names a cause
+ // (an exit or a closed connection is how most of the causes above end, too).
+ {cause:'host-terminated',fallback:true,pattern:/^Claude exited null\b/,action:'Hostのprocessがsignalで終了した（errorにsignal名が出る。メモリ不足、利用者・他のprocessによる停止等）。終了させた原因を確かめて再実行する。'},
+ {cause:'host-closed',fallback:true,pattern:/^Codex app-server closed$|^ASC transport closed$/,action:'Codexのapp-serverとの接続が、応答の前に閉じた。stderr.txtでCodexが閉じた理由を確かめ（秘密情報を含みうるので、共有する前に確認する）、Codexの版・設定を直して再実行する。'},
+ {cause:'no-result',fallback:true,pattern:/^Claude did not return (?:a session result|the result of this session)|^Claude returned no review text|^Codex returned no response$|^Missing Codex thread ID$|^Codex RPC failed$|is not valid JSON|^Unexpected end of JSON input/,action:'Hostが結果を返さなかったか、結果を読めなかった（出力の欠落・形式の不一致）。stderr.txtとevents.jsonlを確かめ（秘密情報を含みうるので、共有する前に確認する）、Hostの版を確かめて再実行する。'},
+ {cause:'host-error-result',fallback:true,pattern:/^Claude exited \d+|^Claude reported an error result|^Codex turn (?:failed|interrupted)/,action:'Hostがエラーで終わった（0でない終了コードかerrorの結果）が、出力は既知の原因を示していない。stderr.txtとevents.jsonlのエラーを確かめ（秘密情報を含みうるので、共有する前に確認する）、直してから再実行する。'},
 ];
+// #2254: what a parent Codex sandbox brings about (no home, no keychain, no network): these become host-sandbox there.
+const SANDBOX_SYMPTOMS=new Set(['unknown','host-terminated','host-closed','no-result','host-error-result','network']);
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
 function readTail(file,bytes=16384){
  try{const fd=fs.openSync(file,'r');try{const size=fs.fstatSync(fd).size,length=Math.min(size,bytes),buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,size-length);return buffer.toString('utf8');}finally{fs.closeSync(fd);}}catch{return '';}
 }
-/** Claude's JSON result carries errors such as "Not logged in" in its result text; only an error result is used. */
+/**
+ * The error texts of one Host output record: Claude's error result (errors such as "Not logged in" are in its result
+ * text), and Codex's error response, error notification and failed turn. A normal response is never used.
+ */
+function errorTexts(value){
+ if(!value||typeof value!=='object')return [];
+ if(value.is_error===true&&typeof value.result==='string')return value.result.split('\n');
+ return [value.error?.message,value.method==='error'?value.params?.error?.message:undefined,value.params?.turn?.error?.message].filter(text=>typeof text==='string').flatMap(text=>text.split('\n'));
+}
+/** events.jsonl as one JSON (Claude's result) or as JSON lines (Codex app-server); a cut first line is skipped. */
 function errorResultLines(text){
- try{const value=JSON.parse(text);if(value?.is_error===true&&typeof value.result==='string')return value.result.split('\n');}catch{/* JSON lines or partial output */}
- return [];
+ try{return errorTexts(JSON.parse(text));}catch{/* JSON lines or partial output */}
+ return text.split('\n').flatMap(line=>{try{return errorTexts(JSON.parse(line));}catch{return [];}});
 }
 export function diagnoseFailure({error,outputDir,environment=process.env}){
  const found=diagnoseFromOutput({error,outputDir});
@@ -729,17 +751,19 @@ export function diagnoseFailure({error,outputDir,environment=process.env}){
  // from an unwritable home or another parent's sandbox, where route 2 may still apply. Route 2 is not available to a Codex parent.
  // Claude Code may append '· Please run /login' to a rejected credential too, so such a line is never a missing login.
  const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line)&&!/Invalid API key|API Error: 401|OAuth token has expired|authentication_error/.test(line));
- if(environment.CODEX_SANDBOX&&(found.cause==='unknown'||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
+ if(environment.CODEX_SANDBOX&&(SANDBOX_SYMPTOMS.has(found.cause)||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
  return found;
 }
 function diagnoseFromOutput({error,outputDir}){
  const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
- for(const [source,lines] of sources)for(const rule of failureCauses){
-  if(rule.errorOnly&&source!=='error')continue;
+ for(const fallback of [false,true])for(const [source,lines] of sources)for(const rule of failureCauses){
+  if(Boolean(rule.fallback)!==fallback||((rule.errorOnly||rule.fallback)&&source!=='error'))continue;
   const line=lines.find(item=>rule.pattern.test(item.trim()));
   if(line!==undefined)return {cause:rule.cause,action:rule.action,source,...(source==='error'?{}:{excerpt:redact(line.trim())})};
  }
- return {cause:'unknown',action:'原因を特定できなかった。出力先のstderr.txtとevents.jsonlを確かめる（秘密情報を含みうるので、共有する前に確認する）。',source:null};
+ // The error's first line, redacted and cut, so that an unclassified failure still says what happened.
+ const errorLine=redact(String(error??'').split('\n')[0].trim());
+ return {cause:'unknown',action:'原因を特定できなかった。出力先のstderr.txtとevents.jsonlを確かめる（秘密情報を含みうるので、共有する前に確認する）。',source:null,...(errorLine?{errorLine}:{})};
 }
 
 /**
@@ -843,6 +867,7 @@ export function hostSessionSummary(state){
  if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
+ if(typeof state.failure?.errorLine==='string')parts.push(`error=${JSON.stringify(state.failure.errorLine)}`);
  if(state.authorizationRemediation)parts.push(`authorization-rules=${state.schema===SPLIT_REVIEW_SCHEMA?SPLIT_INDEX_FILE:'status.json'}#authorizationRemediation`);
  // #2315: a review host-session split: its parts, and the index that --previous-review and merge-check take.
  if(state.schema===SPLIT_REVIEW_SCHEMA)parts.push(`parts=${state.parts.length}`,`status=${value(path.join(dir,SPLIT_INDEX_FILE))}`);
@@ -879,7 +904,7 @@ export function route2Rule(lead,packageRoot=defaultPackageRoot()){
 }
 const route2Failure=state=>typeof state.failure?.action==='string'&&state.failure.action.includes(ROUTE2);
 export const route2RecordLine=(state,packageRoot)=>state.host==='claude-subagent'&&state.status==='completed'&&state.agentId?`${route2Rule(ROUTE2_RECORD_LEAD,packageRoot)} この記録: agentId=${state.agentId} status=${state.status}（failure.causeは経路1の出力先のstatus.json）。`:'';
-export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
  const noted=state.review?.remediationNoteSha256;
@@ -1464,7 +1489,7 @@ export async function runHostSession(options){
    if(ending){Object.assign(state,claudeResultRecord(response));save();}
    // A Host error (timeout, spawn) keeps its own fixed text, which diagnoseFailure matches exactly.
    if(result.error)throw Error(result.error);
-   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(ending?` (${claudeEnding(response)})`:''));
+   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(result.signal?` (signal ${result.signal})`:'')+(ending?` (${claudeEnding(response)})`:''));
    const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');

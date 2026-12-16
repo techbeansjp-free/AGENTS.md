@@ -52,6 +52,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',async()=>{
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
+ if(${JSON.stringify(mode)}==='killed')process.kill(process.pid,'SIGKILL');
  if(args.includes('--resume')){fs.appendFileSync(${JSON.stringify(path.join(root,'rename-input'))},input);if(${JSON.stringify(mode)}==='rename-mutate')await mutate();if(${JSON.stringify(mode)}==='rename-json-error'){console.log(JSON.stringify({type:'result',is_error:true,num_turns:0,result:'rename refused'}));process.exit(0);}if(${JSON.stringify(mode)}==='rename-local'){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:mode==='cut-error'?1:0});});
@@ -298,7 +299,7 @@ test('Claude result: only a non-error end_turn result with a completed or absent
  const diagnosis=diagnoseFailure({error,outputDir});assert.equal(diagnosis.cause,'unsupported-version');assert.match(diagnosis.action,/stop_reason/);
  // Only the CLI's own error is matched; a cut review text quoting the phrase in an error result, even at a line start, is no version problem.
  fs.writeFileSync(path.join(outputDir,'events.jsonl'),JSON.stringify({type:'result',is_error:true,result:'The diff checks "Claude Code did not report stop_reason" here.\nClaude Code did not report stop_reason: quoted at a line start.'}));
- assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir}).cause,'unknown');
+ assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir}).cause,'host-error-result');
  // A Host timeout keeps its fixed text even after a full result was written.
  assert.equal(diagnoseFailure({error:'Host command timeout',outputDir}).cause,'timeout');
 });
@@ -634,8 +635,93 @@ test('failure excerpts drop credential-like text and unknown causes point to the
  assert.equal(failure.cause,'authentication');assert(!/SECRET|abc\.def/.test(failure.excerpt),failure.excerpt);
  assert.match(failure.action,/CLAUDE_CODE_OAUTH_TOKEN/);assert.match(failure.action,/claude-subagent/);assert.match(failure.action,/\/login/);assert.match(failure.action,/Invalid API key[^。]*無効/);assert.match(failure.action,/確かめて更新/);assert(!/sk-|Bearer/.test(failure.action));
  for(const line of ['OAuth token has expired','API Error: 401 unauthorized']){fs.writeFileSync(path.join(root,'stderr.txt'),line+'\n');assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root}).cause,'authentication');}
- const unknown=diagnoseFailure({error:'Claude exited 7',outputDir:path.join(root,'missing')});
+ const unknown=diagnoseFailure({error:'Something no rule names',outputDir:path.join(root,'missing')});
  assert.equal(unknown.cause,'unknown');assert.match(unknown.action,/stderr\.txt/);assert.equal(unknown.excerpt,undefined);
+});
+// Failures that used to end as unknown: each names its own cause, from the error, stderr.txt or an error line of events.jsonl.
+test('host-session failures are classified by cause, and only causes the output names exactly',t=>{
+ const root=tempDir('asc-failure-causes-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const claudeError=result=>JSON.stringify({type:'result',session_id:'s',is_error:true,subtype:'success',stop_reason:'end_turn',result});
+ const codexLines=(...lines)=>lines.map(line=>JSON.stringify(line)).join('\n')+'\n';
+ // [label, error, stderr.txt, events.jsonl, cause]
+ const rows=[
+  ['Codex RPC timeout','Codex RPC timeout: turn/start',null,null,'timeout'],
+  ['signal','Claude exited null (signal SIGKILL)',null,null,'host-terminated'],
+  ['signal without name','Claude exited null',null,null,'host-terminated'],
+  ['app-server closed','Codex app-server closed',null,null,'host-closed'],
+  ['transport closed','ASC transport closed',null,null,'host-closed'],
+  ['generic exit','Claude exited 1',null,null,'host-error-result'],
+  ['error result at end_turn','Claude reported an error result (subtype=success, stop_reason=end_turn, terminal_reason=none, is_error=true)',null,null,'host-error-result'],
+  ['Codex turn failed','Codex turn failed',null,null,'host-error-result'],
+  ['no session result','Claude did not return a session result',null,null,'no-result'],
+  ['other session','Claude did not return the result of this session',null,null,'no-result'],
+  ['no review text','Claude returned no review text (subtype=success, stop_reason=end_turn, terminal_reason=none, is_error=false)',null,null,'no-result'],
+  ['no Codex response','Codex returned no response',null,null,'no-result'],
+  ['no thread ID','Missing Codex thread ID',null,null,'no-result'],
+  ['RPC error without text','Codex RPC failed',null,null,'no-result'],
+  ['unparsable output','Unexpected token \'x\', "xx" is not valid JSON',null,null,'no-result'],
+  ['429 in error result','Claude exited 1',null,claudeError('API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Too many requests"}}'),'rate-limit'],
+  ['usage limit','Claude exited 1',null,claudeError('Claude AI usage limit reached|1765900000'),'rate-limit'],
+  ['Codex 429 in JSONL','Codex turn failed',null,codexLines({method:'turn/started',params:{}},{method:'error',params:{error:{message:'exceeded retry limit, last status: 429 Too Many Requests'}}}),'rate-limit'],
+  ['529 overloaded','Claude exited 1','API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n',null,'provider-unavailable'],
+  ['5xx','Claude exited 1',null,claudeError('API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}'),'provider-unavailable'],
+  ['model at capacity','Codex turn failed',null,codexLines({method:'turn/completed',params:{turn:{id:'t',status:'failed',error:{message:'Selected model is at capacity. Please try a different model.'}}}}),'provider-unavailable'],
+  ['ECONNRESET','Claude exited 1','Error: read ECONNRESET\n',null,'network'],
+  ['ENOTFOUND','Claude exited 1','getaddrinfo ENOTFOUND api.anthropic.com\n',null,'network'],
+  ['EAI_AGAIN','Codex app-server closed','getaddrinfo EAI_AGAIN api.openai.com\n',null,'network'],
+  ['Connection error','Claude exited 1',null,claudeError('API Error: Connection error.'),'network'],
+  ['Codex RPC error text','Codex RPC failed',null,codexLines({id:3,error:{code:-32000,message:'stream disconnected: error sending request: Connection error'}}),'network'],
+  ['ENOSPC','ENOSPC: no space left on device, write',null,null,'disk-full'],
+  ['ENOSPC in stderr','Claude exited 1','Error: ENOSPC: no space left on device, open \'/x\'\n',null,'disk-full'],
+  // Kept: a rejected credential, a refusal or a cut output, a Host timeout.
+  ['401 stays','Claude exited 1',null,claudeError('API Error: 401 {"type":"error","error":{"type":"authentication_error"}}'),'authentication'],
+  ['expired stays','Claude exited 1','OAuth token has expired\n',null,'authentication'],
+  ['refusal stays','Claude exited 1 (subtype=success, stop_reason=refusal, terminal_reason=none, is_error=true)',null,null,'unfinished-review'],
+  ['max_tokens stays','Claude review did not finish normally (subtype=success, stop_reason=max_tokens, terminal_reason=none, is_error=false)',null,null,'unfinished-review'],
+  ['Host timeout stays','Host command timeout',null,null,'timeout'],
+ ];
+ rows.forEach(([label,error,stderr,events,cause],index)=>{
+  const dir=path.join(root,String(index));fs.mkdirSync(dir);
+  if(stderr!==null)fs.writeFileSync(path.join(dir,'stderr.txt'),stderr);
+  if(events!==null)fs.writeFileSync(path.join(dir,'events.jsonl'),events);
+  const failure=diagnoseFailure({error,outputDir:dir,environment:{}});
+  assert.equal(failure.cause,cause,label);assert.equal(typeof failure.action,'string',label);assert(failure.action.length>0,label);
+  if(cause!=='unknown')assert.equal(failure.errorLine,undefined,label);
+ });
+ // A normal review text in events.jsonl never makes a cause, whatever words it holds.
+ const quiet=path.join(root,'quiet');fs.mkdirSync(quiet);
+ fs.writeFileSync(path.join(quiet,'events.jsonl'),codexLines({method:'item/completed',params:{item:{type:'agentMessage',text:'429 rate_limit_error ECONNRESET ENOSPC handling looks fine'}}}));
+ assert.equal(diagnoseFailure({error:'Codex turn failed',outputDir:quiet,environment:{}}).cause,'host-error-result');
+});
+test('inside a parent Codex sandbox, the causes it brings about stay host-sandbox; named causes keep theirs (#2254)',t=>{
+ const root=tempDir('asc-failure-sandbox-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const sandbox={CODEX_SANDBOX:'seatbelt'};
+ for(const [error,stderr] of [['Codex app-server closed',''],['ASC transport closed',''],['Claude exited 1',''],['Claude exited null (signal SIGKILL)',''],['Codex returned no response',''],['Claude exited 1','API Error: Connection error.\n']]){
+  fs.writeFileSync(path.join(root,'stderr.txt'),stderr);
+  const failure=diagnoseFailure({error,outputDir:root,environment:sandbox});assert.equal(failure.cause,'host-sandbox',error);assert.notEqual(failure.diagnosed,'host-sandbox');
+ }
+ for(const [stderr,cause] of [['API Error: 429 {"type":"rate_limit_error"}\n','rate-limit'],['Error: ENOSPC: no space left on device\n','disk-full']]){
+  fs.writeFileSync(path.join(root,'stderr.txt'),stderr);assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root,environment:sandbox}).cause,cause);
+ }
+});
+test('an unknown failure shows its redacted error in one line of at most 200 characters',()=>{
+ const secret='sk-ant-api03-SECRETSECRETSECRET';
+ const failure=diagnoseFailure({error:`Something new happened with token=${secret} and Bearer abc.def ${'word '.repeat(100)}\nsecond line`,outputDir:'/nonexistent',environment:{}});
+ assert.equal(failure.cause,'unknown');
+ assert(typeof failure.errorLine==='string'&&failure.errorLine.length<=200,failure.errorLine);
+ assert(!/SECRET|abc\.def|\n|second line/.test(failure.errorLine),failure.errorLine);assert.match(failure.errorLine,/^Something new happened/);
+ const state={host:'claude',status:'failed',outputDir:'/o',failure};
+ const lines=failureLines(state).split('\n');
+ assert.equal(lines[1],`error: ${failure.errorLine}`);
+ assert.match(hostSessionSummary(state),/ cause=unknown error=/);assert(!/SECRET/.test(hostSessionSummary(state)));
+ // A known cause adds no error line.
+ const known={host:'claude',status:'failed',outputDir:'/o',failure:diagnoseFailure({error:'Host command timeout',outputDir:'/nonexistent',environment:{}})};
+ assert(!failureLines(known).includes('\nerror: '));assert(!/ error=/.test(hostSessionSummary(known)));
+});
+test('claude: a Host killed by a signal names the signal and ends as host-terminated',async t=>{
+ const {options}=fixture(t,'claude','killed');
+ const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.equal(result.error,'Claude exited null (signal SIGKILL)');assert.equal(result.failure.cause,'host-terminated');
 });
 // #2254: a host-session run inside a parent Codex sandbox names that cause, not unknown or route 2's authentication.
 const assertHostSandbox=failure=>{
@@ -651,11 +737,11 @@ test('a run inside a parent Codex sandbox is diagnosed from CODEX_SANDBOX only (
  const root=tempDir('asc-failure-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const sandbox={CODEX_SANDBOX:'seatbelt'},closed='Codex app-server closed';
  // The lines a child app-server printed in a parent Codex workspace-write sandbox. Without CODEX_SANDBOX they can also
- // come from an unwritable home or a Claude Code parent's sandbox, so the cause stays unknown there.
+ // come from an unwritable home or a Claude Code parent's sandbox, so the cause stays the closed connection there.
  fs.writeFileSync(path.join(root,'stderr.txt'),'WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted (os error 1)\nError: Operation not permitted (os error 1)\n');
- assert.equal(diagnoseFailure({error:closed,outputDir:root,environment:{}}).cause,'unknown');
+ assert.equal(diagnoseFailure({error:closed,outputDir:root,environment:{}}).cause,'host-closed');
  const inside=diagnoseFailure({error:closed,outputDir:root,environment:sandbox});
- assertHostSandbox(inside);assert.equal(inside.source,'environment');assert.equal(inside.sandbox,'seatbelt');assert.equal(inside.diagnosed,'unknown');
+ assertHostSandbox(inside);assert.equal(inside.source,'environment');assert.equal(inside.sandbox,'seatbelt');assert.equal(inside.diagnosed,'host-closed');
  const login=diagnoseFailure({error:'Not logged in: claude auth status reports loggedIn=false (authMethod="none") in this command\'s environment; nothing was launched',outputDir:path.join(root,'missing'),environment:sandbox});
  assertHostSandbox(login);assert.equal(login.diagnosed,'authentication');
  fs.writeFileSync(path.join(root,'stderr.txt'),'Not logged in · Please run /login\n');
@@ -949,7 +1035,7 @@ test('route 2 limits come with the failures that allow route 2 and the prepared 
  // Other causes (route 3), the host-sandbox case of a missing login, and a failed --complete: no route 2 rules.
  const others=[diagnoseFailure({error:'Claude exited 7',outputDir:'/nonexistent',environment:{}}),diagnoseFailure({error:'Target HEAD changed during session',outputDir:'/nonexistent',environment:{}}),
   diagnoseFailure({error:'Not logged in · Please run /login',outputDir:'/nonexistent',environment:{CODEX_SANDBOX:'seatbelt'}})];
- assert.deepEqual(others.map(f=>f.cause),['unknown','target-changed','host-sandbox']);
+ assert.deepEqual(others.map(f=>f.cause),['host-error-result','target-changed','host-sandbox']);
  for(const failure of others){const lines=failureLines({host:'claude',failure});assert(!lines.includes('経路2を使わない場合')&&!lines.includes('経路2のPRの記録'),lines);}
  assert(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs').split('\n').includes(limits));
  const summary=state=>hostSessionOutput(state);
@@ -1142,7 +1228,7 @@ test('review diff runs no external diff or textconv program and ignores inherite
 test('failure excerpts come from errors, not from a model response, and drop secrets',t=>{
  const root=tempDir('asc-failure-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.writeFileSync(path.join(root,'events.jsonl'),JSON.stringify({type:'result',is_error:false,result:'A timeout of 401 ms and ENOENT handling look fine.'}));
- assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root}).cause,'unknown','A normal response is never read as a failure');
+ assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root}).cause,'host-error-result','A normal response is never read as a failure');
  fs.writeFileSync(path.join(root,'stderr.txt'),'connect ETIMEDOUT 10.0.0.1:443 password=hunter2 https://user:pw@example.invalid/\n');
  const timeout=diagnoseFailure({error:'Claude exited 1',outputDir:root});
  assert.equal(timeout.cause,'timeout');assert(!/hunter2|user:pw/.test(timeout.excerpt),timeout.excerpt);
