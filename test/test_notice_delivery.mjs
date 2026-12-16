@@ -47,16 +47,25 @@ test('a section whose hook was cancelled after marking is given again by the nex
  assert.equal(readMarker(path.join(stateDir,marker)).pending,false);
 });
 
-test('a call over without the text (its result there, no context) counts as lost; a call still running counts as given',t=>{
+test('a call still running counts as given; a call never recorded while a later result is counts as lost (review M1)',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  editContext(write('s2','t1',file),o);
  // t1 not in the transcript yet (still running, or its records not written): a concurrent call does not repeat it.
  assert.equal(editContext(write('s2','t2',file),o).output,'');
  w([use('t1','Write')]);
  assert.equal(editContext(write('s2','t2',file),o).output,'');
- // t1's result is in without the text: lost.
+ // The Host quit during t1's hook (t1 never recorded), the session went on: a later call's result is in. Lost.
+ const later=new Date(Date.now()+5000).toISOString();
+ w([use('t0','Write'),{...use('t5','Write'),timestamp:later},{...result('t5'),timestamp:later}]);
+ assert.deepEqual(editContext(write('s2','t6',file),o).sections,['precheck','method','implementation']);
+});
+
+test('review M2: a result without the text and without a cancellation counts as delivered (a Host that records no hook context is not given the section at every call)',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('s4','t1',file),o);
  w([use('t1','Write'),result('t1')]);
- assert.deepEqual(editContext(write('s2','t3',file),o).sections,['precheck','method','implementation']);
+ assert.equal(editContext(write('s4','t2',file),o).output,'');
+ assert.equal(editContext(write('s4','t3',file),o).output,'');
 });
 
 test('no transcript to check: as before #2325 (the marker counts as given)',t=>{
@@ -102,7 +111,17 @@ test('criterion 2: the model gate, and a rule given with an earlier result still
  assert.match(merge.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
 });
 
-test('a prompt rule: delivered by the prompt hook\'s context, lost when the model answered without it',t=>{
+test('review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later merge with the short reason',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
+ assert.equal(ctx(preToolUse(bash('r1','t1',merge,file),o)).permissionDecision,'deny');
+ const later=new Date(Date.now()+5000).toISOString();
+ w([{...use('t5'),timestamp:later},{...result('t5'),timestamp:later}]);
+ const again=ctx(preToolUse(bash('r1','t6',merge,file),o));
+ assert.match(again.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/,'the whole rule again');
+});
+
+test('a prompt rule: delivered by the prompt hook\'s context, lost when the prompt hook was cancelled',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
  const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeしてよい',transcript_path:file});
  const given=ctx(promptContext(prompt('p1'),{stateDir,env:{}}));
@@ -110,9 +129,9 @@ test('a prompt rule: delivered by the prompt hook\'s context, lost when the mode
  const later=new Date(Date.now()+5000).toISOString();
  w([{type:'attachment',timestamp:later,attachment:{type:'hook_additional_context',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u',content:[given.additionalContext]}},{...use('x1'),timestamp:later}]);
  assert.equal(ctx(preToolUse(bash('p1','m1',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,undefined,'delivered: not refused');
- // Another session: the prompt hook's output never arrived, and the model answered.
+ // Another session: the prompt hook was cancelled, and the model answered.
  promptContext(prompt('p2'),{stateDir,env:{}});
- w([{...use('x2'),timestamp:later}]);
+ w([{type:'attachment',timestamp:later,attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u2',timedOut:true}},{...use('x2'),timestamp:later}]);
  assert.equal(ctx(preToolUse(bash('p2','m2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,'deny');
 });
 
@@ -120,12 +139,12 @@ test('deliveryOf reads the records of the marker\'s call only',()=>{
  const m={tool:'t1',pending:true,at:0,probe:'ASCの案内'};
  assert.equal(deliveryOf([],m),'pending');
  assert.equal(deliveryOf([JSON.stringify(added('t9','ASCの案内')),JSON.stringify(result('t9'))],m),'pending','another call');
- assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'lost','another hook\'s context of the same call');
+ assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'delivered','a result without our text and no cancellation: as before (review M2)');
  assert.equal(deliveryOf([JSON.stringify(cancelled('t1')),JSON.stringify(added('t1','x ASCの案内 y'))],m),'delivered','another hook of the call cancelled, ours arrived');
  assert.equal(deliveryOf([JSON.stringify(result('t1',[{type:'text',text:'hook error: ASCの案内'}]))],m),'delivered');
  // Only the end of a long transcript was read and the call is not in it: unknown (counted as delivered, as before).
  assert.equal(deliveryOf([JSON.stringify(result('t9'))],m,{cut:true}),'unknown');
- assert.equal(deliveryOf([JSON.stringify(result('t1'))],m,{cut:true}),'lost');
+ assert.equal(deliveryOf([JSON.stringify(cancelled('t1'))],m,{cut:true}),'lost');
 });
 
 // The real process: the hook makes its markers, then the Host kills it before taking its output (as at the timeout),

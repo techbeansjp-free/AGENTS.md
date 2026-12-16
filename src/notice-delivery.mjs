@@ -7,12 +7,13 @@
  * - delivered: a later hook reads the transcript (the records of that call) and finds the probe in what reached the
  *   model: the hook's additional context (an attachment of type hook_additional_context with that toolUseID) or the
  *   result of the call (a refusal's reason is the tool_result's text). The marker is then rewritten as delivered.
- * When the call's records show that the call is over without the probe (its hook cancelled, or its result there without
- * the text) the notice is lost: the marker is removed and the next call gives the notice again. While neither shows
+ * When the call's records show that its output did not arrive (the Host's hook_cancelled for it, or the call never
+ * recorded while a later call's result is) the notice is lost: the marker is removed and the next call gives the
+ * notice again (deliveryOf). A result without the text and without a cancellation counts as delivered. While neither shows
  * (the call is still running, or its records are not written yet) the marker stays pending: a guidance section is not
  * given twice in the meantime, and a gated rule (merge, model selection) does not let a call through on it.
  * A marker without a call (a prompt hook) is matched by the probe in a UserPromptSubmit hook's additional context
- * written after it; an assistant record or a cancelled prompt hook after it without the probe means lost.
+ * written after it; a cancelled prompt hook after it means lost, an assistant record after it delivered.
  * Where no transcript can be read (a Host without transcript_path, or a missing file) the delivery cannot be checked:
  * the marker counts as delivered, as before #2325 (a check that can never succeed would give the notice, or refuse a
  * gated call, at every call). Lengthening the hook's timeout is not the fix (completion criterion 4).
@@ -64,29 +65,43 @@ function tailLines(file){
 const texts=c=>typeof c==='string'?[c]:Array.isArray(c)?c.flatMap(x=>typeof x==='string'?[x]:typeof x?.text==='string'?[x.text]:typeof x?.content==='string'?[x.content]:[]):[];
 const holds=(c,probe)=>texts(c).some(t=>t.includes(probe));
 const time=r=>{const t=Date.parse(r?.timestamp);return Number.isFinite(t)?t:null;};
-/** 'delivered' | 'lost' | 'pending' | 'unknown' for a pending marker m, read from the transcript's lines. 'unknown': the
- * marker's call is not in the lines and they are only the end of the file (cut): its records may be before them. */
+/** 'delivered' | 'lost' | 'pending' | 'unknown' for a pending marker m, read from the transcript's lines.
+ * Lost only on a record that the output did not arrive (review M2: a Host that records no hook context must not get the
+ * notice again at every call): the Host's hook_cancelled for that call (for a prompt: a cancelled prompt hook after the
+ * marker), or the call never recorded while a later call's result is (review M1: the Host quit during the hook; the
+ * records of a response are written before any result of it, so a result after the marker means the call's own
+ * records were due). A call whose result is in without the text and without a cancellation counts as delivered (the
+ * text may be recorded in another form): as before #2325. 'unknown': the marker's call is not in the lines, nothing
+ * shows it lost, and they are only the end of the file (cut): its records may be before them. */
 export function deliveryOf(lines,m,{cut=false}={}){
- let over=false,seen=false;
+ let cancelled=false,seen=false,finished=false,later=false;
  for(const line of lines){
-  if(m.tool?!line.includes(m.tool):!(line.includes('UserPromptSubmit')||line.includes('"assistant"')))continue;
+  const own=m.tool?line.includes(m.tool):line.includes('UserPromptSubmit')||line.includes('"assistant"');
+  if(!own&&(later||!m.tool||!line.includes('tool_result')))continue;
   let r;try{r=JSON.parse(line);}catch{continue;}
+  if(!own){
+   // Another call's result written after the marker (review M1).
+   if(r?.type==='user'&&(time(r)??0)>m.at&&Array.isArray(r.message?.content)&&r.message.content.some(b=>b?.type==='tool_result'))later=true;
+   continue;
+  }
   if(m.tool)seen=true;
   if(r?.type==='attachment'){
    const a=r.attachment;
    const mine=m.tool?a?.toolUseID===m.tool:a?.hookEvent==='UserPromptSubmit'&&(time(r)??0)>=m.at-CLOCK_SLACK;
    if(!mine)continue;
    if(a.type==='hook_additional_context'&&(!m.probe||holds(a.content,m.probe)))return 'delivered';
-   if(a.type==='hook_cancelled')over=true;
+   if(a.type==='hook_cancelled')cancelled=true;
   }else if(m.tool&&r?.type==='user'&&Array.isArray(r.message?.content)){
    for(const b of r.message.content){
     if(b?.type!=='tool_result'||b.tool_use_id!==m.tool)continue;
     if(m.probe&&holds(b.content,m.probe))return 'delivered';
-    over=true;
+    finished=true;
    }
-  }else if(!m.tool&&r?.type==='assistant'&&(time(r)??0)>m.at)over=true;
+  }else if(!m.tool&&r?.type==='assistant'&&(time(r)??0)>m.at)finished=true;
  }
- return over?'lost':cut&&m.tool&&!seen?'unknown':'pending';
+ if(cancelled||(m.tool&&!seen&&later))return 'lost';
+ if(finished)return 'delivered';
+ return cut&&m.tool&&!seen?'unknown':'pending';
 }
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', or 'pending' (given by a call whose result is not known
