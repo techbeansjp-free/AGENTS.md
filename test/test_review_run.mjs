@@ -2045,7 +2045,7 @@ test('#2340 review M1: given a Medium left open on branch feature, when a first 
  assert.equal(open?.medium,1);assert.match(open.results.join('\n'),/M1 add ignores strings/);
  assert.match(carriedProblem(chain.initial.items,entries,open),/left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
  // The same evidence from an old record without the branch key (the detached worktree's branch now is null): refused the same way.
- const old=statuses.map(({branch,...rest})=>rest);
+ const old=statuses.map(status=>{const rest={...status};delete rest.branch;return rest;});
  assert.equal(openRecord([detached],old,[],{prBranch:'feature'})?.medium,1);
  // Without the PR branch nothing else protects it: the detached worktree and a null branch hold no record.
  assert.equal(openRecord([detached],statuses,[]),null);
