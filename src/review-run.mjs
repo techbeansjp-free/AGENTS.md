@@ -37,6 +37,7 @@ import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSes
 import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
+import {githubRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
@@ -291,12 +292,26 @@ function newRunDir(stateDir,runs){
  throw Error(`review-run: レビューの状態のdirectory ${stateDir} に新しい番号のdirectoryを作れない（${from}から${RUN_TRIES}個が既にあるか、番号が上限）。不要なdirectoryを確かめてから同じ命令を実行する`);
 }
 
+/** The GitHub repository of the worktree: host and owner/name from its origin URL as configured (the remote the other
+ * commands read, as delegation-check does), or throws a one-line reason. No other remote is guessed (a fork's upstream
+ * is not chosen for it). */
+export function worktreeRepository(worktree){
+ const url=git(worktree,['config','--get','remote.origin.url']),target=githubRepository(url??'');
+ if(!target)throw Error(`the GitHub repository of the worktree is unknown (remote.origin.url ${url?`「${oneLine(url,120)}」 is not a GitHub repository URL`:'is not set'}); the Issue is not read from another repository`);
+ return target;
+}
 /** The Issue as `gh issue view` gives it (title, url, body unchanged), or throws a one-line reason (the reason only:
- * what to do next depends on what else the call has, and is said by runReviewRun). */
-export function ghIssue(worktree,number){
- const r=spawnSync('gh',['issue','view',String(number),'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000});
- if(r.error||r.status!==0)throw Error(`gh issue view ${number} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
- const issue=JSON.parse(r.stdout);
+ * what to do next depends on what else the call has, and is said by runReviewRun). The Issue is read from the
+ * worktree's own repository (--repo, so GH_REPO, the current directory or gh's default repository of the caller do
+ * not choose it), and an answer whose url is not that repository's Issue `number` is not taken.
+ * options: {gh, env} (the gh executable and its environment; tests replace them). */
+export function ghIssue(worktree,number,{gh='gh',env=process.env}={}){
+ const {host,repo}=worktreeRepository(worktree);
+ const r=spawnSync(gh,['issue','view',String(number),'--repo',`${host}/${repo}`,'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000,env:Object.fromEntries(Object.entries(env).filter(([key])=>key!=='GH_REPO'))});
+ if(r.error||r.status!==0)throw Error(`gh issue view ${number} --repo ${host}/${repo} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
+ let issue;try{issue=JSON.parse(r.stdout);}catch{throw Error(`gh issue view ${number} --repo ${host}/${repo} returned no JSON`);}
+ const want=`https://${host}/${repo}/issues/${number}`.toLowerCase(),got=typeof issue?.url==='string'?issue.url.trim():'';
+ if(got.toLowerCase()!==want)throw Error(`gh issue view ${number} returned ${got?`the Issue ${oneLine(got,200)}`:'no url'}, not ${want} of the worktree's repository; its body is not taken as the request`);
  if(typeof issue?.body!=='string'||!issue.body.trim())throw Error(`gh issue view ${number} returned no body`);
  return issue;
 }

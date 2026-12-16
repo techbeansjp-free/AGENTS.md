@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,carriedProblem,verifyEvidenceChain} from '../src/review-evidence.mjs';
+import {ghIssue} from '../src/review-run.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,commitBranchStop,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
@@ -1965,4 +1966,68 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
  // CodeRabbit on #2335: a tag named like the branch does not hide it (symbolic-ref --short would say heads/master).
  g('tag','master');
  assert.match(at('master','origin/develop')??'',/branch（master）/,'master with a tag of the same name');
+});
+
+// The Issue is read from the worktree's own repository (origin), whatever repository the caller's gh would choose
+// (GH_REPO, the current directory, gh's default): gh is a fake on PATH that answers for --repo, else GH_REPO, else its
+// own default, and with MOCK_IGNORE_REPO answers for that repository whatever it is given (a gh that resolves the
+// repository on its own). Nothing reaches the network.
+function fakeGh(t,{origin='https://github.com/own/proj.git',ghRepo='evil/other',ignoreRepo=false}={}){
+ const dir=tempDir('asc-review-run-gh-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const calls=path.join(dir,'calls.jsonl');
+ writeNodeExecutable(path.join(dir,'gh'),`import fs from 'node:fs';
+const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
+const at=args.indexOf('--repo'),given=at<0?null:args[at+1].split('/').slice(-2).join('/');
+const repo=process.env.MOCK_IGNORE_REPO||given||process.env.GH_REPO||'default-owner/default';
+const n=args[2];
+console.log(JSON.stringify({title:'t',url:'https://github.com/'+repo+'/issues/'+n,body:repo+' の Issue '+n+' の受入条件：空欄はエラー。'}));
+`);
+ const saved={PATH:process.env.PATH,GH_REPO:process.env.GH_REPO,MOCK_IGNORE_REPO:process.env.MOCK_IGNORE_REPO};
+ t.after(()=>{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ process.env.PATH=`${dir}${path.delimiter}${process.env.PATH}`;process.env.GH_REPO=ghRepo;
+ if(ignoreRepo)process.env.MOCK_IGNORE_REPO='evil/other';else delete process.env.MOCK_IGNORE_REPO;
+ const f=setup(t);if(origin)git(f.repo,'config','remote.origin.url',origin);
+ return {f,calls:()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[]};
+}
+const OWN='own/proj の Issue 42 の受入条件：空欄はエラー。',EVIL='evil/other の Issue 42';
+
+test('ghIssue reads the Issue of the worktree\'s origin repository, not the one the caller\'s GH_REPO names',t=>{
+ const {f,calls}=fakeGh(t);
+ const issue=ghIssue(f.repo,'42');
+ assert.equal(issue.body,OWN);assert.equal(issue.url,'https://github.com/own/proj/issues/42');
+ assert.deepEqual(calls()[0].slice(0,5),['issue','view','42','--repo','github.com/own/proj']);
+});
+
+test('ghIssue does not take an answer for another repository, and does not ask gh when origin is no GitHub repository',t=>{
+ const {f}=fakeGh(t,{ignoreRepo:true});
+ assert.throws(()=>ghIssue(f.repo,'42'),/returned the Issue https:\/\/github\.com\/evil\/other\/issues\/42, not https:\/\/github\.com\/own\/proj\/issues\/42 of the worktree's repository/);
+ const none=fakeGh(t,{origin:null});
+ assert.throws(()=>ghIssue(none.f.repo,'42'),/the GitHub repository of the worktree is unknown \(remote\.origin\.url is not set\)/);
+ const local=fakeGh(t,{origin:'/srv/git/proj'});
+ assert.throws(()=>ghIssue(local.f.repo,'42'),/is not a GitHub repository URL/);
+ assert.equal(none.calls().length+local.calls().length,0,'gh is not asked without the repository');
+});
+
+test('--issue: the body of another repository\'s Issue with the same number never becomes the request',async t=>{
+ const ok=fakeGh(t);ok.f.review(CLEAN);
+ const read=await ok.f.run(['--issue','42'],{ghIssue});
+ assert.equal(read.exitCode,0,read.stdout);
+ const input=ok.f.launches()[0].input;assert(input.includes(OWN),'the own repository\'s Issue');assert(!input.includes(EVIL));
+ const bad=fakeGh(t,{ignoreRepo:true});bad.f.review(CLEAN);
+ const stopped=await bad.f.run(['--issue','42'],{ghIssue});
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(bad.f.launches().length,0);
+ assert.match(stopped.stdout,/Issue #42 を読めない（gh issue view 42 returned the Issue https:\/\/github\.com\/evil\/other\/issues\/42, not /);
+});
+
+test('a start that points at an Issue: the body of another repository\'s Issue with the same number never becomes the request',async t=>{
+ const e=(text,at,uuid)=>({text,at,uuid}),origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};
+ const only={session:()=>({sessionId:'s',entries:[e('#42を実装して',2000,'u1')]}),origin:()=>origin,ghIssue};
+ const ok=fakeGh(t);ok.f.review(CLEAN);
+ const read=await ok.f.run([],only);
+ assert.equal(read.exitCode,0,read.stdout);
+ const input=ok.f.launches()[0].input;assert(input.includes(OWN));assert(!input.includes(EVIL));
+ const bad=fakeGh(t,{ignoreRepo:true});bad.f.review(CLEAN);
+ const stopped=await bad.f.run([],only);
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(bad.f.launches().length,0);
+ assert.match(stopped.stdout,/作業開始の発話はIssue #42 を指すだけで、その本文を読めない（gh issue view 42 returned the Issue https:\/\/github\.com\/evil\/other\/issues\/42/);
 });
