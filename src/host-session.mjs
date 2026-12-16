@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig} from './risk-check.mjs';
+import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -97,9 +97,7 @@ export function sessionOptions(args){
  * repository can run when the working tree is diffed.
  */
 function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000,encoding='utf8'}={}){
- const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
- Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
- const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding,timeout,maxBuffer});
+ const result=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding,timeout,maxBuffer});
  if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
  if(result.error||!codes.includes(result.status))throw Error('Git command failed');
  return result.stdout;
@@ -1380,7 +1378,11 @@ export async function runHostSession(options){
  // test names) and where to look (src/method-check.mjs; '' when there is nothing to read).
  const methodNote=review&&!previous&&options.diffBase!==undefined?methodReviewSection(targetDirectory,options.diffBase):'';
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ // #2179 (M3 of the #2323 consultation): the paths risk-check finds by the text of the committed files at the reviewed
+ // HEAD (a canDelete whose changed line names nothing), so the rules reach the Reviewer, and are recorded for the
+ // remediation rules after the review. A part of a split review (--diff-path) reads its own paths only.
+ const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
+ const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1416,7 +1418,7 @@ export async function runHostSession(options){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
- if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
+ if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;

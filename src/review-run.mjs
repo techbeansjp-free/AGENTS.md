@@ -28,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
@@ -473,8 +473,8 @@ export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[
 /**
  * #2179 (x2179split: every parent ran the tests, read the result, and only in the next turn wrote test, commit and review,
  * because the review asked for the test counts): the verification runs inside this call. The project's declared
- * testCommand (light-path.json at the base, the declaration risk-check runs), or the parent's --test-command when none is
- * declared. A test risk-check already ran (testLog) is not run again. Returns {ok, request (the lines for the request),
+ * testCommand (light-path.json at the base), or the parent's --test-command when none is declared (#2179 design C:
+ * risk-check runs no test, since only a docs-only change is light). Returns {ok, request (the lines for the request),
  * shown (a short line for the parent)} or {ok:false, message}.
  */
 /**
@@ -534,32 +534,10 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
  if(!d)return null;
  return `ASC review-run: この検証の命令は実行しない。Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${oneLine(d.reason,200)}）。検証の命令でmerge・外部への変更・削除等は行えない。Reviewerを起動していない。testだけを実行する命令を--test-commandに渡す（projectのtestは.agent-skill-chain/light-path.jsonのtestCommandに宣言できる）。`;
 }
-const START_FAILURE=/^testCommand failed \(spawnSync .+ (?:ENOENT|EINVAL|EACCES)\)/;
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
-export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&['risk-check','declared'].includes(verification.source)
+export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,r,o,config=localConfig(worktree,base),run=spawnSync,decide,platform=process.platform}){
- const logOf=file=>{try{return fs.readFileSync(file,'utf8');}catch{return '';}};
- // The test risk-check ran: its outcome from risk-check's result (light when it passed), not from the log being there.
- let ran=riskTestOutcome(r);
- if(ran==='failed'){
-  const failure=(r.reasons??[]).find(x=>/^testCommand /.test(x))??oneLine(r.reasons?.[0]??'testCommand failed',200);
-  // #2179 (CodeRabbit on #2313): risk-check says three things with one outcome. A test that exited 0 and changed the
-  // worktree gets the diagnosis of the same stop below; a command that could not start (npm.cmd started without a shell
-  // on Windows) is started here as for a normal candidate (with its retry through the shell), never called a failing test.
-  // risk-check's outcome is read from its reason text (its own wording: `testCommand changed the worktree`, `testCommand
-  // failed (spawnSync <cmd> <code>)`).
-  if(/^testCommand changed the worktree\b/.test(failure))return {ok:false,message:`ASC review-run: projectのtest（risk-checkの中で実行）はexit 0だが、その実行でworktreeかHEADが変わった。testの失敗ではない。Reviewerを起動していない。testが書いた変更を確かめ、戻すかcommitしてから同じ命令を実行する。log: ${r.testLog}`};
-  if(START_FAILURE.test(failure))ran=null;
- }
- if(ran==='failed'){
-  const failure=(r.reasons??[]).find(x=>/^testCommand /.test(x))??oneLine(r.reasons?.[0]??'testCommand failed',200);
-  return {ok:false,message:`ASC review-run: projectのtest（risk-checkの中で実行）が通らない: ${oneLine(failure,200)}。Reviewerを起動していない。落ちたtest: ${failedTests(logOf(r.testLog)).join(' / ')||'（logを読む）'}。${FIX_AND_CHAIN}。log: ${r.testLog}`};
- }
- if(ran==='passed'){
-  const summary=countLines(logOf(r.testLog)).join('、')||'件数の行なし';
-  return {ok:true,source:'risk-check',head,command:Array.isArray(r.testCommand)?r.testCommand:null,request:[`.agent-skill-chain/light-path.jsonのtestCommandをrisk-checkがHEAD ${head}で実行：成功（${summary}。log: ${r.testLog}）`],shown:`ASC review-run: test 成功（risk-checkの中で実行。${summary}）。`};
- }
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=spawnSync,decide,platform=process.platform}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
@@ -1040,7 +1018,7 @@ export async function runReviewRun(args,deps={}){
   return done(0);
  }
  const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced:forcedFull});
- const r=riskCheck(worktree,base,pre?.command?{tested:{tree:pre.tree,command:pre.command,logFile:pre.x.logFile}}:undefined);
+ const r=riskCheck(worktree,base);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
  if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
  if(r.uncommitted){
@@ -1054,10 +1032,7 @@ export async function runReviewRun(args,deps={}){
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- // #2179 (astra H9): not before this call's own verification is judged (the test risk-check ran now and failed) and the
- // record is still what was reviewed (result.txt there, with the recorded hash): an old pass does not cover a failure now.
  if(last&&last.status.targetHead===r.head){
-  if(riskTestOutcome(r)==='failed'){const v=verify({worktree,base,head:r.head,r,o,decide});if(!v.ok){stdout.push(v.message??'ASC review-run: projectのtestが通らない。Reviewerを起動していない。');return stopped();}}
   stdout.push(...completedLines(last.status,{cmd,run:last,again:true,notes:runNotes(last)}));
   if(submittable(last.status))stderr.push(actionRules('reviewed'));
   return done(0);
@@ -1221,8 +1196,7 @@ export async function runReviewRun(args,deps={}){
   }
  }
  // The verification runs here (a first review), so the parent does not run the tests a turn before to write their result.
- // A re-check runs the declared test in host-session (recheckTestGate) before its launch; a test risk-check already ran
- // and failed stops both.
+ // A re-check runs the declared test in host-session (recheckTestGate) before its launch.
  // A --test-command given to the first review is kept in its run directory and run again before each re-check when HEAD
  // declares no testCommand (host-session's gate then runs nothing), so a re-check call needs no test in front of it.
  // #2179 (astra M2): a declaration that the fix removed from HEAD does not drop the verification: the base still declares
@@ -1232,11 +1206,10 @@ export async function runReviewRun(args,deps={}){
  const storedTest=typeof bound?.test==='string'&&bound.test?bound.test:null;
  const headDeclares=()=>hasTestCommand(localConfig(worktree,r.head)),baseConfig=()=>localConfig(worktree,base);
  let verification=null;
- // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time), unless the
- // test risk-check ran now failed (stopped as before).
- if(pre&&pre.head===r.head&&riskTestOutcome(r)!=='failed'){
+ // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
+ if(pre&&pre.head===r.head){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
- }else if(!recheck||riskTestOutcome(r)){
+ }else if(!recheck){
   verification=verify({worktree,base,head:r.head,r,o,decide});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
@@ -1309,12 +1282,10 @@ export async function runReviewRun(args,deps={}){
  let state;
  try{
   const options=sessionOptions(hsArgs);
-  // #2179 (astra M2): the declared test this call already ran at HEAD (risk-check ran it: the diff of the re-check is
-  // light) is not run a second time by host-session's gate, when HEAD declares the same command the base does.
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
-  // (CodeRabbit 2nd on #2313) Also when this call ran it itself (risk-check's could not start: npm.cmd through the shell
-  // on Windows): what ran, at which HEAD, is in the result, and only HEAD's own declaration of that command counts.
+  // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
+  // result, and only HEAD's own declaration of that command counts.
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
   // (CodeRabbit 3rd on 970122229) What host-session's gate found is this run's verification: a declared test it could not
   // start (Windows) or that ran past its bound is not a passed one, in the completion and when the same HEAD is shown again.
