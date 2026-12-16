@@ -140,25 +140,30 @@ test('the entry rules are printed only where the gate can run: Agent and Task co
 test('a call in the same response as the call that showed the rule is refused too; a later response runs',t=>{
  const o=state(t),dir=path.dirname(o.stateDir),file=path.join(dir,'transcript.jsonl');
  const use=(msg,id,name='Agent')=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name,input:{}}]}});
- const result=id=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:'x'}]}});
+ // #2325: a refused call's result is the refusal's reason (the Host's tool_result), so the rule counts as delivered.
+ const result=(id,content='x')=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
  const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
  const launch=(sid,id)=>({...agent(sid),tool_use_id:id,transcript_path:file});
  write([use('M1','t1')]);
- assert.equal(out(launch('p1','t1'),o).permissionDecision,'deny');
+ const r1=out(launch('p1','t1'),o);
+ assert.equal(r1.permissionDecision,'deny');
+ const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
  // The second call of the same response: its own record not written yet, then written.
- write([use('M1','t1'),result('t1')]);
+ write([use('M1','t1'),result1]);
  const sibling=out(launch('p1','t2'),o);
  assert.equal(sibling.permissionDecision,'deny');assert.match(sibling.permissionDecisionReason,/同じ応答/);
- write([use('M1','t1'),result('t1'),use('M1','t2')]);
+ write([use('M1','t1'),result1,use('M1','t2')]);
  assert.equal(out(launch('p1','t2'),o).permissionDecision,'deny');
  // The next response (the model read the results): it runs.
- write([use('M1','t1'),result('t1'),use('M1','t2'),result('t2'),use('M2','t3')]);
+ write([use('M1','t1'),result1,use('M1','t2'),result('t2'),use('M2','t3')]);
  assert.equal(out(launch('p1','t3'),o).permissionDecision,undefined);
  // A gh pr view and a gh pr merge in one response: the view gives the rule with its result, the merge is refused.
  const g=(id,command)=>({...bash(command,'p2'),tool_use_id:id,transcript_path:file});
  write([use('N1','v1','Bash')]);
- assert.equal(out(g('v1','gh pr view 12'),o).permissionDecision,undefined);
- write([use('N1','v1','Bash'),result('v1'),use('N1','v2','Bash')]);
+ const view=out(g('v1','gh pr view 12'),o);
+ assert.equal(view.permissionDecision,undefined);
+ const added=JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',hookEvent:'PreToolUse',toolUseID:'v1',content:[view.additionalContext]}});
+ write([use('N1','v1','Bash'),added,result('v1'),use('N1','v2','Bash')]);
  assert.equal(out(g('v2',`gh pr merge 12 --merge --match-head-commit ${H}`),o).permissionDecision,'deny');
  // No transcript, or the marker's call not in it: runs.
  assert.equal(out({...agent('p3'),tool_use_id:'u1'},o).permissionDecision,'deny');
@@ -174,17 +179,19 @@ test('a call in the same response as the call that showed the rule is refused to
 test('with the Host\'s request records, a request after the marker\'s call tells a later response from the same one',t=>{
  const o=state(t),file=path.join(path.dirname(o.stateDir),'transcript.jsonl');
  const use=(msg,id)=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
- const result=id=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:'x'}]}});
+ const result=(id,content='x')=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
  const request=JSON.stringify({type:'api-request',id:'r'});
  const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
  const launch=id=>({...agent('q1'),tool_use_id:id,transcript_path:file});
  write([request,use('M1','t1')]);
- assert.equal(out(launch('t1'),o).permissionDecision,'deny');
+ const r1=out(launch('t1'),o);
+ assert.equal(r1.permissionDecision,'deny');
+ const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
  // Same response: the earlier call's result is in, no request since, and this call's record not written.
- write([request,use('M1','t1'),result('t1')]);
+ write([request,use('M1','t1'),result1]);
  assert.equal(out(launch('t2'),o).permissionDecision,'deny');
  // Next response: the request that carried the results was sent; the response's own records are not written yet.
- write([request,use('M1','t1'),result('t1'),use('M1','t2'),result('t2'),request]);
+ write([request,use('M1','t1'),result1,use('M1','t2'),result('t2'),request]);
  assert.equal(out(launch('t3'),o).permissionDecision,undefined);
 });
 
@@ -213,20 +220,26 @@ test('astra H2: in a subagent, a call of the same response as the one that showe
  const o=state(t),dir=path.dirname(o.stateDir),main=path.join(dir,'sess.jsonl'),own=path.join(dir,'sess','subagents','agent-a1.jsonl');
  fs.mkdirSync(path.dirname(own),{recursive:true});fs.writeFileSync(main,'');
  const use=(msg,id)=>JSON.stringify({type:'assistant',isSidechain:true,agentId:'a1',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
- const result=id=>JSON.stringify({type:'user',isSidechain:true,agentId:'a1',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:'x'}]}});
+ const result=(id,content='x')=>JSON.stringify({type:'user',isSidechain:true,agentId:'a1',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
  const request=JSON.stringify({type:'api-request',id:'r',agentId:'a1'});
  const write=lines=>fs.writeFileSync(own,lines.join('\n')+'\n');
  const launch=id=>({...agent('s1'),agent_id:'a1',tool_use_id:id,transcript_path:main});
  write([request,use('M1','t1')]);
- assert.equal(out(launch('t1'),o).permissionDecision,'deny');
- write([request,use('M1','t1'),result('t1')]);
+ const r1=out(launch('t1'),o);
+ assert.equal(r1.permissionDecision,'deny');
+ const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
+ write([request,use('M1','t1'),result1]);
  const sibling=out(launch('t2'),o);
  assert.equal(sibling.permissionDecision,'deny');assert.match(sibling.permissionDecisionReason,/同じ応答/);
  // The subagent's next response (a request after the results): it runs.
- write([request,use('M1','t1'),result('t1'),use('M1','t2'),result('t2'),request]);
+ write([request,use('M1','t1'),result1,use('M1','t2'),result('t2'),request]);
  assert.equal(out(launch('t3'),o).permissionDecision,undefined);
  // The same records on the main thread are not this subagent's: a main-thread call reads the session's file only.
  fs.writeFileSync(main,[request,use('M9','m1')].join('\n')+'\n');
- assert.equal(out({...agent('s2'),tool_use_id:'m1',transcript_path:main},o).permissionDecision,'deny');
+ const m1=out({...agent('s2'),tool_use_id:'m1',transcript_path:main},o);
+ assert.equal(m1.permissionDecision,'deny');
+ // #2325: the main thread's result of m1 (the refusal's reason) shows the rule delivered.
+ const mainResult=JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'m1',content:m1.permissionDecisionReason}]}});
+ fs.writeFileSync(main,[request,use('M9','m1'),mainResult].join('\n')+'\n');
  assert.equal(out({...agent('s2'),tool_use_id:'m2',transcript_path:main},o).permissionDecision,undefined,'sidechain records are not the main thread\'s');
 });
