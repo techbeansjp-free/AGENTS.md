@@ -71,11 +71,12 @@ export function githubRepository(url){
  return {host:m[1].toLowerCase(),repo:`${m[2]}/${m[3]}`};
 }
 
-const HOST_NAME=/^[A-Za-z0-9][A-Za-z0-9.-]*$/,GITHUB_SSH_HOSTS=new Set(['github.com','ssh.github.com']);
+const HOST_NAME=/^[A-Za-z0-9][A-Za-z0-9.-]*$/,USER_NAME=/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 /** The host an ssh host name stands for, as `ssh -G` resolves it from the ssh configuration (it connects nowhere), or null. */
-export function defaultSshHostname(host,timeout=5000){
- if(!HOST_NAME.test(String(host)))return null;
- const p=spawnSync('ssh',['-G',host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
+export function defaultSshHostname(host,user=null,timeout=5000){
+ if(!HOST_NAME.test(String(host))||(user!==null&&!USER_NAME.test(String(user))))return null;
+ // The URL's user is given too: an ssh configuration can match on it (Match host … user …).
+ const p=spawnSync('ssh',['-G',...(user!==null?['-l',user]:[]),host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
  const name=p.status===0?/^hostname[ \t]+(\S+)[ \t]*$/m.exec(p.stdout??'')?.[1]:undefined;
  return name&&HOST_NAME.test(name)?name.toLowerCase():null;
 }
@@ -92,11 +93,14 @@ export function originRepository(read,{remote='origin',sshHostname=defaultSshHos
  for(const url of [configured,read(['remote','get-url',remote])]){
   const target=githubRepository(url??'');if(!target)continue;
   let host=target.host;
-  if(!/^https?:\/\//i.test(String(url).trim())&&!GITHUB_SSH_HOSTS.has(host))host=sshHostname(host)??host;
+  // An ssh URL's host is what the ssh configuration makes of it, github.com included (a HostName may override it).
+  const text=String(url).trim();
+  if(!/^https?:\/\//i.test(text)){const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null;host=sshHostname(host,user)??host;}
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
- const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().slice(0,120)}」`;
+ // The user information of a URL (user:token@) is never shown.
+ const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^@/\s]+@/i,'$1').slice(0,120)}」`;
  if(!found.length)return {reason:`remote.${remote}.url ${configured?`${shown(configured)} is not a GitHub repository URL`:'is not set'}`};
  if(found.length>1)return {reason:`remote.${remote}.url ${shown(configured)} names ${found.map(f=>`${f.host}/${f.repo}`).join(' and git reaches ')}`};
  return found[0];

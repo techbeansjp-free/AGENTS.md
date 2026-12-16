@@ -266,4 +266,14 @@ test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh
  assert.match(at(null,null).reason,/remote\.origin\.url is not set/);
  assert.match(at('/srv/git/r').reason,/is not a GitHub repository URL/);
  assert.equal(githubRepository('git@-oProxyCommand=x:o/r.git'),null,'a host is never an option to ssh');
+ // The URL's user goes to the ssh resolution (a configuration may match on it), and github.com is resolved too.
+ const seen=[];const byUser=(host,user)=>{seen.push([host,user]);return host==='work'&&user==='git'?'github.com':host==='github.com'?'github.com':null;};
+ assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:byUser}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(seen[0],['work','git']);
+ seen.length=0;originRepository(read('ssh://deploy@github.com/o/r.git','ssh://deploy@github.com/o/r.git'),{sshHostname:byUser});
+ assert.deepEqual(seen[0],['github.com','deploy']);
+ // User information (user:token@) never reaches the reason.
+ for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason]){
+  assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);
+ }
 });
