@@ -5,7 +5,7 @@ import os from 'node:os';
 import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization,AUTHZ_WORDS,words} from './authz-line.mjs';
 import path from 'node:path';
-import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 
@@ -114,8 +114,17 @@ export function textFacts(was,now){
 // astra H1). The words of a path are read as names too (lightTextReasons); these catch a name inside a word (userstore).
 export const STORED_CODE_PATHS=rx('schema/migration/persistence','stor(?:e|age)','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]db([^a-z0-9]|$)','allowlist','denylist');
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
-/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
- * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
+// #2179 (design C, re-check M2): the test area the light path never takes, whatever the status: TEST_INFRA and the wider
+// TEST_PATH of the guidance (__mocks__/, __snapshots__/, testdata/, e2e/, cypress/, .cy., .snap), and node_modules/.
+const isTestArea=p=>isTestInfra(p)||TEST_PATH.test(p)||/(^|\/)node_modules\//.test(p);
+// #2179 (design C, re-check M2): the only kinds of file the light path reads: a plain document outside the test area, or
+// source code by its extension. Any other file (a runner's configuration such as pytest.ini or .mocharc.yml, a golden
+// file, data, a dotfile) is normal: listing which of them a runner reads kept missing cases, so the list is of what is
+// light, not of what is not.
+const CODE=/\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|scala|groovy|swift|php|cs|fs|c|h|cc|cpp|cxx|hpp|hh|m|mm|lua|pl|pm|ex|exs|erl|hrl|clj[sc]?|dart|r|jl|hs|ml|mli|nim|zig|vue|svelte|astro|mdx|sh|bash|zsh|ps1)$/i;
+const lightKind=p=>!/(^|\/)\.[^/]/.test(p)&&(PLAIN_DOCS.test(p)||CODE.test(p));
+/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted. Since
+ * #2179 (design C) a change in the test area is normal by itself, so this only shapes the count in the reason. Every file is still checked one by one below
  * (status, mode, protected path, test weakening), and the testCommand still has to pass. A document is always counted,
  * also under a test or spec directory (specs/001-x/spec.md): no testCommand checks it, and a spec that drifts from the
  * code is what the review catches. */
@@ -158,7 +167,7 @@ export function riskGate(files,config){
   // #2179 (design C): a file whose kind and mode are already normal is not read for names (one reason is enough).
   if(['added','modified'].includes(f.status)&&!f.binary&&!f.submodule&&!f.symlink&&!f.unreadable)reasons.push(...lightTextReasons(f));
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
-  if(isTestInfra(f.path)){
+  if(isTestArea(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
@@ -169,7 +178,7 @@ export function riskGate(files,config){
    // test_*.py: review M1 of the new first review). Reading which shapes are safe kept missing cases.
    reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
-  if(/(^|\/)node_modules\//.test(f.path))reasons.push(`${f.path}: under node_modules (it can shadow a package the tests import)`);
+  else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document or source code (a runner's configuration, test data or a dotfile can change what the tests check)`);
   const hit=PROTECTED.find(p=>p.pattern.test(f.path))??(PLAIN_DOCS.test(f.path)?undefined:STORED_CODE_PATHS.find(p=>p.pattern.test(f.path)));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}

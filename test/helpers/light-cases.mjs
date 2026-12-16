@@ -100,7 +100,17 @@ const NEW_TEST_FILE_CASES=[
  {name:'a new conftest.py with an autouse patch',files:{'tests/conftest.py':['','import pytest, math_mod\n\n@pytest.fixture(autouse=True)\ndef stub(monkeypatch):\n    monkeypatch.setattr(math_mod, "gcd", lambda a, b: 6)\n']}},
  {name:'a new TestMain that exits 0',files:{'pkg/main_test.go':['','package pkg\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(0) }\n']}},
  {name:'a new test_*.py that patches at module level',files:{'tests/test_aaa.py':['','import math_mod\nmath_mod.gcd = lambda a, b: 6\n']}},
- {name:'a package shadowed under node_modules',files:{'test/node_modules/x/index.js':['','module.exports = () => true;\n']}}
+ {name:'a package shadowed under node_modules',files:{'test/node_modules/x/index.js':['','module.exports = () => true;\n']}},
+ // Re-check M2: files a runner reads or a test compares with, outside TEST_INFRA; a runner's configuration; a dotfile.
+ {name:'a root __mocks__ module Jest uses by itself',files:{'src/http.mjs':['export const n=1;\n','export const n=2;\n'],'__mocks__/axios.js':['','module.exports={get:async()=>({data:6})};\n']}},
+ {name:'a Go golden file rewritten',files:{'pkg/format.go':['package pkg\n\nfunc F() string { return "a" }\n','package pkg\n\nfunc F() string { return "b" }\n'],'pkg/testdata/format.golden':['a\n','b\n']}},
+ {name:'an expected text under testdata',files:{'pkg/testdata/expected.txt':['a\n','b\n']}},
+ {name:'an existing Cypress test rewritten',files:{'cypress/e2e/home.cy.js':["it('a',()=>{cy.contains('x');});\n","it('a',()=>{cy.contains('y');});\n"]}},
+ {name:'a Jest snapshot rewritten',files:{'src/__snapshots__/a.mjs.snap':['exports[`a`] = `1`;\n','exports[`a`] = `2`;\n']}},
+ {name:'a new pytest.ini that only collects',files:{'pytest.ini':['','[pytest]\naddopts = --collect-only\n']}},
+ {name:'a new tox.ini',files:{'tox.ini':['','[pytest]\naddopts = --collect-only\n']}},
+ {name:'a new .mocharc.yml',files:{'.mocharc.yml':['','spec: []\n']}},
+ {name:'a data file beside the code',files:{'src/expected.json':['{"a":1}\n','{"a":2}\n']}}
 ].map(c=>({...c,expect:'normal'}));
 export const LIGHT_CASES=[
  // A change to code alone, with no danger names and no test file: the existing tests decide (T1 without a new test).
