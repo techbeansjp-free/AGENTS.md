@@ -84,10 +84,10 @@ Claude Codeが記録に自ら足す次の形だけは、依頼の改変やtool�
 | Hostのprocessがsignalで終了した（`host-terminated`。`error`にsignal名が出る） | 終了させた原因（メモリ不足、他のprocessによる停止等）を確かめて再実行する |
 | Codexのapp-serverとの接続が応答の前に閉じた（`host-closed`） | `stderr.txt`で閉じた理由を確かめ、Codexの版・設定を直して再実行する |
 | Hostが結果を返さなかった、または結果を読めなかった（`no-result`） | `stderr.txt`・`events.jsonl`とHostの版を確かめて再実行する |
-| Hostがエラーで終わったが、出力が上の原因を示していない（`host-error-result`） | `stderr.txt`・`events.jsonl`のエラーを確かめ、直してから再実行する |
+| Hostがエラーで終わったが、出力が上の原因を示していない（`host-error-result`）。原因はHostの最後のエラー（`error`、`events.jsonl`のエラーの結果・失敗したturn）を`stderr.txt`より先に見て決める。エラーの結果のうちHost自身のエラー文でない行（レビュー本文等）と、Hostが再試行したエラーからは決めない | `stderr.txt`・`events.jsonl`のエラーを確かめ、直してから再実行する |
 | どの原因にも当たらない（`unknown`）。標準出力・標準エラーと要約の行に、秘密情報らしい文字列を除いた`error`の1行（200字以内）が出る | その1行と`stderr.txt`・`events.jsonl`を確かめる |
 | managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |
-| 差分が上限を超える | `claude`・`codex`は自動で組に分けるので、利用者がすることは無い（16組を超える変更はPRを分ける）。組の1つでも失敗すれば全体が未完了で、同じコマンドを新しい`--output-dir`で実行し直す。`claude-subagent`の初回は`--diff-path`で範囲を分けて範囲ごとにレビューし、すべての範囲が揃うまで未完了とする。`claude-subagent`の再確認は分けられないので、`--previous-review`を付けずに全体を初回のレビューからやり直す（必要なら`--diff-path`で分ける） |
+| 差分が上限を超える | `claude`・`codex`は自動で組に分けるので、利用者がすることは無い（16組を超える変更はPRを分ける）。組の1つでも失敗すれば全体が未完了で（その組の原因と、`unknown`なら`error`の1行が出る）、同じコマンドを新しい`--output-dir`で実行し直す。`claude-subagent`の初回は`--diff-path`で範囲を分けて範囲ごとにレビューし、すべての範囲が揃うまで未完了とする。`claude-subagent`の再確認は分けられないので、`--previous-review`を付けずに全体を初回のレビューからやり直す（必要なら`--diff-path`で分ける） |
 | レビューにBash・テストの実行が要る | 実装担当の同じ対象での実行記録を照合する。照合できなければ許可された実行担当へ依頼する |
 
 ## 記録を残さないとき

@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD,baseMergesSince} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,splitReviewFailure,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD,baseMergesSince} from '../src/host-session.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
@@ -679,13 +679,25 @@ test('host-session failures are classified by cause, and only causes the output 
   ['refusal stays','Claude exited 1 (subtype=success, stop_reason=refusal, terminal_reason=none, is_error=true)',null,null,'unfinished-review'],
   ['max_tokens stays','Claude review did not finish normally (subtype=success, stop_reason=max_tokens, terminal_reason=none, is_error=false)',null,null,'unfinished-review'],
   ['Host timeout stays','Host command timeout',null,null,'timeout'],
+  // An error result can carry a review text: only lines that start as Claude Code's own error text name a cause.
+  ['review text in an error result','Claude reported an error result (subtype=success, stop_reason=end_turn, terminal_reason=none, is_error=true)',null,claudeError('The diff:\nECONNRESET handling looks fine.\nstatus 503 is retried, Connection error is logged.\nENOSPC path and rate_limit_error too.\nInvalid API key handling is fine.'),'host-error-result'],
+  ['API Error line after review text','Claude exited 1',null,claudeError('Review so far: ENOSPC handling.\nAPI Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}'),'rate-limit'],
+  // The final error (events.jsonl) comes before a line Host logged to stderr.txt while it retried; a retry notice names no cause.
+  ['final error over a retried stderr line','Codex turn failed','WARN codex: connection error: Connection reset by peer; retrying\n',codexLines({method:'turn/completed',params:{turn:{id:'t',status:'failed',error:{message:'You\'ve hit your usage limit reached for today.'}}}}),'rate-limit'],
+  ['401 result over stderr network','Claude exited 1','Error: read ECONNRESET\n',claudeError('API Error: 401 {"type":"error","error":{"type":"authentication_error"}}'),'authentication'],
+  ['retry notice skipped','Codex turn failed',null,codexLines({method:'error',params:{willRetry:true,error:{message:'unexpected status: 503 Service Unavailable'}}},{method:'turn/completed',params:{turn:{id:'t',status:'failed',error:{message:'stream disconnected: Connection error'}}}}),'network'],
+  ['only a retry notice','Codex turn failed',null,codexLines({method:'error',params:{willRetry:true,error:{message:'unexpected status: 503 Service Unavailable'}}}),'host-error-result'],
  ];
- rows.forEach(([label,error,stderr,events,cause],index)=>{
+ const wrong=rows.flatMap(([label,error,stderr,events,cause],index)=>{
   const dir=path.join(root,String(index));fs.mkdirSync(dir);
   if(stderr!==null)fs.writeFileSync(path.join(dir,'stderr.txt'),stderr);
   if(events!==null)fs.writeFileSync(path.join(dir,'events.jsonl'),events);
   const failure=diagnoseFailure({error,outputDir:dir,environment:{}});
-  assert.equal(failure.cause,cause,label);assert.equal(typeof failure.action,'string',label);assert(failure.action.length>0,label);
+  return failure.cause===cause?[]:[`${label}: ${failure.cause} (expected ${cause})`];
+ });
+ assert.deepEqual(wrong,[]);
+ rows.forEach(([label,error,,,cause],index)=>{
+  const failure=diagnoseFailure({error,outputDir:path.join(root,String(index)),environment:{}});assert.equal(typeof failure.action,'string',label);assert(failure.action.length>0,label);
   if(cause!=='unknown')assert.equal(failure.errorLine,undefined,label);
  });
  // A normal review text in events.jsonl never makes a cause, whatever words it holds.
@@ -717,6 +729,20 @@ test('an unknown failure shows its redacted error in one line of at most 200 cha
  // A known cause adds no error line.
  const known={host:'claude',status:'failed',outputDir:'/o',failure:diagnoseFailure({error:'Host command timeout',outputDir:'/nonexistent',environment:{}})};
  assert(!failureLines(known).includes('\nerror: '));assert(!/ error=/.test(hostSessionSummary(known)));
+ // An authorization header value is hidden whole, whatever its scheme and length.
+ for(const header of ['Authorization: Bearer abc.def','authorization=Basic dXNlcjpw','Proxy-Authorization: Token short.one more','"authorization": "Bearer abc.def"'])
+  assert(!/abc\.def|dXNlcjpw|short\.one|more/.test(diagnoseFailure({error:`Something new: ${header}`,outputDir:'/nonexistent',environment:{}}).errorLine),header);
+});
+test('a split review that a part did not complete shows that part\'s error line',()=>{
+ const action='原因を特定できなかった。';
+ const failure=splitReviewFailure([{status:'completed'},{status:'failed',outputDir:'/o/part-02',failure:{cause:'unknown',action,source:null,errorLine:'Something new happened'}}],2);
+ assert.equal(failure.cause,'unknown');assert.equal(failure.errorLine,'Something new happened');
+ const state={schema:'asc-host-session-split/v1',host:'claude',status:'failed',outputDir:'/o',parts:[{},{}],failure};
+ assert(failureLines(state).includes('\nerror: Something new happened\n'));assert.match(hostSessionSummary(state),/ cause=unknown error="Something new happened"/);
+ // A part with a known cause or one that stopped adds no error line.
+ assert.equal(splitReviewFailure([{status:'failed',outputDir:'/o/part-01',failure:{cause:'timeout',action:'x',source:'error'}}],1).errorLine,undefined);
+ assert.equal(splitReviewFailure([{status:'failed',outputDir:'/o/part-01',stopped:'boom'}],1).cause,'stopped');
+ assert.equal(splitReviewFailure([{status:'completed'}],1),null);
 });
 test('claude: a Host killed by a signal names the signal and ends as host-terminated',async t=>{
  const {options}=fixture(t,'claude','killed');

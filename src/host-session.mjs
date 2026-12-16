@@ -725,18 +725,24 @@ const failureCauses=[
 ];
 // #2254: what a parent Codex sandbox brings about (no home, no keychain, no network): these become host-sandbox there.
 const SANDBOX_SYMPTOMS=new Set(['unknown','host-terminated','host-closed','no-result','host-error-result','network']);
-const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
+// An authorization header's value is hidden to the end of the line, whatever its scheme (Bearer, Basic, …) and length.
+const redact=line=>line.replace(/\b(?:proxy-)?authorization\b["']?\s*[=:].*|\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
 function readTail(file,bytes=16384){
  try{const fd=fs.openSync(file,'r');try{const size=fs.fstatSync(fd).size,length=Math.min(size,bytes),buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,size-length);return buffer.toString('utf8');}finally{fs.closeSync(fd);}}catch{return '';}
 }
+// The lines Claude Code itself writes into an error result. The result can also be a model's text (a review that ended
+// as an error), so any other line names no cause and the failure stays host-error-result.
+const CLAUDE_ERROR_LINE=/^(?:API Error\b|Not logged in\b|Invalid API key(?: ·|$)|OAuth token has expired\b|Claude AI usage limit reached\b)/;
 /**
- * The error texts of one Host output record: Claude's error result (errors such as "Not logged in" are in its result
- * text), and Codex's error response, error notification and failed turn. A normal response is never used.
+ * The error texts of one Host output record: Claude Code's own lines of an error result (errors such as "Not logged in"
+ * are in its result text), and Codex's error response, final error notification and failed turn. A normal response and
+ * an error Codex retries (willRetry) are never used.
  */
 function errorTexts(value){
  if(!value||typeof value!=='object')return [];
- if(value.is_error===true&&typeof value.result==='string')return value.result.split('\n');
- return [value.error?.message,value.method==='error'?value.params?.error?.message:undefined,value.params?.turn?.error?.message].filter(text=>typeof text==='string').flatMap(text=>text.split('\n'));
+ if(value.is_error===true&&typeof value.result==='string')return value.result.split('\n').filter(line=>CLAUDE_ERROR_LINE.test(line.trim()));
+ const notice=value.method==='error'&&value.params?.willRetry!==true?value.params?.error?.message:undefined;
+ return [value.error?.message,notice,value.params?.turn?.error?.message].filter(text=>typeof text==='string').flatMap(text=>text.split('\n'));
 }
 /** events.jsonl as one JSON (Claude's result) or as JSON lines (Codex app-server); a cut first line is skipped. */
 function errorResultLines(text){
@@ -755,7 +761,9 @@ export function diagnoseFailure({error,outputDir,environment=process.env}){
  return found;
 }
 function diagnoseFromOutput({error,outputDir}){
- const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
+ // The final error first (host-session's own, then the Host's error result or failed turn), then stderr.txt, where a
+ // Host also logs the errors it retried.
+ const sources=[['error',[error??'']],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')]];
  for(const fallback of [false,true])for(const [source,lines] of sources)for(const rule of failureCauses){
   if(Boolean(rule.fallback)!==fallback||((rule.errorOnly||rule.fallback)&&source!=='error'))continue;
   const line=lines.find(item=>rule.pattern.test(item.trim()));
@@ -904,6 +912,14 @@ export function route2Rule(lead,packageRoot=defaultPackageRoot()){
 }
 const route2Failure=state=>typeof state.failure?.action==='string'&&state.failure.action.includes(ROUTE2);
 export const route2RecordLine=(state,packageRoot)=>state.host==='claude-subagent'&&state.status==='completed'&&state.agentId?`${route2Rule(ROUTE2_RECORD_LEAD,packageRoot)} この記録: agentId=${state.agentId} status=${state.status}（failure.causeは経路1の出力先のstatus.json）。`:'';
+/** #2315: the failure of a split review: the first part that did not complete, its cause and its error line. */
+export function splitReviewFailure(states,count){
+ const failedAt=states.findIndex(state=>state.status!=='completed');
+ if(failedAt<0)return null;
+ const failed=states[failedAt];
+ return {cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`,
+  ...(typeof failed.failure?.errorLine==='string'?{errorLine:failed.failure.errorLine}:{})};
+}
 export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
@@ -1617,9 +1633,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const completed=states.every(state=>state.status==='completed'),sum=key=>verdicts.reduce((total,v)=>total+v[key],0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low')}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
- const failedAt=states.findIndex(state=>state.status!=='completed');
- const failed=failedAt<0?null:states[failedAt];
- const failure=failed?{cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`}:null;
+ const failure=splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
