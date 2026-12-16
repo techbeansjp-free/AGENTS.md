@@ -64,6 +64,10 @@ export function substitutionsIn(raw,quotes=false){
 // src/merge-guard.mjs). Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.
 export const QUOTED=/['"\\]/;
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+// #2186, #2330: the text of nested code that a guard does not read as commands (below the depth it reads to), with every
+// line continuation, backslash and quote removed, and the $ of $'…' and $"…" (any deeper level may spell a word r"m", r\m,
+// r$'m' or m$"erge"). The delete and merge guards refuse such code when this text holds their word (fail-closed).
+export const unquoted=s=>s.replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'');
 // #2295 (carried from #2186 and PR #2304): the one contract of "these words are data, not run", for the three guards
 // (src/external-change-guard.mjs, src/delete-guard.mjs, src/merge-guard.mjs). The arguments of a bare echo or printf
 // print and run nothing only while (1) the names echo and printf are still the shell's own in every shell that reads a

@@ -23,7 +23,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,printData} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ function mergeFlags(cw){
  return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
 }
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null. A remote read anywhere in the same Bash input
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330). A remote read anywhere in the same Bash input
 // rules out variables, including values passed via loops, stdin, a file or a nested shell.
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
@@ -147,7 +147,8 @@ function literalHead(cw,tokens){
  }
  return sha;
 }
-/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3).
+/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, to INNER_DEPTH levels; below
+ * it, code that may hold one is one call {head:'deep'}, #2330).
  * options.detail (#2314): each call also carries its words (cw) and the literal HEAD (sha, null for a variable). */
 export function mergeCalls(command,depth=0,{detail=false}={}){
  if(typeof command!=='string'||!HINT.test(command))return [];
@@ -166,6 +167,11 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
   return cutMerges;
  };
+ // #2330: code below INNER_DEPTH is not read as commands. It passed as no merge (four levels of $(…), eval or sh -c around
+ // gh pr merge gave null, also skipping the evidence check). If its text with quotes and backslashes removed (unquoted,
+ // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
+ // always exists); deep code without it passes. A name made at run time is not read here, as at any depth.
+ let deep=false;
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
@@ -179,7 +185,10 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
    for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
-    else if(inner.trim())live=true;
+    else if(inner.trim()){
+     live=true;
+     if(!deep&&GH_MERGE(unquoted(inner))){deep=true;merges.push({deep:true});}
+    }
    }
    for(const {cw} of rds){
     const flags=mergeFlags(cw);
@@ -189,9 +198,9 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
  }
  visit(command,depth);
- return merges.map(({cut,cw,tokens,code,flags})=>{
-  const c=cut?{admin:false,head:'live'}:mergeCall(cw,tokens,live,code,flags);
-  return c&&detail&&!cut?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
+ return merges.map(({cut,deep,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:mergeCall(cw,tokens,live,code,flags);
+  return c&&detail&&cw?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
 
@@ -202,6 +211,8 @@ const DENY_REASON={
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
  live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
+// #2330: a merge in code below the depth read; the variable note does not apply to it.
+const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。入れ子を浅くし、\`gh pr merge\`を確認済みの完全なSHAつきで直接書く${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
 const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（${HEAD:?}の形を含む）では照合できず拒否する'+SECTION_NOTE+'。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
@@ -212,7 +223,7 @@ export function mergeDecision(input,options={}){
  if(!enabled(input,options))return null;
  const calls=mergeCalls(input.tool_input.command);
  const unbound=calls.find(c=>c.head!=='ok');
- if(unbound)return {decision:'deny',reason:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
+ if(unbound)return {decision:'deny',reason:unbound.head==='deep'?DEEP_REASON:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
  return calls.some(c=>c.admin)?{decision:'ask',reason:ADMIN_REASON}:null;
 }
 

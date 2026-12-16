@@ -84,6 +84,18 @@ test('is one of the hook decisions: a deny before the external-change ask, the g
  assert.equal(preToolUse(call("claude -p -n '自動: #1 x' x"),o),'');
 });
 
+test('#2332: a claude or codex in code nested below the depth read (4 levels and more) is refused, not passed',()=>{
+ const four=c=>`echo $(echo $(echo $(echo $(${c}))))`;
+ for(const c of [
+  four('claude -p x'),four('codex exec x'),four("c'l'aude -p x"),four('cl\\aude -p x'),four('co$\'dex\' exec x'),
+  'eval eval eval eval claude -p x','eval eval eval eval codex exec x','sh -c "sh -c \\"sh -c \\\\\\"sh -c claude\\\\\\\\ -p\\\\\\\\ x\\\\\\"\\""',
+  `echo $(echo $(echo $(echo $(echo $(claude -p x)))))`,four("claude -p -n '自動: #1 x' x"),
+ ]){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/^ASCの別セッションの命名：.*読む深さ（3段）を超えて/,c);}
+ // Code at the depth read is still read as commands; deep code without claude or codex passes.
+ for(const c of ["echo $(echo $(echo $(claude -p -n '自動: #1 x' x)))",'echo $(echo $(echo $(echo $(ls))))','echo $(echo $(echo $(echo $(codexx))))'])assert.equal(decide(c),null,c);
+ assert.equal(decide('echo $(echo $(echo $(claude -p x)))')?.decision,'deny');
+});
+
 test('#2186: by default an unnamed claude -p or codex exec is never refused; ASC_SESSION_NAMING_DENY=1 turns it on',()=>{
  for(const command of ['claude -p "summarize README"','echo "$(claude -p hi)"','codex exec "fix the test"'])
   assert.equal(sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env:{}}),null,command);

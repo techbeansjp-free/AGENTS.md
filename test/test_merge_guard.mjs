@@ -441,3 +441,41 @@ test('#2186 (review M1, property): other spellings of a wrapper option give the 
  // too many readings of the wrappers' options are not read: refused, not passed
  assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`)?.decision,'deny');
 });
+
+// #2330: nested code past the depth the guard reads (INNER_DEPTH, 3 levels) passed as no merge (null): 4 levels of $(…),
+// eval or sh -c around gh pr merge, even a bound one, which then also skipped the check of merge-check's evidence. Code
+// left unread that may hold gh … merge (quotes, backslashes and the $ of $'…' and $"…" removed) is refused (fail-closed).
+test('#2330: a gh pr merge nested past the depth read is refused, in any form of nesting and spelling',()=>{
+ const q=s=>"'"+s.replace(/'/g,"'\\''")+"'";
+ const nest=(wrap,n,code)=>{for(let i=0;i<n;i++)code=wrap(code);return code;};
+ const bq=(n,code)=>{for(let i=0;i<n;i++)code='echo `'+code.replace(/[\\`$]/g,c=>'\\'+c)+'`';return code;};
+ const forms={
+  subst:c=>`echo $(${c})`,eval:c=>`eval ${c}`,sh:c=>`sh -c ${q(c)}`,bash:c=>`bash -c ${q(c)}`,
+  wrapped:c=>`env A=1 sudo -u me sh -c ${q(c)}`,process:c=>`cat <(${c})`,heredoc:c=>`bash <<'E'\n${c}\nE`,
+ };
+ const merges=['gh pr merge 12 --merge',`gh pr merge 12 --merge --match-head-commit ${H}`,'g"h" pr m$"erge" 12','g\\h pr $\'merge\' 12','gh pr merge 12 --help'];
+ let n=0;
+ for(const depth of [4,5]){
+  const cases=[...Object.entries(forms).flatMap(([k,f])=>merges.map(m=>[`${k}${depth}`,nest(f,depth,m)])),
+   ...merges.map(m=>[`backquote${depth}`,bq(depth,m)]),
+   // a mixed chain: eval, sh -c, $(…) and backquotes
+   [`mixed${depth}`,nest(c=>`eval ${q(`sh -c ${q(`echo $(${c})`)}`)}`,depth-2,'gh pr merge 12')]];
+  for(const [k,c] of cases){
+   const d=decide(c);
+   assert.equal(d?.decision,'deny',`${k}: ${c}`);
+   assert.match(d.reason,/入れ子.*読む深さ（3段）を超えて/,k);
+   assert.doesNotMatch(d.reason,/undefined/,k);
+   assert.deepEqual(mergeCalls(c).map(m=>m.head),['deep'],k);
+   n++;
+  }
+ }
+ assert.equal(n,2*(7*5+5+1));
+ // the other side: deep code without gh … merge passes, and the decisions to 3 levels do not change (old-new)
+ for(const depth of [4,5])for(const f of Object.values(forms))for(const c of ['echo ok','gh pr view 12','git merge main'])
+  assert.equal(decide(nest(f,depth,c)),null,nest(f,depth,c));
+ for(const f of Object.values(forms)){
+  assert.match(decide(nest(f,3,'gh pr merge 12 --merge'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/,f(''));
+  assert.equal(decide(nest(f,3,`gh pr merge 12 --merge --match-head-commit ${H}`)),null,f(''));
+ }
+ assert.match(decide(bq(3,'gh pr merge 12'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/);
+});
