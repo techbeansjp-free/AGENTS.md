@@ -1119,9 +1119,11 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 // input is written from outside the command), a path to a stream (a script or a file of settings read from it) and a git
 // setting from the environment.
 // M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it.
-// N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone.
+// N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone,
+// and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch.
 const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download';
-const WRITES=new RegExp(`>|\\b(?:${WRITE_WORDS})\\b`);
+const REMOTE=/^(?:[a-z][\w+.-]*:\/\/|(?:[\w.-]+@)?[\w.-]+:(?![\\/])\S)/i;
+const WRITES=new RegExp(`>|\\b(?:${WRITE_WORDS})\\b|\\w:\\/\\/|[\\w.-]:[\\w.~/-]`);
 const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:^|[\\s;&|(!{])\\.{0,2}\\/)`);
 const PROGRAMS=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git)\b/;
 const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
@@ -1221,14 +1223,22 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
 // read as the command.
 const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|project|directory|package|extra|group|env-file|index|index-url|extra-index-url|find-links|from|cache-dir|config-file|exclude-newer|python-preference))$/;
 const LAUNCHERS=new Map([
- ...'setsid stdbuf caffeinate ionice unbuffer pkexec unshare systemd-run firejail proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv prlimit numactl catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
+ ['systemd-run',{value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
+ ['prlimit',{value:/^(?:-[po]|--(?:pid|output))$/}],
+ ['numactl',{value:/^(?:-[NmCpiP]|--(?:cpunodebind|membind|physcpubind|preferred|interleave|preferred-many))$/}],
+ // firejail takes the values of its options after = only (--profile=x), so an option alone takes no value
+ ['firejail',{value:/^-(?!)/}],
+ ['op',{sub:/^run$/,value:/^(?:--(?:env-file|environment|account|config|session|encoding|format|cache))$/}],
+ ['doppler',{sub:/^run$/,value:/^(?:-[pc]|--(?:project|config|token|scope|configuration|api-host|fallback|mount|mount-format|mount-template|name-transformer|command))$/}],
  ['strace',{value:/^(?:-[abeEIoOpPsSuUX]|--(?:attach|output|trace|signal|string-limit|user|env|absolute-timestamps|summary-sort))$/}],
  ['nsenter',{value:/^(?:-[tSG]|--(?:target|setuid|setgid))$/}],['uvx',{value:UV_VALUE}],
  ...'chrt taskset chroot'.split(' ').map(n=>[n,{skip:1}]),['sg',{skip:1,join:true}],
  // ssh: its options that take a value (OpenSSH ssh(1)); every other option takes none
  ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
  ['uv',{sub:/^run$/,value:UV_VALUE}],...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/}]),
- ...'poetry pipenv pdm rye hatch devbox op doppler dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
+ ...'poetry pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
  ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',{sub:/^(?:exec|x)$/}],['rtx',{sub:/^(?:exec|x)$/}],['asdf',{sub:/^exec$/}],
  ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],...'pnpm yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/}]),
 ]);
@@ -1730,12 +1740,23 @@ function unknownCode(v,cmd,io,bound,text){
    if(ls&&(v.xa||v.par)&&(ls.join||!ls.starts.length))return UNKNOWN_CODE(`xargs・parallel の入力が ${n} の起動するcommandになる`);
    if(ls?.join&&ls.starts.some(k=>cw.slice(k).some((x,j)=>filled(k+j))))return UNKNOWN_CODE(`${n} の実行するcommandが変数・コマンド置換・入力で決まる`);
    // N2: a program that is not known to take its operands as data only (operandsData) may start any of them as a command
-   // (gosu user "$c", hyperfine "$c", tmux new -d "$c", gtimeout 5 "$c"): an operand that is only a variable or a
-   // substitution, or the input that xargs or parallel puts in its place ({}), asks. An option not known may take the
-   // next word or not, so a word after an option is read too.
+   // (gosu user "$c", hyperfine "$c", tmux new -d "$c", gtimeout 5 "$c"): an operand whose expansion is after its last /
+   // (a command named by it: "$c", "./$c", "/usr/bin/$c"), one with an expansion whose first word names a shell, eval or a
+   // program that starts a command (it may be run as shell code: "eval $c", "sh -c '$c'"), the input that xargs or
+   // parallel puts in its place ({}) and the input from outside that they append ask. An option not known may take the next word or
+   // not, so a word after an option is read too.
    if(!ls&&!operandsData(n,cw)){
-    const whole=i=>{const t=v.tok(i);if(t?.expand!==true)return (v.xa||v.par)&&(v.reps??[]).some(x=>cw[i]===x);if(t.start===undefined)return true;const r=text.slice(t.start,t.adjacent);return /^"?(?:\$|`)/.test(r)&&expands(r,{tail:true});};
-    for(let i=1;i<cw.length;i++)if((cw[i]==='-'||!cw[i].startsWith('-'))&&whole(i))return UNKNOWN_CODE(`${n} の引数が変数・コマンド置換・入力だけの語で、起動するcommandになり得る`);
+    const append=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
+    // the input that they read from outside the Bash command (a pipe, a stream, a file of arguments)
+    if(append&&(stdin()?.unknown||cmd.words.some(t=>/^(?:-a|--arg-file(?:=|$)|::::)/.test(word(t)))))return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力を ${n} が起動するcommandにし得る`);
+    const whole=i=>{
+     const t=v.tok(i);
+     if(t?.expand!==true)return (v.xa||v.par)&&(v.reps??[]).some(x=>cw[i]===x);
+     if(t.start===undefined)return true;
+     const r=text.slice(t.start,t.adjacent);
+     return expands(r,{tail:true})||expands(r)&&launches(cw[i].trim().split(/\s+/)[0]??'');
+    };
+    for(let i=1;i<cw.length;i++)if((cw[i]==='-'||!cw[i].startsWith('-'))&&whole(i))return UNKNOWN_CODE(`${n} の引数が変数・コマンド置換・入力で決まる語で、起動するcommand・shellのcodeになり得る`);
    }
   }
   // A command that gets a standard input from outside the Bash command asks unless it is known to read it as data only
@@ -1778,6 +1799,9 @@ const ACCESSOR=/^(?:getattr|__getattribute__|send|__send__|public_send|method|in
 const CAPABLE=/\b(?:child_process|subprocess|os|pty|posix|POSIX|Open3|PTY|Kernel|Process|IPC|vm|builtins|__builtins__|globalThis|global|window|Deno|Bun|execa|shelljs|pexpect|commands|system|exec\w*|spawn\w*|popen\w*|eval\w*|Function|readpipe|passthru|shell_exec|proc_open)\b/;
 const NAMED_API=/^(?:system2?|exec\w*|spawn\w*|popen\w*|Popen|shell_exec|passthru|proc_open|pcntl_exec|eval\w*|Function|runIn\w*Context|instance_eval|class_eval|module_eval|getoutput|getstatusoutput|check_output|check_call|call|run|capture\w*|pipeline\w*|readpipe|child_process|subprocess|__import__|import_module|Script|compileFunction)$/;
 const PROC_OBJECT=/^(?:Open3|PTY|subprocess|pty|pexpect)$/;
+// N1: the calls that give the values of a module as a list or make an accessor from a name (Object.values(cp)[5](…),
+// operator.methodcaller("system", c)(os)); N5: the words before a [ that opens a list, not a subscript (for d in [ … ]).
+const VALUE_LIST=/^(?:attrgetter|itemgetter|methodcaller)$/,LIST_KEYWORDS=/^(?:in|of|not|and|or|is|return|yield|await|if|elif|else|while|until|unless|when|then|do|case|print|puts|echo|lambda|assert)$/;
 const LITERAL_ID=/^(?:True|False|None|true|false|null|nil|undefined)$/,STRING_PREFIX=/^(?:[rRbBuU]|[rR][bB]|[bB][rR])$/,ARGS_END=/^(?:or|and|if|unless|until|while|then)$/;
 // The tokens of the code: strings (q: the quote, body), words (w: letters, digits, _ $ @), line breaks (nl), spaces and
 // other characters (p). A comment (# in perl, python, ruby, php and R; // in JavaScript and php) is dropped. null: a
@@ -1831,15 +1855,38 @@ function runsCode(n,t){
   const k=toks[x];
   // perl, ruby and php run a backquoted command: with interpolation it is not written in the code
   if(k.k==='str'&&k.q==='`'&&!js){if(/[$@]|#\{/.test(k.body))return true;continue;}
-  // a subscript (after a name, a call or another subscript) whose key is not a written constant, or names a process or
-  // an evaluation, in code that names one
-  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
-   const key=at(x+1),end=at(x+2);
-   if(!(end?.v===']'&&(key?.k==='num'||lit(key??{})&&!NAMED_API.test(key.body))))return true;
+  // a subscript (after a name, a call or another subscript; a [ after a keyword opens a list) whose key is not a number
+  // (a sign, a slice) or a written constant other than the name of a process or an evaluation, in code that names one
+  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'&&!LIST_KEYWORDS.test(at(x-1).v)||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
+   let y=x+1,strs=0,ok=true;
+   for(;y<toks.length&&y-x<=OPEN_TOKENS&&at(y).v!==']';y++){
+    const a=at(y);
+    if(a.k==='num'||a.k==='p'&&/^[-+:]$/.test(a.v))continue;
+    if(lit(a)&&a.k==='str'&&!NAMED_API.test(a.body)&&!strs++)continue;
+    ok=false;break;
+   }
+   if(!ok||at(y)?.v!==']'||strs&&y-x>2)return true;
   }
+  // N1: a call whose callee is not a name, in code that names a process or an evaluation: the result of a call or a
+  // subscript called (f(x)(y), Object.values(cp)[5](c), ->can(…)->(…)); perl's call through a reference (&$f(…), &{…})
+  if(k.k==='p'&&k.v==='('&&capable&&x>0&&(at(x-1).v===')'||at(x-1).v===']'||at(x-1).v==='>'&&at(x-2)?.v==='-'&&/^[)\]}]$/.test(at(x-3)?.v??'')))return true;
+  if(kind==='perl'&&k.k==='p'&&k.v==='&'&&at(x-1)?.v!=='&'&&at(x+1)?.s===k.s+1&&(at(x+1).k==='w'&&at(x+1).v.startsWith('$')||at(x+1).v==='{'))return true;
   if(k.k!=='w')continue;
   const name=k.v,prev=at(x-1);
-  if(capable&&ACCESSOR.test(name))return true;
+  if(capable&&(VALUE_LIST.test(name)||/^(?:values|entries)$/.test(name)&&prev?.v==='.'&&at(x-2)?.v==='Object'))return true;
+  // an accessor called without an object (send, method on self) or whose object or arguments name a process, an
+  // evaluation or a module that holds one (getattr(os,"system"), Kernel.send(:system, c)); s.send(b"x") is a method
+  if(capable&&ACCESSOR.test(name)){
+   if(prev?.v!=='.'&&prev?.v!=='>'&&prev?.v!==':')return true;
+   const names=a=>a&&(a.k==='w'&&(CAPABLE.test(a.v)||NAMED_API.test(a.v))||a.k==='str'&&(CAPABLE.test(a.body)||NAMED_API.test(a.body)));
+   if(names(at(prev.v==='>'||prev.v===':'&&at(x-2)?.v===':'?x-3:x-2)))return true;
+   if(at(x+1)?.v==='('){
+    let y=x+2,depth=0;
+    for(;y<toks.length&&y-x<=OPEN_TOKENS;y++){const a=at(y);if(a.v==='(')depth++;else if(a.v===')'&&!depth--)break;if(names(a))return true;}
+    if(y>=toks.length||y-x>OPEN_TOKENS)return true;
+   }
+   continue;
+  }
   // perl and ruby open a pipe to a command: perl's mode (the second argument) and ruby's path (the first, of Kernel#open)
   // must be a written constant without |
   if(name==='open'&&(kind==='perl'||kind==='ruby'||kind==='irb')&&!(prev?.v==='.'&&at(x-2)?.k==='w'&&at(x-2).v!=='Kernel')){
@@ -1854,7 +1901,9 @@ function runsCode(n,t){
   if(prev?.k==='w'&&/^(?:def|function|sub|import|from)$/.test(prev.v))continue;
   const nx=at(x+1);
   if(/eval|exec$/.test(name)&&(nx?.v==='{'||nx?.v==='do'))continue;
-  if(/^(?:require|import|compile|load)$/.test(name)&&nx?.v!=='(')continue;
+  // include and require_once are php's (ruby's include Math mixes in a module); php's include and require need no (
+  if(/^(?:include|include_once|require_once)$/.test(name)&&kind!=='php')continue;
+  if(/^(?:require|import|compile|load)$/.test(name)&&nx?.v!=='('&&!(kind==='php'&&/^require/.test(name)))continue;
   // a name in a list of names (const {execSync}=…, from subprocess import run, PIPE)
   if((prev?.v==='{'||prev?.v===',')&&(nx?.v==='}'||nx?.v===','||nx?.k==='nl'||nx===undefined))continue;
   const paren=nx?.v==='(';
@@ -1990,7 +2039,11 @@ function recordWrites(cmd,vs,bound,text){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
-  if(/^(?:aria2c|axel)$/.test(n)||positionals(cw.slice(1)).slice(0,2).some(x=>/^(?:clone|download)$/.test(x))){wrote(bound,'*');continue;}
+  // clone and download as a subcommand (git clone, gh repo clone, pip download), not as an operand of a data command or a
+  // name (cd download, grep clone); a program not known to take its operands as data that names a remote file may fetch it
+  const ps=positionals(cw.slice(1));
+  if(/^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
+   !operandsData(n,cw)&&ps.some(x=>REMOTE.test(x))){wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
   if(cw.some((x,i)=>i>0&&bound.written.get(pathKey(x.replace(/^--?[\w-]+=/,'')))?.unknown))wrote(bound,'*');
  }
