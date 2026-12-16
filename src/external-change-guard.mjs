@@ -1118,19 +1118,20 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 // the Bash command (unknownCode reads them), so a command with one is read too; so is a coprocess or a named pipe (their
 // input is written from outside the command), a path to a stream (a script or a file of settings read from it) and a git
 // setting from the environment.
-// M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it.
+// M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it; H2: one that may write a
+// file and has a command after it (;, &, a newline), which may name the file (writtenUse).
 // N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone,
 // and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch.
 const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download';
 const REMOTE=/^(?:[a-z][\w+.-]*:\/\/|(?:[\w.-]+@)?[\w.-]+:(?![\\/])\S)/i;
 const WRITES=new RegExp(`>|\\b(?:${WRITE_WORDS})\\b|\\w:\\/\\/|[\\w.-]:[\\w.~/-]`);
-const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:^|[\\s;&|(!{])\\.{0,2}\\/)`);
+const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:[;&\\n]|(?:^|[\\s;&|(!{])\\.{0,2}\\/))`);
 const PROGRAMS=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git)\b/;
 const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
 // The commands known to take a standard input from outside the Bash command as data only (they never run it as code),
 // and the shell's builtins and file commands that do not read it. Any other command that gets such an input (a pipe, a
 // stream, a group or a loop with one, exec) may run it, so it asks (unknownCode): the table says what passes, not what
-// asks. sed passes without its e command or the e flag of s, awk when awkRuns passes, sort
+// asks. sed and awk pass when scriptRuns passes, sort
 // without a compress program; their script from a variable or a stream asks with or without an input (scriptWords). git
 // reads its input as data (a patch, a message) when no setting runs a shell (gitSettings); what it does is in its words,
 // read as before.
@@ -1139,26 +1140,160 @@ const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc ca
  'iconv rev expand unexpand strings pbcopy xclip xsel wl-copy sed gsed awk gawk mawk nawk git echo printf true false : read mapfile readarray test [ '+
  'sleep wait cd pushd popd exit return break continue shift set unset export local declare typeset readonly let ls rm mv cp mkdir rmdir touch ln '+
  'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
-const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
-// awk runs or writes something not known when the text of its program holds system, getline, a | (|| is an or; |& and
-// print … | are pipes), an @ (an indirect call of gawk, @include, @load) or print or printf before a > (a file). The
-// text is not read as awk (its strings, regular expressions and comments are not told apart), so one of them anywhere
-// asks. A program that is only system("text") (alone, in a block or in BEGIN) is read as before (the text is the command).
-const AWK_SYSTEM_ONLY=/^\s*(?:BEGIN\s*)?(?:\{\s*)?system\s*\(\s*"[^"\\\n]*"\s*\)\s*;?\s*(?:\}\s*)?$/;
-const awkPrints=t=>{const p=t.search(/\bprintf?\b/);return p>=0&&t.includes('>',p);};
-const awkRuns=t=>!AWK_SYSTEM_ONLY.test(t)&&(/system|getline|@/.test(t)||t.replaceAll('||','').includes('|')||awkPrints(t));
-// Whether a sed or awk script runs a command that is not a written constant (with or without a standard input): sed's e
-// command without a command and the e flag of s (they run what is read); for awk, awkRuns.
-function scriptRunsUnknown(n,t){
- if(/^g?sed$/.test(n))return /(?:^|[;\n{}!]|[\d$/]\s*)\s*e\s*(?:[;\n}]|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/.test(t);
- return awkRuns(t);
+// sed: the script is read by its grammar (GNU and BSD): addresses (a number, first~step, $, /re/ and \cREc with the
+// modifiers I and M, then , and a second one, +N or ~N, and !), then a command and its arguments (the delimiters and flags
+// of s, y, a block, the text of a, i and c, the file of r, R, w and W, a label). The e command without a command and the
+// e flag of s run what sed reads (runs); the command of `e command` is kept (cmds: read as shell code by extraCode), and
+// so are the files that w, W and the w flag of s write. GNU sed does not read a bracket expression in a regular expression
+// (the delimiter ends it there), BSD sed does: both readings are made (sedScan), and an e in either runs. A script that
+// neither reading reads (bad) is taken to run what it reads.
+function sedRead(t,brackets){
+ const out={runs:false,bad:false,cmds:[],writes:[]},L=t.length;
+ let i=0,depth=0;
+ const sp=()=>{while(t[i]===' '||t[i]==='\t')i++;};
+ const line=()=>{const s=i;while(i<L&&t[i]!=='\n')i++;return t.slice(s,i);};
+ const label=()=>{while(i<L&&t[i]!=='\n'&&t[i]!==';')i++;};
+ // a part of s or y, or a regular expression, up to its delimiter d (false: not closed on its line)
+ const part=(d,re)=>{
+  while(i<L){
+   const c=t[i];
+   if(c==='\\'){i+=2;continue;}
+   if(c==='\n')return false;
+   if(c===d){i++;return true;}
+   if(re&&brackets&&c==='['){
+    let j=i+1;
+    if(t[j]==='^')j++;
+    if(t[j]===']')j++;
+    while(j<L&&t[j]!==']'&&t[j]!=='\n'){if(t[j]==='['&&/[.:=]/.test(t[j+1]??'')){const e=t.indexOf(t[j+1]+']',j+2);j=e<0?L:e+2;continue;}j++;}
+    if(j>=L||t[j]==='\n')return false;
+    i=j+1;continue;
+   }
+   i++;
+  }
+  return false;
+ };
+ // an address: true when one is read, false when none is there, null when it does not read
+ const addr=()=>{
+  const c=t[i];
+  if(/\d/.test(c??'')){while(/\d/.test(t[i]??''))i++;if(t[i]==='~'){i++;while(/\d/.test(t[i]??''))i++;}return true;}
+  if(c==='$'){i++;return true;}
+  if(c!=='/'&&c!=='\\')return false;
+  let d='/';
+  if(c==='\\'){d=t[i+1];if(d===undefined||d==='\n'||d==='\\')return null;i+=2;}else i++;
+  if(!part(d,true))return null;
+  for(;;){sp();if(t[i]==='I'||t[i]==='M')i++;else break;}
+  return true;
+ };
+ // after a command: blanks, then ;, a newline, }, # or the end
+ const end=()=>{sp();if(i>=L||t[i]===';'||t[i]==='\n'){i++;return true;}return t[i]==='}'||t[i]==='#';};
+ while(i<L&&!out.bad){
+  while(i<L&&/[\s;]/.test(t[i]))i++;
+  if(i>=L)break;
+  const a=addr();
+  if(a===null){out.bad=true;break;}
+  sp();
+  if(a&&t[i]===','){
+   i++;sp();
+   if(t[i]==='+'||t[i]==='~'){i++;if(!/\d/.test(t[i]??'')){out.bad=true;break;}while(/\d/.test(t[i]??''))i++;}
+   else if(addr()!==true){out.bad=true;break;}
+   sp();
+  }
+  while(t[i]==='!'){i++;sp();}
+  const c=t[i++];
+  if(c==='{'){depth++;continue;}
+  if(c==='}'){if(--depth<0)out.bad=true;else if(!end())out.bad=true;continue;}
+  if(c==='#'){line();continue;}
+  if(c===':'){label();continue;}
+  if(c==='b'||c==='t'||c==='T'||c==='v'){sp();label();continue;}
+  if(c==='a'||c==='i'||c==='c'){
+   sp();
+   if(t[i]==='\\'){i++;if(t[i]==='\n')i++;}
+   while(i<L&&t[i]!=='\n')i+=t[i]==='\\'?2:1;
+   continue;
+  }
+  if(c==='r'||c==='R'||c==='w'||c==='W'){sp();const f=line().trim();if(!f)out.bad=true;else if(c==='w'||c==='W')out.writes.push(f);continue;}
+  if(c==='e'){sp();const x=line().trim();if(x)out.cmds.push(x);else out.runs=true;continue;}
+  if(c==='s'||c==='y'){
+   const d=t[i];
+   if(d===undefined||d==='\n'||d==='\\'){out.bad=true;break;}
+   i++;
+   if(!part(d,c==='s')||!part(d,false)){out.bad=true;break;}
+   if(c==='s')for(;i<L;){
+    const f=t[i];
+    if(f==='e'){out.runs=true;i++;}
+    else if(/[gpiImM\d]/.test(f))i++;
+    else if(f==='w'){i++;sp();const x=line().trim();if(!x)out.bad=true;else out.writes.push(x);break;}
+    else break;
+   }
+   if(!end())out.bad=true;
+   continue;
+  }
+  if(c==='l'||c==='L'||c==='q'||c==='Q'){sp();while(/\d/.test(t[i]??''))i++;if(!end())out.bad=true;continue;}
+  if(c!==undefined&&'=dDgGhHnNpPxzF'.includes(c)){if(!end())out.bad=true;continue;}
+  out.bad=true;
+ }
+ if(depth)out.bad=true;
+ return out;
 }
-// The files that a sed or awk script writes (sed w and W and the w flag of s, to the end of the line; '*' for awk with
-// print or printf before a >, whose names are not read). The standard streams are not files.
-function scriptWrites(n,t){
+const sedScan=t=>{
+ const a=sedRead(t,false),b=sedRead(t,true);
+ return {runs:a.runs||b.runs||a.bad&&b.bad,cmds:[...new Set([...a.cmds,...b.cmds])],writes:[...new Set([...a.writes,...b.writes])]};
+};
+// awk runs or writes something not known when its program holds getline, a system() whose argument is not one written
+// string (system("text") is kept: its command is read as shell code by extraCode), an @include or @load at the start of
+// a statement or an indirect call (@name( ), or a | (not ||: a pipe) or a > (a file) after print or printf in the same
+// statement. The text is not read as awk: a ;, { or } after a print ends its statement only when an even number of quotes
+// and no /, # or backslash (a string, a regular expression, a comment or an escape that may hide it) came between them;
+// otherwise any later | or > counts (a form that is not clear asks).
+const AWK_SYSTEM=/system\s*\(\s*"([^"\\\n]*)"\s*\)/y;
+function awkSystems(t){
  const out=[];
- if(/^g?sed$/.test(n))for(const m of t.matchAll(/(?:^|[;\n{}!\d$/]|[gpIiMme]\s*)\s*[wW][ \t]+([^\n]+)/g))out.push(m[1].trim());
- else if(awkPrints(t))out.push('*');
+ for(const m of t.matchAll(/\bsystem\b/g)){
+  AWK_SYSTEM.lastIndex=m.index;
+  const x=AWK_SYSTEM.exec(t);
+  if(!x)return null;
+  out.push(x[1]);
+ }
+ return out;
+}
+function awkAfterPrint(t,ch){
+ const at=new Set();
+ for(const m of t.matchAll(/\bprintf?\b/g))at.add(m.index);
+ // the open prints by the parity of the quotes before them (a string open at a ; holds an odd number of quotes since its
+ // print), each with whether a /, # or backslash came after it; held: a print whose statement may still be open
+ let q=0,held=false,open=[null,null];
+ for(let i=0;i<t.length;i++){
+  if(at.has(i)){open[q%2]??={odd:false};continue;}
+  const c=t[i];
+  if(c==='|'&&t[i+1]==='|'){i++;continue;}
+  if(c===ch){if(held||open[0]||open[1])return true;continue;}
+  if(c==='"')q++;
+  else if(c==='/'||c==='#'||c==='\\'){for(const o of open)if(o)o.odd=true;}
+  else if(c===';'||c==='{'||c==='}'){
+   for(let k=0;k<2;k++)if(open[k]&&(open[k].odd||q%2!==k))held=true;
+   open=[null,null];
+  }
+ }
+ return false;
+}
+const AWK_AT=/(?:^|[;{}\n])[ \t]*@[ \t]*(?:include|load)\b|@[ \t]*[\w:]+[ \t]*\(/;
+const awkPrints=t=>awkAfterPrint(t,'>');
+const awkRuns=t=>/getline/.test(t)||awkSystems(t)===null||AWK_AT.test(t)||awkAfterPrint(t,'|')||awkPrints(t);
+// Whether a script word x of sed or awk runs a command that is not a written constant (with or without a standard input):
+// sed by sedScan (a reading of BSD sed only, alt: it has no e), awk by awkRuns.
+function scriptRuns(n,x){
+ if(/^g?sed$/.test(n))return !x.alt&&sedScan(x.value).runs;
+ return awkRuns(x.value);
+}
+// The shell commands written in a script word of sed (e command) or awk (system("text")).
+function scriptCommands(n,x){
+ if(/^g?sed$/.test(n))return x.alt?[]:sedScan(x.value).cmds;
+ return awkSystems(x.value)??[];
+}
+// The files that a sed or awk script writes (sed w and W and the w flag of s; '*' for awk with print or printf before a
+// >, whose names are not read). The standard streams are not files.
+function scriptWrites(n,t){
+ const out=/^g?sed$/.test(n)?sedScan(t).writes:awkPrints(t)?['*']:[];
  return out.filter(x=>!/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x));
 }
 // The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
@@ -1172,25 +1307,36 @@ const SCRIPT_OPTIONS={
 // The words of a sed or awk command that give its script: [{i, file, value}] (i: the word; value: the code or the path,
 // also the part after = or after the option letter in the same word; file: a path to a script). Without -e, -f and the
 // like, the first word after the options is the program. sed -i alone is read both ways (GNU: no value; BSD: the next
-// word is its suffix), so the script of either is returned. A reading is kept by its place and whether a script was given
-// (seen): one that reaches the same state again reads on as before, so the words are read in linear time. The other
-// reading of -i is kept in a list (todo), not in a call (a long run of -i does not deepen the stack).
+// word is its suffix), so the script of either is returned. GNU sed reads an option after the operands too (up to --), so
+// an -e or -f there gives a script, and the first operand is then a file to GNU sed and the script only to BSD sed. A
+// script that only BSD sed reads (which has no e command) is marked alt. A reading is kept by its place, whether a script
+// was given and whether an operand was read (seen): one that reaches the same state again reads on as before, so the
+// words are read in linear time. The other reading of -i is kept in a list (todo), not in a call (a long run of -i does
+// not deepen the stack).
 function scriptWords(n,cw){
- const spec=SCRIPT_OPTIONS[/^g?sed$/.test(n)?'sed':'awk'],out=[],seen=new Set(),todo=[[1,false]];
- const scan=(i,given)=>{
+ const sed=/^g?sed$/.test(n),spec=SCRIPT_OPTIONS[sed?'sed':'awk'],out=[],seen=new Set(),todo=[[1,false,false]];
+ const scan=(i,given,bsd)=>{
+  let operand=null;
   for(;i<cw.length;i++){
-   const key=`${i} ${given}`;
+   const key=`${i} ${given} ${bsd} ${operand!==null}`;
    if(seen.has(key))return;
    seen.add(key);
    const v=cw[i];
    if(v==='--'){i++;break;}
-   if(!v.startsWith('-')||v==='-')break;
+   if(!v.startsWith('-')||v==='-'){
+    // GNU sed reads on after an operand; BSD sed (and awk) stop at it
+    if(!sed||bsd)break;
+    if(operand===null){operand={i,file:false,value:v,alt:given};if(!given)out.push(operand);}
+    continue;
+   }
+   const before=given;
    if(v.startsWith('--')){
     const e=v.indexOf('='),name=e<0?v.slice(2):v.slice(2,e);
     const kinds=name?Object.keys(spec.long).filter(x=>x.startsWith(name)).map(x=>spec.long[x]):[];
     const kind=['code','file','value'].find(k=>kinds.includes(k));
     if(kind==='code'||kind==='file'){given=true;if(e>=0)out.push({i,file:kind==='file',value:v.slice(e+1)});else if(++i<cw.length)out.push({i,file:kind==='file',value:cw[i]});}
     else if(kind==='value'&&e<0)i++;
+    if(operand&&given&&!before)operand.alt=true;
     continue;
    }
    let took=false;
@@ -1199,7 +1345,7 @@ function scriptWords(n,cw){
     if(kind===undefined)continue;
     took=true;
     const glued=j+1<v.length?v.slice(j+1):undefined;
-    if(kind==='suffix'){if(glued===undefined&&i+1<cw.length)todo.push([i+2,given]);break;}
+    if(kind==='suffix'){if(glued===undefined&&i+1<cw.length&&operand===null)todo.push([i+2,given,true]);break;}
     // mawk -W exec file: the next word is the script
     if(v[j]==='W'&&/^e/.test(glued??cw[i+1]??'')){given=true;i+=glued===undefined?2:1;if(i<cw.length)out.push({i,file:true,value:cw[i]});break;}
     if(kind==='value'){if(glued===undefined)i++;break;}
@@ -1207,10 +1353,13 @@ function scriptWords(n,cw){
     if(glued!==undefined)out.push({i,file:kind==='file',value:glued});
     else if(++i<cw.length)out.push({i,file:kind==='file',value:cw[i]});
    }
+   // an -e or -f after the operand of GNU sed: that operand is a file there (the script of BSD sed only)
+   if(operand&&given&&!before)operand.alt=true;
   }
-  if(!given&&i<cw.length)out.push({i,file:false,value:cw[i]});
+  if(!given&&operand===null&&i<cw.length)out.push({i,file:false,value:cw[i],alt:bsd});
  };
  while(todo.length)scan(...todo.pop());
+ for(const x of out)if(x.alt===false)delete x.alt;
  return out;
 }
 // Whether the command cw (one reading; filled: its word i is filled by a variable or the input) only reads its standard
@@ -1238,11 +1387,10 @@ function consumes(cw,filled,fns,text){
  if(fns?.has(cw[0]))return false;
  if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw)&&!tarFilled(cw,filled,text);
  if(!DATA_CONSUMERS.has(n))return false;
- if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
- if(/awk$/.test(n)){
-  // a script file named by a literal path is not read (a stream or a variable asks: unknownCode)
-  return scriptWords(n,cw).every(s=>s.file||!filled(s.i)&&!awkRuns(s.value));
- }
+ // a script file named by a literal path is not read (a stream or a variable asks: unknownCode); GNU sed reads an option
+ // anywhere, so a word of sed from a variable or the input may be one
+ if(/^g?sed$/.test(n)&&cw.some((v,i)=>i>0&&filled(i)))return false;
+ if(/^g?sed$|awk$/.test(n))return scriptWords(n,cw).every(s=>s.file||!filled(s.i)&&!scriptRuns(n,s));
  if(n==='sort')return !cw.some(v=>/^--compress(?:-p(?:r(?:o(?:g(?:r(?:a(?:m)?)?)?)?)?)?)?(?:=|$)/.test(v));
  return true;
 }
@@ -1375,7 +1523,7 @@ function appendSafe(n,cw){
  if(n==='prettier'||n==='eslint')return true;
  if(!/^(?:g?sed|[gmn]?awk)$/.test(n))return false;
  const s=scriptWords(n,cw);
- if(!s.length||s.some(x=>x.file||scriptRunsUnknown(n,x.value)))return false;
+ if(!s.length||s.some(x=>x.file||scriptRuns(n,x)))return false;
  return /sed$/.test(n)||!cw.slice(1).some(w=>/^-(?:-(?:so|fi|ex|in|lo)|[^-=]*[efEil])/.test(w));
 }
 const SSH_LIKE=new Set(['ssh','scp','sftp']),SSH_CODE=/^(?:Proxy|Local|KnownHosts|Remote)Command(?:=|\s)/i;
@@ -1602,6 +1750,8 @@ function extraCode(cw,lead,cmd){
  }
  if(cw.length)for(const w of lead)if(SHELL_ENV.test(w))out.push(w.slice(w.indexOf('=')+1));
  for(const s of splitStrings(lead))out.push([s.v,...cw.map(x=>sq(x))].join(' '));
+ // the shell command written in a script of sed (e command) or awk (system("text"))
+ if(/^(?:g?sed|[gmn]?awk)$/.test(n))for(const x of scriptWords(n,cw))if(!x.file)out.push(...scriptCommands(n,x));
  if(OTHER_SHELL.test(n))out.push(...cw.slice(1),...cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]));
  const s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
  if(s?.code?.length)out.push(s.argv?s.code.map(x=>sq(x.v)).join(' '):s.code.map(x=>x.v).join(' '));
@@ -1809,7 +1959,7 @@ function unknownCode(v,cmd,io,bound,text){
   // the script of sed or awk from a stream, a process substitution or a variable (with or without an input)
   if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0]))for(const x of scriptWords(n,cw))
    if(filled(x.i)||x.file&&(x.value==='-'||pathUnknown(x.value,x.i)))return UNKNOWN_CODE(`${n} のscriptが標準入力・process substitution・変数で決まる`);
-   else if(!x.file&&scriptRunsUnknown(n,x.value))return UNKNOWN_CODE(`${n} のscriptが、字句の定数でないcommand（変数・引数・環境・読んだ内容）を実行する`);
+   else if(!x.file&&scriptRuns(n,x))return UNKNOWN_CODE(`${n} のscriptが、字句の定数でないcommand（変数・引数・環境・読んだ内容）を実行する`);
   // a git alias or setting that a shell runs: with a variable, a substitution or $ in its code, or an input from outside
   // (the shell may read it), it asks; the code written there is read (extraCode). A file of settings from a stream asks.
   if(n==='git'&&!bound.fns?.has(cw[0]))for(const p of gitSettings(cw).pairs){
@@ -2099,7 +2249,42 @@ function wrote(bound,key,texts){
  const m=(bound.written??=new Map());
  let w=m.get(key);
  if(!w){w={unknown:false,texts:new Set()};m.set(key,w);}
- if(texts)for(const t of texts)w.texts.add(t);else{w.unknown=true;bound.writtenUnknown=true;}
+ if(texts)for(const t of texts)w.texts.add(t);
+ else{
+  w.unknown=true;bound.writtenUnknown=true;
+  // its name and its name without the extension (python3 -m t loads t.py), for writtenUse; a name not known matches none
+  if(key!=='*'){const names=(bound.unknownNames??=new Set()),d=key.lastIndexOf('.');names.add(key);if(d>0)names.add(key.slice(0,d));}
+ }
+}
+// H2: a later command that names a file written from outside (above) by a word or an option value may load it as code
+// (awk -f, python3 -m, node -r and --import, make -f, a plugin, a configuration): it asks, whatever the program. Only the
+// operands of a data command (DATA_CONSUMERS) pass; its script files (sed -f, awk -f, -i, -l), its option values (--x=…)
+// and the values of git -c are still read. A word is matched by its last part, the value after its = or after the letter
+// of a short option, and the part after its last . (a module path: pkg.mod). A file that the command itself writes again
+// (curl -o a.sh after curl -o a.sh) is not loaded by it.
+const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で、外からの入力・変数で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
+const useKeys=w=>{
+ const out=[];
+ const add=x=>{const k=pathKey(x);if(k==='*')return;out.push(k);const d=k.lastIndexOf('.');if(d>0)out.push(k.slice(d+1));};
+ add(w);
+ const e=w.indexOf('=');
+ if(e>=0)add(w.slice(e+1));
+ if(/^-[^-]./.test(w))add(w.slice(2));
+ return out;
+};
+function writtenUse(cmd,v,bound,text){
+ const names=bound.unknownNames,{cw}=v;
+ if(!names?.size||!cw.length)return null;
+ const own={fns:bound.fns};
+ recordWrites(cmd,[v],own,text);
+ const n=base(cw[0]);
+ let ws=cw;
+ if(DATA_CONSUMERS.has(n)&&!bound.fns?.has(cw[0])){
+  ws=cw.slice(1).filter(w=>/^--?[\w-]+=/.test(w));
+  if(/^(?:g?sed|[gmn]?awk)$/.test(n))for(const x of scriptWords(n,cw))if(x.file)ws.push(x.value);
+  if(n==='git')for(const p of gitSettings(cw).pairs)if(p.value!==undefined)ws.push(p.value);
+ }
+ return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_USE:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
 function recordWrites(cmd,vs,bound,text){
@@ -2496,6 +2681,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // A shell, eval or interpreter whose code is not in the Bash command (unknownCode) asks, after the code that is read
   // (a listed operation in it is named first).
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u)return u;}
+  // H2: a file written from outside before this command, named by its words
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)return u;}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command);
   for(const v of [...views,...items])recordRuns(cmd,v,bound);

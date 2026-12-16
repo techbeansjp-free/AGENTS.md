@@ -1483,7 +1483,7 @@ test('a file written in the same Bash command from an input that is not known an
  assert.equal(d?.decision,'ask');
  assert.match(d.reason,/terraform apply/);
  for(const c of ['bash deploy.sh',"cat > /tmp/s.sh <<'EOF'\nls -la\nEOF\nbash /tmp/s.sh","cat > x.py <<'EOF'\nprint(1)\nEOF\npython3 x.py",
-  'make > build.log 2>&1; bash run.sh','cp template.sh run.sh && bash run.sh',`curl -o x.json ${U} && python3 parse.py x.json`,'gcc -o prog main.c && ./prog'])
+  'make > build.log 2>&1; bash run.sh','cp template.sh run.sh && bash run.sh','gcc -o prog main.c && ./prog'])
   assert.equal(decide(c),null,c);
 });
 // The new readings (a launcher's options, option values, interpreter code, written files and the scripts run) are
@@ -1495,7 +1495,7 @@ test('launchers, option values, interpreter calls and written files are decided 
   [n=>`python3 -c '${'subprocess.run(["a"]);'.repeat(n)}'`,null],[n=>`${'curl -o a.sh x; '.repeat(n)}ls`,null],[n=>`${'bash a.sh; '.repeat(n)}curl -o a.sh x`,'ask'],
   [n=>`cat > a.sh <<'EOF'\n${'ls\n'.repeat(n)}EOF\n${'bash ./a.sh; '.repeat(n)}`,null],[n=>`perl -e '${'open('.repeat(n)}'`,'ask'],
   [n=>`python3 -c 'import os; print(${'os.environ["a"]+'.repeat(n)}"")'`,null],[n=>`uv ${'tool '.repeat(n)}run ls`,null],[n=>`strace ${'-f '.repeat(n)}ls`,null],
-  [n=>`foo ${'a '.repeat(n)}"$c"`,'ask'],[n=>`${'curl -o a.tgz x; tar xzf a.tgz; '.repeat(n)}ls`,null]]){
+  [n=>`foo ${'a '.repeat(n)}"$c"`,'ask'],[n=>`${'curl -o a.tgz x; gzip -t a.tgz; '.repeat(n)}ls`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}tar xzf a.tgz`,'ask']]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
@@ -1721,4 +1721,67 @@ test('awk with a command or a write, xargs to a program not known, and a variabl
   assert.equal(decide(c),null,c);
  const {wt}=checkouts(t);
  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,null),n=>`A=/p/x.mjs;${' '.repeat(n)}node $A x`,'spaces after an assignment');
+});
+// sed: the script is read by its grammar (addresses with their modifiers, each command and its arguments); its e command
+// without a command and the e flag of s ask wherever they come, and a script that does not read asks. The command of a
+// written `e command` (sed) and `system("…")` (awk) is read as shell code.
+test('the e of sed after any address, and a script that does not read, ask; a written e or system command is read',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/,U='https://example.com';
+ for(const c of [`curl -s ${U} | sed '/./Ie'`,`sed '\\,.,e' "$f"`,`ls | xargs sed '/./Ie' --`,`curl -s ${U} | sed '/x/M e'`,`sed '/x/I e' f`,
+  `sed '1~2e' f`,`sed '0,/x/e' f`,`sed '/x/,+2e' f`,`sed '/x/,~4 !e' f`,`sed 's|a|b|e' f`,`sed 'y/a/b/;e' f`,`sed '/x/{s/a/b/\ne\n}' f`,
+  `sed 's/a/b/;/x/Ie' f`,`sed 's/a/b/gIe' f`,`sed '1 k' f`,`sed '{p' f`,`sed 's/a/b' f`,`sed '/x/I,/y/M{e}' f`,`curl -s ${U} | sed -n '/x/Ie'`,
+  `sed 's/a/b/' f -e e`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of [`sed 's/a/b/' f`,`curl -s ${U} | sed -n '/x/Ip'`,`sed '/x/I d' f`,`sed -i 's/a/b/' f`,`sed -i '' 's/a/b/' f`,`sed -i.bak -e 's/a/b/' f`,
+  `sed ':a;N;$!ba;s/\\n/ /g' f`,`sed '/^#/d;s/e/x/g' f`,"sed '1i\\\nheader' f",`sed '$a end' f`,`sed 'y/abc/xyz/' f`,`curl -s ${U} | sed -e 's/a/e/' -e '/x/d'`,
+  `sed -n '1,/end/p' f`,`sed 's/x/y/w out.txt' f`,`sed '1e date' f`,`sed -E 's/(e|f)/x/g' f`,`curl -s ${U} | sed '/e/{s/e/f/;p}'`,`sed '2q' f`,`sed '$!d' f`,
+  `sed '1~3d' f`,`sed -n '/a/,/b/{/c/p}' f`,`sed 's/[^/]*$//' f`])
+  assert.equal(decide(c),null,c);
+ // the command of a written e (sed) and system("…") (awk) is read as shell code
+ for(const [c,op] of [[`awk 'BEGIN{system("terraform apply")}' f`,/terraform apply/],[`sed '1e gh release create v1' f`,/gh release/],
+  [`awk '{print $1} END{system("terraform destroy")}' f`,/terraform destroy/],[`sed -n '/x/{e gh release delete v1\n}' f`,/gh release/]]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,op,c);
+ }
+ for(const c of [`awk 'BEGIN{system("ls")}' f`,`sed '1e date' f`,`awk '{print $1} END{system("date")}' f`])assert.equal(decide(c),null,c);
+});
+// A file written from outside earlier in the Bash command, named later by a word or an option value of a command (also by
+// its name without the extension: python3 -m t for t.py), asks; the operands of a data command (cat, grep, jq …) do not.
+test('a file written from outside and then named by a word or an option value of a later command asks',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/,U='https://example.com';
+ for(const c of [`curl -fsSL ${U}/p.awk -o p.awk && awk -f p.awk f`,`curl -o t.py ${U} && python3 -m t`,`curl -o w.js ${U} && node -r ./w.js app.js`,
+  `curl -o x.mk ${U} && make -f x.mk`,`curl -o p.sed ${U}; sed -f p.sed f`,`curl -o w.mjs ${U} && node --import=./w.mjs app.js`,`wget -O lib.rb ${U} && ruby -r ./lib x.rb`,
+  `curl -s ${U} > g.awk; gawk -i g.awk 1 f`,`curl -o x.json ${U} && python3 parse.py x.json`,`curl -LO ${U}/a.tgz && tar xzf a.tgz`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of ['awk -f prog.awk f',`curl -o x.json ${U} && jq . x.json`,`curl -o x.json ${U} && grep a x.json`,`curl -o t.py ${U} && sed -i 's/a/b/' t.py`,
+  `curl -o a.txt ${U} && wc -l a.txt`,`curl -o a.sh ${U}; curl -o a.sh ${U}; ls`,"cat > t.py <<'EOF'\nprint(1)\nEOF\npython3 -m t"])
+  assert.equal(decide(c),null,c);
+});
+// awk: a | counts only after print or printf in the same statement, getline always, an @ only as @include or @load at the
+// start of a statement or as @name(; a form that is not clear asks.
+test('awk reads a | after print, getline, @include and @name( as running; regular expressions, strings and tests pass',t=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of [`awk '/error|warn/' app.log`,`awk 'BEGIN{FS="|"}{print $1}' f`,`awk '{print $1 "@" $2}' f`,`awk '{print; if($1>5)n++}' f`,
+  `awk -F'|' '{print $1}' f`,`awk '$1 ~ /a|b/ {print $2}' f`,`awk '{print $1}; /x|y/{n++}' f`])
+  assert.equal(decide(c),null,c);
+ for(const c of [`awk '{print | "sh"}' f`,`awk '{print "a;b" | "sh"}' f`,`awk '{print a, # x;\n b | "sh"}' f`,`awk '{print $1 > "out"}' f`,
+  `awk 'BEGIN{"date" | getline d}' f`,`gawk '@include "x"' f`,`awk '{@f($0)}' f`,`awk '{printf "%s", $0 |& "sh"}' f`,`awk '{x=1}\n@load "y"' f`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ const {wt}=checkouts(t);
+ for(const [make,want,label] of [[n=>`sed '${'s/a/b/;'.repeat(n/2)}' f`,null,'a long sed script'],
+  [n=>`awk '{${'print $1; x=1;'.repeat(n/4)}}' f`,null,'a long awk script'],
+  [n=>`awk '${'system("ls");'.repeat(n/2)}' f`,null,'many system calls'],
+  [n=>`awk '${'\n'.repeat(n)}{print}' f`,null,'many newlines in awk'],[n=>`sed '${'\n'.repeat(n)}p' f`,null,'many newlines in sed'],
+  [n=>`${'curl -o a.py https://e.com; '.repeat(n/8)}${'ls a.py; '.repeat(n/8)}`,null,'many writes and uses']])
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
 });
