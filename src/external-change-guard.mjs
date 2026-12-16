@@ -12,7 +12,7 @@
  * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -706,8 +706,10 @@ export const INNER_DEPTH=3;
 const substitutionCode=cmd=>[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
 export function innerCode(cmd,cw,depth=0){
  if(depth>=INNER_DEPTH)return [];
- return [...substitutionCode(cmd),...ownCode(cmd,cw)];
+ return nestedCode(cmd,cw);
 }
+// The same code at any depth (#2332: the session-naming check tests the code below the depth it reads).
+const nestedCode=(cmd,cw)=>[...substitutionCode(cmd),...ownCode(cmd,cw)];
 // The code of a shell or eval that the command words cw run (innerCode without the substitutions of the whole command:
 // #2311, the commands that find and parallel run read it without a pass over all the words each).
 function ownCode(cmd,cw){
@@ -1409,14 +1411,19 @@ function checkSession(command,depth){
   if(cmd.scope)continue;
   const words=cmd.words.map(word);
   // #2186 (review M1): each reading of the wrappers' options (the code they share is read once)
-  const rds=commandReadings(words[0]==='do'?words.slice(1):words),codes=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth)));
-  for(const code of codes){const s=checkSession(code,depth+1);if(s)return s;}
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words),codes=new Set(rds.flatMap(({cw})=>nestedCode(cmd,cw)));
+  // #2332: the code below INNER_DEPTH is not read as commands. It passed (four levels of $(…), eval or sh -c around
+  // claude -p gave no deny). If its text with quotes and backslashes removed (unquoted, src/bash-writes.mjs, as the delete
+  // and merge guards: #2186, #2330) holds claude or codex, the command is refused (a shallower rewrite always exists).
+  if(depth>=INNER_DEPTH){if([...codes].some(c=>SESSION_HINT.test(unquoted(c))))return 'deep';}
+  else for(const code of codes){const s=checkSession(code,depth+1);if(s)return s;}
   for(const {cw} of rds){const s=unnamedSession(cw);if(s)return s;}
  }
  return null;
 }
 const SESSION_REASON={
  claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
+ deep:"ASCの別セッションの命名：`claude`・`codex`を含み得るコードが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れず、名前の無い`claude -p`・`--ephemeral`の無い`codex exec`かを確かめられない（skills/asc/references/host-session.md）。入れ子を浅くして書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session claude|codex <対象directory> --name '<Issue> <内容>' …`で起動する（導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`claude -p -n '自動: <Issue> <内容>' …`か`codex exec --ephemeral …`と書く。",
  codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
 };
 /** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
