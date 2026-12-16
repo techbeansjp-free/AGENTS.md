@@ -360,6 +360,8 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 // single quotes there, none for a plain word; Windows: double quotes.
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
 /**
+ * Not yet observed on a real Host (#2326 review M2): that a Claude Code subagent runs this chain through to the commit is
+ * checked only by unit tests and CI; the observation on a real subagent stays open as #2326's criterion 1.
  * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
  * Host's own Bash in that call, so the Host judges it like every other command: its permission rules, the settings of the session's
  * start directory, the user's PreToolUse hooks, the default ask where no allow rule names it (#2326 M1: a commit made
