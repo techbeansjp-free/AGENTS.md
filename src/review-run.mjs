@@ -38,6 +38,7 @@ import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProbl
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
+import {readLedger,currentBranch} from './review-ledger.mjs';
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
@@ -242,7 +243,7 @@ const RESTART_MARK='restart';
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
-export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false}={}){
+export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  const runs=reviewRuns(stateDir),owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
@@ -250,11 +251,24 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  if(twins)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  const broken=untrustedRuns(runs);
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
- if(!owed||openOf(owed)===0)return null;
+ // #2324: the branch's record in the Git common directory (review-ledger.mjs) holds what reviews of the same branch left
+ // open in another worktree, in an output directory outside this record, or as a split review: those are owed too.
+ const ledger=readLedger(worktree,branches??[currentBranch(worktree)]);
+ if(!owed||openOf(owed)===0)return joinOpen(ledger);
  const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
  // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
- return {dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
-  results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})};
+ return joinOpen([{dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
+  results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})},...ledger]);
+}
+/** #2324: the open reviews as one carried record (each review once, by its status hashes); `entries` keeps each review,
+ * which merge-check judges one by one (carriedProblem). */
+function joinOpen(list){
+ const seen=new Set(),entries=[];
+ for(const {dir,files,statusSha256,high,medium,results} of list){const key=[...statusSha256].sort().join(' ');if(seen.has(key))continue;seen.add(key);entries.push({dir,files,statusSha256,high,medium,results});}
+ if(!entries.length)return null;
+ if(entries.length===1)return {...entries[0],entries};
+ const sum=key=>entries.reduce((total,open)=>total+open[key],0);
+ return {dir:entries.map(open=>open.dir).join(', '),files:entries.flatMap(open=>open.files),statusSha256:entries.flatMap(open=>open.statusSha256),high:sum('high'),medium:sum('medium'),results:entries.flatMap(open=>open.results),entries};
 }
 
 /** The reviews of the chain that ends at `run` (first review first), for merge-check --review-status: every link back

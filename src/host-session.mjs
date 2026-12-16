@@ -20,6 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
+import {recordReview,supersededBy,currentBranch} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1043,6 +1044,24 @@ export function withRemediationNote(text,state,cli=ascCli()){
  }
  return text;
 }
+/**
+ * #2324: a completed review of a branch updates the branch's record of open findings (review-ledger.mjs): its own when it
+ * left High or Medium open, minus the reviews it continued or carried. Read from the files as saved (their hashes are what
+ * a re-check and merge-check name). A record that cannot be written fails the review: an open finding kept nowhere
+ * would let a review elsewhere pass over it.
+ */
+function ledgerRecord({state,files}){
+ const review=state.review,verdict=review?.verdict;
+ if(!verdict||!state.branch||!state.gitCommonDir)return;
+ recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:supersededBy(review),review:{dir:state.outputDir,targetHead:state.targetHead,files,
+  statusSha256:files.map(file=>sha256(fs.readFileSync(file))),high:verdict.high,medium:verdict.medium,results:files.map(file=>fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8'))}});
+}
+const ledgerFailure=error=>`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
+function ledgerAfter(state,save){
+ if(state.status!=='completed'||!state.review)return;
+ try{ledgerRecord({state,files:[path.join(state.outputDir,'status.json')]});}
+ catch(error){state.status='failed';state.error=ledgerFailure(error);state.failure={cause:'review-ledger',action:state.error};save();}
+}
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
@@ -1073,6 +1092,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
+ if(!state.split)ledgerAfter(state,save);
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1359,6 +1379,8 @@ export async function runHostSession(options){
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
+ // #2324: read before any output (a Git query that fails stops the launch here).
+ const branch=review?currentBranch(targetDirectory):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1413,6 +1435,8 @@ export async function runHostSession(options){
  // (CodeRabbit 5th on cddaf73c3) The Git directory of the reviewed worktree, so merge-check reads the record of that
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
  if(targetHead){const gitDir=git(targetDirectory,['rev-parse','--absolute-git-dir']).trim();try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
+ // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates, and merge-check reads.
+ if(review&&targetHead){state.branch=branch;state.gitCommonDir=gitCommonDir;}
  // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
  if(review&&!subagent){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
@@ -1519,6 +1543,8 @@ export async function runHostSession(options){
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
+ // A part is recorded with its split review (runSplitReview).
+ if(!part)ledgerAfter(state,save);
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1609,6 +1635,11 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   text+=`\n${line}\n`;
  }
  fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
+ // #2324: the split review is recorded as all its parts (each part's status.json and result.txt), before its index.
+ if(completed&&verdict){
+  try{ledgerRecord({state:{...first,outputDir,review:{...first.review,verdict}},files:names.map(name=>path.join(outputDir,name,'status.json'))});}
+  catch(error){state.status='failed';state.failure={cause:'review-ledger',action:ledgerFailure(error)};}
+ }
  fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
  return state;
 }
