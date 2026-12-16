@@ -2026,6 +2026,34 @@ test('#2324: a Medium of another branch is not carried, and a review of another 
  assert.doesNotMatch(f.launches().at(-1).input,/## ASC open findings of an earlier review/);
  git(f.repo,'checkout','-q','other');assert.equal(openChain(f.repo)?.medium,1,'a review of another branch resolves nothing here');
 });
+// #2340 review M1: a first review taken on a detached HEAD records no branch (status.branch=null) and carries nothing, so
+// only the PR's head branch (merge-check's prBranch, from headRefName) reads what a review of that branch left open.
+test('#2340 review M1: given a Medium left open on branch feature, when a first review on a detached HEAD did not carry it, then merge-check refuses it through the PR branch (prBranch) and passes when that branch owes nothing or it was carried',async t=>{
+ const {openRecord}=await import('../src/merge-check.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside','a'))).status,'completed');
+ assert.equal(openChain(f.repo)?.medium,1,'review A is owed on feature');
+ const detached=path.join(f.root,'detached');git(f.repo,'worktree','add','-q','--detach',detached,'feature');
+ f.review(CLEAN);const out=path.join(f.root,'outside','e');
+ assert.equal((await hostReview(f,detached,out)).status,'completed');
+ assert.doesNotMatch(f.launches().at(-1).input,/## ASC open findings of an earlier review/,'E carried nothing');
+ const entries=loadReviewStatus([out]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);
+ const statuses=entries.map(entry=>entry.status);
+ assert.equal(statuses[0].branch,null);assert.equal(statuses[0].review.carried,undefined);
+ // Refused: the PR branch's record holds A's Medium, which E neither continues nor carried.
+ const open=openRecord([detached],statuses,[],{prBranch:'feature'});
+ assert.equal(open?.medium,1);assert.match(open.results.join('\n'),/M1 add ignores strings/);
+ assert.match(carriedProblem(chain.initial.items,entries,open),/left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
+ // The same evidence from an old record without the branch key (the detached worktree's branch now is null): refused the same way.
+ const old=statuses.map(({branch,...rest})=>rest);
+ assert.equal(openRecord([detached],old,[],{prBranch:'feature'})?.medium,1);
+ // Without the PR branch nothing else protects it: the detached worktree and a null branch hold no record.
+ assert.equal(openRecord([detached],statuses,[]),null);
+ // Allowed: the PR branch owes nothing (another branch), or the first review carried A.
+ assert.equal(openRecord([detached],statuses,[],{prBranch:'other'}),null);
+ const carried=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:{statusSha256:open.statusSha256}}}}));
+ assert.equal(carriedProblem(carried,entries,open),null);
+});
 test('#2324: reviews completing at once each keep their own record; only what a review continued or carried is removed; a record that cannot be read stops',async t=>{
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t),common=path.join(f.repo,'.git'),h=c=>c.repeat(64);

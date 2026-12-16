@@ -888,6 +888,24 @@ test('CodeRabbit 4th (merge-check:274): no worktree, not a Git worktree, no or d
  const said=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w()),sleep:()=>{},readOpen:()=>{throw Error('the review record of /w has 2 re-checks of the same step');}});
  assert.equal(said.passed,false);assert.match(detail(said,'reviewEvidence'),/^the review record of \/w has 2 re-checks of the same step$/);
 });
+// #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
+// (a first review on a detached HEAD); the open record it returns refuses, and none passes.
+test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{
+ const w=headRefName=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(headRefName!==undefined)x.pr.headRefName=headRefName;return x;};
+ const owed={dir:'/outside/a',high:0,medium:1,statusSha256:['f'.repeat(64)]};
+ const run=headRefName=>{const seen=[],log=[];
+  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w(headRefName),log),sleep:()=>{},
+   readOpen:(targets,statuses,notes,options)=>{seen.push(options?.prBranch);return options?.prBranch==='feature'?{...owed,entries:[owed]}:null;}});
+  return {result,seen,log};};
+ const refused=run('feature');
+ assert.deepEqual(refused.seen,['feature'],'readOpen receives the PR head branch');
+ assert(refused.log.some(args=>args[1]==='graphql'&&/headRefName/.test(args[3])),'the PR query asks for headRefName');
+ assert.equal(refused.result.passed,false);assert.equal(status(refused.result,'reviewEvidence'),'fail');
+ assert.match(detail(refused.result,'reviewEvidence'),/\(\/outside\/a\) left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
+ // The PR branch owes nothing: passes. No headRefName: prBranch is null (not read).
+ const other=run('other');assert.deepEqual(other.seen,['other']);assert.equal(status(other.result,'reviewEvidence'),'pass',detail(other.result,'reviewEvidence'));
+ assert.deepEqual(run(undefined).seen,[null]);
+});
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
  const dir=tempDir('asc-review-status-');
  const files=reviewChain([{head:REVIEWED,high:1},{low:1}]).map((entry,index)=>{
