@@ -294,7 +294,7 @@ test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh
  assert.deepEqual(byPort[0],['work','git','2222']);
  for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to,env:{}}),{host:'work',repo:'o/r'},to);}
  // User information (user:token@) never reaches the reason.
- for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason,at('https://u:pa/s3cr3t-token@example.com/x').reason,at('https://example.com/r.git?access_token=s3cr3t-token').reason,at('https://example.com/r.git#s3cr3t-token').reason,at('https://u:pa#s3cr3t-token@example.com/x').reason,at('https://u:pa?s3cr3t-token@example.com/x').reason]){
+ for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason,at('https://u:pa/s3cr3t-token@example.com/x').reason,at('https://example.com/r.git?access_token=s3cr3t-token').reason,at('https://example.com/r.git#s3cr3t-token').reason,at('https://u:pa#s3cr3t-token@example.com/x').reason,at('https://u:pa?s3cr3t-token@example.com/x').reason,at('https://example.com/x?email=a@b&access_token=s3cr3t-token').reason]){
   assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);
  }
 });

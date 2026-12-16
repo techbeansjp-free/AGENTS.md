@@ -1,5 +1,6 @@
 // #2179 (C1, C5): review-run runs risk-check, the request, host-session and the short result in one call.
 import {tempDir} from './helpers/temp-dir.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -2099,6 +2100,14 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/form.mjs の空欄を拒否する処理で、エラー文も出してほしい',{words:'paths'}),[]);
  assert.deepEqual(reviewRunModule.detachedRepositories('acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:null,repo:'acme/lib'}]);
  assert.deepEqual(reviewRunModule.detachedRepositories('このacme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:null,repo:'acme/lib'}]);
+ // A host in the middle of a path is no repository; a long token is read once (no rescan from each character).
+ assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/example.com/foo/bar の空欄を拒否する処理で、エラー文も出してほしい',{words:false}),[]);
+ assertLinear(text=>reviewRunModule.detachedRepositories(text,{words:'paths'}),n=>`#42 ${'A'.repeat(n)}`,'a long token');
+ // A longer start (not one that only points) is matched on the repositories it locates, and not on its words.
+ const longer='の #42 を実装してください。空欄の入力はエラーにして、エラー文も画面に出し、保存はしないようにしてください。';
+ assert.match(String(reviewRunModule.foreignIssue(`github.com/acme/lib ${longer}`,'42',ownRepo,{detached:'located'})),/another repository/);
+ assert.equal(reviewRunModule.foreignIssue(`github.com/own/proj ${longer}`,'42',ownRepo,{detached:'located'}),null);
+ assert.equal(reviewRunModule.foreignIssue(`src/form ${longer}`,'42',ownRepo,{detached:'located'}),null);
  assert.deepEqual(reviewRunModule.detachedRepositories('github.com/acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:'github.com',repo:'acme/lib'}]);
  assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
  assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);

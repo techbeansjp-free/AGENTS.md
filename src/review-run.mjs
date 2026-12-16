@@ -769,11 +769,11 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
 /** The repositories a text names apart from an Issue reference: a location host/owner/repo with or without a scheme,
  * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
  * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
-const REPO_AT=new RegExp(`(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+const REPO_AT=new RegExp(`(?<![A-Za-z0-9_.\\/@:-])(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 // Any character that cannot be in a name may come before the word (Japanese, brackets, ':'): the safe side.
 const REPO_WORD=new RegExp(`(?<![A-Za-z0-9_.\\/-])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
 // An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
-const REPO_SSH=new RegExp(`(?:ssh:\\/\\/)?[^@\\s/:]+@([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+const REPO_SSH=new RegExp(`(?<![A-Za-z0-9_.\\/-])(?:ssh:\\/\\/)?[^@\\s/:]+@([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 export const detachedRepositories=(text,{words=true}={})=>{
  const t=String(text),ssh=[...t.matchAll(REPO_SSH)],noSsh=t.replace(REPO_SSH,' '),located=[...noSsh.matchAll(REPO_AT)];
  const rest=noSsh.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
@@ -785,7 +785,8 @@ export const detachedRepositories=(text,{words=true}={})=>{
 export function foreignIssue(start,number,repository,{detached=false}={}){
  // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
  const named=[...issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null),
-  ...(detached?detachedRepositories(start).map(repository=>({text:String(start),number:String(number),repository})):[])];
+  // A longer start (detached 'located'): a repository it locates (a URL, scp, ssh) is matched too, not its words.
+ ...(detached?detachedRepositories(start,{words:detached===true}).map(repository=>({text:String(start),number:String(number),repository})):[])];
  if(!named.length)return null;
  let own;try{own=repository();}catch(error){return `「${oneLine(named[0].text,120)}」 names a repository, and ${oneLine(error?.message,200)}`;}
  const other=named.find(r=>!sameRepository(r.repository,own));
@@ -1222,7 +1223,7 @@ export async function runReviewRun(args,deps={}){
   let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
   // A longer start that names --issue's number in another repository is checked the same way (not only a start that only points).
   const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
-  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository,{detached:pointed!==null}):null;
+  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository,{detached:pointed!==null?true:'located'}):null;
   if(foreign!==null&&o.issue!==undefined){
    stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
     `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(named)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);

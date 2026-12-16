@@ -105,8 +105,8 @@ export function originRepository(read,{remote='origin',sshHostname=defaultSshHos
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
- // The user information of a URL (user:token@, up to its last @, removed first: it may hold ? or #) and its query and fragment are never shown.
- const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/i,'$1').replace(/[?#].*$/,'').slice(0,120)}」`;
+ // A URL with an @ anywhere (user information, or an @ in its query) is not shown at all: which part is secret is not guessed.
+ const shown=url=>/@/.test(String(url))?'（user情報を含み得るので省略）':`「${String(url).replace(/\s+/g,' ').trim().replace(/[?#].*$/,'').slice(0,120)}」`;
  if(!found.length)return {reason:`remote.${remote}.url ${configured?`${shown(configured)} is not a GitHub repository URL`:'is not set'}`};
  if(found.length>1)return {reason:`remote.${remote}.url ${shown(configured)} names ${found.map(f=>`${f.host}/${f.repo}`).join(' and git reaches ')}`};
  return found[0];
