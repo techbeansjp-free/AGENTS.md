@@ -27,7 +27,7 @@ import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHO
 import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
-import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -608,7 +608,7 @@ const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!'
 const MOVES=new Set(['cd','pushd','popd']);
 const GIT_ENV=/\bGIT_[A-Z_]+/;
 // Whether a simple command that is not git (keywords skipped) names a Git environment variable.
-const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
+const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&!ascArgs(commandWords(own).map(w=>w.v))&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: their words (lexed), redirection targets left out.
 function simpleCommands(command){
@@ -661,6 +661,8 @@ export function commitChainDecision(input,options={}){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   const own=words.slice(k);
   if(!own.length)continue;
+  // review M1 (initial 6): the ASC CLI's own arguments (--uncertain '… git …', --test-command 'git diff …') run no git here.
+  if(ascArgs(commandWords(own).map(w=>w.v)))continue;
   if(own[0].v!=='git'||own[0].expand){
    // Only outside git's own words (review N1: a commit message or -F path that names GIT_DIR is git's argument).
    if(namesGitEnv(own))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');

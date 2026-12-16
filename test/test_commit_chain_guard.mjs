@@ -130,6 +130,9 @@ test('#2326 (owner decision on #2335): where the message comes from is not judge
   const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/cd/);
  }
  assert.equal(decide(`${rr} --pre-commit && cd /tmp && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m`),null,'absolute paths hold after a cd');
+ // review M1 (initial 6): the ASC CLI's own arguments naming git or GIT_DIR are not a git run.
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr} --uncertain 'M1: 成立しない。根拠: git -C で書いた GIT_DIR'`),null);
+ assert.equal(decide(`${rr} --test-command 'git diff --check && npm test' --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr} --test-command 'git diff --check && npm test'`),null);
 });
 
 test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',()=>{
