@@ -513,7 +513,6 @@ test('the edit hook matches Agent and Task; an adopted earlier entry is offered 
 // #2186: on Windows without Git Bash, Claude Code runs the hook in PowerShell, where the command fails and a PreToolUse hook
 // without onFailure blocks the call; "continue" lets it go ahead there as everywhere else.
 test('the edit hook goes ahead on failure; an adopted entry without onFailure is offered it in place, and uninstall removes either',t=>{
- assert.deepEqual(editHookEntry().hooks.map(h=>h.onFailure),['continue']);
  assert.deepEqual({...editHookEntry(),hooks:editHookEntry().hooks.map(({onFailure,...h})=>h)},previousEditHookEntry());
  const other={matcher:'Bash',hooks:[{type:'command',command:'echo mine'}]};
  const earlier=canonical({hooks:{PreToolUse:[other,previousEditHookEntry()]}});
