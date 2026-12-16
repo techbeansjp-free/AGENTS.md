@@ -361,42 +361,25 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
 /**
  * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
- * Host's `git commit` in that call, run where the shell already is (the worktree), so the Host's permission rules and
- * PreToolUse hooks judge it (measured in Claude Code: a deny or ask rule `Bash(git commit:*)` stops it, and does not stop
- * `git -C <wt> commit` or a commit inside a child process such as an ASC CLI). No `cd` in the chain (#2313, real Host,
- * headless: Claude Code's own check of a version-control command after `cd` refused `cd <wt> && … git commit` 4 of 4
- * times): the shell moves to the worktree once, in a call of its own (cdFirst), and review-run --pre-commit stops when
- * it is not there. `review-run --pre-commit` runs the test on the working tree before it (a failure, or a test that
- * changes the tree, ends the && chain before the commit); the review-run after it does not run that test again when HEAD
- * holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the worktree (each with a
- * leading space).
- */
-export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
- const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`;
- return `${rr}${args} --pre-commit && git add -A && git commit -m '<msg>' && ${rr}${after}`;
-}
-/**
- * #2326: the form for a Host whose shell does not keep its directory between Bash calls (a Claude Code subagent returns
- * to its start directory at every call, so commitChain's --pre-commit stops there): one review-run call, from any
- * directory, that runs the test, `git -C <wt> add -A` and `git -C <wt> commit -F <file>` of the tested tree, then the
- * review. The commit is not the Host's own, so review-run itself refuses it where the Host would have stopped one (its
- * deny or ask rule on git commit or add) and on the default or merge-target branch. `args`: after the worktree.
+ * Host's own Bash in that call, so the Host judges it as any command: its permission rules, the settings of the session's
+ * start directory, the user's PreToolUse hooks, the default ask where no allow rule names it (#2326 M1: a commit made
+ * inside an ASC CLI passed none of these). Each git names the worktree with -C (#2326): a Claude Code subagent's shell
+ * returns to its start directory at every Bash call, so a bare `git add -A && git commit` would act on that checkout.
+ * No `cd` in the chain (#2313, real Host, headless: Claude Code's own check of a version-control command after `cd`
+ * refused `cd <wt> && … git commit` 4 of 4 times), and none is needed. The hook refuses a git add or commit after
+ * --pre-commit that does not name the same worktree (commitChainDecision, src/edit-context.mjs). Claude Code matches a rule written as
+ * `Bash(git commit:*)` against the command as written (measured: it does not stop `git -C <wt> commit`), so a user who
+ * denies or asks for commits writes the -C form too (v05/USAGE.md). The message is a file outside the worktree
+ * (`git add -A` would commit one inside it). `review-run --pre-commit` runs the test on the working tree before it (a
+ * failure, or a test that changes the tree, ends the && chain before the commit); the review-run after it does not run
+ * that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the
+ * worktree (each with a leading space).
  */
 export const MESSAGE_FILE_PLACEHOLDER="'<commit messageのfile（worktreeの外）>'";
-export function fileCommit(cli,worktree,{platform=process.platform,args=''}={}){
- return `node ${shellArg(cli,platform)} review-run ${shellArg(worktree,platform)}${args} --commit-message-file ${MESSAGE_FILE_PLACEHOLDER}`;
+export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
+ const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`,git=`git -C ${q(worktree)}`;
+ return `${rr}${args} --pre-commit && ${git} add -A && ${git} commit -F ${MESSAGE_FILE_PLACEHOLDER} && ${rr}${after}`;
 }
-/** Whether the directory `cwd` is `dir` or below it (both resolved through symbolic links where they exist). */
-export function shellInside(cwd,dir){
- if(typeof cwd!=='string'||!path.isAbsolute(cwd)||typeof dir!=='string'||!path.isAbsolute(dir))return false;
- const real=d=>{try{return fs.realpathSync(d);}catch{return path.resolve(d);}};
- const r=path.relative(real(dir),real(cwd));
- return r===''||(!r.startsWith('..')&&!path.isAbsolute(r));
-}
-/** #2313: what comes before commitChain when the shell is not in the worktree: the `cd` alone, in a Bash call of its own
- * (a read without git may follow it in that call). Claude Code asks before a version-control command that follows `cd`
- * in one call (headless: refused), so the chain itself never holds the `cd`. */
-export const cdFirst=(worktree,platform=process.platform)=>`先に\`cd ${shellArg(worktree,platform)}\`だけを単独のBashで実行する（gitを含まない読取りを続けてよい）`;
 // #2313: the placeholder of a chain where the base declares no testCommand (worktree-create's next and the hook's note).
 export const TEST_PLACEHOLDER=" --test-command '<testの命令>'";
 export const TEST_PLACEHOLDER_NOTE="baseのlight-path.jsonにtestCommandが無いので、<testの命令>はこのprojectのtestの命令（testが無いprojectなら代わりに--no-test '<理由>'）。";

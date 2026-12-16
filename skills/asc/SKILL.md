@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-commitを禁じられていなければ、Claude Codeでは`cd <wt>`を先に別のBashで済ませ、編集と同じBashの末尾に`review-run <wt> --pre-commit && git add -A && git commit -m '<msg>' && review-run <wt>`を続け（`cd`・変数の代入はheadlessで拒否。サブエージェントは`review-run <wt> --commit-message-file <f>`）、出力に従い再確認まで省かない。[軽い道](references/light-path.md)の判定とレビューは最後の`review-run`が行う。他Hostはこの鎖を使わず、commit後毎回`risk-check <wt> --base <base>`の出力に従う。禁じられていれば報告する。
+commitを禁じられていなければ、Claude Codeでは編集と同じBashの末尾に`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <f> && review-run <wt>`を続け（`<f>`はworktreeの外のmessage。`cd`・変数の代入はheadlessで拒否）、出力に従い再確認まで省かない。[軽い道](references/light-path.md)の判定とレビューは最後の`review-run`が行う。他Hostはこの鎖を使わず、commit後毎回`risk-check <wt> --base <base>`の出力に従う。禁じられていれば報告する。
 
 ## 専門作業の選択
 

@@ -23,11 +23,11 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
-import {ascCli,commitChain,fileCommit,shellInside,cdFirst,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
+import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
 import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
-import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript,commandBody,lex} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -589,6 +589,80 @@ export function reviewWaitDecision(input,options={}){
  if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
  return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
 }
+/** #2326 (commitChainDecision): the hook's check of the chain after an edit (commitChain of src/guidance-section.mjs):
+ * `review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <file> && review-run <wt>`.
+ * - The add and commit are the Host's own Bash, so the Host judges them as any command (its permission rules, the
+ *   settings of the session's start directory, the user's PreToolUse hooks, the default ask). They name the worktree with
+ *   -C, so the chain holds from any shell directory (a Claude Code subagent's shell returns to its start directory at
+ *   every call).
+ * - What review-run --pre-commit's check of the shell's directory prevented before (#2313): a `git add -A && git commit`
+ *   after it that stages and commits the shell's checkout, not the tested worktree. That is read here from the command's
+ *   text instead: after a `review-run … --pre-commit` in the same call, each `git add` or `git commit` must carry one
+ *   `-C` naming the same worktree as written there (no variable, no --git-dir or --work-tree), and a commit message file
+ *   (-F) must be outside it (`git add -A` would commit it). Otherwise the call is refused, with the chain to write.
+ * - Limits: only the top level of the command is read (not code inside sh -c, eval or $(…)), and a Host without the hook
+ *   keeps the written chain only. This stops a mistaken chain, not an Agent that means to commit elsewhere. */
+const HEREDOC=new Set(['<<','<<-']);
+// The simple commands of the top level, in order: their words (lexed), redirection targets left out.
+function simpleCommands(command){
+ const out=[];let cur=[],skip=false;
+ for(const t of lex(command)){
+  if(t.t==='w'){if(skip){skip=false;continue;}cur.push(t);continue;}
+  if(t.t==='redir'){skip=!HEREDOC.has(t.v);continue;}
+  if(cur.length)out.push(cur);cur=[];skip=false;
+ }
+ if(cur.length)out.push(cur);
+ return out;
+}
+// Git's global options before the subcommand: {dirs (the -C words), redirected (a Git or work tree named apart), sub, rest}.
+const GIT_VALUED=new Set(['-c','--exec-path','--namespace','--config-env','--super-prefix','--list-cmds','--attr-source']);
+function gitCall(words){
+ const dirs=[];let redirected=false,i=1;
+ for(;i<words.length&&words[i].v.startsWith('-');i++){
+  const a=words[i].v;
+  if(a==='-C'){dirs.push(words[i+1]);i++;continue;}
+  if(a==='--git-dir'||a==='--work-tree'){redirected=true;i++;continue;}
+  if(a.startsWith('--git-dir=')||a.startsWith('--work-tree='))redirected=true;
+  else if(GIT_VALUED.has(a))i++;
+ }
+ return {dirs,redirected,sub:words[i]?.v,rest:words.slice(i+1)};
+}
+const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
+const insideDir=(cwd,file,dir)=>{const r=path.relative(path.resolve(cwd,dir),path.resolve(cwd,file));return r===''||(!r.startsWith('..')&&!path.isAbsolute(r));};
+// The message file of `git commit -F <file>` / `--file <file>` / `--file=<file>` / `-F<file>`.
+function messageFile(rest){
+ for(let i=0;i<rest.length;i++){
+  const a=rest[i].v;
+  if(a==='-F'||a==='--file')return rest[i+1]?.v;
+  if(a.startsWith('--file='))return a.slice(7);
+  if(/^-F./.test(a))return a.slice(2);
+ }
+ return undefined;
+}
+export function commitChainDecision(input){
+ if(input?.tool_name!=='Bash')return null;
+ const command=String(input.tool_input?.command??'');
+ if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
+ const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
+ let wt=null;
+ for(const words of simpleCommands(command)){
+  const v=words.map(w=>w.v),at=v.indexOf('review-run');
+  if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
+  if(v[0]!=='git')continue;
+  const g=gitCall(words);
+  if(g.sub!=='add'&&g.sub!=='commit')continue;
+  const dir=g.dirs.length===1?g.dirs[0]:null;
+  const bound=dir&&!dir?.expand&&!wt.expand&&!g.redirected&&sameDir(cwd,dir.v,wt.v);
+  const file=g.sub==='commit'?messageFile(g.rest):undefined;
+  if(bound&&!(file!==undefined&&insideDir(cwd,file,wt.v)))continue;
+  const q=shellArg(wt.v||'<worktree>');
+  const why=bound?`commit messageのfile（${file}）がworktreeの中にある（\`git add -A\`がそのfileもcommitする）`
+   :`\`git ${g.sub}\`が\`git -C <review-runと同じworktree>\`で書かれていない（-Cの無い\`git add\`・\`git commit\`は、shellの場所（サブエージェントでは開始のdirectory）のcheckoutでstage・commitする。testしたworktreeとは限らない）`;
+  return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
+ }
+ return null;
+}
+
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
@@ -597,7 +671,8 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
 // #2314: after the merge guard, a `gh pr merge` bound to a HEAD without passed merge-check evidence is refused
 // (src/merge-evidence.mjs).
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,externalChangeDecision];
+// #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,commitChainDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
@@ -736,19 +811,6 @@ export function bsdSedGuidance(input,options={}){
 // The directory a Bash write lands in, when the text shows it (an absolute target, or a relative one after an absolute
 // `cd`): a `cd <worktree> && cat > f` run from the main checkout writes in the worktree, not in its cwd.
 const bashWrites=command=>{try{return readCommand(command).writes;}catch{return [];}};
-// #2313: whether the shell is in the worktree `top` after this call (the next call's cwd): the hook's cwd moved by the
-// command's own `cd` when it is static (an absolute or relative directory, or a glob that can name `top`); a `cd` that
-// cannot be read is taken as outside (the note then names the `cd` of its own, which costs a turn at most).
-function shellInWorktreeAfter(input,top){
- const cwd=input?.cwd;
- if(input?.tool_name!=='Bash')return shellInside(cwd,top);
- let cd;try{cd=readCommand(String(input.tool_input?.command??'')).cd;}catch{return false;}
- if(cd==='.')return shellInside(cwd,top);
- if(typeof cd!=='string'||/^[~$]/.test(cd))return false;
- if(!path.isAbsolute(cd)&&!(typeof cwd==='string'&&path.isAbsolute(cwd)))return false;
- const dir=path.resolve(typeof cwd==='string'?cwd:'/',cd);
- return GLOB.test(cd)?globbedPath(top,dir,'x')==='x':shellInside(dir,top);
-}
 // A directory the write makes may not be there yet: the nearest one that is (Git is asked from it).
 const existingDir=dir=>{for(let d=dir;;d=path.dirname(d)){try{if(fs.statSync(d).isDirectory())return d;}catch{/* not yet */}if(path.dirname(d)===d)return null;}};
 const writeDir=w=>{
@@ -786,17 +848,14 @@ export function reviewNextGuidance(input,options={}){
  // the conversation's record, the command has the request file and says the Issue may stand in for it.
  const captured=options.captured??requestCaptured(top);
  const request=captured?'':'。このworktreeでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>';
- // #2313: the chain has no `cd`; a shell outside the worktree after this call moves there in a call of its own first.
+ // #2313: the chain has no `cd`; #2326: nor a `cd` before it (each git of the chain names the worktree with -C, so a
+ // subagent, whose shell returns to its start directory, gets the same note).
  // (PR #2313 initial review part-02 L1) As worktree-create's next: the --test-command placeholder where the base the
  // worktree was made from declares no testCommand (review-run would stop for it after the edit); none when it cannot be read.
  let testDeclared=options.testDeclared;
  if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?origin.base:'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
  const test=testDeclared?'':TEST_PLACEHOLDER;
- // #2326: a subagent's shell returns to its start directory at every Bash call (the chain's --pre-commit stops there):
- // its note names the one call that commits with `git -C` from anywhere.
- if(typeof input.agent_id==='string'&&input.agent_id)return `ASCの案内：このworktreeの編集の後は、commit messageをworktreeの外のfileに書き、次の1回のBashでcommitと独立レビューまで行う（場所はどこでもよい。利用者がcommitを禁じていれば実行せず報告する）: ${fileCommit(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（test→commit→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
- const move=shellInWorktreeAfter(input,top)?'':`このshellはこのworktreeの外にある。編集の前に、${cdFirst(top,options.platform)}。`;
- return `ASCの案内：${move}このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
+ return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
