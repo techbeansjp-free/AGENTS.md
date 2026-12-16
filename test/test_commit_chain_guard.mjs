@@ -7,13 +7,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
+import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
 import {commitChain} from '../src/guidance-section.mjs';
 
 // The user's own settings are not read by these tests (#2326 re-check: the hook reads the Host's settings files).
-process.env.CLAUDE_CONFIG_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-config-'));
+process.env.CLAUDE_CONFIG_DIR=tempDir('asc-2326-config-');
 const WT='/r/repo/.worktrees/20261216_000000-1-x';
 const call=(command,cwd='/r/repo')=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
 // Review L2: the settings the hook reads are fixed here (no CLAUDE_PROJECT_DIR, no managed file of the machine).
@@ -66,7 +66,7 @@ test('#2326: the decision is one of the hook\'s, and a deny there refuses the ca
 });
 
 test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in any settings the Host reads applies to the chain',()=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-rules-')),start=path.join(root,'start'),wt=path.join(root,'repo','.worktrees','w');
+ const root=tempDir('asc-2326-rules-'),start=path.join(root,'start'),wt=path.join(root,'repo','.worktrees','w');
  fs.mkdirSync(path.join(start,'.claude'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
  const chain=commitChain('/pkg/bin/asc-v05.mjs',wt).replace("'<commit messageのfile（worktreeの外）>'",path.join(root,'msg.txt'));
  const put=(dir,json)=>fs.writeFileSync(path.join(dir,'.claude','settings.json'),JSON.stringify(json));
@@ -109,7 +109,7 @@ test('#2326 (review M1, M2): a relative -F is read from the -C directory; an emp
 });
 
 test('#2326 (review L1): the settings rules are applied only to a chain that stages or commits',()=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-l1-')),start=path.join(root,'start');
+ const root=tempDir('asc-2326-l1-'),start=path.join(root,'start');
  fs.mkdirSync(path.join(start,'.claude'),{recursive:true});
  fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git commit:*)']}}));
  assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
