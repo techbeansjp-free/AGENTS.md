@@ -1111,16 +1111,19 @@ const UNKNOWN_CODE=n=>`実行内容が静的に決まらないcommand（${n}）`
 // Code below the depth bound is tested for the words only (a $ there is common and asks only where it names a command).
 const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHELL_NAMES)}|${alt(INTERP_NAMES)}|${[...STRING_RUNNERS,...APPLETS].join('|')}|xargs|parallel|sem|env_parallel|sudo|doas)\\b|(?:^|[\\s;&|(!{])\\.\\s`);
 // A pipe, an input redirection, a glob or a brace may give a command a standard input or a name that is not written in
-// the Bash command (unknownCode reads them), so a command with one is read too.
-const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]`);
+// the Bash command (unknownCode reads them), so a command with one is read too; so is a coprocess or a named pipe (their
+// input is written from outside the command), a path to a stream (a script or a file of settings read from it) and a git
+// setting from the environment.
+const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)`);
 const PROGRAMS=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git)\b/;
 const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
 // The commands known to take a standard input from outside the Bash command as data only (they never run it as code),
 // and the shell's builtins and file commands that do not read it. Any other command that gets such an input (a pipe, a
 // stream, a group or a loop with one, exec) may run it, so it asks (unknownCode): the table says what passes, not what
 // asks. sed passes without its e command or the e flag of s, awk without system, getline and a pipe from print, sort
-// without a compress program; their script from a variable asks. git reads its input as data (a patch, a message); what it
-// does is in its words, read as before.
+// without a compress program; their script from a variable or a stream asks with or without an input (scriptWords). git
+// reads its input as data (a patch, a message) when no setting runs a shell (gitSettings); what it does is in its words,
+// read as before.
 const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc cat tac less more cut tr uniq tee diff cmp comm paste column fold fmt nl od '+
  'hexdump xxd base64 base32 sha1sum sha224sum sha256sum sha384sum sha512sum shasum md5sum md5 cksum b2sum gzip gunzip zcat bzip2 bunzip2 xz unxz zstd '+
  'iconv rev expand unexpand strings pbcopy xclip xsel wl-copy sed gsed awk gawk mawk nawk git echo printf true false : read mapfile readarray test [ '+
@@ -1128,6 +1131,53 @@ const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc ca
  'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
 const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
 const AWK_RUNS=/\bsystem\s*\(|\bgetline\b|\|\s*&|\bprintf?\b[^;}\n]*\|/;
+// The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
+// value, a value that is not code; suffix, the suffix of sed -i (BSD sed takes it from the next word when not glued). A
+// long name is also read from a prefix of it. An option that is not known takes no value.
+const SCRIPT_OPTIONS={
+ sed:{short:{e:'code',f:'file',l:'value',i:'suffix',I:'suffix'},long:{expression:'code',file:'file','line-length':'value'}},
+ awk:{short:{e:'code',f:'file',E:'file',i:'file',l:'file',v:'value',F:'value',W:'value'},
+  long:{source:'code',file:'file',exec:'file',include:'file',load:'file',assign:'value','field-separator':'value'}},
+};
+// The words of a sed or awk command that give its script: [{i, file, value}] (i: the word; value: the code or the path,
+// also the part after = or after the option letter in the same word; file: a path to a script). Without -e, -f and the
+// like, the first word after the options is the program. sed -i alone is read both ways (GNU: no value; BSD: the next
+// word is its suffix), so the script of either is returned.
+function scriptWords(n,cw){
+ const spec=SCRIPT_OPTIONS[/^g?sed$/.test(n)?'sed':'awk'],out=[];
+ const scan=(i,given)=>{
+  for(;i<cw.length;i++){
+   const v=cw[i];
+   if(v==='--'){i++;break;}
+   if(!v.startsWith('-')||v==='-')break;
+   if(v.startsWith('--')){
+    const e=v.indexOf('='),name=e<0?v.slice(2):v.slice(2,e);
+    const kinds=name?Object.keys(spec.long).filter(x=>x.startsWith(name)).map(x=>spec.long[x]):[];
+    const kind=['code','file','value'].find(k=>kinds.includes(k));
+    if(kind==='code'||kind==='file'){given=true;if(e>=0)out.push({i,file:kind==='file',value:v.slice(e+1)});else if(++i<cw.length)out.push({i,file:kind==='file',value:cw[i]});}
+    else if(kind==='value'&&e<0)i++;
+    continue;
+   }
+   let took=false;
+   for(let j=1;j<v.length&&!took;j++){
+    const kind=spec.short[v[j]];
+    if(kind===undefined)continue;
+    took=true;
+    const glued=j+1<v.length?v.slice(j+1):undefined;
+    if(kind==='suffix'){if(glued===undefined&&i+1<cw.length)scan(i+2,given);break;}
+    // mawk -W exec file: the next word is the script
+    if(v[j]==='W'&&/^e/.test(glued??cw[i+1]??'')){given=true;i+=glued===undefined?2:1;if(i<cw.length)out.push({i,file:true,value:cw[i]});break;}
+    if(kind==='value'){if(glued===undefined)i++;break;}
+    given=true;
+    if(glued!==undefined)out.push({i,file:kind==='file',value:glued});
+    else if(++i<cw.length)out.push({i,file:kind==='file',value:cw[i]});
+   }
+  }
+  if(!given&&i<cw.length)out.push({i,file:false,value:cw[i]});
+ };
+ scan(1,false);
+ return out;
+}
 // Whether the command cw (one reading; filled: its word i is filled by a variable or the input) only reads its standard
 // input as data (DATA_CONSUMERS with the conditions above). fns: the functions and aliases defined in the Bash command
 // (a function named grep runs its body).
@@ -1136,15 +1186,8 @@ function consumes(cw,filled,fns){
  if(fns?.has(cw[0])||!DATA_CONSUMERS.has(n))return false;
  if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
  if(/awk$/.test(n)){
-  for(let i=1;i<cw.length;i++){
-   const v=cw[i];
-   if(v==='-f'||v==='--file'||/^-f./.test(v))return true;
-   if(v==='-F'||v==='-v'){i++;continue;}
-   if(v.startsWith('-')&&v.length>1&&v!=='--')continue;
-   const k=v==='--'?i+1:i;
-   return k<cw.length&&!filled(k)&&!AWK_RUNS.test(cw[k]);
-  }
-  return true;
+  // a script file named by a literal path is not read (a stream or a variable asks: unknownCode)
+  return scriptWords(n,cw).every(s=>s.file||!filled(s.i)&&!AWK_RUNS.test(s.value));
  }
  if(n==='sort')return !cw.some(v=>/^--compress(?:-p(?:r(?:o(?:g(?:r(?:a(?:m)?)?)?)?)?)?)?(?:=|$)/.test(v));
  return true;
@@ -1329,8 +1372,42 @@ function splitStrings(lead){
 // The literal code of the commands that unknownCode reads besides those that innerCode gives: the code of a shell of
 // OTHER_SHELL (any of its words and its here-documents, as shellCode reads an ambiguous shell), of STRING_RUNNERS and of
 // env -S (with the words after it). The code that a variable or the input may change asks (unknownCode).
+// The git settings whose value a shell runs (an alias that starts with !, a pager, an editor, an ssh command, a diff,
+// merge or filter driver, a credential helper, a program …; a key with a subsection of these sections: all of its
+// variables), the settings that name a file of settings, and the environment variables that give a command a shell
+// command (also to git that a program starts) or git its settings.
+const GIT_SHELL_KEY=/^(?:core\.(?:pager|editor|sshcommand|askpass|fsmonitor|gitproxy|alternaterefscommand|hookspath)|sequence\.editor|diff\.external|interactive\.difffilter|gpg\.(?:[^.]+\.)?program|credential\.(?:.+\.)?helper|uploadpack\.packobjectshook|pager\.[^.]+|sendemail\.[^.]+|(?:diff|merge|filter|difftool|mergetool|man|browser|remote|url|sendemail)\..+\.[^.]+)$/i;
+const GIT_FILE_KEY=/^(?:include|includeif\..+)\.path$/i;
+const SHELL_ENV=/^(?:GIT_(?:SSH_COMMAND|SSH|PAGER|EDITOR|SEQUENCE_EDITOR|EXTERNAL_DIFF|ASKPASS|PROXY_COMMAND)|SSH_ASKPASS|PAGER|EDITOR|VISUAL)=/;
+const GIT_CONFIG_ENV=/^GIT_CONFIG(?:_PARAMETERS|_COUNT|_KEY_\d+|_VALUE_\d+|_GLOBAL|_SYSTEM)?=/;
+// The settings given to git before its subcommand (-c key=value, --config-env key=env): {pairs: [{i, key, value, env}],
+// sub: the index of the subcommand}. shell: a setting whose value a shell runs.
+function gitSettings(cw){
+ const pairs=[];let k=1;
+ const add=(i,pair,env)=>{const e=pair.indexOf('=');pairs.push({i,key:e<0?pair:pair.slice(0,e),value:e<0?undefined:pair.slice(e+1),env});};
+ for(;k<cw.length&&cw[k].startsWith('-');k++){
+  const v=cw[k];
+  if(v==='-c'||v==='--config-env'){if(k+1<cw.length)add(k+1,cw[k+1],v!=='-c');k++;continue;}
+  if(v.startsWith('--config-env=')){add(k,v.slice(13),true);continue;}
+  if(/^(?:-C|--(?:git-dir|work-tree|namespace|super-prefix|exec-path))$/.test(v))k++;
+ }
+ return {pairs,sub:k};
+}
+const gitShell=p=>/^alias\./i.test(p.key)?p.env||p.value?.startsWith('!'):GIT_SHELL_KEY.test(p.key);
 function extraCode(cw,lead,cmd){
  const out=[],n=cw.length?base(cw[0]):'';
+ // the code that git runs for an alias or a setting in its words (an alias that is not a shell runs git with its words and
+ // the other settings, so a chain of aliases is read), and the shell command of a variable before a command
+ if(n==='git'){
+  const g=gitSettings(cw);
+  for(const p of g.pairs){
+   if(p.env||p.value===undefined)continue;
+   const args=/^alias\./i.test(p.key)&&cw[g.sub]?.toLowerCase()===p.key.slice(6).toLowerCase()?cw.slice(g.sub+1).map(x=>sq(x)):[];
+   if(/^alias\./i.test(p.key))out.push(p.value.startsWith('!')?[p.value.slice(1),...args].join(' '):['git',...cw.slice(1,g.sub).filter((x,k)=>k+1!==p.i&&k+2!==p.i).map(x=>sq(x)),p.value,...args].join(' '));
+   else if(GIT_SHELL_KEY.test(p.key))out.push(p.value);
+  }
+ }
+ if(cw.length)for(const w of lead)if(SHELL_ENV.test(w))out.push(w.slice(w.indexOf('=')+1));
  for(const s of splitStrings(lead))out.push([s.v,...cw.map(x=>sq(x))].join(' '));
  if(OTHER_SHELL.test(n))out.push(...cw.slice(1),...cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]));
  const s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
@@ -1441,13 +1518,15 @@ function shellOption(w,lead,k,seen=new Set()){
 function unknownCode(v,cmd,io,bound,text){
  const {cw,lead=[]}=v,piped=io.piped;
  const f=filler(v,text),filled=f.filled;
- const fromStdin=n=>{const s=stdinCode(cmd,piped);return s?.unknown?UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`):null;};
+ // a file named by a literal path may be a named pipe that the Bash command makes (mkfifo), written by another command
+ const stdin=()=>{const s=stdinCode(cmd,piped);return s?.file&&bound.fifo?{unknown:'mkfifoで作ったnamed pipeから読み得る'}:s;};
+ const fromStdin=n=>{const s=stdin();return s?.unknown?UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`):null;};
  // a stream other than a pipe or a here-document may be open (a path that a variable names may be one: /dev/fd/3)
  const streams=()=>piped!=null||io.fds||cmd.redirs.some(r=>r.op.startsWith('<'));
  // M2: a relative path is resolved where the command runs (v.at); where that is not known, it may be a stream while one
  // is open. A module name (python -m) is not a path.
  const pathUnknown=(p,i,module=false)=>{
-  if(streamPath(p))return true;
+  if(streamPath(p)||bound.fifo&&!module)return true;
   if(filled(i))return streams();
   if(module||/^[/~]/.test(p))return false;
   if(typeof v.at==='string')return streamPath(P.resolve(v.at,p));
@@ -1456,6 +1535,13 @@ function unknownCode(v,cmd,io,bound,text){
  };
  // env -S runs its string as the command
  const lt=i=>v.leadTok?.(i);
+ // a variable before the command that gives a shell command or the settings of git
+ const leadFilled=j=>{const t=lt(j),r=t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;return r===null||r!==undefined&&expands(r);};
+ if(cw.length)for(let j=0;j<lead.length;j++){
+  const w=lead[j];
+  if(GIT_CONFIG_ENV.test(w)&&(!/^GIT_CONFIG(?:_GLOBAL|_SYSTEM)?=/.test(w)||leadFilled(j)||pathUnknown(w.slice(w.indexOf('=')+1),-1)))return UNKNOWN_CODE(`${w.split('=')[0]} がgitの設定を変数・stream・環境で決める`);
+  if(SHELL_ENV.test(w)&&(leadFilled(j)||stdin()?.unknown))return UNKNOWN_CODE(`${w.split('=')[0]} のshell commandが変数・コマンド置換・外からの標準入力で決まる`);
+ }
  for(const s of splitStrings(lead)){
   const t=lt(s.i),r=t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;
   if(r===null||r!==undefined&&expands(r))return UNKNOWN_CODE('env -S の文字列が変数・コマンド置換で決まる');
@@ -1494,10 +1580,20 @@ function unknownCode(v,cmd,io,bound,text){
  }
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(!shell&&!INTERP.test(n)){
+  // the script of sed or awk from a stream, a process substitution or a variable (with or without an input)
+  if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0]))for(const x of scriptWords(n,cw))
+   if(filled(x.i)||x.file&&(x.value==='-'||pathUnknown(x.value,x.i)))return UNKNOWN_CODE(`${n} のscriptが標準入力・process substitution・変数で決まる`);
+  // a git alias or setting that a shell runs: with a variable, a substitution or $ in its code, or an input from outside
+  // (the shell may read it), it asks; the code written there is read (extraCode). A file of settings from a stream asks.
+  if(n==='git'&&!bound.fns?.has(cw[0]))for(const p of gitSettings(cw).pairs){
+   const why=p.env&&(gitShell(p)||GIT_FILE_KEY.test(p.key))?'環境変数で決まる':/[$`]/.test(p.key)||gitShell(p)&&(filled(p.i)||/[$`]/.test(p.value??''))?'変数・コマンド置換で決まる':
+    gitShell(p)&&stdin()?.unknown?'外からの標準入力を読み得る':GIT_FILE_KEY.test(p.key)&&(filled(p.i)||pathUnknown(p.value??'',p.i))?'stream・変数で決まる':null;
+   if(why)return UNKNOWN_CODE(`git の設定 ${p.key} のshell command・設定fileが${why}`);
+  }
   // A command that gets a standard input from outside the Bash command asks unless it is known to read it as data only
   // (consumes). The command that xargs or parallel runs does not get their input on its standard input.
   if(v.xa||v.par)return null;
-  const s=stdinCode(cmd,piped);
+  const s=stdin();
   if(!s?.unknown||consumes(cw,filled,bound.fns))return null;
   return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
  }
@@ -1510,15 +1606,15 @@ function unknownCode(v,cmd,io,bound,text){
   return lit([src.glued?cw[src.code].slice(cw[src.code].indexOf('=')+1):cw[src.code]]);
  }
  if(src.file!==undefined)return pathUnknown(src.file,src.at,src.module)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
- const s=stdinCode(cmd,piped);
+ const s=stdin();
  if(s?.unknown)return UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`);
  return s?.texts?lit(s.texts):null;
 }
 // M3: code of an interpreter that is not a shell which starts a process or evaluates code (eval, Function, vm, compile,
-// exec, instance_eval, class_eval, load …) and reads its arguments, its input (also fd 0, /dev/stdin) or its environment,
+// exec, instance_eval, class_eval, load …; compile, vm and load only as a name that is not a method: re.compile is not) and reads its arguments, its input (also fd 0, /dev/stdin) or its environment,
 // where what it starts may come from (perl -e 'system @ARGV', os.system(sys.stdin.read()), eval(input()),
 // execSync(readFileSync(0))). Code that starts a written command only (subprocess.run(['git','log'])) is not.
-const PROCESS_API=/\b(?:system|exec\w*|spawn\w*|popen|Popen|subprocess|child_process|shell_exec|passthru|proc_open|pcntl_exec|execute|Command|qx|eval|evalFile|Function|vm|runIn\w*Context|compile|instance_eval|class_eval|module_eval|instance_exec|create_function|dofile|loadstring)\b|(?<![.\w])load\s*\(/;
+const PROCESS_API=/\b(?:system|exec\w*|spawn\w*|popen|Popen|subprocess|child_process|shell_exec|passthru|proc_open|pcntl_exec|execute|Command|qx|eval|evalFile|Function|runIn\w*Context|instance_eval|class_eval|module_eval|instance_exec|create_function|dofile|loadstring)\b|(?<![.\w])(?:compile|vm)\b|(?<![.\w])load\s*\(/;
 const BACKTICK=/`|%x[({[|]/;
 const OUTSIDE_INPUT=/\b(?:argv|ARGV|ARGF|args?|stdin|STDIN|environ|getenv|ENV|env|input|raw_input|readline|readlines|gets|fileinput|read|readAll)\b|<>|<STDIN>|\$_\b|@_\b|\$\d\b|readFileSync\(\s*(?:0\b|['"`]\/dev\/(?:stdin|fd\/0))|\/dev\/stdin|\bfd\s*[:=]\s*0\b|\bio\.read|\bSTDIN\b|php:\/\/stdin/;
 const runsInput=(n,t)=>(PROCESS_API.test(t)||/^(?:perl|ruby|irb|php)$/.test(n)&&BACKTICK.test(t))&&OUTSIDE_INPUT.test(t);
@@ -1619,6 +1715,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const data=printData(command);
   bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.plain=data?.inert===true;bound.noRoute=data?.sealed===true;
   bound.closed=bound.plain?liveHolds(CLOSES,command,bound,true):CLOSES.test(command);
+  // a named pipe made anywhere in the Bash command: a file named by a literal path may be one (unknownCode)
+  bound.fifo=/\bmk(?:fifo|nod)\b/.test(command);
  }
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
  if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
@@ -1654,12 +1752,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
  // whose code this is (ctx.stdin)
  const closing=closingRedirs(list);let shellIn=null,execFds=false;
+ // a coprocess (coproc [NAME] command): its standard input is a pipe that any later command may write to, so the command,
+ // group, subshell or loop after coproc gets an input not known (coIn: for its subshell after it)
+ const COPROC_IN={unknown:'coprocの標準入力は外から書き込める'};let coIn=null;
  for(let ci=0;ci<list.length;ci++){
   const cmd=list[ci];
   if(cmd.scope==='('){
    // a function definition (name ( ) …): what it runs later is not followed
    if(list[ci+1]?.scope===')'){defined();ci++;continue;}
-   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run,lost:bound.lost,ci,in:frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);continue;
+   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run,lost:bound.lost,ci,in:coIn??frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);coIn=null;continue;
   }
   if(cmd.scope===')'){
    const f=frames.at(-1);
@@ -1672,8 +1773,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
+  coIn=null;
   // the reserved words at its start open and close compound commands; the rest (from off) is the command
-  let run=connect(cmd.start),off=0,neg=false;
+  let run=connect(cmd.start),off=0,neg=false,co=null,from=words[0]==='do'?1:0;
   for(;off<words.length;off++){
    const v=words[off];
    if(CLOSERS.has(v)){
@@ -1684,18 +1786,26 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     continue;
    }
    if(Object.hasOwn(OPENERS,v)){
-    frames.push({kind:v,saved:S,run,moved:false,ci,in:frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);
+    frames.push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
     // the words of for, select and case are not commands
     if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
     continue;
    }
    if(v==='function'){defined();off++;continue;}
+   if(v==='coproc'){
+    co=COPROC_IN;
+    // coproc NAME ( … ): the subshell after it; coproc NAME { … }: NAME is not the command
+    if(words.length-off<=2&&list[ci+1]?.scope==='('&&list[ci+2]?.scope!==')'){coIn=co;co=null;off=words.length;from=off;break;}
+    if(off+2<words.length&&!Object.hasOwn(OPENERS,words[off+1])&&Object.hasOwn(OPENERS,words[off+2]))off++;
+    from=off+1;
+    continue;
+   }
    if(v==='!')neg=true;
    else if(v!=='then'&&v!=='else'&&v!=='elif'&&v!=='do')break;
   }
   if(lost())run=null;
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
-  const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
+  const rds=commandReadings(words.slice(from),true);
   if(rds.cut){bound.left=-1;return CUT;}
   // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt: setsid sh, stdbuf -oL terraform
   // apply, flock f git log) is read as another reading of this command, with its own wrappers
@@ -1727,7 +1837,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // the innermost frame with its own input, an exec before it, the command whose code this is (a pipe into a group
   // opened in this command reaches the group)
   const fin=frames.findLast(f=>f.in!==undefined)?.in;
-  const pipeIn=PIPE(cmd.start)&&!frames.some(f=>f.ci===ci)?pipeText(list[ci-1]):fin??shellIn??ctx.stdin??null;
+  const pipeIn=co??(PIPE(cmd.start)&&!frames.some(f=>f.ci===ci)?pipeText(list[ci-1]):fin??shellIn??ctx.stdin??null);
   for(const rd of rds){
    const cw=rd.cw;
    // a reading after the first costs its words (so many readings of a long command are cut)
