@@ -110,11 +110,12 @@ test('host-session and review-run in one trial: both are read, in start order, a
  const counts=reviewCounts(found.reviews);assert.deepEqual([counts.initialReviews,counts.restarts],[2,1]);
  const inputs=collect(x);
  assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',hsHead],['initial','status',fixed]]);
- // (astra B-H1) A Medium left by the first review, then another first review instead of its re-check: the re-check that
- // Medium owes was never run (merge-check's chain refuses the same history), so the procedure is not completed.
+ // (#2324) host-session records its open Medium in the branch's record, so review-run's new first review carries it
+ // (review.carried): not a restart that dropped the re-check, and the procedure is completed.
+ assert.deepEqual(found.reviews[1].carried,[found.reviews[0].statusSha256],'review-run carries the host-session review');
  const p=procedureOf(inputs,x.repo);
- assert.deepEqual([p.completed,p.unreviewedCommits],[false,0]);assert.match(p.reasons.join('／'),/High・Mediumを残したレビュー（1番目）の後に、再確認でなく別の初回のレビューでやり直した/);
- assert.equal(verifyEvidenceChain(loadReviewStatus([out,path.join(reviewStateDir(x.repo),'001','review')])).ok,false,'merge-check agrees');
+ assert.doesNotMatch(p.reasons.join('／'),/別の初回のレビューでやり直した/);
+ assert.deepEqual([p.completed,p.unreviewedCommits],[true,0]);
 });
 
 test('review-run in a linked worktree (ASC\'s .worktrees/): its state under .git/worktrees/<name> is read; removing the worktree loses it',async t=>{
@@ -173,11 +174,13 @@ test('independent review F-M1: a host-session first review that carries the open
  // Not carried (the record moved away before the launch): the same order is a dropped re-check, as before.
  const y=trial(t,6);
  y.review(M1_OPEN);await y.traced(['--request-file',path.join(y.root,'request.txt')]);
- const state=path.join(git(y.repo,'rev-parse','--absolute-git-dir'),'asc-review'),aside=path.join(y.root,'aside');fs.renameSync(state,aside);
+ // Both the worktree's records and the branch's open-review record (#2324) move away.
+ const gitDir=git(y.repo,'rev-parse','--absolute-git-dir'),state=path.join(gitDir,'asc-review'),aside=path.join(y.root,'aside');fs.renameSync(state,aside);
+ const ledger=path.join(gitDir,'asc-review-open'),ledgerAside=path.join(y.root,'ledger-aside');fs.renameSync(ledger,ledgerAside);
  y.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');y.review(RESOLVED);
  const outY=path.join(y.trialDir,'out','r2');fs.writeFileSync(path.join(y.root,'prompt.md'),'原文');
  await runHostSession({...sessionOptions(['claude',y.repo,'--name','R1 新しい初回','--prompt-file',path.join(y.root,'prompt.md'),'--output-dir',outY,'--diff-base','main']),executable:y.executable});
- fs.renameSync(aside,state);
+ fs.renameSync(aside,state);fs.rmSync(ledger,{recursive:true,force:true});fs.renameSync(ledgerAside,ledger);
  y.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${y.id}/repo --name n --prompt-file p --output-dir <root>/${y.id}/out/r2 --diff-base main`,result:`ASC host-session: completed status=<root>/${y.id}/out/r2/status.json`});
  y.writeTrace();
  assert.match(procedureOf(collect(y),y.repo).reasons.join(),/別の初回のレビューでやり直した/);
