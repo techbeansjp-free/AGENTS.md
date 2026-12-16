@@ -281,11 +281,17 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null}={}){
  // directory is owed too, another branch's is not.
  try{
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
-  return openChain(target,{stateDir,branches:[...recorded,prBranch]});
+  // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
+  const branches=[...recorded,prBranch].filter(branchName);
+  if(!branches.length)return failRecord(UNKNOWN_BRANCH);
+  return openChain(target,{stateDir,branches});
  }
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
 const failRecord=message=>{throw Error(message);};
+/** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
+const branchName=value=>typeof value==='string'&&value?value:null;
+const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
 export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
 const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 // The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
@@ -303,6 +309,9 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
  // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
  // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
+ // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
+ // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
+ if(!chain.initial.items.some(entry=>branchName(entry.status?.branch))&&!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open;const notes=[];
  try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch});}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
@@ -645,7 +654,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   else{
    let evidence=null;
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,typeof prData.headRefName==='string'?prData.headRefName:null));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.

@@ -2034,7 +2034,8 @@ test('#2340 review M1: given a Medium left open on branch feature, when a first 
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside','a'))).status,'completed');
  assert.equal(openChain(f.repo)?.medium,1,'review A is owed on feature');
  const detached=path.join(f.root,'detached');git(f.repo,'worktree','add','-q','--detach',detached,'feature');
- f.review(CLEAN);const out=path.join(f.root,'outside','e');
+ // #2340 review 5 M1: on a detached HEAD only a review inside the worktree's review-run record is launched.
+ f.review(CLEAN);const out=path.join(reviewStateDir(detached),'001','review');
  assert.equal((await hostReview(f,detached,out)).status,'completed');
  assert.doesNotMatch(f.launches().at(-1).input,/## ASC open findings of an earlier review/,'E carried nothing');
  const entries=loadReviewStatus([out]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);
@@ -2047,12 +2048,39 @@ test('#2340 review M1: given a Medium left open on branch feature, when a first 
  // The same evidence from an old record without the branch key (the detached worktree's branch now is null): refused the same way.
  const old=statuses.map(status=>{const rest={...status};delete rest.branch;return rest;});
  assert.equal(openRecord([detached],old,[],{prBranch:'feature'})?.medium,1);
- // Without the PR branch nothing else protects it: the detached worktree and a null branch hold no record.
- assert.equal(openRecord([detached],statuses,[]),null);
+ // #2340 review 5 M2: without the PR branch no branch's record can be checked: refused (fail closed), not passed.
+ assert.throws(()=>openRecord([detached],statuses,[]),/the branch whose record of open review findings is checked is not known/);
+ assert.throws(()=>openRecord([detached],statuses,[],{prBranch:''}),/the branch whose record of open review findings is checked is not known/);
  // Allowed: the PR branch owes nothing (another branch), or the first review carried A.
  assert.equal(openRecord([detached],statuses,[],{prBranch:'other'}),null);
  const carried=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:{statusSha256:open.statusSha256}}}}));
  assert.equal(carriedProblem(carried,entries,open),null);
+});
+// #2340 review 5 M1: a review on a detached HEAD whose output is outside the worktree's review-run record would be kept
+// nowhere a later review or merge-check reads (no branch has its record), so it is refused before the launch, with the
+// way on; inside that record, and on a branch, it runs as before. A split review is refused the same way.
+test('#2340 review 5 M1: given a detached HEAD, when host-session writes outside the worktree record, then it is refused before the launch; inside the record or on a branch it runs',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const detached=path.join(f.root,'detached');git(f.repo,'worktree','add','-q','--detach',detached,'feature');
+ const outside=path.join(f.root,'outside','d');
+ await assert.rejects(hostReview(f,detached,outside),error=>{
+  assert.match(error.message,/detached HEAD/);assert.match(error.message,/git -C .* (?:switch|checkout) <branch>/);assert.match(error.message,/Nothing was launched/);return true;});
+ assert.equal(f.launches().length,0,'nothing launched');assert.equal(fs.existsSync(outside),false,'no output written');
+ // Without --output-dir the directory is a new one outside the record: refused too.
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ await assert.rejects(f.deps.runHostSession(sessionOptions(['claude',detached,'--name','d','--prompt-file',f.requestFile,'--diff-base','main'])),/detached HEAD/);
+ assert.equal(f.launches().length,0);
+ // Inside the worktree's review-run record: runs as before.
+ assert.equal((await hostReview(f,detached,path.join(reviewStateDir(detached),'001','review'))).status,'completed');
+ // On a branch, outside the record: runs as before (the branch's record keeps it).
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside','b'))).status,'completed');
+});
+test('#2340 review 5 M1: a split review on a detached HEAD with its output outside the worktree record is refused before any part',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ git(f.repo,'checkout','-q','--detach');
+ const outside=path.join(f.root,'outside','split');
+ await assert.rejects(hostReview(f,f.repo,outside),/detached HEAD/);
+ assert.equal(f.launches().length,0);assert.equal(fs.existsSync(outside),false);
 });
 test('#2324: reviews completing at once each keep their own record; only what a review continued or carried is removed; a record that cannot be read stops',async t=>{
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');

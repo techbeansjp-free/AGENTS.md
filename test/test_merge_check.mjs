@@ -27,7 +27,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -667,7 +667,7 @@ function reviewChain(specs){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...('branch' in spec?{branch:spec.branch}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -891,10 +891,10 @@ test('CodeRabbit 4th (merge-check:274): no worktree, not a Git worktree, no or d
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
 // (a first review on a detached HEAD); the open record it returns refuses, and none passes.
 test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{
- const w=headRefName=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(headRefName!==undefined)x.pr.headRefName=headRefName;return x;};
+ const w=headRefName=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(headRefName===undefined)delete x.pr.headRefName;else x.pr.headRefName=headRefName;return x;};
  const owed={dir:'/outside/a',high:0,medium:1,statusSha256:['f'.repeat(64)]};
- const run=headRefName=>{const seen=[],log=[];
-  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w(headRefName),log),sleep:()=>{},
+ const run=(headRefName,spec={})=>{const seen=[],log=[];
+  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1,...spec}])},{runner:runner(w(headRefName),log),sleep:()=>{},
    readOpen:(targets,statuses,notes,options)=>{seen.push(options?.prBranch);return options?.prBranch==='feature'?{...owed,entries:[owed]}:null;}});
   return {result,seen,log};};
  const refused=run('feature');
@@ -902,9 +902,20 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
  assert(refused.log.some(args=>args[1]==='graphql'&&/headRefName/.test(args[3])),'the PR query asks for headRefName');
  assert.equal(refused.result.passed,false);assert.equal(status(refused.result,'reviewEvidence'),'fail');
  assert.match(detail(refused.result,'reviewEvidence'),/\(\/outside\/a\) left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
- // The PR branch owes nothing: passes. No headRefName: prBranch is null (not read).
+ // The PR branch owes nothing: passes.
  const other=run('other');assert.deepEqual(other.seen,['other']);assert.equal(status(other.result,'reviewEvidence'),'pass',detail(other.result,'reviewEvidence'));
- assert.deepEqual(run(undefined).seen,[null]);
+ // #2340 review 5 M2: no branch from the evidence (status.branch) nor a non-empty headRefName: the branch's record cannot
+ // be checked, so reviewEvidence fails (fail closed) without reading the record, whatever form the missing name takes.
+ for(const [label,headRefName,spec] of [['no headRefName',undefined,{}],['an empty headRefName','',{}],['a headRefName that is not a string',7,{}],
+  ['branch null and no headRefName',undefined,{branch:null}],['branch empty and an empty headRefName','',{branch:''}]]){
+  const missing=run(headRefName,spec);
+  assert.equal(missing.result.passed,false,label);assert.equal(status(missing.result,'reviewEvidence'),'fail',label);
+  assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
+  assert.deepEqual(missing.seen,[],label);
+ }
+ // A branch the evidence names is enough without headRefName: the record is read (readOpen takes it from the statuses).
+ const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[null]);
+ assert.equal(status(named.result,'reviewEvidence'),'pass',detail(named.result,'reviewEvidence'));
 });
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
  const dir=tempDir('asc-review-status-');

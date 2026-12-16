@@ -1292,6 +1292,24 @@ const outputDirExists=(dir,cause)=>Error(`EEXIST: the output directory already e
 const outputParentNotDirectory=(dir,cause)=>Error(`The parent of --output-dir is not a directory: ${path.dirname(path.resolve(dir))}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause});
 /** The request note of a re-check whose declared test the gate could not confirm (recheckTestGate: `unconfirmed`). */
 const unconfirmedTestNote=(targetHead,why)=>`\n## ASC verification of this HEAD\nASC ran the declared test of HEAD ${targetHead} before this re-check, and its result is not confirmed (${why}). A passed verification named elsewhere in this request is of an earlier HEAD: treat the verification of this HEAD as unconfirmed.\n`;
+/** The real path of a path that may not exist yet: its nearest existing parent resolved, the rest appended. */
+function realPathAhead(file){
+ let at=path.resolve(file);const rest=[];
+ while(!fs.existsSync(at)){const up=path.dirname(at);if(up===at)break;rest.unshift(path.basename(at));at=up;}
+ let real;try{real=fs.realpathSync(at);}catch{real=at;}
+ return path.join(real,...rest);
+}
+/**
+ * #2340 review 5 M1: throws unless the output directory is a run of the worktree's review-run record
+ * (<git-dir>/asc-review/<NNN>/review, or a part under it), the only place a review on a detached HEAD is read again.
+ */
+async function detachedOutsideRecord(targetDirectory,outputDir){
+ const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
+ const rel=outputDir===undefined||!stateDir?null:path.relative(realPathAhead(stateDir),realPathAhead(outputDir));
+ const parts=rel===null||path.isAbsolute(rel)?[]:rel.split(path.sep);
+ if(/^\d{3,9}$/.test(parts[0]??'')&&parts[1]==='review')return;
+ throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${targetDirectory} switch <branch> (or git -C ${targetDirectory} checkout <branch>); or run it through review-run, which writes inside the record`);
+}
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
  // #2315: one part of a review host-session split (runSplitReview): its paths (or segment) and record are given.
@@ -1303,6 +1321,14 @@ export async function runHostSession(options){
  // #2179 (CodeRabbit 2nd on #2313): a caller that verified one HEAD (review-run: risk-check and the test) names it, and
  // a commit since then is not reviewed as if it had been verified. Before any output.
  if(options.expectHead!==undefined&&targetHead!==options.expectHead)throw Error(`The target HEAD ${targetHead??'(not a Git target)'} is not the HEAD ${options.expectHead} given with --expect-head (a commit since it was verified). Nothing was launched; verify the new HEAD and run again`);
+ // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates; read before any
+ // output (a Git query that fails stops the launch here).
+ const branch=targetHead?currentBranch(targetDirectory):null;
+ // #2340 review 5 M1: a detached HEAD has no branch record, so a review there is kept only in the worktree's review-run
+ // record (<git-dir>/asc-review/<NNN>/review). One whose output is elsewhere (--output-dir outside it, a new directory
+ // without --output-dir, or a split review there) would leave its High and Medium where no later review or merge-check
+ // reads them: it is refused before anything is written or launched.
+ if(targetHead&&branch===null)await detachedOutsideRecord(targetDirectory,options.outputDir);
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
  // its permission profile and keeps the primary checkout as the thread cwd for listing. A subagent runs in the
  // parent's session, whose directory is normally the primary checkout.
@@ -1384,8 +1410,6 @@ export async function runHostSession(options){
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
- // #2324: read before any output (a Git query that fails stops the launch here).
- const branch=review?currentBranch(targetDirectory):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a

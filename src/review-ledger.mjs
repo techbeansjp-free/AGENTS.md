@@ -10,7 +10,9 @@
  * (review.carried): two reviews completing at once each add their own file and never write over another's. A file that
  * cannot be read is not removed and stops the reader: a record that is gone or unreadable is never "resolved".
  * The files of one branch only are read: another branch's findings are not mixed in. A detached HEAD has no branch,
- * and keeps the worktree's own review-run record only.
+ * and keeps the worktree's own review-run record only: host-session refuses, before the launch, a review on a detached
+ * HEAD whose output is outside that record (it would be kept nowhere a later review or merge-check reads), and
+ * merge-check fails evidence for which neither the evidence (status.branch) nor the PR (headRefName) gives a branch.
  */
 import fs from 'node:fs';
 import path from 'node:path';
