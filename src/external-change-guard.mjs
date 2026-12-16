@@ -1745,7 +1745,10 @@ function shellOption(w,lead,k,seen=new Set()){
 // Whether the token t (a word of text) is only $NAME or ${NAME} whose value is set before it in text by statements that
 // only assign it fixed text (A=/p/x.mjs; node $A): one word with no expansion, glob or space that is not an option, every
 // use of NAME before t being such an assignment, and no parenthesis between the first of them and t (a subshell's
-// assignment does not stay).
+// assignment does not stay). A statement that may set a variable whose name is not written there (declare, local,
+// export other than NAME=text, printf -v, read, eval, ${!x}, source and the like) after the first of them, or IFS set
+// anywhere before t (it splits the value), leaves the value not known.
+const INDIRECT_SET=/(?:^|[\s;&|({}!`])(?:declare|typeset|local|readonly|export|printf|eval|read|mapfile|readarray|getopts|let|source|unset|select|wait|function|alias|builtin|command|enable)(?=$|[\s;&|)}'"\\])|(?:^|[;&|\n]\s*)\.(?=\s)|\$\{!/;
 function fixedRef(t,text){
  if(t?.start===undefined)return false;
  const m=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(text.slice(t.start,t.adjacent));
@@ -1759,7 +1762,9 @@ function fixedRef(t,text){
   if(!value||value.startsWith('-')||!/(?:^|[;&|\n]\s*|(?:^|[;&|\n]\s*)export\s+)$/.test(lead))return false;
   if(first<0)first=x.index;
  }
- return first>=0&&!/[()]/.test(before.slice(first));
+ if(first<0||/[()]/.test(before.slice(first))||/\bIFS\b/.test(before))return false;
+ const rest=before.slice(first).replace(new RegExp(`(?:^|(?<=[;&|\\n]\\s*))export\\s+${name}=`,'g'),`${name}=`);
+ return !INDIRECT_SET.test(rest);
 }
 // Why the command (one reading, v: cw; tok(i): the token of cw[i]; lead: the wrapper words before cw) runs code that is
 // not known, or null. reps: the strings that the input of xargs, find or parallel fills; xa: xargs or parallel appends

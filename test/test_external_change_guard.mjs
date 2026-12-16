@@ -1681,3 +1681,17 @@ test('tar on a pipe with an option from a variable or with TAR_OPTIONS asks',()=
  for(const c of [`curl -sL ${U}/a.tgz | tar -xzf - -C "$dir"`,`curl -sL ${U}/a.tgz | tar xzC "$dir"`])
   assert.equal(decide(c),null,c);
 });
+// The script named by $NAME set to fixed text before it is one word only while nothing may set NAME without writing its
+// name (declare, printf -v, read, eval, ${!x}, local, export …) and IFS is not set; otherwise its value is not known.
+test('a variable that may be set by a name not written there is not a fixed script path',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of [`A=/p/x.mjs; B=$'\\x41'; read "$B" < f; node $A x`,'A=/p/x.mjs; declare "$B=-e"; node $A x','A=/p/x.mjs; printf -v "$B" %s -e; node $A x',
+  'A=/p/x.mjs; eval "$B=-e"; node $A x','A=/p/x.mjs; export "$B=-e"; node $A x','A=/p/x.mjs; typeset -n r=$B; node $A x','A=/p/x.mjs; : ${!B}; node $A x',
+  'A=/p/x.mjs; mapfile -t "$B" < f; node $A x','A=/p/x.mjs; source ./env.sh; node $A x','A=/p/x.mjs; . ./env.sh; node $A x','IFS=/; A=a/-e/b; node $A x']){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of ['A=/p/x.mjs; node $A x','export A=/p/x.mjs; node $A x','A=/p/x.mjs; export A=/p/y.mjs; node $A x','A=/p/x.mjs; ls; node ${A} x'])
+  assert.equal(decide(c),null,c);
+});
