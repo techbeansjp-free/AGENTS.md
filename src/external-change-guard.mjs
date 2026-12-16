@@ -1119,7 +1119,7 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 // input is written from outside the command), a path to a stream (a script or a file of settings read from it) and a git
 // setting from the environment.
 // M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it; H2: one that may write a
-// file and has a command after it (;, &, a newline), which may name the file (writtenUse).
+// file and has a command after it (;, &, a newline), which may load the file (writtenUse).
 // N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone,
 // and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch.
 const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download';
@@ -2252,42 +2252,39 @@ function wrote(bound,key,texts){
  if(texts)for(const t of texts)w.texts.add(t);
  else{
   w.unknown=true;bound.writtenUnknown=true;
-  // its name and its name without the extension (python3 -m t loads t.py), for writtenUse; a name not known matches none
-  if(key!=='*'){const names=(bound.unknownNames??=new Set()),d=key.lastIndexOf('.');names.add(key);if(d>0)names.add(key.slice(0,d));}
+  // after a fetch from another host, what is written may come from it (writtenUse)
+  if(bound.fetched)bound.outside=true;
  }
 }
-// H2: a later command that names a file written from outside (above) by a word or an option value may load it as code
-// (awk -f, python3 -m, node -r and --import, make -f, a plugin, a configuration): it asks, whatever the program. Only the
-// operands of a data command (DATA_CONSUMERS) pass; its script files (sed -f, awk -f, -i, -l), its option values (--x=…)
-// and the values of git -c are still read. A word is matched by its last part, the value after its = or after the letter
-// of a short option, and the part after its last . (a module path: pkg.mod). A file that the command itself writes again
-// (curl -o a.sh after curl -o a.sh) is not loaded by it.
-const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で、外からの入力・変数で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
-const useKeys=w=>{
- const out=[];
- const add=x=>{const k=pathKey(x);if(k==='*')return;out.push(k);const d=k.lastIndexOf('.');if(d>0)out.push(k.slice(d+1));};
- add(w);
- const e=w.indexOf('=');
- if(e>=0)add(w.slice(e+1));
- if(/^-[^-]./.test(w))add(w.slice(2));
- return out;
-};
-function writtenUse(cmd,v,bound,text){
- const names=bound.unknownNames,{cw}=v;
- if(!names?.size||!cw.length)return null;
- const own={fns:bound.fns};
- recordWrites(cmd,[v],own,text);
+// H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
+// unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
+// does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
+// name (Makefile, conftest.py, .envrc), and an interpreter may import a module from the current directory (a downloaded
+// json.py for python3 parse.py x.json). The data programs: the data commands (DATA_CONSUMERS) and names (NAMES_ONLY), sed
+// and awk without a script file (their written script is read by scriptRuns), git unless an archive may have written its
+// settings (.git/config), the archives and patches (STDIN_DATA, tar without a program it runs), and AFTER_WRITE_SAFE (the
+// programs of OPERANDS_SAFE and WRITERS that load no code from a file: not the build, package and lint tools, editors,
+// openers, database clients, converters, rsync and scp). A function or a program named by a path is not one.
+const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
+const AFTER_WRITE_SAFE=new Set(('kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
+ 'host openssl ssh-keygen gpg say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
+ 'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
+function afterWriteData(cw,bound){
  const n=base(cw[0]);
- let ws=cw;
- if(DATA_CONSUMERS.has(n)&&!bound.fns?.has(cw[0])){
-  ws=cw.slice(1).filter(w=>/^--?[\w-]+=/.test(w));
-  if(/^(?:g?sed|[gmn]?awk)$/.test(n))for(const x of scriptWords(n,cw))if(x.file)ws.push(x.value);
-  if(n==='git')for(const p of gitSettings(cw).pairs)if(p.value!==undefined)ws.push(p.value);
- }
- return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_USE:null;
+ if(bound.fns?.has(cw[0])||cw[0].includes('/'))return false;
+ if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
+ if(n==='git')return !bound.unpacked;
+ if(DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||AFTER_WRITE_SAFE.has(n))return true;
+ if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
+ return false;
+}
+function writtenUse(v,bound){
+ if(!bound.outside||!v.cw.length)return null;
+ return afterWriteData(v.cw,bound)?null:WRITTEN_USE;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
 function recordWrites(cmd,vs,bound,text){
+ for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
  const own=cmd.words.length?pipeText(cmd).texts:undefined;
  for(const r of cmd.redirs){
   if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v))continue;
@@ -2339,15 +2336,24 @@ function recordWrites(cmd,vs,bound,text){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
-  // clone and download as a subcommand (git clone, gh repo clone, pip download), not as an operand of a data command or a
-  // name (cd download, grep clone); a program not known to take its operands as data that names a remote file may fetch it
-  const ps=positionals(cw.slice(1));
-  if(/^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
-   !operandsData(n,cw)&&ps.some(x=>REMOTE.test(x))){wrote(bound,'*');continue;}
+  if(clones(n,cw)){wrote(bound,'*');continue;}
+  // an archive or a patch after a fetch may unpack it from its standard input (curl … | tar xz)
+  if(bound.fetched&&UNPACKER.test(n)){bound.unpacked=true;wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
-  if(cw.some((x,i)=>i>0&&bound.written.get(pathKey(x.replace(/^--?[\w-]+=/,'')))?.unknown))wrote(bound,'*');
+  if(cw.some((x,i)=>i>0&&bound.written.get(pathKey(x.replace(/^--?[\w-]+=/,'')))?.unknown)){if(bound.fetched)bound.unpacked=true;wrote(bound,'*');}
  }
 }
+// N3: a clone or a download (git clone, gh repo clone, pip download, aria2c), not as an operand of a data command or a
+// name (cd download, grep clone); a program not known to take its operands as data that names a remote file may fetch it
+function clones(n,cw){
+ const ps=positionals(cw.slice(1));
+ return /^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
+  !operandsData(n,cw)&&ps.some(x=>REMOTE.test(x));
+}
+// A command that fetches from another host (the above, curl, wget, ssh, a copy of a remote file): what is written after
+// it in the Bash command may come from there (writtenUse).
+const UNPACKER=/^(?:(?:g|bsd)?tar|unzip|7za?|unrar|cpio|g?patch)$/;
+const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
 // The script files that the reading v runs: a shell's or an interpreter's file (or its < file), source, a command named
 // by a path.
 function recordRuns(cmd,v,bound){
@@ -2682,7 +2688,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // (a listed operation in it is named first).
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u)return u;}
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)return u;}
+  for(const v of [...views,...items]){const u=writtenUse(v,bound);if(u)return u;}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command);
   for(const v of [...views,...items])recordRuns(cmd,v,bound);
