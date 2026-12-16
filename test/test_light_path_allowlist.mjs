@@ -1,11 +1,13 @@
 // #2179 (design C, replaces #2323): the light path takes a change only when it can be shown safe: plain documents, or
 // code whose whole files (before and after, comments and strings included) and paths name no authorization, sign-in,
-// amount of money or stored data. The counterexamples of #2323 go normal; T1 and T2 stay light. Through a real Git diff
+// amount of money or stored data. The counterexamples of #2323 go normal. A change to an existing test file is normal
+// (T1 and T2 written into the existing test); T1 and T2 with their tests in a new file stay light. Through a real Git diff
 // (localFiles, riskCheck); merge-check --light reads the same table in test_merge_check.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {performance} from 'node:perf_hooks';
-import {riskGate,riskCheck,localFiles,docsOnlyLight,lightTextReasons,localAuthorizationPaths} from '../src/risk-check.mjs';
+import {riskGate,riskCheck,localFiles,docsOnlyLight,lightTextReasons,localAuthorizationPaths,textFacts} from '../src/risk-check.mjs';
+import {authorizationPaths} from '../src/authz-guidance.mjs';
 import {CASES} from './helpers/light-cases.mjs';
 const CFG={enabled:true,testCommand:['node','-e','0']};
 
@@ -61,14 +63,25 @@ test('the text of the whole file decides: a change far from the name is normal, 
  assert.match(riskGate([f('docs/a.mdx','','# A\n')],{enabled:true}).reasons.join(';'),/testCommand is not set/);
 });
 
-test('existing tests: appending a test and changing only imports stay eligible; a changed or removed line is normal',()=>{
- const t=(was,now)=>riskGate([{path:'test/a.test.mjs',status:'modified',additions:1,deletions:1,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:was,newText:now,...lines(was,now)}],CFG);
- const lines=(was,now)=>{const a=was.split('\n'),b=now.split('\n');return {removedLines:a.filter(l=>!b.includes(l)),addedLines:b.filter(l=>!a.includes(l))};};
+test('existing tests: every change to an existing test file is normal, whatever its shape; a new test file stays eligible',()=>{
+ const t=(was,now,o={})=>riskGate([{path:'test/a.test.mjs',status:was===''?'added':'modified',additions:1,deletions:0,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:was,newText:now,...o}],CFG);
  const base="import test from 'node:test';import {f} from '../src/f.mjs';\ntest('f',()=>assert.equal(f(1),2));\n";
- assert.equal(t(base,base+"test('g',()=>assert.equal(f(2),3));\n").path,'light');
- assert.equal(t(base,base.replace('import {f}','import {f, g}')).path,'light');
- for(const now of [base.replace('f(1),2','f(1),3'),base.replace("test('f',()=>assert.equal(f(1),2));\n",'')])
+ // Appending a test, extending an import, a changed expectation, a removed test: all normal by the same reason.
+ for(const now of [base+"test('g',()=>assert.equal(f(2),3));\n",base.replace('import {f}','import {f, g}'),base.replace('f(1),2','f(1),3'),base.replace("test('f',()=>assert.equal(f(1),2));\n",'')])
   assert.match(t(base,now).reasons.join(';'),/changes an existing test/,now);
+ // A test helper (TEST_INFRA, wider than TEST_FILE) is an existing test too.
+ assert.match(riskGate([{path:'tests/conftest.py',status:'modified',additions:1,deletions:0,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:'x = 1\n',newText:'x = 1\ny = 2\n'}],CFG).reasons.join(';'),/changes an existing test/);
+ // A removed or renamed test file is normal by its status.
+ for(const status of ['removed','renamed'])assert.match(t(base,'',{status}).reasons.join(';'),new RegExp(`status ${status}`));
+ // A new test file is not an existing test.
+ assert.equal(t('',base).path,'light');
+});
+
+test('a text over the light limit is still read for the authorization rules (the gate is normal; CodeRabbit)',()=>{
+ const big='// '+'x'.repeat(1024*1024)+'\n',was=`${big}export const role = 'a';\nexport const n = 1;\n`,now=was.replace('n = 1','n = 2');
+ const f={path:'src/a.mjs',status:'modified',additions:1,deletions:1,binary:false,submodule:false,addedLines:['export const n = 2;'],removedLines:['export const n = 1;'],...textFacts(was,now)};
+ assert.match(riskGate([f],CFG).reasons.join(';'),/over 1048576 bytes/);
+ assert.deepEqual(authorizationPaths([f]),['src/a.mjs']);
 });
 
 test('docsOnlyLight keeps the #2313 ref (a tree to test before the commit): a plain document only, read from that tree',()=>{

@@ -11,7 +11,7 @@ const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
 
 test('a small low-risk change is light',()=>{
- const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{additions:900})],CFG);
+ const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{status:'added',additions:900})],CFG);
  assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestFiles:1,nonTestLines:3,docsOnly:false});
 });
 
@@ -43,7 +43,7 @@ test('each condition makes the gate normal',()=>{
 });
 
 test('#2265: test files are not counted against maxFiles, the same isTest as the line limit',()=>{
- const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p));
+ const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p,{status:'added'})); // #2179: a new test file (a changed one is normal)
  // Only test files added beside a small change: light, and the count names the non-test files.
  const r=riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],CFG);
  assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
@@ -76,7 +76,7 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
 test('test skip markers in test files make it normal',()=>{
  for(const l of ["it.skip('x',()=>{})",'xdescribe("a")','@pytest.mark.skip','t.Skip("x")','@Disabled','#[ignore]','test.todo("a")'])
   assert.equal(riskGate([file('test/a.test.mjs',{addedLines:[l]})],CFG).path,'normal',l);
- assert.equal(riskGate([file('test/a.test.mjs',{addedLines:["it('x',()=>{})"]})],CFG).path,'light');
+ assert.equal(riskGate([file('test/a.test.mjs',{status:'added',addedLines:["it('x',()=>{})"]})],CFG).path,'light');
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'normal');
 });
 

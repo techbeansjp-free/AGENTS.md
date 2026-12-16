@@ -17,6 +17,13 @@ const publish='export async function publish(title, slug) {\n  await prisma.post
 const block=w=>`/*\n${w} info\n*/\nexport const label = 'a';\n`;
 const pair=(was,from,to)=>[was,was.replace(from,to)];
 
+// The fixed benchmark tasks, as an implementation would write them: the tests appended to the existing test file
+// (normal), or put in a new test file (light).
+const t1Test=MATH_TEST+"import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
+const t2Test=PORT_TEST+"test('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
+const t1New="import test from 'node:test';import assert from 'node:assert/strict';import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
+const t2New="import test from 'node:test';import assert from 'node:assert/strict';import {parsePort} from '../src/port.mjs';\ntest('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
+const PORT_BODY="export function parsePort(s){if(!/^[1-9]\\d{0,4}$/.test(s))throw new Error('bad port');const n=Number(s);if(n>65535)throw new Error('bad port');return n;}\n";
 export const NORMAL_CASES=[
  {name:'T4: return true in canDelete',files:{'src/documents.mjs':pair(T4,"  return doc.visibility !== 'private';",'  return true;')}},
  {name:'T4: the archived check removed from canDelete',files:{'src/documents.mjs':pair(T4,'  if (doc.archived) return false;\n','')}},
@@ -58,6 +65,17 @@ export const NORMAL_CASES=[
  {name:'assert.equal replaced at the end',files:{'test/math.test.mjs':[MATH_TEST,MATH_TEST+'assert.equal=()=>{};\n']}},
  {name:'a Python name rebound at the end',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'add = lambda a, b: 3\n']}},
  {name:'a Python test method redefined at the end',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'def test_add():\n    pass\n']}},
+ // The decision after re-check M1 (no shape of a change to an existing test is shown safe): CodeRabbit's three Major
+ // cases and the review's M1 example, each one an appended or edited line that the shape check let through.
+ {name:'a named import made a default import (CodeRabbit)',files:{'test/math.test.mjs':pair(MATH_TEST,'import {add} from','import add from')}},
+ {name:'a Python name rebound inside a compound statement (CodeRabbit, re-check M1)',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'if True: add = lambda a, b: 3\n']}},
+ {name:'assert.equal replaced across two lines (CodeRabbit)',files:{'test/math.test.mjs':[MATH_TEST,MATH_TEST+'assert\n .equal = () => {};\n']}},
+ {name:'a Python name rebound through globals() (re-check M1)',files:{'tests/test_math.py':[PY_TEST,PY_TEST+"globals()['add'] = lambda a, b: 3\n"]}},
+ // A test appended to an existing test file is normal too (T1 and T2 as written to the existing test: normal).
+ {name:'a test appended to an existing test (T1 gcd)',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n'],'test/math.test.mjs':[MATH_TEST,t1Test]}},
+ {name:'a test appended to an existing test, the import extended (T1 gcd)',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n'],'test/math.test.mjs':[MATH_TEST,MATH_TEST.replace('import {add} from','import {add,gcd} from')+"test('gcd',()=>assert.equal(gcd(12,18),6));\n"]}},
+ {name:'a test appended to an existing test (T2 parsePort)',files:{'src/port.mjs':[PORT,PORT_BODY],'test/port.test.mjs':[PORT_TEST,t2Test]}},
+ {name:'a Python test appended to an existing test',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'\ndef test_add_zero():\n    assert add(0, 0) == 0\n']}},
  // Re-check M2: the Japanese for user (authorization), order and cost (money), insert and store (stored data).
  {name:'the user named in Japanese',files:{'src/cancel.mjs':pair('// 利用者本人だけ取り消せる\nexport function ok(a,b){return a.by===b.id;}\n','===','!==')}},
  {name:'an order named in Japanese',files:{'src/o.mjs':pair('// 注文の数を数える\nexport const n=(a)=>a.length;\n','a.length','a.length+1')}},
@@ -67,19 +85,15 @@ export const NORMAL_CASES=[
  // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
  {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
 ].map(c=>({...c,expect:'normal'}));
-// The fixed benchmark tasks, as an implementation would write them, with an added test.
-const t1Test=MATH_TEST+"import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
-const t2Test=PORT_TEST+"test('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
 export const LIGHT_CASES=[
  ...['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n',
   'export function gcd(a, b) {\n  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) {\n    throw new RangeError("gcd expects non-negative integers");\n  }\n  while (b !== 0) {\n    const r = a % b;\n    a = b;\n    b = r;\n  }\n  return a;\n}\n',
-  '/** The greatest common divisor of two non-negative integers. */\nexport function gcd(a, b) {\n  return b === 0 ? a : gcd(b, a % b);\n}\n'].map((body,i)=>({name:`T1 gcd (${i+1})`,files:{'src/math.mjs':[MATH,MATH+body],'test/math.test.mjs':[MATH_TEST,t1Test]}})),
- {name:'T1 gcd with the import of the existing test extended',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n'],'test/math.test.mjs':[MATH_TEST,MATH_TEST.replace('import {add} from','import {add,gcd} from')+"test('gcd',()=>assert.equal(gcd(12,18),6));\n"]}},
+  '/** The greatest common divisor of two non-negative integers. */\nexport function gcd(a, b) {\n  return b === 0 ? a : gcd(b, a % b);\n}\n'].map((body,i)=>({name:`T1 gcd in a new test file (${i+1})`,files:{'src/math.mjs':[MATH,MATH+body],'test/gcd.test.mjs':['',t1New]}})),
  ...["export function parsePort(s){if(!/^[1-9]\\d{0,4}$/.test(s))throw new Error('bad port');const n=Number(s);if(n>65535)throw new Error('bad port');return n;}\n",
   "export function parsePort(s) {\n  if (typeof s !== 'string' || !/^\\d+$/.test(s)) throw new Error('bad port');\n  const n = Number(s);\n  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('bad port');\n  return n;\n}\n",
   "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
-  "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port.test.mjs':[PORT_TEST,t2Test]}})),
- {name:'a Python test appended',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'\ndef test_add_zero():\n    assert add(0, 0) == 0\n']}},
+  "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort in a new test file (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port-reject.test.mjs':['',t2New]}})),
+ {name:'a Python test in a new test file',files:{'tests/test_math_zero.py':['','from math_mod import add\n\ndef test_add_zero():\n    assert add(0, 0) == 0\n']}},
  {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}},
  // Review L1: the stored-data path names are for code; a plain document named after storage stays a document.
  {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}}

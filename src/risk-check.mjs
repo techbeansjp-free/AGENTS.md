@@ -101,65 +101,12 @@ export function lightTextReasons(f){
  const found=new Map();for(const t of [f.path,...texts])namesIn(t,found);
  return [...found].map(([category,name])=>`${f.path}: the file or its path names ${category} (${name.slice(0,60)}); code is light only when neither its text before and after the change nor its path names one`);
 }
-/** The facts riskGate reads from a changed file's text at both sides (risk-check's localFiles and merge-check alike). */
+/** The facts riskGate reads from a changed file's text at both sides (risk-check's localFiles and merge-check alike).
+ * Over LIGHT_TEXT_MAX the texts are still given, for the authorization rules (namesAuthorization reads them line by line);
+ * textUnread makes the light path normal before any name is read (lightTextReasons). */
 export function textFacts(was,now){
  const over=[was,now].some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX);
- return {...textDeltas(was,now),...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{oldText:was,newText:now})};
-}
-// #2179 (design C): an existing test that is changed is normal (its expectation or condition may be weakened, which the
-// testCommand cannot see). Shown safe only in one shape (review M1, re-check M1): every old line stays, in its place,
-// unchanged; an old import line may only gain new names (the same source, every old binding kept as it was, each new
-// name unknown to the old text); and the lines appended after the old text bind no name the old text knows (no
-// import, declaration or assignment that rebinds it), change no object or global (X.y =, expect.extend,
-// Object.defineProperty, setattr) and set up no hook or test double (beforeEach, mock, spyOn, stub, patch). A line
-// inserted between old lines (a return, an import inside a test) is not this shape.
-const IMPORT_FORMS=[[/^import\s+(?:type\s+)?(?:(.+?)\s+from\s*)?(['"])([^'"]+)\2$/,1,3],[/^from\s+([\w.]+)\s+import\s+\(?(.+?)\)?$/,2,1],[/^import\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*)$/,1,1],[/^(?:const|let|var)\s+(.+?)\s*=\s*require\((['"])([^'"]+)\2\)$/,1,3]];
-/** An import statement as {source, bindings: ['imported>local', ...]}, or null. */
-function importOf(statement){
- for(const [re,names,source] of IMPORT_FORMS){
-  const m=re.exec(statement.trim());if(!m)continue;
-  const bindings=String(m[names]??'').replace(/[{}]/g,'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
-   const p=x.split(/\s+as\s+|\s*:\s*/);return p.length===2?`${p[0].trim()}>${p[1].trim()}`:`${x}>${x}`;
-  });
-  return {source:m[source],bindings};
- }
- return null;
-}
-const statementsOf=line=>line.split(';').map(x=>x.trim()).filter(Boolean);
-const identifiers=text=>new Set(text.match(/[A-Za-z_$][\w$]*/g)??[]);
-const local=b=>b.split('>')[1];
-/** Whether line `now` is line `was` with names only added to its imports. */
-function extendsImports(was,now,known){
- const a=statementsOf(was),b=statementsOf(now);
- if(a.length!==b.length)return false;
- return a.every((x,i)=>{
-  if(x===b[i])return true;
-  const p=importOf(x),q=importOf(b[i]);
-  if(!p||!q||p.source!==q.source||p.bindings.some(n=>!q.bindings.includes(n)))return false;
-  return q.bindings.filter(n=>!p.bindings.includes(n)).every(n=>!known.has(local(n)));
- });
-}
-const TEST_DOUBLE=/\b(?:before|after)(?:Each|All)?\s*\(|\b(?:setUp|tearDown)\b|\b(?:mock|jest|vi|sinon|td)\s*\.|\bspyOn\b|\bstub\w*\s*\(|\bmonkeypatch\b|\bpatch(?:\.object)?\s*\(|@pytest\.fixture|@(?:Before|After)\w*\b/;
-const MUTATES=/(?:^|[^\w$.])[\w$]+(?:\s*(?:\.|\?\.)\s*[\w$]+|\s*\[[^\]]*\])+\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\|)?=(?!=)|\bexpect\s*\.\s*extend\b|\b(?:Object|Reflect)\s*\.\s*(?:defineProperty|defineProperties|assign|setPrototypeOf|set)\b|\b(?:setattr|delattr)\s*\(|\bglobal(?:This)?\b|\bwindow\s*\.|\bprototype\b|\b__builtins__\b|\bbuiltins\b|^\s*(?:global|nonlocal)\s/;
-/** The names a line binds: imports, declarations, and plain assignments (x =, x += , a, b =). */
-function bindsOf(line){
- const out=[];
- for(const st of statementsOf(line)){
-  const imp=importOf(st);if(imp){out.push(...imp.bindings.map(local));continue;}
-  // A declaration at the start of a statement (a for(const s of …) inside a test binds nothing outside it).
-  const decl=/^(?:export\s+)?(?:async\s+)?(?:function\*?|class|def|const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(st);if(decl)out.push(decl[1]);
-  const d=/^(?:(?:const|let|var)\s+)?[[{(]?\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*[\]})]?\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\||:)?=(?!=)/.exec(st);
-  if(d)out.push(...d[1].split(',').map(x=>x.trim()));
- }
- return out;
-}
-function changesExistingTest(f){
- if(typeof f.oldText!=='string'||typeof f.newText!=='string')return true;
- const was=f.oldText.replace(/\n+$/,'').split('\n'),now=f.newText.split('\n'),known=identifiers(f.oldText);
- if(f.oldText.replace(/\n+$/,'')==='')return false;
- if(now.length<was.length)return true;
- if(was.some((line,i)=>line!==now[i]&&!extendsImports(line,now[i],known)))return true;
- return now.slice(was.length).some(line=>TEST_DOUBLE.test(line)||MUTATES.test(line)||bindsOf(line).some(n=>known.has(n)));
+ return {...textDeltas(was,now),oldText:was,newText:now,...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{})};
 }
 // #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
 // stored form on the light path. Code only (a plain document such as docs/storage.md is not code; review L1). Added
@@ -215,7 +162,11 @@ export function riskGate(files,config){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
-   if(f.status==='modified'&&changesExistingTest(f))reasons.push(`${f.path}: changes an existing test (a changed, removed or inserted line, a changed import, or an appended hook or test double)`);
+   // #2179 (design C): a change to an existing test is normal, whatever its shape. A changed expectation, a rebound
+   // name or a test double can weaken it without failing the testCommand, and reading the shape of a safe edit kept
+   // missing cases (review M1 twice, CodeRabbit). A removed or renamed test is normal by its status; a new one is read
+   // like any added file.
+   if(f.status==='modified')reasons.push(`${f.path}: changes an existing test (only a new test file can be light)`);
   }
   const hit=PROTECTED.find(p=>p.pattern.test(f.path))??(PLAIN_DOCS.test(f.path)?undefined:STORED_CODE_PATHS.find(p=>p.pattern.test(f.path)));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
