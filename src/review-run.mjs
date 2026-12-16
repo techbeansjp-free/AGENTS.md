@@ -771,11 +771,15 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
  * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
 const REPO_AT=new RegExp(`(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 const REPO_WORD=new RegExp(`(?<![^\\s(（「『、。,])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
+// An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
+const REPO_SSH=new RegExp(`(?:ssh:\\/\\/)?[^@\\s/:]+@([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 export const detachedRepositories=(text,{words=true}={})=>{
- const t=String(text),located=[...t.matchAll(REPO_AT)];
- const rest=t.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
- return [...located.map(m=>m[2]?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`}),
-  ...(words?[...rest.matchAll(REPO_WORD)].map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
+ const t=String(text),ssh=[...t.matchAll(REPO_SSH)],noSsh=t.replace(REPO_SSH,' '),located=[...noSsh.matchAll(REPO_AT)];
+ const rest=noSsh.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
+ const at=m=>m[2]||!m[1].includes('.')?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`};
+ // words 'paths': an owner/repo word that is no file path (no extension in its last part) still names a repository.
+ const found=[...rest.matchAll(REPO_WORD)].filter(m=>words===true||!m[2].includes('.'));
+ return [...ssh.map(at),...located.map(at),...(words?found.map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
 };
 export function foreignIssue(start,number,repository,{detached=false}={}){
  // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
@@ -1241,7 +1245,7 @@ export async function runReviewRun(args,deps={}){
   // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
   // cannot be told).
   const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text,{words:false}).every(r=>sameRepository(r,ownOrNull()))):[];
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text,{words:'paths'}).every(r=>sameRepository(r,ownOrNull()))):[];
   const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
   if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));

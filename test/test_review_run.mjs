@@ -2091,13 +2091,14 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  assert.equal(reviewRunModule.issueRefs('https://github.com:8443/own/proj/issues/42')[0].repository,false,'a URL with a port is no reference of this repository');
  // A start that only points at an Issue names its repository anywhere in it, not only right before #N.
  const ownRepo=()=>({host:'github.com',repo:'own/proj'});
- for(const start of ['https://github.com/acme/lib の #42を実装して','acme/lib #42 を実装して','acme/libの #42','https://github.com:8443/own/proj の #42','github.com/acme/lib の #42を実装して','git@github.com:acme/lib.git の #42を実装して'])
+ for(const start of ['https://github.com/acme/lib の #42を実装して','acme/lib #42 を実装して','acme/libの #42','https://github.com:8443/own/proj の #42','github.com/acme/lib の #42を実装して','git@github.com:acme/lib.git の #42を実装して','git@github-work:acme/lib.git の #42を実装して','ssh://git@github-work/acme/lib の #42'])
   assert.match(String(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true})),/another repository/,start);
  for(const start of ['#42を実装して','own/proj #42 を実装して','https://github.com/own/proj の #42','github.com/own/proj の #42','git@github.com:own/proj.git の #42'])
   assert.equal(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true}),null,start);
  // An earlier prompt is left out only for a repository it locates (a URL, scp): a path in it (src/form.mjs) is no repository.
- assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/form.mjs の空欄を拒否する処理で、エラー文も出してほしい',{words:false}),[]);
- assert.deepEqual(reviewRunModule.detachedRepositories('github.com/acme/lib の #42 では空欄をエラーにしてほしい',{words:false}),[{host:'github.com',repo:'acme/lib'}]);
+ assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/form.mjs の空欄を拒否する処理で、エラー文も出してほしい',{words:'paths'}),[]);
+ assert.deepEqual(reviewRunModule.detachedRepositories('acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:null,repo:'acme/lib'}]);
+ assert.deepEqual(reviewRunModule.detachedRepositories('github.com/acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:'github.com',repo:'acme/lib'}]);
  assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
  assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);
  assert.equal(mentionsIssue('https://github.com/acme/lib/issues/42 の件で',42,own),false);
