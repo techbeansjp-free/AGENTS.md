@@ -392,7 +392,16 @@ export const EDIT_HOOK_PATH='.claude/settings.json';
 const editHookId='claude-settings',editHookLocal='.claude/settings.local.json';
 export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook 2>/dev/null || :';
 // Agent (Task in older Claude Code) is matched for the refusal of an independent-review subagent that would run in the background (#2116).
-export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+// #2186: onFailure "continue" keeps a failed or timed-out run from stopping the tool on every platform. Claude Code runs a
+// shell-form hook in PowerShell on Windows without Git Bash, and there a PreToolUse hook that fails with onFailure unset
+// blocks the call (only exit 0 or 2 counts). This command cannot run in PowerShell ($CLAUDE_PROJECT_DIR is not expanded and
+// `:` is not a command, so it exits 1), so every edit, Bash and Agent call was blocked there. Elsewhere a failure or a
+// timeout already lets the call go ahead, so the field changes nothing (https://code.claude.com/docs/en/hooks, "Block the
+// action when a hook fails", "Failed hooks on Windows without Git Bash"; read 2026-12-16; the field needs Claude Code
+// 2.1.295 or later). Without Git Bash the guard does not run (the same as a missing Node).
+export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10,onFailure:'continue'}]});
+// The entry of the releases before onFailure (#2186): an adopted project holding it byte for byte is offered the current one.
+export const previousEditHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
 // The entry earlier releases added (without Agent|Task): an adopted project holding it byte for byte is offered the current one.
 // No tools on the hook: a hand-written entry without Agent still counts as present, so a second ASC entry (a second
 // hook process on every edit) is never added beside it; its owner adds Agent|Task by hand (USAGE).
@@ -479,7 +488,7 @@ export const legacyDelegationStopHookEntry=()=>({hooks:[{type:'command',command:
 // the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
 // hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
 export const SETTINGS_HOOKS={
- editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
+ editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
  resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
