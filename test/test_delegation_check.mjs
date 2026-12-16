@@ -198,7 +198,8 @@ test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
  const limits=[];delegationCheck('/w',{git:alias,gh:fakeGh(),deadline:3000,sshHostname:(h,u,limit)=>{limits.push(limit);return 'github.com';}});
  assert(limits.length>0&&limits.every(limit=>limit>0&&limit<=3000),String(limits));
  // The check reads git's ssh command from the env it is given, not the parent's (GIT_SSH_COMMAND set there stops it).
- assert.match(formatDelegationCheck(delegationCheck('/w',{git:alias,gh:fakeGh(),env:{GIT_SSH_COMMAND:'ssh -F e.conf'},sshHostname:()=>'github.com'})),/its own ssh command/);
+ const asked=[];assert.equal(delegationCheck('/w',{git:alias,gh:fakeGh(),env:{GIT_SSH_COMMAND:'ssh -F e.conf'},sshHostname:h=>{asked.push(h);return 'github.com';}}).verdict,'UNKNOWN');
+ assert.deepEqual(asked,[],'the alias is not resolved by guess');
  const ports=[];delegationCheck('/w',{git:alias,gh:fakeGh(),env:{},sshHostname:(h,u,limit,p)=>{ports.push(p);return 'github.com';}});
  assert(ports.length>0&&ports.every(p=>p===null),String(ports));
 });

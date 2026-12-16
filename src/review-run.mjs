@@ -310,7 +310,7 @@ export function worktreeRepository(worktree,options={}){
  * not choose it), and an answer whose url is not that repository's Issue `number` is not taken.
  * options: {gh, env} (the gh executable and its environment; tests replace them). */
 export function ghIssue(worktree,number,{gh='gh',env=process.env,sshHostname}={}){
- const {host,repo}=worktreeRepository(worktree,sshHostname?{sshHostname}:{});
+ const {host,repo}=worktreeRepository(worktree,{env,...(sshHostname?{sshHostname}:{})});
  const r=spawnSync(gh,['issue','view',String(number),'--repo',`${host}/${repo}`,'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000,env:Object.fromEntries(Object.entries(env).filter(([key])=>key!=='GH_REPO'))});
  if(r.error||r.status!==0)throw Error(`gh issue view ${number} --repo ${host}/${repo} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
  let issue;try{issue=JSON.parse(r.stdout);}catch{throw Error(`gh issue view ${number} --repo ${host}/${repo} returned no JSON`);}
@@ -766,15 +766,16 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
 /** Why a start that points at Issue `number` cannot be read as the worktree's Issue: a reference that names another
  * repository, or a repository named where the worktree's cannot be told (repository() throws). null when every reference
  * to `number` is the worktree's. */
-/** The repositories a text names apart from an Issue reference: a URL host/owner/repo (false with a port) and an
- * owner/repo word standing alone. A path (src/foo) is read as one too: where a repository may be named, the safe side. */
-const REPO_URL=new RegExp(`https?:\\/\\/(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})`,'gi');
+/** The repositories a text names apart from an Issue reference: a location host/owner/repo with or without a scheme,
+ * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
+ * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
+const REPO_AT=new RegExp(`(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 const REPO_WORD=new RegExp(`(?<![^\\s(（「『、。,])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
-export const detachedRepositories=text=>{
- const t=String(text),urls=[...t.matchAll(REPO_URL)];
- const rest=t.replace(/https?:\/\/\S+/gi,' ');
- return [...urls.map(m=>m[2]||!m[1].includes('.')?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`}),
-  ...[...rest.matchAll(REPO_WORD)].map(m=>({host:null,repo:`${m[1]}/${m[2]}`}))];
+export const detachedRepositories=(text,{words=true}={})=>{
+ const t=String(text),located=[...t.matchAll(REPO_AT)];
+ const rest=t.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
+ return [...located.map(m=>m[2]?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`}),
+  ...(words?[...rest.matchAll(REPO_WORD)].map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
 };
 export function foreignIssue(start,number,repository,{detached=false}={}){
  // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
@@ -1240,7 +1241,7 @@ export async function runReviewRun(args,deps={}){
   // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
   // cannot be told).
   const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text).every(r=>sameRepository(r,ownOrNull()))):[];
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text,{words:false}).every(r=>sameRepository(r,ownOrNull()))):[];
   const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
   if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));
