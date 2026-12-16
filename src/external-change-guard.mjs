@@ -1121,8 +1121,9 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 // M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it; H2: one that may write a
 // file and has a command after it (;, &, a newline), which may load the file (writtenUse).
 // N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone,
-// and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch.
-const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download';
+// and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch;
+// the words of a remote service's program that write what it gets (gh pr checkout, aws s3 sync: OUTBOUND_WRITES).
+const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download|checkout|pull|sync|get-object';
 const REMOTE=/^(?:[a-z][\w+.-]*:\/\/|(?:[\w.-]+@)?[\w.-]+:(?![\\/])\S)/i;
 const WRITES=new RegExp(`>|\\b(?:${WRITE_WORDS})\\b|\\w:\\/\\/|[\\w.-]:[\\w.~/-]`);
 const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:[;&\\n]|(?:^|[\\s;&|(!{])\\.{0,2}\\/))`);
@@ -2245,51 +2246,97 @@ const WRITE_OPS=new Set(['>','>>','>|','&>','&>>']),WRITERS=/^(?:tee|curl|wget|c
 const pathKey=v=>{const b=v.replace(/\/+$/,'').split('/').at(-1)??'';return !b||/[$`*?[{]/.test(b)?'*':b;};
 const urlKey=v=>pathKey(v.replace(/[?#].*$/,''));
 const WRITTEN=UNKNOWN_CODE('同じBash commandの中で、外からの入力・変数で決まる内容を書いたfileをscriptとして実行する');
-function wrote(bound,key,texts){
+function wrote(bound,key,texts,raw){
  const m=(bound.written??=new Map());
  let w=m.get(key);
  if(!w){w={unknown:false,texts:new Set()};m.set(key,w);}
  if(texts)for(const t of texts)w.texts.add(t);
  else{
   w.unknown=true;bound.writtenUnknown=true;
-  // after a fetch from another host, what is written may come from it (writtenUse)
-  if(bound.fetched)bound.outside=true;
+  // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
+  // only a clone wrote it
+  if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
+  // else its name and its name without the extension (python3 -m t loads t.py) are matched by the later words
+  else if(key!=='*'){const names=(bound.unknownNames??=new Set()),d=key.lastIndexOf('.');names.add(key);if(d>0)names.add(key.slice(0,d));}
+  // N2: a file that git reads by default (.git/config, .git/hooks/*, a gitconfig)
+  if(raw!==undefined&&GIT_PATH.test(raw))bound.gitRead=true;
  }
 }
+const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
+const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
 // does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
 // name (Makefile, conftest.py, .envrc), and an interpreter may import a module from the current directory (a downloaded
 // json.py for python3 parse.py x.json). The data programs: the data commands (DATA_CONSUMERS) and names (NAMES_ONLY), sed
-// and awk without a script file (their written script is read by scriptRuns), git unless an archive may have written its
-// settings (.git/config), the archives and patches (STDIN_DATA, tar without a program it runs), and AFTER_WRITE_SAFE (the
+// and awk without a script file (their written script is read by scriptRuns), git unless a command other than a clone
+// wrote after the fetch, the archives and patches (STDIN_DATA, tar without a program it runs), and AFTER_WRITE_SAFE (the
 // programs of OPERANDS_SAFE and WRITERS that load no code from a file: not the build, package and lint tools, editors,
-// openers, database clients, converters, rsync and scp). A function or a program named by a path is not one.
+// openers, database clients, converters, rsync and scp, nor ssh-keygen -D, openssl -engine and gpg --load-extension; of
+// curl, wget, zip and install the options that load a file or run a program, LOADS). A function or a program named by a
+// path is not one. git asks also after content not known is written to a file that it reads (.git/…, a gitconfig).
+// Content not known that is not from a fetch (echo "$c" > p.awk) asks when a later word or option value names the file
+// (by its last part, the value after = or after the letter of a short option, the part after the last .: pkg.mod), also by
+// its name without the extension: the operands of a data command and the arguments after a script of a shell or an
+// interpreter (node report.js out.log) are not matched, the script files of sed and awk, the --x=… values and the values
+// of git -c are. A file that the command itself writes again is not loaded by it.
 const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
+const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
 const AFTER_WRITE_SAFE=new Set(('kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
- 'host openssl ssh-keygen gpg say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
+ 'host say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
  'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
+const LOADS=new Map([['curl',/^(?:--engine|--config|-[^-]*K)/],['wget',/^(?:--use-askpass|--config|--execute|-[^-]*e)/],['zip',/^(?:-TT|--unzip-command)/],
+ ['install',/^--strip-program/]]);
 function afterWriteData(cw,bound){
  const n=base(cw[0]);
  if(bound.fns?.has(cw[0])||cw[0].includes('/'))return false;
  if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
- if(n==='git')return !bound.unpacked;
+ if(n==='git')return !bound.gitRead;
+ if(LOADS.get(n)&&cw.some(x=>LOADS.get(n).test(x)))return false;
  if(DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||AFTER_WRITE_SAFE.has(n))return true;
  if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
  return false;
 }
-function writtenUse(v,bound){
- if(!bound.outside||!v.cw.length)return null;
- return afterWriteData(v.cw,bound)?null:WRITTEN_USE;
+const useKeys=w=>{
+ const out=[];
+ const add=x=>{const k=pathKey(x);if(k==='*')return;out.push(k);const d=k.lastIndexOf('.');if(d>0)out.push(k.slice(d+1));};
+ add(w);
+ const e=w.indexOf('=');
+ if(e>=0)add(w.slice(e+1));
+ if(/^-[^-]./.test(w))add(w.slice(2));
+ return out;
+};
+function writtenUse(cmd,v,bound,text){
+ const {cw}=v;
+ if(!cw.length)return null;
+ const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
+ if(n==='git'&&!fn&&bound.gitRead)return WRITTEN_USE;
+ if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ const names=bound.unknownNames;
+ if(!names?.size)return null;
+ const own={fns:bound.fns};
+ recordWrites(cmd,[v],own,text);
+ let ws=cw;
+ if(!fn&&DATA_CONSUMERS.has(n)){
+  ws=cw.slice(1).filter(w=>/^--?[\w-]+=/.test(w));
+  if(/^(?:g?sed|[gmn]?awk)$/.test(n))for(const x of scriptWords(n,cw))if(x.file)ws.push(x.value);
+  if(n==='git')for(const p of gitSettings(cw).pairs)if(p.value!==undefined)ws.push(p.value);
+ }else if(!fn&&(SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n))){
+  const src=SHELL.test(n)||OTHER_SHELL.test(n)?shellSource(cw):interpSource(n,cw);
+  if(src.at!==undefined)ws=cw.slice(0,src.at+1);
+ }
+ return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
 function recordWrites(cmd,vs,bound,text){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ // what a clone writes (also its output) is not read by git as its settings
+ bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd).texts:undefined;
  for(const r of cmd.redirs){
   if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
-  wrote(bound,pathKey(r.target.v),fresh?own:undefined);
+  wroteAt(bound,r.target.v,fresh?own:undefined);
  }
  for(const v of vs){
   const {cw}=v;
@@ -2303,20 +2350,20 @@ function recordWrites(cmd,vs,bound,text){
   if(!WRITERS.test(n))continue;
   const f=filler(v,text),ops=[];
   for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')||cw[i]==='-')ops.push(i);
-  if(n==='tee')for(const i of ops)wrote(bound,pathKey(cw[i]));
+  if(n==='tee')for(const i of ops)wroteAt(bound,cw[i]);
   else if(n==='curl'||n==='wget'){
    const letter=n==='curl'?'o':'O';let named=false,remote=n==='wget';
    for(let i=1;i<cw.length;i++){
     const x=cw[i];
-    if(x==='--output'||x==='--output-document'){wrote(bound,pathKey(cw[i+1]??''));named=true;i++;continue;}
-    if(/^--output(?:-document)?=/.test(x)){wrote(bound,pathKey(x.slice(x.indexOf('=')+1)));named=true;continue;}
+    if(x==='--output'||x==='--output-document'){wroteAt(bound,cw[i+1]??'');named=true;i++;continue;}
+    if(/^--output(?:-document)?=/.test(x)){wroteAt(bound,x.slice(x.indexOf('=')+1));named=true;continue;}
     if(/^--remote-(?:name|name-all|header-name)$/.test(x)){remote=true;if(x==='--remote-header-name')wrote(bound,'*');continue;}
     if(!/^-[^-]/.test(x))continue;
     const k=x.indexOf(letter,1);
     if(n==='curl'&&/^-[^-]*[OJ]/.test(x)){remote=true;if(x.includes('J'))wrote(bound,'*');}
     if(k<0)continue;
     named=true;
-    if(k+1<x.length)wrote(bound,pathKey(x.slice(k+1)));else{wrote(bound,pathKey(cw[i+1]??''));i++;}
+    if(k+1<x.length)wroteAt(bound,x.slice(k+1));else{wroteAt(bound,cw[i+1]??'');i++;}
    }
    if(remote&&!(n==='wget'&&named))for(const i of ops)wrote(bound,urlKey(cw[i]));
   }else if(/^(?:cp|mv|install|ln|rsync|scp|ditto)$/.test(n)&&ops.length>1){
@@ -2327,8 +2374,8 @@ function recordWrites(cmd,vs,bound,text){
    if(!unknown&&!texts.length)continue;
    const keys=[pathKey(dst)];
    if(/\/$|^\.\.?$/.test(dst)||f.filled(ops.at(-1)))for(const i of src)keys.push(pathKey(cw[i]));
-   for(const k of keys)wrote(bound,k,unknown?undefined:texts);
-  }else if(n==='dd')for(const x of cw)if(x.startsWith('of='))wrote(bound,pathKey(x.slice(3)));
+   for(const k of keys)wrote(bound,k,unknown?undefined:texts,dst);
+  }else if(n==='dd')for(const x of cw)if(x.startsWith('of='))wroteAt(bound,x.slice(3));
  }
  // N3: a clone or a download writes files from another host, and a program that unpacks, builds or converts a file written
  // from outside (tar -x, unzip, 7z, gcc -o) writes files from it: their names are not read (any name)
@@ -2336,12 +2383,19 @@ function recordWrites(cmd,vs,bound,text){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
-  if(clones(n,cw)){wrote(bound,'*');continue;}
+  if(clones(n,cw)){
+   bound.cloning=true;wrote(bound,'*');bound.cloning=false;
+   if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
+   continue;
+  }
+  // gh, aws, gcloud and the like may write what they get from their service under a name not known (aws s3 cp, gh pr checkout)
+  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&positionals(cw.slice(1)).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
   // an archive or a patch after a fetch may unpack it from its standard input (curl … | tar xz)
-  if(bound.fetched&&UNPACKER.test(n)){bound.unpacked=true;wrote(bound,'*');continue;}
+  if(bound.fetched&&UNPACKER.test(n)){wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
-  if(cw.some((x,i)=>i>0&&bound.written.get(pathKey(x.replace(/^--?[\w-]+=/,'')))?.unknown)){if(bound.fetched)bound.unpacked=true;wrote(bound,'*');}
+  if(cw.some((x,i)=>i>0&&bound.written.get(pathKey(x.replace(/^--?[\w-]+=/,'')))?.unknown))wrote(bound,'*');
  }
+ bound.cloning=false;
 }
 // N3: a clone or a download (git clone, gh repo clone, pip download, aria2c), not as an operand of a data command or a
 // name (cd download, grep clone); a program not known to take its operands as data that names a remote file may fetch it
@@ -2353,7 +2407,10 @@ function clones(n,cw){
 // A command that fetches from another host (the above, curl, wget, ssh, a copy of a remote file): what is written after
 // it in the Bash command may come from there (writtenUse).
 const UNPACKER=/^(?:(?:g|bsd)?tar|unzip|7za?|unrar|cpio|g?patch)$/;
-const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
+// The programs of a remote service (gh, aws, gcloud, az …) fetch from there too: their output and the files they write.
+const OUTBOUND=/^(?:gh|aws|gcloud|gsutil|az|kubectl|oc|helm|firebase|vercel|netlify|flyctl|fly|wrangler)$/;
+const OUTBOUND_WRITES=/^(?:cp|mv|sync|rsync|download|checkout|pull|get-object)$/;
+const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||OUTBOUND.test(n)&&!cw[0].includes('/')||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
 // The script files that the reading v runs: a shell's or an interpreter's file (or its < file), source, a command named
 // by a path.
 function recordRuns(cmd,v,bound){
@@ -2688,7 +2745,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // (a listed operation in it is named first).
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u)return u;}
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(v,bound);if(u)return u;}
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)return u;}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command);
   for(const v of [...views,...items])recordRuns(cmd,v,bound);
