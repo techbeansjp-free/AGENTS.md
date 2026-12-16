@@ -1,12 +1,11 @@
-// #2179 (design C, replaces #2323): the light path takes a change only when it can be shown safe: plain documents, or
-// code whose whole files (before and after, comments and strings included) and paths name no authorization, sign-in,
-// amount of money or stored data. The counterexamples of #2323 go normal. A change to an existing test file is normal
-// (T1 and T2 written into the existing test); T1 and T2 with their tests in a new file stay light. Through a real Git diff
-// (localFiles, riskCheck); merge-check --light reads the same table in test_merge_check.
+// #2179 (design C, replaces #2323; re-check M3): the light path takes only plain documents outside the test area. Code of
+// any kind is normal, whatever it names (any code file can be what a runner loads before the tests: jest.setup.js,
+// karma's src/test.ts), and so is every change in the test area. The counterexamples of #2323 go normal. Through a real
+// Git diff (localFiles, riskCheck); merge-check --light reads the same table in test_merge_check.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {performance} from 'node:perf_hooks';
-import {riskGate,riskCheck,localFiles,docsOnlyLight,lightTextReasons,localAuthorizationPaths,textFacts} from '../src/risk-check.mjs';
+import {riskGate,riskCheck,localFiles,docsOnlyLight,localAuthorizationPaths,textFacts} from '../src/risk-check.mjs';
 import {authorizationPaths} from '../src/authz-guidance.mjs';
 import {CASES} from './helpers/light-cases.mjs';
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -38,29 +37,32 @@ for(const c of CASES){
  });
 }
 
-test('the text of the whole file decides: a change far from the name is normal, a file that names nothing is light',()=>{
+test('the kind of file decides: code is normal whatever its text names, a plain document is light whatever it names',()=>{
  const f=(p,was,now,o={})=>({path:p,status:was===''?'added':'modified',additions:1,deletions:was===''?0:1,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:was,newText:now,...o});
- // The name sits in a comment, a string, an identifier or the path; any of them is enough.
- for(const [p,text] of [['src/a.mjs','// the owner of this cache\nexport const n = 1;\n'],['src/a.mjs',"export const msg = 'Your session expired';\n"],['src/a.mjs','export const isVisible = (d) => d.open;\n'],
-  ['src/a.mjs','export const n = 1; // returns 403 for a guest\n'],['src/tax.mjs','export const n = 1;\n'],['src/a.mjs','db.run("ALTER TABLE t ADD COLUMN x");\n'],['src/a.mjs','await docRef.set({title});\n'],
-  ['src/a.mjs','export const userIsAdmin = 1;\n'],['src/a.mjs','if (signedIn) go();\n'],['src/a.py','Post.objects.bulk_create(rows)\n'],['src/a.mjs','class D { toJSON() { return {}; } }\n'],['src/a.mjs','if (ability.can("read", d)) go();\n']])
-  assert.equal(riskGate([f(p,text,text+'export const m = 2;\n')],CFG).path,'normal',`${p}: ${text}`);
- // Words inside a longer word, and common calls that save nothing by name, are not names.
- for(const text of ['export const canvas = 1;\ncancel(timer);\n','const s = new Set();\nconst m = new Map();\nm.get(1);\n','export function add(a, b) { return a + b; }\n','const scanner = items.length;\n'])
-  assert.equal(riskGate([f('src/a.mjs',text,text+'export const m = 2;\n')],CFG).path,'light',text);
- // Without both texts (a file object from a diff alone) the change is not shown safe: normal.
- assert.match(riskGate([f('src/a.mjs','x','y',{oldText:undefined})],CFG).reasons.join(';'),/full text is not read/);
- assert.match(riskGate([f('src/a.mjs','x','y',{newText:null})],CFG).reasons.join(';'),/full text is not read/);
- // A long run of capitals is split in linear time (no backtracking): read in well under a second.
- const caps='// '+'A'.repeat(64000)+'\n',t0=performance.now();
- assert.equal(riskGate([f('src/a.mjs',caps+'export const n = 1;\n',caps+'export const n = 2;\n')],CFG).path,'light');
+ const kind=/not a plain document \(code/;
+ // Code that names nothing is normal by its kind, with or without a testCommand, and so is code that names a danger.
+ for(const [p,text] of [['src/a.mjs','export function add(a, b) { return a + b; }\n'],['src/a.mjs','export const canvas = 1;\n'],['src/a.py','x = 1\n'],['src/a.go','package a\n'],
+  ['src/tax.mjs','export const n = 1;\n'],['src/a.mjs','export const userIsAdmin = 1;\n'],['jest.setup.js',''],['setup-jest.ts',''],['src/test.ts',''],['karma.conf.js','']])
+  for(const cfg of [CFG,{enabled:true},null]){
+   const g=riskGate([f(p,text,text+'export const m = 2;\n')],cfg);
+   assert.equal(g.path,'normal',`${p}: ${text}`);assert.match(g.reasons.join(';'),kind,p);
+  }
+ // A runner's configuration, data and a dotfile are not documents either; an executed document (.mdx) is code.
+ for(const p of ['pytest.ini','src/expected.json','.mocharc.yml','docs/.notes.md','docs/a.mdx'])assert.match(riskGate([f(p,'','a\n')],CFG).reasons.join(';'),/not a plain document/,p);
+ // A plain document is light, also without a testCommand or a config, and its words are not read.
+ for(const p of ['docs/a.md','README.txt','docs/a.rst','docs/a.adoc'])for(const cfg of [CFG,{enabled:true},null]){
+  const g=riskGate([f(p,'','admin token price session save\n')],cfg);
+  assert.equal(g.path,'light',`${p}: ${g.reasons.join('; ')}`);assert.equal(g.stats.docsOnly,true);
+ }
+ // A document beside code is normal: the code decides.
+ assert.equal(riskGate([f('docs/a.md','','# A\n'),f('src/a.mjs','x\n','y\n')],CFG).path,'normal');
+});
+
+test('a long run of capitals in a changed line is split in linear time for the authorization words (no backtracking)',()=>{
+ const caps='// '+'A'.repeat(64000),line='export const '+'A'.repeat(64000)+'x = 1;',t0=performance.now();
+ const g=riskGate([{path:'src/a.mjs',status:'modified',additions:2,deletions:0,binary:false,submodule:false,addedLines:[caps,line],removedLines:[],oldText:'',newText:`${caps}\n${line}\n`}],CFG);
  assert.ok(performance.now()-t0<1000,`${performance.now()-t0} ms`);
- // Too large to read is normal.
- assert.match(lightTextReasons({path:'src/a.mjs',oldText:'',newText:'a'.repeat(1024*1024+1)}).join(';'),/over 1048576 bytes/);
- // A plain document is not read for names; an executed one is code.
- assert.equal(riskGate([f('docs/a.md','','admin token price')],{enabled:true}).path,'light');
- const mdx=riskGate([f('docs/a.mdx','','# A\n')],CFG);assert.equal(mdx.path,'light');assert.equal(mdx.stats.docsOnly,false);
- assert.match(riskGate([f('docs/a.mdx','','# A\n')],{enabled:true}).reasons.join(';'),/testCommand is not set/);
+ assert(!/naming authorization/.test(g.reasons.join(';')),g.reasons.join(';'));
 });
 
 test('the test area: every change to a test file is normal, whatever its shape or status, a new test file included',()=>{
@@ -77,10 +79,10 @@ test('the test area: every change to a test file is normal, whatever its shape o
  assert.match(t('',base).reasons.join(';'),/changes the test area/);
 });
 
-test('a text over the light limit is still read for the authorization rules (the gate is normal; CodeRabbit)',()=>{
+test('a large text is still read for the authorization rules (the gate is normal by its kind; CodeRabbit)',()=>{
  const big='// '+'x'.repeat(1024*1024)+'\n',was=`${big}export const role = 'a';\nexport const n = 1;\n`,now=was.replace('n = 1','n = 2');
  const f={path:'src/a.mjs',status:'modified',additions:1,deletions:1,binary:false,submodule:false,addedLines:['export const n = 2;'],removedLines:['export const n = 1;'],...textFacts(was,now)};
- assert.match(riskGate([f],CFG).reasons.join(';'),/over 1048576 bytes/);
+ assert.match(riskGate([f],CFG).reasons.join(';'),/not a plain document/);
  assert.deepEqual(authorizationPaths([f]),['src/a.mjs']);
 });
 

@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization,AUTHZ_WORDS,words} from './authz-line.mjs';
+import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
@@ -11,8 +11,7 @@ import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
- * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only except for running the
- * project's declared testCommand. The config is read from the BASE commit, so a change cannot change its own gate.
+ * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only. The config is read from the BASE commit, so a change cannot change its own gate.
  * The output is not a review and not a merge permission.
  */
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
@@ -38,96 +37,26 @@ const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 /** #2179 (design C, replaces #2323): a document the light path takes without reading its words. An executed document
  * (.mdx: JSX and imports) is code here, though DOCS (authz-line) still counts it as a document elsewhere. */
 export const PLAIN_DOCS=/\.(md|txt|rst|adoc)$/i;
-/* #2179 (design C): code is light only when it can be shown safe. Reading which lines a change encloses (indentation,
- * comments, calls over several lines: #2323) kept missing changes, and the miss itself was the reason to skip the review.
- * So the whole text of each changed file, before and after the change, raw (comments and strings included), and its
- * path are read for names; one name sends the change to the review, wherever it is in the file. Names are matched as
- * words of an identifier (split at _ - digits and camelCase, as authz-line does), so canvas is not can and scanner is not
- * scan; a save is counted by its name whatever its arguments are (create, bulkCreate, .add/.set/.put on a receiver).
- * Japanese has no spaces between words, so its names (ja) are found anywhere in the text (消費税, 管理者だけ; review M2). */
-const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','signout','signup','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt','secret','secrets','password','passwords','passwd','credential','credentials','cookie','cookies','csrf','oauth','saml','sso','unauthorized','unauthorised','unauthenticated','apikey']);
-const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings',
- 'amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping']);
-const STORED_WORDS=new Set(['schema','schemas','migrate','migrates','migrated','migrating','migration','migrations','migrator','persist','persists','persisted','persisting','persistence','persistent','serialize','serializes','serialized','serializer','serialization','serialise','serialised','deserialize','deserialized','deserializer','store','stores','stored','storing','storage','database','databases','db','dbs','sql','sqlite','redis','prisma','sequelize','mongoose','mongo','mongodb','knex','typeorm','drizzle','repository','repositories','dao','transaction','transactions','save','saves','saved','saving','write','writes','writing','insert','inserts','inserted','upsert','upserts','upserted']);
-// A save by the whole name (lower case, without _ and a trailing ! or ?): Post.create, objects.bulk_create, Post.create!.
-const SAVE_NAMES=new Set(['create','createmany','bulkcreate','bulkinsert','bulkupdate','bulkwrite','findorcreate','getorcreate','updateorcreate','firstorcreate','update','updateone','updatemany','updatedoc','setdoc','adddoc','replaceone','replacemany','findoneandreplace','findoneandupdate','findbyidandupdate','setitem','putitem','tojson','fromjson','todict','asdict','fromdict','dump','dumps','put']);
-// A save on a receiver only (collection.add, docRef.set, redis.set, knex.insert(..).values): Set#add and Map#set count too.
-const RECEIVER_SAVES=new Set(['add','set','values','put']);
-/** Whether the name at `at` follows `.`, `::` or `->`, past any spaces or line breaks (`prefs.\n  set(`). */
-function onReceiver(text,at){
- let i=at-1;while(i>=0&&/\s/.test(text[i]))i--;
- return text[i]==='.'||(text[i-1]+text[i])==='::'||(text[i-1]+text[i])==='->';
-}
-const AUTHZ_NAMES=new Set([...AUTHZ_WORDS,'visible','visibility','visibilities','invisible','author','authors','authored','authorship','coauthor','coauthors']);
-const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
-const LIGHT_NAMES=[
- {category:'authorization',part:(w,i,parts)=>AUTHZ_NAMES.has(w)||(w==='can'&&i<parts.length-1),pattern:/\.can\s*\(/,
-  ja:['権限','認可','管理','所有者','作成者','投稿者','編集者','閲覧者','許可','拒否','禁止','付与','特権','公開範囲','非公開','限定公開','ロール','役割','アクセス','オーナー','メンバー','テナント','ユーザ','利用者','使用者','アカウント','本人','会員','担当者','職員','スタッフ','操作者','ポリシー']},
- {category:'a sign-in, a session, a token or a refusal',part:(w,i,parts)=>ACCESS_WORDS.has(w)||(SIGN.has(w)&&IN_OUT.has(parts[i+1])),pattern:/(?<![\w.#])(?:401|403)(?![\w.])/,
-  ja:['ログイン','ログアウト','ログオン','サインイン','サインアウト','サインアップ','サインオン','セッション','トークン','パスワード','認証','資格情報','秘密','クッキー','APIキー']},
- {category:'an amount of money',part:w=>MONEY_WORDS.has(w),
-  ja:['税','価格','値段','料金','金額','代金','合計','小計','総額','総計','割引','クーポン','請求','支払','返金','円','通貨','為替','手数料','送料','配送料','単価','原価','売上','収益','収入','利益','給与','賃金','報酬','手当','残高','差額','率','割合','パーセント','見積','課金','決済','入金','出金','送金','振込','預金','現金','購入','注文','受注','発注','カート','費用','予算','数量','個数','利息','金利']},
- {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,ja:['保存','保管','格納','蓄積','永続','移行','マイグレーション','スキーマ','データベース','ストレージ','ストア','リポジトリ','トランザクション','書き込','書込','書き出','書出','挿入','更新','登録','直列化','シリアライズ'],pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
-];
-export const LIGHT_TEXT_MAX=1024*1024;
-/** The first name of each kind in the text, as {category, name}. */
-function namesIn(text,found){
- const split=new Map();
- for(const m of text.matchAll(/[A-Za-z][A-Za-z0-9_]*/g)){
-  const id=m[0];let parts=split.get(id);if(!parts){parts=words(id);split.set(id,parts);}
-  for(const k of LIGHT_NAMES){
-   if(found.has(k.category))continue;
-   const at=parts.findIndex((w,i)=>k.part(w,i,parts));
-   if(at>=0){found.set(k.category,id);continue;}
-   if(k.whole){const whole=id.toLowerCase().replace(/_/g,'');if(SAVE_NAMES.has(whole)||(RECEIVER_SAVES.has(whole)&&onReceiver(text,m.index)))found.set(k.category,id);}
-  }
-  if(found.size===LIGHT_NAMES.length)break;
- }
- for(const k of LIGHT_NAMES){
-  if(!found.has(k.category)&&k.pattern?.test(text))found.set(k.category,k.pattern.exec(text)[0]);
-  if(!found.has(k.category)){const w=k.ja.find(x=>text.includes(x));if(w)found.set(k.category,w);}
- }
- return found;
-}
-/** #2179 (design C): why a changed file that is not a plain document cannot be light by its text: the text before or
- * after the change is not read (absent, or over LIGHT_TEXT_MAX bytes), or it or the path names a kind of LIGHT_NAMES.
- * risk-check (localFiles) and merge-check --light both give the texts as oldText and newText (textFacts). */
-export function lightTextReasons(f){
- if(PLAIN_DOCS.test(f.path))return [];
- if(f.textUnread)return [`${f.path}: ${f.textUnread}`];
- const texts=[f.oldText,f.newText];
- if(!texts.every(t=>typeof t==='string'))return [`${f.path}: the full text is not read (code is light only when its whole text is read)`];
- if(texts.some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX))return [`${f.path}: the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`];
- const found=new Map();for(const t of [f.path,...texts])namesIn(t,found);
- return [...found].map(([category,name])=>`${f.path}: the file or its path names ${category} (${name.slice(0,60)}); code is light only when neither its text before and after the change nor its path names one`);
-}
-/** The facts riskGate reads from a changed file's text at both sides (risk-check's localFiles and merge-check alike).
- * Over LIGHT_TEXT_MAX the texts are still given, for the authorization rules (namesAuthorization reads them line by line);
- * textUnread makes the light path normal before any name is read (lightTextReasons). */
+/** The facts riskGate and the authorization rules read from a changed file's text at both sides (risk-check's localFiles
+ * and merge-check alike): the skip and declaration deltas, and both texts (namesAuthorization reads them). */
 export function textFacts(was,now){
- const over=[was,now].some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX);
- return {...textDeltas(was,now),oldText:was,newText:now,...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{})};
+ return {...textDeltas(was,now),oldText:was,newText:now};
 }
-// #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
-// stored form on the light path. Code only (a plain document such as docs/storage.md is not code; review L1). Added
-// only: no term of PROTECTED is narrowed (#2323's exceptions for author, oracle or clock let src/author.mjs through,
-// astra H1). The words of a path are read as names too (lightTextReasons); these catch a name inside a word (userstore).
-export const STORED_CODE_PATHS=rx('schema/migration/persistence','stor(?:e|age)','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]db([^a-z0-9]|$)','allowlist','denylist');
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
 // #2179 (design C, re-check M2): the test area the light path never takes, whatever the status: TEST_INFRA and the wider
 // TEST_PATH of the guidance (__mocks__/, __snapshots__/, testdata/, e2e/, cypress/, .cy., .snap), and node_modules/.
 const isTestArea=p=>isTestInfra(p)||TEST_PATH.test(p)||/(^|\/)node_modules\//.test(p);
-// #2179 (design C, re-check M2): the only kinds of file the light path reads: a plain document outside the test area, or
-// source code by its extension. Any other file (a runner's configuration such as pytest.ini or .mocharc.yml, a golden
-// file, data, a dotfile) is normal: listing which of them a runner reads kept missing cases, so the list is of what is
-// light, not of what is not.
-const CODE=/\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|scala|groovy|swift|php|cs|fs|c|h|cc|cpp|cxx|hpp|hh|m|mm|lua|pl|pm|ex|exs|erl|hrl|clj[sc]?|dart|r|jl|hs|ml|mli|nim|zig|vue|svelte|astro|mdx|sh|bash|zsh|ps1)$/i;
-const lightKind=p=>!/(^|\/)\.[^/]/.test(p)&&(PLAIN_DOCS.test(p)||CODE.test(p));
+// #2179 (design C, re-checks M2 and M3): the only kind of file the light path takes is a plain document outside the test
+// area and not a dotfile. Any other file is normal: a runner's configuration (pytest.ini, .mocharc.yml), a golden file,
+// data, a dotfile, and code of any kind, since any code file can be what a runner loads before the tests (jest.setup.js
+// named in jest.config.js, karma's src/test.ts) and its name cannot tell. Reading names (of files, or of what a file's
+// text names) kept missing cases, so the list is of what is light, not of what is not. The 1500-commit replay had 1 light
+// commit with code under the earlier rule.
+const lightKind=p=>!/(^|\/)\.[^/]/.test(p)&&PLAIN_DOCS.test(p);
 /** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted. Since
- * #2179 (design C) a change in the test area is normal by itself, so this only shapes the count in the reason. Every file is still checked one by one below
- * (status, mode, protected path, test weakening), and the testCommand still has to pass. A document is always counted,
- * also under a test or spec directory (specs/001-x/spec.md): no testCommand checks it, and a spec that drifts from the
- * code is what the review catches. */
+ * #2179 (design C) only plain documents outside the test area are light, so this only shapes the count in the reason.
+ * Every file is still checked one by one below (status, mode, kind, protected path). A document is always counted, also
+ * under a test or spec directory (specs/001-x/spec.md). */
 export const countedFiles=files=>files.filter(f=>!isTest(f.path)||DOCS.test(f.path));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
@@ -142,7 +71,7 @@ export function textDeltas(oldText,newText){
 export function riskGate(files,config){
  const reasons=[],cfg=config&&typeof config==='object'?config:null;
  // On by default (#2116 owner decision): no config file means enabled; enabled:false turns it off; any other enabled value
- // is invalid. Without a testCommand only a docs-only change can be light (riskGate below), so the default stays fail-closed.
+ // is invalid. Only plain documents can be light (#2179 design C), so the default stays fail-closed and needs no testCommand.
  if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))reasons.push('invalid light-path.json (enabled must be true or false)');
  else if(cfg?.enabled===false)reasons.push('light path is disabled (.agent-skill-chain/light-path.json enabled:false)');
  if(cfg?.reviewRequired===true)reasons.push('reviewRequired is true in light-path.json');
@@ -164,27 +93,25 @@ export function riskGate(files,config){
   if(f.symlink)reasons.push(`${f.path}: symlink`);
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
   if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
-  // #2179 (design C): a file whose kind and mode are already normal is not read for names (one reason is enough).
-  if(['added','modified'].includes(f.status)&&!f.binary&&!f.submodule&&!f.symlink&&!f.unreadable)reasons.push(...lightTextReasons(f));
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestArea(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
-   // #2179 (design C): every change in the test area is normal, whatever its shape or status. The light path rests on the
-   // existing tests passing, and a test file can change what they check without failing the testCommand: a changed
+   // #2179 (design C): every change in the test area is normal, whatever its shape or status, a document there included.
+   // A test file can change what the tests check without failing them: a changed
    // expectation, a rebound name or a test double in an existing test (review M1 twice, CodeRabbit), and a new file a
    // runner loads or imports first (a stub module beside the tests, conftest.py, TestMain, a module-level patch in a new
    // test_*.py: review M1 of the new first review). Reading which shapes are safe kept missing cases.
    reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
-  else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document or source code (a runner's configuration, test data or a dotfile can change what the tests check)`);
-  const hit=PROTECTED.find(p=>p.pattern.test(f.path))??(PLAIN_DOCS.test(f.path)?undefined:STORED_CODE_PATHS.find(p=>p.pattern.test(f.path)));
+  else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document (code, a runner's configuration, test data or a dotfile can change what the tests check)`);
+  const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
  }
+ // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
- if(!docsOnly&&files.length&&!(Array.isArray(cfg?.testCommand)&&cfg.testCommand.length&&cfg.testCommand.every(s=>typeof s==='string')))reasons.push('testCommand is not set for a change that is not docs only');
  return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
 
@@ -296,7 +223,7 @@ function localDeployWorkflows(wt,base){
 const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
-export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
+export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
  '作業メモ等の変更に含めない未追跡のfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。追跡済みのfileへの変更を含めない場合は、そのfile（stage済みなら`git show :<path>`の内容も）をworktreeの外へ複製してから、`git restore --source=HEAD --staged --worktree -- <path>`でHEADの内容に戻す（移すだけでは削除が、`git restore <path>`だけではstage済みの変更が未commitで残る）。動かしたfileと移した先は報告に書く。'+
  '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
 
@@ -331,15 +258,14 @@ function pendingFiles(worktree,unread){
  return files;
 }
 
-/** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
-/** `tested` (#2179, review-run --pre-commit): {tree, command, logFile} of a declared test that already passed on the tree
- * now committed at HEAD; the same testCommand is then not run a second time, and its log is the testLog. */
-export function riskCheck(worktree,base,{tested}={}){
+/** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
+ * is light, so risk-check runs no test (review-run runs the project's test before the review). */
+export function riskCheck(worktree,base){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
-  // #2179: a dirty tree is still normal (no testCommand, never light), but the refusal names the files and the next step,
+  // #2179: a dirty tree is still normal (never light), but the refusal names the files and the next step,
   // and the rest of the output (files, authorization, review) is still given: a refusal used to end here with files []
   // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
   const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (files and digest cover merge-base..HEAD only)`]:[];
@@ -357,39 +283,16 @@ export function riskCheck(worktree,base,{tested}={}){
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
-  const reused=!dirty&&tested&&JSON.stringify(tested.command)===JSON.stringify(cfg?.testCommand)&&git(worktree,['rev-parse','HEAD^{tree}']).out?.trim()===tested.tree;
-  if(reused&&!out.reasons.length&&!out.stats.docsOnly){out.testLog=tested.logFile;}
-  else if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
-   // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
-   // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
-   const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
-   let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
-   // (CodeRabbit 3rd on 970122229) The command that ran, as it ran: a caller does not read the declaration again.
-   out.testLog=logFile;out.testCommand=[...cfg.testCommand];
-   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
-   else{
-    const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
-    if(!h.ok||!s.ok||h.out.trim()!==out.head||s.out.trim())out.reasons.push('testCommand changed the worktree; review, commit and run risk-check again');
-   }
-  }
  }catch(error){out.reasons.push(error.message);}
  out.path=out.reasons.length?'normal':'light';
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
 }
-/**
- * #2179 (independent review M1): the outcome of the testCommand riskCheck ran, from its result: null when it did not run
- * the test. riskCheck runs it only when no reason was found, and a failed or worktree-changing run adds a reason, so a
- * result with testLog is light exactly when the test passed (testLog is kept on success too).
- */
-export const riskTestOutcome=result=>result?.testLog?(result.path==='light'?'passed':'failed'):null;
-
-/** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
- * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
+/** #2179 (C4): the whole result as a file in a new directory (not removed here), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
  * written (the CLI then prints the JSON as before: nothing is lost). */
 export function saveResult(result){
  try{
-  const dir=result.testLog?path.dirname(result.testLog):path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
+  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
   fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
  }catch{return null;}
 }

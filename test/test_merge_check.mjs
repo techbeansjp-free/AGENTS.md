@@ -520,8 +520,8 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
 const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
-test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
- const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['src/util.mjs']]),log),sleep:()=>{}});
+test('--light passes for a small plain document when the base enables it, and reads only GET routes',()=>{
+ const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['docs/util.md']]),log),sleep:()=>{}});
  assert.equal(result.passed,true,JSON.stringify(result.items));
  assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
@@ -535,15 +535,18 @@ test('--light fails for a protected path, a missing config, a deploy workflow an
  }
  const w=lightWorld([['src/a.mjs']]);w.workflows={'deploy.yml':'on:\n  push:\njobs:\n  d:\n    steps:\n      - run: npm publish'};
  assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
+ // #2179 (re-check M3): code is not light with or without a testCommand; a document needs none.
  const k=lightWorld([['src/a.mjs']]);k.lightConfig={enabled:true};
- assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
+ assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
+ assert.match(light(lightWorld([['src/a.mjs']])).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
+ const kd=lightWorld([['docs/a.md']]);kd.lightConfig={enabled:true};assert.equal(status(light(kd),'lightPath'),'pass');
 });
 
-test('--light: without a config file the light path is on by default (#2116), only for docs without a testCommand',()=>{
+test('--light: without a config file the light path is on by default (#2116), only for docs',()=>{
  const docs=lightWorld([['docs/guide.md']]);delete docs.lightConfig;
  assert.equal(status(light(docs),'lightPath'),'pass');
  const code=lightWorld([['src/a.mjs']]);delete code.lightConfig;
- assert.match(light(code).items.find(i=>i.name==='lightPath').detail,/testCommand is not set/);
+ assert.match(light(code).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
  // Only a 404 is absence: another error reading the config fails closed, never the on-by-default absence.
  const err=lightWorld([['docs/guide.md']]);delete err.lightConfig;err.lightConfigError='HTTP 500';
  const e=light(err);assert.equal(e.passed,false);assert.equal(status(e,'lightPath'),'unreadable');
@@ -564,8 +567,8 @@ test('--light fails for a submodule patch, removed and renamed files, 4 files, a
  assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 non-test files/);
  assert.match(detail(lightWorld([['test/a.test.mjs','-it("x",()=>{})\n+y']])),/removes a test declaration/);
  assert.match(detail(lightWorld([['src/a.mjs','+it.skip(1)']])),/skip or disable/);
- const ok=light(lightWorld([['src/a.mjs']]));assert.equal(status(ok,'lightPath'),'pass');
- assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['src/a.mjs']);
+ const ok=light(lightWorld([['docs/a.md']]));assert.equal(status(ok,'lightPath'),'pass');
+ assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['docs/a.md']);
  // The config answers only at ?ref=main: a regression reading the default branch finds none and is normal.
  const log=[],w=lightWorld([['src/a.mjs']]);mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,log),sleep:()=>{}});
  assert(log.some(a=>a[1]==='repos/o/r/contents/.agent-skill-chain/light-path.json?ref=main'));
@@ -601,7 +604,7 @@ test('--light fails for a symlink or a submodule by Git tree mode (also a symlin
  }
  // nested path, walked through sub trees by sha
  const n=lightWorld([['src/deep/a.mjs']]);n.modes={head:{'src/deep/a.mjs':'120000'}};assert.match(lightDetail(n),/symlink/);
- assert.equal(status(light(lightWorld([['src/deep/a.mjs']])),'lightPath'),'pass');
+ assert.equal(status(light(lightWorld([['docs/deep/a.md']])),'lightPath'),'pass');
  // a mode change together with a content change is seen through the base mode
  const m=lightWorld([['bin/run.sh']]);m.modes={head:{'bin/run.sh':'100755'}};assert.match(lightDetail(m),/mode change/);
  // a truncated tree that lacks the entry fails closed
@@ -611,9 +614,9 @@ test('--light fails for a symlink or a submodule by Git tree mode (also a symlin
 });
 
 test('--light checks every file up to the configured maxFiles and reads the config first',()=>{
- const w=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
- w.modes={head:{'src/d.mjs':'120000'}};assert.match(lightDetail(w),/src\/d\.mjs: symlink/);
- const v=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
+ const w=lightWorld(['a','b','c','d'].map(n=>[`docs/${n}.md`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
+ w.modes={head:{'docs/d.md':'120000'}};assert.match(lightDetail(w),/docs\/d\.md: symlink/);
+ const v=lightWorld(['a','b','c','d'].map(n=>[`docs/${n}.md`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
 });
 
 test('#2265: --light checks every file, test files included, when only the non-test files are within maxFiles',()=>{
@@ -635,7 +638,7 @@ test('--light sees a multi-line skip change of only the value line, and a remove
  const w=lightWorld([['src/a.mjs','-  false\n+  true']]);w.texts={base:{'src/a.mjs':'x({\n skip:\n  false\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  true\n})\n'}};
  assert.match(lightDetail(w),/skip or disable/);
  const ok=lightWorld([['src/a.mjs','-  true\n+  false']]);ok.texts={base:{'src/a.mjs':'x({\n skip:\n  true\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  false\n})\n'}};
- assert.equal(status(light(ok),'lightPath'),'pass');
+ assert.doesNotMatch(light(ok).items.find(i=>i.name==='lightPath').detail,/skip or disable/);
  const d=lightWorld([['test/a.test.mjs','+// c']]);d.texts={base:{'test/a.test.mjs':"it('a',()=>{});\nit('b',()=>{});\n"},head:{'test/a.test.mjs':"it('a',()=>{});\n// c\n"}};
  assert.match(lightDetail(d),/removes a test declaration/);
  const big=lightWorld([['src/a.mjs']]);big.big='src/a.mjs';assert.match(lightDetail(big),/unreadable/);

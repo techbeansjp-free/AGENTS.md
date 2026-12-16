@@ -404,7 +404,7 @@ function checkLight(gh,repo,head,base){
    }
    if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
    const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
-   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textFacts(was,now)); // #2179: the texts riskGate reads for names, as risk-check's localFiles gives them
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textFacts(was,now)); // #2179: both texts (the authorization rules read them), as risk-check's localFiles gives them
   }
  }
  const gate=riskGate(files,config),reasons=[...gate.reasons];

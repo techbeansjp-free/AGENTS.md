@@ -1,5 +1,6 @@
-// #2179 (design C, replaces #2323): the changes the light path must send to the review, and the fixed benchmark tasks
-// T1 and T2 that stay light. One table, read by risk-check (riskGate over a real Git diff: test_light_path_allowlist)
+// #2179 (design C, replaces #2323): the changes the light path must send to the review, and the plain documents that
+// stay light (only plain documents outside the test area are light since re-check M3: every code file can be a runner's setup,
+// so the fixed benchmark tasks T1 and T2 are normal with or without tests). One table, read by risk-check (riskGate over a real Git diff: test_light_path_allowlist)
 // and by merge-check --light (the GitHub compare and contents: test_merge_check), so both decisions are checked alike.
 // Each case is {name, files: {path: [textAtBase, textAtHead]}, expect}; '' at the base is an added file.
 import fs from 'node:fs';import {fileURLToPath} from 'node:url';
@@ -82,8 +83,16 @@ export const NORMAL_CASES=[
  {name:'a cost named in Japanese',files:{'src/o.mjs':pair("export const label='費用';\nexport const n=1;\n",'n=1','n=2')}},
  {name:'an insert named in Japanese',files:{'src/o.mjs':pair('// 行を挿入する\nexport const n=1;\n','n=1','n=2')}},
  {name:'a store named in Japanese',files:{'src/o.mjs':pair('// 値を格納する\nexport const n=1;\n','n=1','n=2')}},
- // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
- {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
+ // The same words in a plain document are light (LIGHT_CASES): an executed document is code.
+ {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}},
+ // Re-check M3: code is normal whatever it names: every code file can be what a runner loads before the tests, and its name
+ // cannot tell. T1 without a new test (light under the earlier rule), and the setups a runner reads first by its config.
+ {name:'T1 gcd added without touching tests',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n']}},
+ {name:'a code change that names nothing',files:{'src/title.mjs':['export const t = (d) => d.title;\n','export const t = (d) => d.title.trim();\n']}},
+ {name:'jest.setup.js (named in jest.config.js) with a change to src/http.mjs',files:{'src/http.mjs':['export const n=1;\n','export const n=2;\n'],'jest.setup.js':['',"jest.mock('./src/http.mjs',()=>({n:2}));\n"]}},
+ {name:'a new setup-jest.ts',files:{'setup-jest.ts':['',"import 'jest-preset-angular/setup-jest';\nObject.defineProperty(window,'fetch',{value:()=>Promise.resolve({ok:true})});\n"]}},
+ {name:"karma's src/test.ts",files:{'src/test.ts':["import 'zone.js/testing';\n","import 'zone.js/testing';\nexport const skipAll = true;\n"]}},
+ {name:'karma.conf.js',files:{'karma.conf.js':['module.exports = (c) => c.set({files: []});\n',"module.exports = (c) => c.set({files: [], client: {jasmine: {random: false}}});\n"]}}
 ].map(c=>({...c,expect:'normal'}));
 // New-first-review M1: a new file in the test area changes what the existing tests check, so tests in new files are
 // normal too (T1 and T2 written to a new test file: normal), and so is any file a runner loads or imports first.
@@ -113,11 +122,10 @@ const NEW_TEST_FILE_CASES=[
  {name:'a data file beside the code',files:{'src/expected.json':['{"a":1}\n','{"a":2}\n']}}
 ].map(c=>({...c,expect:'normal'}));
 export const LIGHT_CASES=[
- // A change to code alone, with no danger names and no test file: the existing tests decide (T1 without a new test).
- {name:'T1 gcd added without touching tests',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n']}},
  {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}},
  // Review L1: the stored-data path names are for code; a plain document named after storage stays a document.
- {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}}
+ {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}},
+ {name:'plain documents of each kind (txt, rst, adoc)',files:{'NOTES.txt':['a\n','a\nb\n'],'docs/a.rst':['A\n=\n','A\n=\n\nmore\n'],'docs/b.adoc':['= B\n','= B\n\nmore\n']}}
 ].map(c=>({...c,expect:'light'}));
 export const CASES=[...NORMAL_CASES,...NEW_TEST_FILE_CASES,...LIGHT_CASES];
 
