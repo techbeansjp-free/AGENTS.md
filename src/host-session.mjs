@@ -21,7 +21,7 @@ import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,supersededBy,currentBranch} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -979,7 +979,7 @@ export function remediationNote(state,cli=ascCli()){
  // review gets no probe steps.
  const own=state.split?.root??state.outputDir;
  const split=!state.split&&!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
- const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
+ const rule=`${review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し'}${CLASS_FIX}`;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';

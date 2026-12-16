@@ -63,8 +63,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // first review's request carries): 349. #2306 adds src/base-merge.mjs (the clean base merge judgement host-session and
 // merge-check share): 350. #2314 adds src/merge-evidence.mjs (the evidence of a passed merge-check the merge hook
 // compares): 351. #2179 adds src/review-run.mjs: 352, and src/method-check.mjs (the record of the tests added with a
-// change): 353.
-const maxAssets=353;
+// change): 353. #2325 adds src/notice-delivery.mjs (whether a once-only notice reached the model): 354.
+const maxAssets=354;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

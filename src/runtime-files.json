@@ -70,6 +70,7 @@
   "src/edit-context.mjs",
   "src/delete-guard.mjs",
   "src/external-change-guard.mjs",
+  "src/notice-delivery.mjs",
   "src/notify.mjs",
   "src/secret-guard.mjs",
   "src/spec-check.mjs",
