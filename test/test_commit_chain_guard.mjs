@@ -74,6 +74,10 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
   assert.match(d.reason,/^ASCの鎖：.*git -C/,c);
   assert(d.reason.includes(`git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
+ // review M1 (initial 4): a Git variable exported before the chain is inherited by the chain's git.
+ for(const c of [`export GIT_DIR=/r/repo/.git; ${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`,`export GIT_INDEX_FILE=/tmp/i && ${rr} --pre-commit && git -C ${WT} add -A`]){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/GIT_DIR等/);
+ }
  // review N1: GIT_DIR in git's own arguments (a message, a message file) is not a Git variable.
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m 'fix: GIT_DIRを拒否' && ${rr}`),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/GIT_msg && ${rr}`),null);

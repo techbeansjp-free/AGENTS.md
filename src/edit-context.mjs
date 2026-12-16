@@ -605,6 +605,8 @@ export function reviewWaitDecision(input,options={}){
 const HEREDOC=new Set(['<<','<<-']);
 const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{']);
 const GIT_ENV=/\bGIT_[A-Z_]+/;
+// Whether a simple command that is not git (keywords skipped) names a Git environment variable.
+const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: their words (lexed), redirection targets left out.
 function simpleCommands(command){
@@ -654,10 +656,12 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false;
+ let wt=null,committing=false,envBefore=false;
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
-  if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
+  // #2326 (review M1, initial 4): a Git environment variable set by a command that is not git before the chain
+  // (export GIT_DIR=…; review-run …) is inherited by its git too; a chain that stages or commits after it is refused.
+  if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};else if(namesGitEnv(words))envBefore=true;continue;}
   // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
   // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
@@ -667,13 +671,14 @@ export function commitChainDecision(input,options={}){
   if(!own.length)continue;
   if(own[0].v!=='git'||own[0].expand){
    // Only outside git's own words (review N1: a commit message or -F path that names GIT_DIR is git's argument).
-   if(own.some(w=>GIT_ENV.test(w.v)))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');
+   if(namesGitEnv(own))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');
    if(own[0].expand||commandWords(own)[0]?.expand||own.some(w=>RUNS_GIT.test(w.v)))return chainDeny(wt,'gitが、代入・wrapper・path・変数・別のshellの付いた形で書かれている（どのcheckoutでstage・commitするかを読めない）','前に何も付けずに');
    continue;
   }
   const g=gitCall(own);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
+  if(envBefore)return chainDeny(wt,'gitの環境変数（GIT_DIR等）が鎖の前に書かれている（鎖のgitが別のrepositoryやindexを読む）','その変数を使わずに');
   const dir=g.dirs.length===1?g.dirs[0]:null;
   // #2326 (review M2): an empty worktree or -C resolves to the shell's own directory and would match; it is refused.
   const bound=dir&&!dir?.expand&&!wt.expand&&!g.redirected&&Boolean(dir.v)&&Boolean(wt.v)&&sameDir(cwd,dir.v,wt.v);
