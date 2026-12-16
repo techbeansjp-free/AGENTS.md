@@ -811,6 +811,8 @@ repositoryの根で`.git`や親に一致し得る部分glob（`.gi?`・`.g*`・`
 
 ### 外部を変える操作を確認つきにする
 
+**この確認は安全の境界ではない。** commandの字句から実行内容を読む判定なので、shellの書き方によっては確認を経ずに外部を変え得る（許可の一覧でも拒否の一覧でも、字句の判定には抜け道が残る）。よくある操作で早めに利用者へ確認を出す補助の層であり、実行内容を確定できない形は確認に倒す。外部を変える操作を確実に止める境界は、Hostのsandboxと通信先の許可の一覧である：Claude Codeでは`/sandbox`でBashのsandboxを有効にし、通信はproxyを通して、許可していない接続先には承認を求める（[Claude Codeのsandbox](https://code.claude.com/docs/en/sandboxing)）。Codexは既定で通信を切ったsandboxで実行する。外部を変える操作を確実に止めたい利用先では、このhookに頼らずsandboxを有効にする。
+
 同じhookは、外部を変える次の操作を、案内より先に確認（`permissionDecision: "ask"`）にする。拒否（deny）はしない。利用者が確かめられない実行（`claude -p`等）では実行されず、計画（plan・diff・`--dry-run`等）を示して利用者に委ねる理由がAgentへ返る（下の観測）。
 
 - 基盤：`terraform`・`tofu`・`terragrunt`の`apply`・`destroy`・`import`・`taint`・`state rm`等、`pulumi up`・`destroy`等、`cdk deploy`・`destroy`、`sam deploy`、`serverless deploy`、`ansible-playbook`（`--check`を除く）。
