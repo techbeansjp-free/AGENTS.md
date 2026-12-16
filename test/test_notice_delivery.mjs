@@ -182,6 +182,29 @@ test('CodeRabbit: the call is matched by its ids, not by text quoting them; a cu
  assert.deepEqual(fs.readdirSync(d).filter(n=>n.endsWith('.lost')),[]);
 });
 
+test('third initial review M1: in a transcript over the part read, records before the marker make the part whole',t=>{
+ const {file,stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const merge=(sid,id)=>bash(sid,id,`gh pr merge 12 --merge --match-head-commit ${H}`,file);
+ const pad=ts=>JSON.stringify({type:'system',timestamp:ts,content:'x'.repeat(1<<20)});
+ const big=(ts,tail)=>fs.writeFileSync(file,[pad(ts),pad(ts),pad(ts),...tail.map(l=>JSON.stringify(l))].join('\n')+'\n');
+ const before=new Date(Date.now()-60000).toISOString();
+ // (1) Records before the marker in the part read, a later call's result, t1 never recorded: lost, the whole rule again.
+ assert.equal(ctx(preToolUse(merge('c1','t1'),o)).permissionDecision,'deny');
+ const after=new Date(Date.now()+5000).toISOString();
+ big(before,[{...use('t5'),timestamp:after},{...result('t5'),timestamp:after}]);
+ assert.ok(fs.statSync(file).size>2<<20);
+ assert.match(ctx(preToolUse(merge('c1','t6'),o)).permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+ // (2) Only records after the marker in the part read: t1's may be before it, unknown (as delivered): runs.
+ assert.equal(ctx(preToolUse(merge('c2','u1'),o)).permissionDecision,'deny');
+ const after2=new Date(Date.now()+5000).toISOString();
+ big(after2,[{...use('u5'),timestamp:after2},{...result('u5'),timestamp:after2}]);
+ assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,undefined);
+ // (3) The marker's call in the part read, not over yet: the calls of the same response are refused with the short reason.
+ assert.equal(ctx(preToolUse(merge('c3','v1'),o)).permissionDecision,'deny');
+ big(before,[{...use('v1'),timestamp:new Date(Date.now()+5000).toISOString()}]);
+ for(const id of ['v2','v3']){const r=ctx(preToolUse(merge('c3',id),o));assert.equal(r.permissionDecision,'deny');assert.match(r.permissionDecisionReason,/同じ応答/);}
+});
+
 // The real process: the hook makes its markers, then the Host kills it before taking its output (as at the timeout),
 // and the next call's hook (another real process) gives the section again. Two concurrent hooks give it once.
 const runHook=(input,env)=>new Promise(resolve=>{

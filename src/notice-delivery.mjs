@@ -74,6 +74,10 @@ const time=r=>{const t=Date.parse(r?.timestamp);return Number.isFinite(t)?t:null
  * text may be recorded in another form): as before #2325. 'unknown': the marker's call is not in the lines, nothing
  * shows it lost, and they are only the end of the file (cut): its records may be before them. */
 export function deliveryOf(lines,m,{cut=false}={}){
+ // The transcript is only appended to: when the first record of the part read (its first line may be cut) is not later
+ // than the marker, the part holds every record written since the marker, as the whole file would (review M1 of the
+ // third initial review: a call cancelled in a long transcript was taken as unknown, so as delivered).
+ if(cut&&m.tool){for(const line of lines){let r;try{r=JSON.parse(line);}catch{continue;}const t=time(r);if(t===null)continue;if(t<=m.at)cut=false;break;}}
  let cancelled=false,seen=false,finished=false,later=false;
  for(const line of lines){
   // The text only narrows the lines read; a record is the call's own only by its ids (CodeRabbit: a result that quotes
