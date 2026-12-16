@@ -102,10 +102,11 @@ function repo(t){
 test('risk-check records the tests added in merge-base..HEAD in its verdict line and never changes the decision by it',t=>{
  const r=repo(t);
  r.put('src/a.mjs','export const a=1;\n');r.commit('feat: a');
+ // #2179 (re-check M3): code is normal by its kind; the record adds no reason of its own.
  const bare=riskCheck(r.dir,'main');
- assert.equal(bare.path,'light',bare.reasons.join(';'));
+ assert.equal(bare.path,'normal');assert.deepEqual(bare.reasons.map(x=>x.replace(/ \(.*$/,'')),['src/a.mjs: not a plain document']);
  assert.deepEqual(bare.method,{schema:'asc-method/v1',tests:{files:0,lines:0,scenarios:0,negative:0,listed:[]}});
- const line=verdictLine(bare,'/x/risk-check.json');
+ const line=verdictLine({...bare,path:'light',reasons:[]},'/x/risk-check.json');
  assert.match(line,/^ASC risk-check: path=light /);
  // The record comes before the pointer to the JSON, whose path stays the end of the line (it is read from there).
  assert.match(line,/。実装の記録（判定は変えない）: 変更と一緒に足されたtest 0（「書く前に」は.*implementation\.md）。 全結果のJSON: \/x\/risk-check\.json$/);
@@ -113,8 +114,7 @@ test('risk-check records the tests added in merge-base..HEAD in its verdict line
  // A record is not a reason: the same change with tests is the same decision.
  r.put('test/a.test.mjs',"import {test} from 'node:test';\ntest('given nothing, when read, then a is 1',()=>{});\ntest('given a missing file, when read, then it is refused',()=>{});\n");r.commit('test: a');
  const full=riskCheck(r.dir,'main');
- assert.equal(full.path,'light',full.reasons.join(';'));
- assert.deepEqual(full.reasons,[]);
+ assert.equal(full.path,'normal');assert.deepEqual(full.reasons.map(x=>x.replace(/ \(.*$/,'')),['src/a.mjs: not a plain document','test/a.test.mjs: changes the test area']);
  assert.deepEqual(full.method,{schema:'asc-method/v1',tests:{files:1,lines:3,scenarios:2,negative:1,listed:['given nothing, when read, then a is 1','given a missing file, when read, then it is refused']}});
  assert.match(verdictLine(full),/実装の記録（判定は変えない）: 変更と一緒に足されたtest 1 file（\+3行、名前の読めたtest 2、うち拒否・境界の語のある名前 1）。 JSONは2行目以降。$/);
  assert.match(verdictLine({...full,path:'normal',reasons:['x']}),/理由: x。実装の記録（判定は変えない）: .*。 JSONは2行目以降。$/);

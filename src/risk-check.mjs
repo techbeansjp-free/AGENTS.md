@@ -2,16 +2,16 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
+import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
-import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
- * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only except for running the
- * project's declared testCommand. The config is read from the BASE commit, so a change cannot change its own gate.
+ * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only. The config is read from the BASE commit, so a change cannot change its own gate.
  * The output is not a review and not a merge permission.
  */
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
@@ -34,12 +34,31 @@ const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|te
 export const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
+/** #2179 (design C, replaces #2323): a document the light path takes without reading its words. An executed document
+ * (.mdx: JSX and imports) is code here, though DOCS (authz-line) still counts it as a document elsewhere. */
+export const PLAIN_DOCS=/\.(md|txt|rst|adoc)$/i;
+/** The facts riskGate and the authorization rules read from a changed file's text at both sides (risk-check's localFiles
+ * and merge-check alike): the skip and declaration deltas, and both texts (namesAuthorization reads them). */
+export function textFacts(was,now){
+ return {...textDeltas(was,now),oldText:was,newText:now};
+}
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
-/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
- * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
- * (status, mode, protected path, test weakening), and the testCommand still has to pass. A document is always counted,
- * also under a test or spec directory (specs/001-x/spec.md): no testCommand checks it, and a spec that drifts from the
- * code is what the review catches. */
+// #2179 (design C, re-check M2): the test area the light path never takes, whatever the status: TEST_INFRA and the wider
+// TEST_PATH of the guidance (__mocks__/, __snapshots__/, testdata/, e2e/, cypress/, .cy., .snap), node_modules/, and a
+// text pytest collects as a doctest by default (test*.txt, its --doctest-glob default; review M1: it runs in the tests'
+// process and can replace what they call; any case, as fnmatch on Windows and PLAIN_DOCS are).
+const isTestArea=p=>isTestInfra(p)||TEST_PATH.test(p)||/(^|\/)node_modules\//.test(p)||/(^|\/)test[^/]*\.txt$/i.test(p);
+// #2179 (design C, re-checks M2 and M3): the only kind of file the light path takes is a plain document outside the test
+// area and not a dotfile. Any other file is normal: a runner's configuration (pytest.ini, .mocharc.yml), a golden file,
+// data, a dotfile, and code of any kind, since any code file can be what a runner loads before the tests (jest.setup.js
+// named in jest.config.js, karma's src/test.ts) and its name cannot tell. Reading names (of files, or of what a file's
+// text names) kept missing cases, so the list is of what is light, not of what is not. The 1500-commit replay had 1 light
+// commit with code under the earlier rule.
+const lightKind=p=>!/(^|\/)\.[^/]/.test(p)&&PLAIN_DOCS.test(p);
+/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted. Since
+ * #2179 (design C) only plain documents outside the test area are light, so this only shapes the count in the reason.
+ * Every file is still checked one by one below (status, mode, kind, protected path). A document is always counted, also
+ * under a test or spec directory (specs/001-x/spec.md). */
 export const countedFiles=files=>files.filter(f=>!isTest(f.path)||DOCS.test(f.path));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
@@ -54,7 +73,7 @@ export function textDeltas(oldText,newText){
 export function riskGate(files,config){
  const reasons=[],cfg=config&&typeof config==='object'?config:null;
  // On by default (#2116 owner decision): no config file means enabled; enabled:false turns it off; any other enabled value
- // is invalid. Without a testCommand only a docs-only change can be light (riskGate below), so the default stays fail-closed.
+ // is invalid. Only plain documents can be light (#2179 design C), so the default stays fail-closed and needs no testCommand.
  if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))reasons.push('invalid light-path.json (enabled must be true or false)');
  else if(cfg?.enabled===false)reasons.push('light path is disabled (.agent-skill-chain/light-path.json enabled:false)');
  if(cfg?.reviewRequired===true)reasons.push('reviewRequired is true in light-path.json');
@@ -77,17 +96,24 @@ export function riskGate(files,config){
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
   if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
-  if(isTestInfra(f.path)){
+  if(isTestArea(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
+   // #2179 (design C): every change in the test area is normal, whatever its shape or status, a document there included.
+   // A test file can change what the tests check without failing them: a changed
+   // expectation, a rebound name or a test double in an existing test (review M1 twice, CodeRabbit), and a new file a
+   // runner loads or imports first (a stub module beside the tests, conftest.py, TestMain, a module-level patch in a new
+   // test_*.py: review M1 of the new first review). Reading which shapes are safe kept missing cases.
+   reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
+  else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document (code, a runner's configuration, test data or a dotfile can change what the tests check)`);
   const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
  }
- const docsOnly=files.length>0&&!anyProtected&&files.every(f=>DOCS.test(f.path));
- if(!docsOnly&&files.length&&!(Array.isArray(cfg?.testCommand)&&cfg.testCommand.length&&cfg.testCommand.every(s=>typeof s==='string')))reasons.push('testCommand is not set for a change that is not docs only');
+ // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
+ const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
  return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
 
@@ -98,25 +124,36 @@ export function deployWorkflows(entries){
  return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
-function git(cwd,args,raw=false){
- const p=spawnSync('git',args,{cwd,maxBuffer:256*1024*1024});
+// The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
+// GIT_CONFIG_COUNT/KEY/VALUE, GIT_CONFIG_PARAMETERS) is passed (CodeRabbit on #2323). The change itself (localFiles:
+// merge-base, diff, show) is read with the same isolated Git as host-session's review diff (ISOLATED_GIT_ARGS: no
+// config, attributes or excludes of the user or the system; `*.mjs -diff` in the user's attributes file made a text
+// file binary and its lines unread), so both read the same change the same way. The state of the working tree
+// (status, untracked files) keeps the user's excludes, so a file the user ignores is not a change.
+const GIT_ROUTING=/^GIT_/i;
+function git(cwd,args,raw=false,isolated=false){
+ const env=isolated?isolatedGitEnv():Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
+ const p=spawnSync('git',isolated?[...ISOLATED_GIT_ARGS,...args]:args,{cwd,env,maxBuffer:256*1024*1024});
  if(p.error||p.status!==0)return {ok:false,out:null,err:String(p.stderr??p.error?.message??'').trim()};
  return {ok:true,out:raw?p.stdout:p.stdout.toString('utf8')};
 }
-function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
-const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
+function must(cwd,args,raw,isolated=false){const r=git(cwd,args,raw,isolated);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
+const mustIsolated=(cwd,args)=>must(cwd,args,false,true);
+const mergeBaseOf=(wt,base)=>mustIsolated(wt,['merge-base',base,'HEAD']).trim();
 
-/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary and submodule marks. */
-export function localFiles(worktree,base,ref='HEAD'){
- const mb=mergeBaseOf(worktree,base),files=new Map();
+/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary
+ * and submodule marks, and the text of each added or modified file at both sides (textFacts). `paths` limits the files
+ * (a part of a split review reads its own paths only). */
+export function localFiles(worktree,base,ref='HEAD',{paths}={}){
+ const mb=mergeBaseOf(worktree,base),files=new Map(),only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
- const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref]).split('\0');
+ const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
+ const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref]).split('\0');
+ const nu=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -124,7 +161,7 @@ export function localFiles(worktree,base,ref='HEAD'){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref]).split('\0');
+ const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -136,11 +173,19 @@ export function localFiles(worktree,base,ref='HEAD'){
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`${ref}:${f.path}`])));
+  if(plain)Object.assign(f,textFacts(f.status==='added'?'':mustIsolated(worktree,['show',`${mb}:${f.path}`]),mustIsolated(worktree,['show',`${ref}:${f.path}`])));
  }
  return [...files.values()];
+}
+
+/** M3 of the #2323 consultation: the paths whose committed change (merge-base(base, HEAD)..`ref`) touches authorization by
+ * the same detection as risk-check's authorization field (authorizationPaths over localFiles), limited to `paths` when
+ * given. host-session gives them to the review request and records them, so the Reviewer and the remediation rules get
+ * what risk-check said. A failure gives [] (the diff text is still read, as before). */
+export function localAuthorizationPaths(worktree,base,paths,ref='HEAD'){
+ try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)));}catch{return [];}
 }
 
 export function parseLightConfig(text){
@@ -180,7 +225,7 @@ function localDeployWorkflows(wt,base){
 const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
-export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
+export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
  '作業メモ等の変更に含めない未追跡のfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。追跡済みのfileへの変更を含めない場合は、そのfile（stage済みなら`git show :<path>`の内容も）をworktreeの外へ複製してから、`git restore --source=HEAD --staged --worktree -- <path>`でHEADの内容に戻す（移すだけでは削除が、`git restore <path>`だけではstage済みの変更が未commitで残る）。動かしたfileと移した先は報告に書く。'+
  '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
 
@@ -215,15 +260,14 @@ function pendingFiles(worktree,unread){
  return files;
 }
 
-/** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
-/** `tested` (#2179, review-run --pre-commit): {tree, command, logFile} of a declared test that already passed on the tree
- * now committed at HEAD; the same testCommand is then not run a second time, and its log is the testLog. */
-export function riskCheck(worktree,base,{tested}={}){
+/** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
+ * is light, so risk-check runs no test (review-run runs the project's test before the review). */
+export function riskCheck(worktree,base){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
-  // #2179: a dirty tree is still normal (no testCommand, never light), but the refusal names the files and the next step,
+  // #2179: a dirty tree is still normal (never light), but the refusal names the files and the next step,
   // and the rest of the output (files, authorization, review) is still given: a refusal used to end here with files []
   // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
   const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (files and digest cover merge-base..HEAD only)`]:[];
@@ -241,39 +285,16 @@ export function riskCheck(worktree,base,{tested}={}){
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
-  const reused=!dirty&&tested&&JSON.stringify(tested.command)===JSON.stringify(cfg?.testCommand)&&git(worktree,['rev-parse','HEAD^{tree}']).out?.trim()===tested.tree;
-  if(reused&&!out.reasons.length&&!out.stats.docsOnly){out.testLog=tested.logFile;}
-  else if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
-   // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
-   // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
-   const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
-   let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
-   // (CodeRabbit 3rd on 970122229) The command that ran, as it ran: a caller does not read the declaration again.
-   out.testLog=logFile;out.testCommand=[...cfg.testCommand];
-   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
-   else{
-    const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
-    if(!h.ok||!s.ok||h.out.trim()!==out.head||s.out.trim())out.reasons.push('testCommand changed the worktree; review, commit and run risk-check again');
-   }
-  }
  }catch(error){out.reasons.push(error.message);}
  out.path=out.reasons.length?'normal':'light';
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
 }
-/**
- * #2179 (independent review M1): the outcome of the testCommand riskCheck ran, from its result: null when it did not run
- * the test. riskCheck runs it only when no reason was found, and a failed or worktree-changing run adds a reason, so a
- * result with testLog is light exactly when the test passed (testLog is kept on success too).
- */
-export const riskTestOutcome=result=>result?.testLog?(result.path==='light'?'passed':'failed'):null;
-
-/** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
- * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
+/** #2179 (C4): the whole result as a file in a new directory (not removed here), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
  * written (the CLI then prints the JSON as before: nothing is lost). */
 export function saveResult(result){
  try{
-  const dir=result.testLog?path.dirname(result.testLog):path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
+  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
   fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
  }catch{return null;}
 }

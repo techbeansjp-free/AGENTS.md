@@ -80,7 +80,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.equal(at('-n'),'自動: repo 独立レビュー','the session name follows host-session (自動: …)');
  // The original text is in the request exactly as given (no trim, CRLF and blank lines kept).
  assert(launch.input.includes(original),'the original text is inserted unchanged');
- assert.match(launch.input,/testCommand is not set/,'the risk-check reasons go to the request');
+ assert.match(launch.input,/lib\/calc\.mjs: not a plain document/,'the risk-check reasons go to the request');
  assert.match(launch.input,/空文字列の扱い：要求が定めないので既存のまま/);
  assert.match(launch.input,/## 実行した検証（ASCがこの呼出しの中で実行した結果）\n- `.*project-test\.mjs.*`（親が--test-commandで指定）をASCがHEAD [0-9a-f]{40}で実行：成功（exit 0。ℹ tests 1、ℹ pass 1、ℹ fail 0。log: /,'the verification ran in the call and its result is in the request');
  assert.equal(f.testRuns(),1,'the test ran once');assert.match(result.stdout,/^ASC review-run: test 成功（.*ℹ pass 1/m);
@@ -499,18 +499,18 @@ test('worktree-create\'s origin record: written once, read back, and the session
  assert.equal(recordOrigin(path.join(f.root,'wt2'),{sessionId:'bad id',now:1}),null);
 });
 
-test('the declared test runs once inside the call: not before, not twice with risk-check; a failure stops with the test name and the log',async t=>{
- // A protected path keeps risk-check from running the test (it runs it only for a light candidate): review-run runs it.
+test('the declared test runs once inside the call (risk-check runs none); a failure stops with the test name and the log',async t=>{
+ // #2179 (design C): risk-check runs no test (only a docs-only change is light); review-run runs the declared test.
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const ok=await f.run(['--request-file',f.requestFile]);
  assert.equal(ok.exitCode,0,ok.stdout);assert.equal(f.testRuns(),1,'the declared test ran once');
  assert.match(f.launches()[0].input,/（\.agent-skill-chain\/light-path\.jsonのtestCommand）をASCがHEAD [0-9a-f]{40}で実行：成功/);
- // A light candidate: risk-check runs the declared test itself; when it fails, review-run uses that run and stops.
+ // Code that names nothing (light under the earlier rule): review-run runs the declared test once; a failure stops.
  const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);g.failTests(true);
  const failed=await g.run(['--request-file',g.requestFile]);
  assert.equal(failed.exitCode,2);assert.equal(g.launches().length,0,'no Reviewer while the test fails');
- assert.equal(g.testRuns(),1,'the test risk-check ran is not run again');
- assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed.*落ちたtest: ✖ add keeps strings \(1ms\)。直し、編集と同じBashの末尾で review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree> を実行する（testが通ってからcommitする）。log: .+testCommand\.log/);
+ assert.equal(g.testRuns(),1,'the declared test ran once');
+ assert.match(failed.stdout,/test（.*project-test.*）が失敗した（exit 1）。Reviewerを起動していない。落ちたtest: ✖ add keeps strings \(1ms\)。直し、編集と同じBashの末尾で review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree> を実行する（testが通ってからcommitする）。log: .+/);
  // A first review that ran: the re-check runs the declared test once, in host-session's gate, not in review-run.
  const h=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(INITIAL);
  await h.run(['--request-file',h.requestFile]);h.commit('src/api/route.mjs','export const route=2;\n','fix');
@@ -551,22 +551,21 @@ test('the CLI prints the short result and the help names review-run',t=>{
  const caps=JSON.parse(spawnSync(process.execPath,[CLI,'capabilities'],{encoding:'utf8'}).stdout);assert(caps.commands.includes('review-run'));
 });
 
-test('a re-check whose diff became light: the test risk-check ran and passed launches the re-check; a failing one stops (#2179 review M1)',async t=>{
- // The first review is normal (a protected path); the fix drops that file, so HEAD's diff is a light candidate and risk-check
- // runs the declared test itself and keeps its log (testLog) also when it passes.
+test('a re-check of code after the protected file is dropped: risk-check runs no test, the re-check runs the declared test, a failing one stops (#2179 review M1)',async t=>{
+ // The first review is normal (a protected path); the fix drops that file, and HEAD's diff (code) is still normal by its
+ // kind (#2179 re-check M3): risk-check runs no test, and the re-check verifies before its launch.
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);assert.equal(f.launches().length,1);
  fs.rmSync(path.join(f.repo,'src'),{recursive:true});f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','drop the route, fix M1');
  const gate=riskCheck(f.repo,'main');
- assert.equal(gate.path,'light',gate.reasons.join('; '));assert.ok(gate.testLog,'risk-check ran the test and keeps its log on success');
+ assert.equal(gate.path,'normal');assert(gate.reasons.some(x=>/lib\/calc\.mjs: not a plain document/.test(x)),gate.reasons.join('; '));assert.equal(gate.testLog,undefined,'risk-check runs no test');
  f.failTests(true);
  const failing=await f.run([]);
- assert.equal(failing.exitCode,2,failing.stdout);assert.equal(f.launches().length,1,'a failing test stops the re-check');
- assert.match(failing.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed/);
+ assert.notEqual(failing.exitCode,0,failing.stdout);assert.equal(f.launches().length,1,'a failing test stops the re-check');
  f.failTests(false);f.review('## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
  const recheck=await f.run([]);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2,'the passing test does not stop the re-check');
- assert.match(recheck.stdout,/^ASC review-run: test 成功（risk-checkの中で実行/m);assert(!recheck.stdout.includes('通らない'));
+ assert(!recheck.stdout.includes('通らない'));
  assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=0 low=0（再確認1\/2）$/m);
 });
 
@@ -794,15 +793,11 @@ test('H6: a request taken from the session binds its start; what the user says a
  assert.equal(moved.exitCode,2);assert.equal(g.launches().length,1);assert.match(moved.stdout,/作業開始の発話が、前回のレビュー.*の鎖の初回の依頼と違う/);
 });
 
-test('H9: the same HEAD is not shown as reviewed when this call\'s test failed or the record is gone or changed',async t=>{
+test('H9: the same HEAD is not shown as reviewed when the record is gone or changed',async t=>{
  // A protected path: the first review is normal (a plain file with a passing declared test would be light).
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
  const ok=await f.run([]);assert.equal(ok.exitCode,0);assert.match(ok.stdout,/前回レビュー済み/);
- // The test risk-check runs now fails at that same HEAD: the old pass and the submission rules are not handed out.
- const failed=await f.run([],{riskCheck:(w,b)=>{const r=riskCheck(w,b);const log=path.join(f.root,'t.log');fs.writeFileSync(log,'✖ add keeps strings (1ms)\n');return {...r,path:'normal',testLog:log,reasons:['testCommand failed (exit 1)']};}});
- assert.equal(failed.exitCode,2,failed.stdout);assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない/);
- assert(!failed.stdout.includes('ASC-REVIEW'));assert.equal(failed.stderr,'');
  const result=path.join(reviewStateDir(f.repo),'001','review','result.txt'),text=fs.readFileSync(result,'utf8');
  fs.writeFileSync(result,text.replace('None.','None at all.'));
  const changed=await f.run([]);
@@ -849,13 +844,13 @@ test('M2: a declaration the fix removed from HEAD still runs from the base; a li
  assert.equal(failing.exitCode,2,failing.stdout);assert.equal(f.launches().length,1,'the base\'s declared test fails: no re-check');assert.equal(f.testRuns(),2,failing.stdout);
  f.failTests(false);f.review(RESOLVED_ALL);
  const recheck=await f.run([],noAuthz);assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);assert.equal(f.testRuns(),3,'once per call');
- // A re-check whose diff became light: risk-check runs the declared test, and host-session's gate does not run it again.
+ // A re-check of code after the protected file is dropped (normal by its kind): the declared test runs once, in host-session's gate.
  const g=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
  assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);assert.equal(g.testRuns(),1);
  fs.rmSync(path.join(g.repo,'src'),{recursive:true});g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','drop the route, fix M1');
  g.review(RESOLVED_ALL);
  const light=await g.run([]);assert.equal(light.exitCode,0,light.stdout);assert.equal(g.launches().length,2);
- assert.equal(g.testRuns(),2,'the test ran once in the re-check call (risk-check), not again in host-session');
+ assert.equal(g.testRuns(),2,'the test ran once in the re-check call');
 });
 
 test('a stop before the launch removes the empty run and repeats the command',async t=>{
@@ -1223,22 +1218,18 @@ test('CodeRabbit 6: a prompt the user added after the first review goes to the r
  assert(!/利用者の発話\d+件を、追記として/.test(two.stdout),two.stdout);
 });
 
-test('CodeRabbit 7, 10: risk-check\'s test that changed the worktree, or that could not start, is not reported as a failing test',async t=>{
+test('CodeRabbit 7, 10: a declared test that could not start is not reported as a failing test',async t=>{
+ // #2179 (design C): risk-check runs no test; review-run starts the declared command itself (through the shell on Windows).
  const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
- const withReason=reason=>(w,b)=>{const r=riskCheck(w,b),log=path.join(f.root,'rc.log');fs.writeFileSync(log,'');return {...r,path:'normal',authorization:undefined,testLog:log,reasons:[reason]};};
- const changed=await f.run(['--request-file',f.requestFile],{riskCheck:withReason('testCommand changed the worktree; review, commit and run risk-check again')});
- assert.equal(changed.exitCode,2,changed.stdout);assert.equal(f.launches().length,0);
- assert.match(changed.stdout,/worktreeかHEADが変わった/);assert(!/通らない|落ちたtest/.test(changed.stdout),changed.stdout);
- // A start failure (npm.cmd on Windows): the declared command is started as for a normal candidate (through the shell there).
+ const normal=(w,b)=>({...riskCheck(w,b),path:'normal',authorization:undefined,reasons:['x']});
+ // A start failure (npm.cmd on Windows): the declared command is started again through the shell there.
  const calls=[];
- const win=await f.run(['--request-file',f.requestFile],{riskCheck:withReason('testCommand failed (spawnSync C:\\Program Files\\nodejs\\npm.cmd EINVAL); log: x'),runVerification:args=>runVerificationWith(args,(command,a,options)=>{calls.push([command,a,options]);return calls.length===1?{error:Object.assign(Error('spawnSync npm.cmd EINVAL'),{code:'EINVAL'}),status:null}:{status:0};},'win32')});
+ const win=await f.run(['--request-file',f.requestFile],{riskCheck:normal,runVerification:args=>runVerificationWith(args,(command,a,options)=>{calls.push([command,a,options]);return calls.length===1?{error:Object.assign(Error('spawnSync npm.cmd EINVAL'),{code:'EINVAL'}),status:null}:{status:0};},'win32')});
  assert.equal(win.exitCode,0,win.stdout);assert.equal(calls.length,2);assert.equal(f.launches().length,1);assert(!/通らない/.test(win.stdout),win.stdout);
  // POSIX: a command that cannot start is said as such, not as a failing test.
- const posix=await f.run(['--request-file',f.requestFile],{riskCheck:withReason('testCommand failed (spawnSync no-such-runner ENOENT); log: x'),runVerification:args=>runVerificationWith(args,()=>({error:Object.assign(Error('spawnSync no-such-runner ENOENT'),{code:'ENOENT'}),status:null}),'linux')});
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ const posix=await g.run(['--request-file',g.requestFile],{riskCheck:normal,runVerification:args=>runVerificationWith(args,()=>({error:Object.assign(Error('spawnSync no-such-runner ENOENT'),{code:'ENOENT'}),status:null}),'linux')});
  assert.equal(posix.exitCode,2,posix.stdout);assert.match(posix.stdout,/を起動できない.*testの失敗ではない/);
- // The same HEAD as the last review, with risk-check's test unable to start and the declared one passing: the result is shown.
- const same=await f.run([],{riskCheck:withReason('testCommand failed (spawnSync npm.cmd EINVAL); log: x'),runVerification:args=>runVerificationWith(args,()=>({status:0}),'win32')});
- assert.equal(same.exitCode,0,same.stdout);assert.match(same.stdout,/前回レビュー済み/);
 });
 
 test('CodeRabbit 8: the file for a start that only points at an unreadable Issue holds the start and the Issue body; the printed way passes the check',async t=>{
@@ -1349,17 +1340,18 @@ test('CodeRabbit 2nd (review-run:777): the completion and the summary of the sam
  assert.doesNotMatch(again.stdout,/検証は未実行|検証の結果を確かめていない/);
 });
 
-test('CodeRabbit 2nd (review-run:434): the declared test this call ran at HEAD (also through the shell after a start failure) is not run again by host-session',async t=>{
+test('CodeRabbit 2nd (review-run:434): a re-check runs the declared test once, in host-session\'s gate (review-run runs none, risk-check runs none)',async t=>{
  const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const normal={riskCheck:(w,b)=>({...riskCheck(w,b),path:'normal',authorization:undefined,testLog:undefined,reasons:['x']})};
  const firstf=await f.run(['--request-file',f.requestFile],normal);assert.equal(firstf.exitCode,0,firstf.stdout);assert.equal(f.launches().length,1);
- const head=f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
- const startFailed=(w,b)=>{const r=riskCheck(w,b),log=path.join(f.root,'rc.log');fs.writeFileSync(log,'');return {...r,path:'normal',authorization:undefined,testLog:log,reasons:['testCommand failed (spawnSync npm.cmd EINVAL); log: x']};};
- const seen=[],calls=[];
- const rechecked=await f.run([],{riskCheck:startFailed,runHostSession:options=>{seen.push(options.recheckTestDone);return f.deps.runHostSession(options);},
-  runVerification:args=>runVerificationWith(args,command=>{calls.push(command);return calls.length===1?{error:Object.assign(Error('spawnSync npm.cmd EINVAL'),{code:'EINVAL'}),status:null}:{status:0};},'win32')});
- assert.equal(rechecked.exitCode,0,rechecked.stdout);assert.equal(calls.length,2,'started again through the shell');
- assert.deepEqual(seen,[head],'host-session is told the declared test ran at this HEAD');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const seen=[],calls=[],runs=f.testRuns();
+ // #2179 (design C): risk-check runs no test, so review-run has no run of its own at this HEAD to hand on (the start
+ // failure through the shell is the first review's: CodeRabbit 7, 10); host-session's gate runs the declared test once.
+ const rechecked=await f.run([],{riskCheck:normal.riskCheck,runHostSession:options=>{seen.push(options.recheckTestDone);return f.deps.runHostSession(options);},
+  runVerification:args=>{calls.push(args);return runVerificationWith(args,()=>({status:0}),'linux');}});
+ assert.equal(rechecked.exitCode,0,rechecked.stdout);assert.equal(calls.length,0,'review-run runs no test before a re-check');
+ assert.deepEqual(seen,[undefined],'host-session runs its gate');assert.equal(f.testRuns(),runs+1,'the declared test ran once');
  // HEAD declares another command than the one run: host-session runs its own.
  const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
  const firstg=await g.run(['--request-file',g.requestFile],normal);assert.equal(firstg.exitCode,0,firstg.stdout);assert.equal(g.launches().length,1);
@@ -1420,13 +1412,6 @@ test('CodeRabbit 3rd (review-run:980): a declared test host-session could not co
  const again=await f.run([]);assert.match(again.stdout,/host-sessionが確かめられなかった/,'the same HEAD again keeps the note');
 });
 
-test('CodeRabbit 3rd (review-run:447): the command recorded for risk-check\'s test is the one it ran, not the declaration read again',t=>{
- const f=setup(t,{testCommand:true}),head=spawnSync('git',['-C',f.repo,'rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim();
- const r=riskCheck(f.repo,'main');
- assert(Array.isArray(r.testCommand)&&r.testCommand.at(-1).endsWith('project-test.mjs'),JSON.stringify(r.testCommand));
- const v=runVerification({worktree:f.repo,base:'main',head,r:{...r,path:'light'},o:{},config:{testCommand:['changed-after']}});
- assert.deepEqual(v.command,r.testCommand);
-});
 
 // ---- #2179 (astra・Fable on 970122229): M1, the way round the chain, and the tree at the launch ----
 /** A chain of review-run whose second re-check still has a Medium (the limit). */
@@ -1723,9 +1708,9 @@ test('--pre-commit chain: a failing test or a test that changes the tree ends th
  assert.equal(switched.exitCode,2,switched.stdout);assert.match(switched.stdout,/branch（main）/);assert.match(switched.stdout,/testの後に確かめた/);
 });
 
-// The test before the commit is the one the committed path runs: none for a docs-only change (risk-check runs no test
-// for it), and a light change's declared test runs once (risk-check reuses the run on the same tree).
-test('--pre-commit chain: a light docs-only change needs and runs no test; a light change runs its declared test once; a docs-only change that goes normal is tested before its commit',async t=>{
+// The test before the commit is the one the committed path runs: none for a docs-only change (light), and a change to
+// code (normal since #2179 re-check M3) runs its declared test once (the review takes the run on the same tree).
+test('--pre-commit chain: a light docs-only change needs and runs no test; a change to code runs its declared test once and is reviewed; a docs-only change that goes normal is tested before its commit',async t=>{
  for(const testCommand of [false,true]){
   const f=setup(t,{testCommand});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
   const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','-q','--hard','main');
@@ -1737,9 +1722,9 @@ test('--pre-commit chain: a light docs-only change needs and runs no test; a lig
  }
  const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
  fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
- const light=await runChain(chainFor(g,{args:` --base main --request-file ${shellArg(g.requestFile)}`}),g.deps);
- assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/^ASC risk-check: path=light/m);
- assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again in risk-check');
+ const code=await runChain(chainFor(g,{args:` --base main --request-file ${shellArg(g.requestFile)}`}),g.deps);
+ assert.equal(code.exitCode,0,code.stdout);assert.doesNotMatch(code.stdout,/path=light/);assert.equal(g.launches().length,1,'code is reviewed');
+ assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again after it');
  const h=setup(t,{testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);h.failTests(true);
  git(h.repo,'reset','-q','--hard','main');const head=git(h.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(h.repo,'README.md'),'# r\n'+'line\n'.repeat(60));
  const big=await runChain(chainFor(h,{args:` --base main --request-file ${shellArg(h.requestFile)}`}),h.deps);
