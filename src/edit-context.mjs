@@ -660,7 +660,55 @@ export function commitChainDecision(input){
    :`\`git ${g.sub}\`が\`git -C <review-runと同じworktree>\`で書かれていない（-Cの無い\`git add\`・\`git commit\`は、shellの場所（サブエージェントでは開始のdirectory）のcheckoutでstage・commitする。testしたworktreeとは限らない）`;
   return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
  }
+ // #2326 (review M1, re-check): Claude Code matches a rule written as `Bash(git commit:*)` against the command's start,
+ // so it does not stop the chain's `git -C <wt> commit`. A deny or ask rule that would stop a bare git add or commit in
+ // any settings file the Host reads is applied here to the chain (an unreadable settings file asks).
+ if(wt&&!wt.expand)return commitRuleDecision(cwd,wt.v);
  return null;
+}
+/** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
+ * directory's, the worktree's and its main checkout's (shared and local), CLAUDE_PROJECT_DIR's and the managed one. */
+export function commitSettingsFiles(cwd,worktree,{env=process.env,platform=process.platform}={}){
+ const roots=new Set([cwd,worktree]);
+ try{const m=/^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(worktree,'.git'),'utf8'));if(m){const g=path.resolve(worktree,m[1].trim());const i=g.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`);if(i>=0)roots.add(g.slice(0,i));}}catch{/* a main checkout, or no worktree: its own root is read */}
+ if(typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR))roots.add(env.CLAUDE_PROJECT_DIR);
+ const config=env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');
+ const managed=platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':platform==='win32'?'C:\\Program Files\\ClaudeCode\\managed-settings.json':'/etc/claude-code/managed-settings.json';
+ return [...new Set([path.join(config,'settings.json'),...[...roots].flatMap(r=>[path.join(r,'.claude','settings.json'),path.join(r,'.claude','settings.local.json')]),managed])];
+}
+/** Whether a Claude Code permission rule (`Bash`, `Bash(<pattern>)` with `*` and a legacy `:*` prefix) matches one of the
+ * commands. A rule that is not a Bash rule does not; the matching leans to "matches" (a wider pattern stops the commit). */
+export function bashRuleMatches(rule,commands){
+ if(typeof rule!=='string')return false;
+ const r=rule.trim();
+ if(r==='Bash')return true;
+ const m=/^Bash\((.*)\)$/s.exec(r);if(!m)return false;
+ let p=m[1].trim();const prefix=p.endsWith(':*');if(prefix)p=p.slice(0,-2);
+ let re=p.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*');
+ if(prefix)re+='(?:\\s.*)?';else if(re.endsWith(' .*'))re=`${re.slice(0,-3)}(?: .*)?`;
+ const rx=new RegExp(`^${re}$`,'s');
+ return commands.some(c=>rx.test(c));
+}
+/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form; null if none. */
+export function commitRuleDecision(cwd,worktree,options={}){
+ const commands=['git add','git add -A','git commit','git commit -F x','git commit -m x'];
+ let ask=null;
+ for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
+  let json;
+  try{json=JSON.parse(fs.readFileSync(file,'utf8'));}
+  catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')continue;ask??=`Hostの設定（${file}）を読めない（${error?.code??'JSONでない'}）。そのpermissionの規則が\`git commit\`を止めるかを確かめられない`;continue;}
+  for(const kind of ['deny','ask']){
+   const list=json?.permissions?.[kind];
+   if(list===undefined)continue;
+   if(!Array.isArray(list)){ask??=`Hostの設定（${file}）のpermissions.${kind}が配列でない`;continue;}
+   const hit=list.find(rule=>bashRuleMatches(rule,commands));
+   if(!hit)continue;
+   const reason=`ASCの鎖：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、鎖の\`git -C <worktree> commit\`には効かない。その規則のとおりに扱う`;
+   if(kind==='deny')return {decision:'deny',reason:`${reason}（commitしない）。`};
+   ask??=reason;
+  }
+ }
+ return ask?{decision:'ask',reason:`${ask}。commitしてよいか確かめる。`}:null;
 }
 
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each

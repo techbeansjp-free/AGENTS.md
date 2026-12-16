@@ -6,9 +6,14 @@
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {commitChainDecision,DECISIONS,toolDecision} from '../src/edit-context.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
 import {commitChain} from '../src/guidance-section.mjs';
 
+// The user's own settings are not read by these tests (#2326 re-check: the hook reads the Host's settings files).
+process.env.CLAUDE_CONFIG_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-config-'));
 const WT='/r/repo/.worktrees/20261216_000000-1-x';
 const call=(command,cwd='/r/repo')=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
 const decide=(command,cwd)=>commitChainDecision(call(command,cwd));
@@ -56,4 +61,36 @@ test('#2326: the decision is one of the hook\'s, and a deny there refuses the ca
  assert(DECISIONS.includes(commitChainDecision));
  assert.equal(toolDecision(call(`${rr} --pre-commit && git add -A && git commit -m x && ${rr}`),{env:{}})?.decision,'deny');
  assert.equal(commitChainDecision({tool_name:'Read',tool_input:{file_path:'/x'}}),null);
+});
+
+test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in any settings the Host reads applies to the chain',()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-rules-')),start=path.join(root,'start'),wt=path.join(root,'repo','.worktrees','w');
+ fs.mkdirSync(path.join(start,'.claude'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
+ const chain=commitChain('/pkg/bin/asc-v05.mjs',wt).replace("'<commit messageのfile（worktreeの外）>'",path.join(root,'msg.txt'));
+ const put=(dir,json)=>fs.writeFileSync(path.join(dir,'.claude','settings.json'),JSON.stringify(json));
+ // No rule: the hook leaves it to the Host.
+ assert.equal(decide(chain,start),null);
+ // M1's counterexample: a deny written as Bash(git commit:*) in the session's start directory stops the git -C commit.
+ put(start,{permissions:{deny:['Bash(git commit:*)']}});
+ const d=decide(chain,start);assert.equal(d?.decision,'deny',JSON.stringify(d));assert.match(d.reason,/git commit:\*/);
+ // In the worktree's own settings too, and as an ask.
+ put(start,{});fs.mkdirSync(path.join(wt,'.claude'),{recursive:true});put(wt,{permissions:{ask:['Bash(git add *)']}});
+ assert.equal(decide(chain,start)?.decision,'ask');
+ // An unreadable settings file asks; the whole hook combines it with the others.
+ fs.writeFileSync(path.join(wt,'.claude','settings.json'),'{not json');
+ assert.equal(decide(chain,start)?.decision,'ask');
+ assert.equal(toolDecision(call(chain,start))?.decision,'ask');
+ // Rules that do not name git add or commit are not applied.
+ put(wt,{permissions:{deny:['Bash(git push * main*)','Read(./secrets/**)']}});
+ assert.equal(decide(chain,start),null);
+});
+
+test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',()=>{
+ assert.equal(bashRuleMatches('Bash',['git commit']),true);
+ assert.equal(bashRuleMatches('Bash(git commit:*)',['git commit -F x']),true);
+ assert.equal(bashRuleMatches('Bash(git commit *)',['git commit']),true);
+ assert.equal(bashRuleMatches('Bash(git *)',['git add -A']),true);
+ assert.equal(bashRuleMatches('Bash(git push:*)',['git commit']),false);
+ assert.equal(bashRuleMatches('Edit(*)',['git commit']),false);
+ assert.equal(commitRuleDecision('/nowhere','/nowhere/w',{files:[]}),null);
 });
