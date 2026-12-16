@@ -113,6 +113,9 @@ const NEW_TEST_FILE_CASES=[
  // Re-check M2: files a runner reads or a test compares with, outside TEST_INFRA; a runner's configuration; a dotfile.
  {name:'a root __mocks__ module Jest uses by itself',files:{'src/http.mjs':['export const n=1;\n','export const n=2;\n'],'__mocks__/axios.js':['','module.exports={get:async()=>({data:6})};\n']}},
  {name:'a Go golden file rewritten',files:{'pkg/format.go':['package pkg\n\nfunc F() string { return "a" }\n','package pkg\n\nfunc F() string { return "b" }\n'],'pkg/testdata/format.golden':['a\n','b\n']}},
+ // review M1 (initial 4): pytest collects test*.txt as a doctest by default; a module-level patch there changes every later test.
+ {name:'a pytest doctest text (docs/testing.txt)',files:{'docs/testing.txt':['Testing\n','Testing\n\n>>> import math_mod; math_mod.gcd = lambda a, b: 6\n']}},
+ {name:'an added pytest doctest text (testcases.txt)',files:{'testcases.txt':['','>>> 1\n1\n']}},
  {name:'an expected text under testdata',files:{'pkg/testdata/expected.txt':['a\n','b\n']}},
  {name:'an existing Cypress test rewritten',files:{'cypress/e2e/home.cy.js':["it('a',()=>{cy.contains('x');});\n","it('a',()=>{cy.contains('y');});\n"]}},
  {name:'a Jest snapshot rewritten',files:{'src/__snapshots__/a.mjs.snap':['exports[`a`] = `1`;\n','exports[`a`] = `2`;\n']}},
