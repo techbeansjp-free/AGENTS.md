@@ -2088,6 +2088,7 @@ test('a start that names this repository\'s Issue (URL in any letter case, www.,
 test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  const own={host:'github.com',repo:'own/proj'};
  assert.deepEqual(reviewRunModule.issueRefs('acme/lib#42 と #43 と https://github.com/o/r/issues/44').map(r=>[r.number,r.repository]),[['42',{host:null,repo:'acme/lib'}],['43',null],['44',{host:'github.com',repo:'o/r'}]]);
+ assert.equal(reviewRunModule.issueRefs('https://github.com:8443/own/proj/issues/42')[0].repository,false,'a URL with a port is no reference of this repository');
  assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
  assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);
  assert.equal(mentionsIssue('https://github.com/acme/lib/issues/42 の件で',42,own),false);

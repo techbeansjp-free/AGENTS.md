@@ -197,6 +197,10 @@ test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
  const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args.includes('core.sshCommand')?{status:1,stdout:'',stderr:''}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
  const limits=[];delegationCheck('/w',{git:alias,gh:fakeGh(),deadline:3000,sshHostname:(h,u,limit)=>{limits.push(limit);return 'github.com';}});
  assert(limits.length>0&&limits.every(limit=>limit>0&&limit<=3000),String(limits));
+ // The check reads git's ssh command from the env it is given, not the parent's (GIT_SSH_COMMAND set there stops it).
+ assert.match(formatDelegationCheck(delegationCheck('/w',{git:alias,gh:fakeGh(),env:{GIT_SSH_COMMAND:'ssh -F e.conf'},sshHostname:()=>'github.com'})),/its own ssh command/);
+ const ports=[];delegationCheck('/w',{git:alias,gh:fakeGh(),env:{},sshHostname:(h,u,limit,p)=>{ports.push(p);return 'github.com';}});
+ assert(ports.length>0&&ports.every(p=>p===null),String(ports));
 });
 
 test('each marked filing line takes the grantor, date-time and scope of its headings and the lines under them, or its own',()=>{
@@ -284,9 +288,12 @@ test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh
  assert.deepEqual(originRepository(read('git@github.com:o/r.git','git@github.com:o/r.git'),{sshHostname:pinned,env:{}}),{host:'github.com',repo:'o/r'});
  assert.deepEqual(seen,[]);
  // An alias that resolves to an address or a name ending in a dot stays the alias (gh then fails, never another host).
+ // The URL's port goes to the ssh resolution too (a configuration may match on it: Match … exec "test %p = 2222").
+ const byPort=[];assert.deepEqual(originRepository(read('ssh://git@work:2222/o/r.git','ssh://git@work:2222/o/r.git'),{sshHostname:(h,u,t,p)=>{byPort.push([h,u,p]);return p==='2222'?'github.com':'ghe.example.com';},env:{}}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(byPort[0],['work','git','2222']);
  for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to,env:{}}),{host:'work',repo:'o/r'},to);}
  // User information (user:token@) never reaches the reason.
- for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason]){
+ for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason,at('https://u:pa/s3cr3t-token@example.com/x').reason,at('https://example.com/r.git?access_token=s3cr3t-token').reason,at('https://example.com/r.git#s3cr3t-token').reason]){
   assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);
  }
 });

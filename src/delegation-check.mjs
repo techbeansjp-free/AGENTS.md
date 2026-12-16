@@ -75,10 +75,10 @@ const HOST_NAME=/^[A-Za-z0-9][A-Za-z0-9.-]*$/,USER_NAME=/^[A-Za-z0-9_][A-Za-z0-9
 // A host name gh takes: not an IP address and not ending in a dot (an alias that resolves to one stays the alias, and gh then fails).
 const GH_HOST=/^(?=.*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 /** The host an ssh host name stands for, as `ssh -G` resolves it from the ssh configuration (it connects nowhere), or null. */
-export function defaultSshHostname(host,user=null,timeout=5000){
- if(!HOST_NAME.test(String(host))||(user!==null&&!USER_NAME.test(String(user))))return null;
- // The URL's user is given too: an ssh configuration can match on it (Match host … user …).
- const p=spawnSync('ssh',['-G',...(user!==null?['-l',user]:[]),host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
+export function defaultSshHostname(host,user=null,timeout=5000,port=null){
+ if(!HOST_NAME.test(String(host))||(user!==null&&!USER_NAME.test(String(user)))||(port!==null&&!/^\d{1,5}$/.test(String(port))))return null;
+ // The URL's user and port are given too: an ssh configuration can match on them (Match host … user …, exec "test %p = …").
+ const p=spawnSync('ssh',['-G',...(user!==null?['-l',user]:[]),...(port!==null?['-p',String(port)]:[]),host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
  const name=p.status===0?/^hostname[ \t]+(\S+)[ \t]*$/m.exec(p.stdout??'')?.[1]:undefined;
  return name&&HOST_NAME.test(name)?name.toLowerCase():null;
 }
@@ -101,12 +101,12 @@ export function originRepository(read,{remote='origin',sshHostname=defaultSshHos
   // An ssh alias's host is what the ssh configuration makes of it, with the URL's user (Match … user …); github.com and
   // ssh.github.com are GitHub as they are (a HostName pinning an address does not change which repository it is).
   const text=String(url).trim();
-  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){if(gitSsh())return {reason:`remote.${remote}.url names the ssh host ${host}, and git reaches it with its own ssh command (core.sshCommand, GIT_SSH_COMMAND or GIT_SSH), whose ssh configuration is not read here`};const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null;const resolved=sshHostname(host,user);if(resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
+  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){if(gitSsh())return {reason:`remote.${remote}.url names the ssh host ${host}, and git reaches it with its own ssh command (core.sshCommand, GIT_SSH_COMMAND or GIT_SSH), whose ssh configuration is not read here`};const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null,port=/^ssh:\/\/(?:[^@/]+@)?[^/:]+:(\d+)\//i.exec(text)?.[1]??null;const resolved=sshHostname(host,user,undefined,port);if(resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
- // The user information of a URL (user:token@) is never shown.
- const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i,'$1').slice(0,120)}」`;
+ // The user information of a URL (user:token@, up to its last @) and its query and fragment are never shown.
+ const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/[?#].*$/,'').replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/i,'$1').slice(0,120)}」`;
  if(!found.length)return {reason:`remote.${remote}.url ${configured?`${shown(configured)} is not a GitHub repository URL`:'is not set'}`};
  if(found.length>1)return {reason:`remote.${remote}.url ${shown(configured)} names ${found.map(f=>`${f.host}/${f.repo}`).join(' and git reaches ')}`};
  return found[0];
@@ -265,7 +265,7 @@ export function branchProtection({gh,host,repo,branch,commit}){
  * Run the check for the repository at `directory`. `git(cwd,args,timeout)` and `gh(args,timeout)` return
  * {status, stdout, stderr, error}; tests pass fakes. The run stops at `deadline` milliseconds.
  */
-export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now,deadline=DEADLINE,sshHostname=defaultSshHostname}={}){
+export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now,deadline=DEADLINE,sshHostname=defaultSshHostname,env=process.env}={}){
  const end=Date.now()+deadline,timedOut={status:null,stdout:'',stderr:'',error:Object.assign(Error('deadline'),{code:'ETIMEDOUT'})};
  const runGit=(cwd,args,limit=GIT_TIMEOUT)=>{const left=end-Date.now();return left<=0?timedOut:git(cwd,args,Math.min(limit,left));};
  const runGh=args=>{const left=end-Date.now();return left<=0?timedOut:gh(args,Math.min(GH_TIMEOUT,left));};
@@ -275,8 +275,8 @@ export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.
  if(top.error||top.status!==0)return stop('UNKNOWN','Gitのrepositoryを読めない');
  const root=top.stdout.trim();
  // ssh -G runs inside the same deadline as everything else here.
- const boundedSsh=(h,u)=>{const left=end-Date.now();return left<=0?null:sshHostname(h,u,Math.min(5000,left));};
- const target=originRepository(args=>{const r=runGit(root,args);return r.error||r.status!==0?null:r.stdout.trim();},{remote:REMOTE,sshHostname:boundedSsh});
+ const boundedSsh=(h,u,_t,p=null)=>{const left=end-Date.now();return left<=0?null:sshHostname(h,u,Math.min(5000,left),p);};
+ const target=originRepository(args=>{const r=runGit(root,args);return r.error||r.status!==0?null:r.stdout.trim();},{remote:REMOTE,sshHostname:boundedSsh,env});
  if(!target.repo)return stop('UNKNOWN',`${REMOTE}のURLからGitHubのrepositoryを特定できない`);
  Object.assign(result,{host:target.host,repo:target.repo});
  // ssh must not ask for a passphrase or a host key: BatchMode fails instead. A configured core.sshCommand, or

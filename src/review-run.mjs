@@ -749,11 +749,12 @@ export const BODY_HEADING=number=>`## Issue #${number} の本文`;
  * no host): such a reference is never taken for the worktree's.
  */
 const ISSUE_REF=/(\S*?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]+';
-const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
+const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
 const namedRepository=(before,hash)=>{
  if(hash){if(!before.includes('/'))return null;const m=OWNER_REPO.exec(before);return m?{host:null,repo:`${m[1]}/${m[2]}`}:false;}
  const scheme=before.search(/https?:\/\//i),url=scheme>=0?before.slice(scheme):before.replace(/^[^A-Za-z0-9]+/,'');
- const m=ISSUE_URL.exec(url);return m&&m[1].includes('.')?{host:m[1].toLowerCase(),repo:`${m[2]}/${m[3]}`}:false;
+ // A URL with a port names a service the worktree's host and repository cannot be matched against (false).
+ const m=ISSUE_URL.exec(url);return m&&m[1].includes('.')&&!m[2]?{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4]}`}:false;
 };
 export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text:m[0],number:m[3],repository:namedRepository(m[1],Boolean(m[2]))}));
 const bareHost=host=>String(host).toLowerCase().replace(/^www\./,'');
