@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,MAX_RECHECKS} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
@@ -255,7 +255,7 @@ function baseMergesOnly(gh,repo,group,before,base){
  * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
-export function openRecord(targets,statuses=[],notes=[],{prBranch=null}={}){
+export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=null}={}){
  const [target]=targets;
  if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
@@ -278,7 +278,7 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null}={}){
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const branches=[...recorded,prBranch].filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
-  return openChain(target,{stateDir,branches});
+  return openChain(target,{stateDir,branches,head:prHead});
  }
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
@@ -302,13 +302,13 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch){
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- const open=readLedger(worktree,[prBranch]);
+ const open=[...readDetachedLedger(worktree,head),...readLedger(worktree,[prBranch])];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  if(branch!==prBranch&&!details.includes(`HEAD ${head}`))continue;
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches:[branch??null,prBranch]});
+  if(branch!==prBranch&&(branch||!details.includes(`HEAD ${head}`)))continue;
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches:[prBranch],head});
   if(owes)open.push(owes);
  }
  return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
@@ -335,7 +335,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
  if(!chain.initial.items.some(entry=>branchName(entry.status?.branch))&&!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open;const notes=[];
- try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch});}
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch,prHead:head});}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups);
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};

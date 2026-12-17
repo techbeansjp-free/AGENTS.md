@@ -2185,6 +2185,39 @@ test('#2340: a detached worktree refuses a re-check before launching any part',a
  await assert.rejects(f.deps.runHostSession(options),/re-check needs the branch.*Nothing was launched/);
  assert.equal(f.launches().length,launched);
  assert.equal(fs.existsSync(output),false);
+ git(detached,'switch','-q','-c','unrelated');
+ await assert.rejects(f.deps.runHostSession(options),/must continue on the branch named by the previous review/);
+ assert.equal(f.launches().length,launched);
+});
+test('#2340: a detached review remains visible by reviewed HEAD after its worktree switches branches',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const detached=path.join(f.root,'detached');
+ git(f.repo,'worktree','add','-q','--detach',detached,'feature');
+ const output=path.join(reviewStateDir(detached),'001','review');
+ assert.equal((await hostReview(f,detached,output)).status,'completed');
+ git(detached,'switch','-q','-c','unrelated','main');
+ assert.equal(openChain(f.repo)?.medium,1);
+ f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'full'))).status,'completed');
+ assert.equal(openChain(f.repo),null);
+});
+test('#2340: a re-check retains the scope of its initial review when findings remain',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(f.root,'first'),checked=git(f.repo,'rev-parse','HEAD');
+ assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ f.commit('lib/extra.mjs','export const extra=1;\n');
+ const again=path.join(f.root,'again');
+ const recheck=sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',again]);
+ assert.equal((await f.deps.runHostSession(recheck)).status,'completed');
+ const owed=openChain(f.repo).statusSha256;
+ f.review(CLEAN);
+ const limited=path.join(f.root,'limited');
+ const review=sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base',checked,'--output-dir',limited]);
+ assert.equal((await f.deps.runHostSession(review)).status,'completed');
+ assert.deepEqual(openChain(f.repo).statusSha256,owed);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'full'))).status,'completed');
+ assert.equal(openChain(f.repo),null);
 });
 test('#2340 review 5 M1: a split review on a detached HEAD with its output outside the worktree record is refused before any part',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
@@ -2220,6 +2253,20 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  assert.match(carriedProblem(items,[{statusSha256:undefined}],{dir:'x',high:0,medium:1,statusSha256:[],entries:[{dir:'x',high:0,medium:1,statusSha256:[]}]}),/\(x\) left High 0 and Medium 1 open/);
  // Another branch's record is not read; a record that is not one stops (it is not "nothing open").
  assert.deepEqual(readLedger(f.repo,['other']),[]);
+ const record=readLedger(f.repo,['feature']).find(entry=>entry.statusSha256[0]===h('c'));
+ const read=fs.readFileSync;
+ let replaced=false;
+ try{
+  fs.readFileSync=function(file,...args){
+   if(file===record.ledgerFile&&!replaced){
+    replaced=true;
+    recordReview({commonDir:common,branch:'feature',review:review('e',1),supersedes:[h('c')]});
+   }
+   return read.call(fs,file,...args);
+  };
+  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/Run the same command again/.test(error.message));
+ }finally{fs.readFileSync=read;}
+ assert(openChain(f.repo).statusSha256.includes(h('e')));
  const dir=ledgerBranchDir(common,'feature'),[name]=fs.readdirSync(dir).filter(n=>n.endsWith('.json'));
  fs.writeFileSync(path.join(dir,name),'{');
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');

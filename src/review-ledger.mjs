@@ -101,10 +101,26 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[]});
+   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead});
   }
  }
  return out;
+}
+
+export function readDetachedLedger(worktree,head=null){
+ const entries=readLedger(worktree,[DETACHED_LEDGER]);
+ if(!entries.length)return [];
+ if(head===null){
+  const current=gitRun(worktree,['rev-parse','--verify','HEAD']);
+  if(current.status!==0)throw stop('ASC_CHAIN_UNREADABLE',`the HEAD of ${worktree} cannot be checked for detached review findings`);
+  head=gitPathOutput(current.stdout);
+ }
+ return entries.filter(entry=>{
+  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN',`the review record ${entry.ledgerFile} has no valid target HEAD`);
+  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
+  if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with HEAD ${head}`);
+  return r.status===0;
+ });
 }
 
 /**
@@ -120,7 +136,7 @@ export function recordReview({commonDir,branch,review,supersedes=[]}){
  if(review.high+review.medium>0){
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
-   ...(review.mergeBase?{mergeBase:review.mergeBase}:{}),
+   ...(review.scopeBase?{scopeBase:review.scopeBase}:{}),
    results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),...(review.previous?.length?{previous:review.previous}:{})};
   const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});

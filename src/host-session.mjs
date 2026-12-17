@@ -1135,7 +1135,9 @@ function finalStatusText(state){
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
-  recordReview({commonDir:state.branch?state.gitCommonDir:state.gitDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],mergeBase:state.diff?.mergeBase,
+  const previous=(state.review.previous??[]).map(link=>link.outputDir);
+  const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
+  recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
   return text;
@@ -1173,26 +1175,38 @@ function removeCompletedReviewPredecessors(outputDir){
   const canRemove=entry=>{
    if(first.review.kind!=='initial')return true;
    const from=first.diff.mergeBase;
-   const oldBase=entry.mergeBase??loadReviewStatus(entry.files).find(item=>item.statusSha256===entry.statusSha256[0])?.status?.diff?.mergeBase;
-   if(from===first.targetHead||!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??''))return false;
+   const oldBase=entry.scopeBase;
+   if(from===first.targetHead)return false;
+   if(!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??'')){
+    const recorded=loadReviewStatus(entry.files??[]);
+    if(!recorded.length||recorded.some(item=>entryProblem(item)||!entry.statusSha256.includes(item.statusSha256)||item.status.review.kind!=='initial'||item.status.diff))return false;
+    let defaultRef;
+    try{defaultRef=gitPathOutput(git(first.targetDirectory,['symbolic-ref','-q','refs/remotes/origin/HEAD']));}
+    catch{defaultRef='refs/heads/main';}
+    try{return git(first.targetDirectory,['merge-base',defaultRef,first.targetHead]).trim()===from;}catch{return false;}
+   }
    try{git(first.targetDirectory,['merge-base','--is-ancestor',from,oldBase]);return true;}catch{return false;}
   };
   removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes,canRemove});
-  removeSuperseded({commonDir:first.gitDir,branch:DETACHED_LEDGER,supersedes,canRemove});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove});
   if(!first.gitDir)return;
   const priorFiles=[...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))];
-  const roots=new Set();
+  const roots=new Map();
   for(const file of priorFiles){
    if(typeof file!=='string'||path.basename(file)!=='status.json')continue;
-   const relative=path.relative(path.join(first.gitDir,'asc-review'),file).split(path.sep);
+   const commonParts=path.relative(first.gitCommonDir,file).split(path.sep);
+   const gitDir=commonParts[0]==='worktrees'&&commonParts[1]?path.join(first.gitCommonDir,...commonParts.slice(0,2)):first.gitCommonDir;
+   const relative=path.relative(path.join(gitDir,'asc-review'),file).split(path.sep);
    if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
-    roots.add(path.join(first.gitDir,'asc-review',...relative.slice(0,2)));
+    roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
   }
-  for(const root of roots){
+  for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
-   if(legacy.some(entry=>entryProblem(entry)||entry.status.reviewLedger===true||(entry.status.branch&&entry.status.branch!==first.branch)||!supersedes.includes(entry.statusSha256))||reviewGroupProblem(legacy))continue;
-   if(!canRemove({mergeBase:legacy[0].status.diff?.mergeBase,files:legacy.map(entry=>entry.file),statusSha256:legacy.map(entry=>entry.statusSha256)}))continue;
-   recordLegacyResolution(first.gitDir,legacy.map(entry=>entry.statusSha256));
+   if(legacy.some(entry=>entryProblem(entry)||(entry.status.reviewLedger===true&&first.review.kind!=='initial')||(entry.status.branch&&entry.status.branch!==first.branch)||!supersedes.includes(entry.statusSha256))||reviewGroupProblem(legacy))continue;
+   const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
+   const statusSha256=legacy.map(entry=>entry.statusSha256);
+   if(!canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))continue;
+   recordLegacyResolution(gitDir,statusSha256);
   }
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
@@ -1500,6 +1514,8 @@ export async function runHostSession(options){
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
  const previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base})}):null;
+ if(previous?.items.some(item=>typeof item.status.branch==='string'&&item.status.branch!==branch))
+  throw Error('A re-check must continue on the branch named by the previous review so its findings remain available to later worktrees. Nothing was launched');
  if(previous?.items.some(item=>item.status.branch===null&&item.status.gitDir!==fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))))
   throw Error('The previous detached review is recorded in a different worktree. Check out this branch in that worktree and run the re-check there. Nothing was launched');
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).

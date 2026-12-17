@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,currentBranch,DETACHED_LEDGER,legacyResolved} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,currentBranch,legacyResolved} from './review-ledger.mjs';
 import {gitPathOutput} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -48,7 +48,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  const linked=new Set(previous.map(item=>item.statusSha256));
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
- const ledger=[...readLedger(worktree,[branch]),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:path.dirname(stateDir)})];
+ const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,[branch])];
  return joinOpen(ledger.filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
@@ -204,16 +204,21 @@ export function chainState(runs){
 export const lastUsableRun=runs=>chainState(runs).last;
 function activeReviewRuns(worktree,stateDir){
  const branch=currentBranch(worktree);
- const runs=reviewRuns(stateDir).filter(run=>!run.status?.branch||run.status.branch===branch);
- if(twinRechecks(runs))return runs;
  const gitDir=path.dirname(stateDir);
+ const hashes=new Map();
+ const runs=reviewRuns(stateDir).filter(run=>{
+  if(run.status?.branch&&run.status.branch!==branch)return false;
+  if(!usable(run)||openOf(run)===0)return true;
+  const keys=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));
+  hashes.set(run,keys);
+  return !legacyResolved(gitDir,keys);
+ });
+ if(twinRechecks(runs))return runs;
  let recorded;
  return runs.filter(run=>{
-  if(!usable(run)||openOf(run)===0)return true;
-  const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));
-  if(run.status.reviewLedger!==true)return !legacyResolved(gitDir,hashes);
-  recorded??=new Set([...readLedger(worktree,[branch]),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:gitDir})].flatMap(entry=>entry.statusSha256));
-  return hashes.some(hash=>recorded.has(hash));
+  if(!hashes.has(run)||run.status.reviewLedger!==true)return true;
+  recorded??=new Set([...readDetachedLedger(worktree),...readLedger(worktree,[branch])].flatMap(entry=>entry.statusSha256));
+  return hashes.get(run).some(hash=>recorded.has(hash));
  });
 }
 /** #2313 (CodeRabbit 4th on 4098d42f9, review-run:177; lost when the split reviews took one shape in 89b165340): two
@@ -276,7 +281,7 @@ const RESTART_MARK='restart';
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
-export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches}={}){
+export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree)];}catch(error){branchError=error;}
@@ -290,7 +295,8 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  if(branchError)throw branchError;
  // #2324: the branch's record in the Git common directory (review-ledger.mjs) holds what reviews of the same branch left
  // open in another worktree, in an output directory outside this record, or as a split review: those are owed too.
- const ledger=[...readLedger(worktree,selected),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:path.dirname(stateDir)})];
+ // A named review saves its replacement before resolving detached findings, so read the detached records first.
+ const ledger=[...readDetachedLedger(worktree,head),...readLedger(worktree,selected)];
  if(!owed||openOf(owed)===0)return joinOpen(ledger);
  if(owed.status.reviewLedger===true){
   const partDirectories=new Set(owed.parts??[]);
@@ -724,7 +730,13 @@ export function commitBranchStop(worktree,base){
  let branch=null;try{branch=currentBranch(worktree);}catch{/* An unknown branch cannot be committed. */}
  if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
  const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
- const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
+ const local=ref=>{
+  const full=String(ref??'');
+  if(full.startsWith('refs/heads/'))return full.slice('refs/heads/'.length);
+  const remoteRef=full.replace(/^refs\/remotes\//,'');
+  const remote=remotes.find(name=>remoteRef.startsWith(`${name}/`));
+  return remote?remoteRef.slice(remote.length+1):remoteRef;
+ };
  const named=new Set(['main','master',local(base)]);
  for(const m of remotes){
   const result=gitRun(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);
