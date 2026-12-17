@@ -1131,7 +1131,6 @@ function finalStatusText(state){
  const verdict=state.review?.verdict;
  if(state.status!=='completed'||!verdict||!state.gitDir||!('branch' in state))return JSON.stringify(state,null,2)+'\n';
  try{
-  state.reviewLedger=true;
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
@@ -1159,6 +1158,8 @@ function removeCompletedReviewPredecessors(outputDir){
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
 }
 function writeFinalReviewStatus(file,state){
+ if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
+ withAuthorizationRemediation(state);
  fs.writeFileSync(file,finalStatusText(state),{mode:0o600});
  if(state.status==='completed'&&!state.split&&state.review)removeCompletedReviewPredecessors(state.outputDir);
 }
@@ -1199,7 +1200,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText,state.diff);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);writeFinalReviewStatus(statusFile,state);
+ state.completedAt=new Date().toISOString();writeFinalReviewStatus(statusFile,state);
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1686,7 +1687,7 @@ export async function runHostSession(options){
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}${previous.inScope?.length?` ${previous.inScope.map(q=>`--in-scope-question ${q.id}`).join(' ')}`:''}を付ける。`;}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);try{writeFinalReviewStatus(path.join(outputDir,'status.json'),state);}finally{for(const fd of Object.values(files))fs.closeSync(fd);}}
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();try{writeFinalReviewStatus(path.join(outputDir,'status.json'),state);}finally{for(const fd of Object.values(files))fs.closeSync(fd);}}
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
