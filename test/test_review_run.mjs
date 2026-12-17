@@ -2106,10 +2106,17 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  for(const ch of ['A','あ']){
   assertLinear(text=>reviewRunModule.issueRefs(text),n=>ch.repeat(n),`issueRefs ${ch}`);
   assertLinear(text=>reviewRunModule.detachedRepositories(text),n=>ch.repeat(n),`detachedRepositories ${ch}`);
-  assertLinear(text=>reviewRunModule.issueReference(text),n=>ch.repeat(n),`issueReference ${ch}`);
+  assertLinear(text=>reviewRunModule.issueReference(text),n=>`#42 ${ch.repeat(n)}`,`issueReference ${ch}`);
  }
  // A longer start that does not name #42 (a link to another repository's page) does not stop --issue 42.
  assert.equal(reviewRunModule.foreignIssue('https://github.com/nodejs/node/blob/main/doc/api/fs.md の仕様に合わせて、入力フォームで空欄のまま送信したときにエラーを表示して保存しないようにしてください。','42',ownRepo,{detached:'located'}),null);
+ // A URL with a long token as its user information (a fine-grained PAT is 93 characters) names its repository too.
+ const pat=`github_pat_${'x'.repeat(82)}`,askLong='の #42 を実装してください。空欄の入力はエラーにして、エラー文も画面に出し、保存はしないようにしてください。';
+ for(const where of [`https://${pat}@github.com/acme/lib`,`https://user:${pat}@github.com/acme/lib`,`${pat}@github.com/acme/lib`])
+  for(const [start,detached] of [[`${where} ${askLong}`,'located'],[`${where} の #42`,true]]){
+   const why=String(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached}));
+   assert.match(why,/another repository/,start);assert(!why.includes(pat),why);
+  }
  // A reference with user information is not shown in the reason.
  const shownRef=String(reviewRunModule.foreignIssue('https://u:tok@github.com/acme/lib/issues/42 を実装して','42',ownRepo,{detached:true}));
  assert.match(shownRef,/another repository/);assert(!shownRef.includes('tok'),shownRef);
