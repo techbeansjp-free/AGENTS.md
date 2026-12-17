@@ -176,6 +176,22 @@ test('a catalogue that does not match the verdict sends the parent to result.txt
   assert.match(findingLines({...status,review:{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0}}},'## ASC findings\n- A: resolved\nASC-REVIEW high=0 medium=1 low=0')[0],/数が判定行と合わない/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('review-run passes an in-scope question to the next committed review',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,0,first.stdout);
+ assert.match(first.stdout,/question=1/);
+ assert.match(first.stdout,/--in-scope-question <id>/);
+ assert.doesNotMatch(first.stdout,/次: 指摘なし/);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','resolve the reached question');
+ f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ const next=await f.run(['--in-scope-question','r0-Q1']);
+ assert.equal(next.exitCode,0,next.stdout);
+ assert.match(f.launches().at(-1).input,/r0-Q1/);
+ const status=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'002','review','status.json'),'utf8'));
+ assert.equal(status.review.inScopeQuestions[0].id,'r0-Q1');
+});
 
 // (review L) A split review whose part has no readable catalogue points to that part's result.txt (the split review's
 // own directory has none).

@@ -125,8 +125,8 @@ export const sha256=data=>createHash('sha256').update(data).digest('hex');
  * the order given to merge-check when no re-check follows (partOrder). They are derived from the count in the verdict
  * line, the one function host-session (remediationNote, completeReviewRecord, --in-scope-question) and merge-check use.
  */
-export const questionIds=(round,count,part=null)=>Array.from({length:count},(_,index)=>`r${round}${part?`.${part}`:''}-Q${index+1}`);
-export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?-Q\d{1,4}$/;
+export const questionIds=(round,count,part=null,phase=null)=>Array.from({length:count},(_,index)=>`r${round}${part?`.${part}`:''}${phase?`-${phase}`:''}-Q${index+1}`);
+export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 export const QUESTIONS_HEADING='## ASC questions';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
 export const partialDiff=diff=>Boolean(diff)&&Array.isArray(diff.coveredPathList)&&Number.isSafeInteger(diff.changedPaths)&&diff.coveredPathList.length<diff.changedPaths;
@@ -137,7 +137,11 @@ export const partialDiff=diff=>Boolean(diff)&&Array.isArray(diff.coveredPathList
  */
 export function partOrder(items,next){
  const links=next?.status?.review?.previous;
- if(items.length<2||!Array.isArray(links))return items;
+ if(items.length<2)return items;
+ const split=items[0].status?.diff?.split;
+ if(split&&items.every(item=>item.status?.diff?.split?.id===split.id&&Number.isSafeInteger(item.status.diff.split.index)))
+  return [...items].sort((a,b)=>a.status.diff.split.index-b.status.diff.split.index);
+ if(!Array.isArray(links))return items;
  const at=item=>{const index=links.findIndex(link=>link?.statusSha256===item.statusSha256);return index<0?Infinity:index;};
  return [...items].sort((a,b)=>at(a)-at(b));
 }
@@ -157,7 +161,7 @@ export function unfencedLines(text){
  return lines;
 }
 /** The number of distinct question ids (a line starting with Q<n>) a result lists under its ## ASC questions heading. */
-export function listedQuestions(text){
+function questionNumbers(text){
  const ids=new Set();let inside=false;
  for(const line of unfencedLines(text)){
   // A heading of level 1 or 2 opens or ends the section; "### Q1" is a question.
@@ -165,17 +169,18 @@ export function listedQuestions(text){
   const match=inside&&/^[\s>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(match)ids.add(Number(match[1]));
  }
- return ids.size;
+ return ids;
 }
+export const listedQuestions=text=>questionNumbers(text).size;
 /**
- * #2179 (independent review, open point): a Reviewer that lists questions but leaves question= out of the verdict line (or
- * counts fewer) would keep them out of merge-check. More listed than counted is refused; fewer listed (labels other than
- * Q<n>) is not, since a higher count only asks for more records. Null when they agree.
+ * Check that explicit question labels and the verdict agree, so merge-check never invents an ID for a different question.
  */
 export function questionCountProblem(text,verdict){
  if(!verdict)return null;
- const listed=listedQuestions(text),counted=verdict.question??0;
- return listed>counted?`result.txt lists ${listed} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`:null;
+ const ids=questionNumbers(text),counted=verdict.question??0;
+ if(ids.size>counted)return `result.txt lists ${ids.size} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
+ if(ids.size&&(ids.size!==counted||[...ids].some(n=>n<1||n>counted)))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
+ return null;
 }
 
 /**
@@ -321,10 +326,13 @@ export function readReviewOutput(dir){
  * The review record host-session writes to status.json at preparation. The verdict and the result hash are filled in
  * when the result is saved. `previous` names the earlier review by the hash of its status.json.
  */
-export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[]}){
+export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[],targetHead=null}){
  // #2306: `resolution` (the base commit and the merges, newest first) makes it a check of base merge resolutions;
  // merge-check reads the same merges from GitHub.
+ const prior=previous[0];
+ const phase=resolution?targetHead:prior?.status?.review?.questionPhase??(prior?.status?.review?.kind===MERGE_RESOLUTION_KIND?prior.targetHead:null);
  return {schema:REVIEW_EVIDENCE_SCHEMA,kind:resolution?MERGE_RESOLUTION_KIND:previous.length?'remediation':'initial',round,base:base??null,
+  ...(phase?{questionPhase:phase}:{}),
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
   ...(resolution?{resolution:{baseCommit:resolution.baseCommit,merges:resolution.merges}}:{}),
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
@@ -342,7 +350,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  // a bench) sees that the review is not settled before merge-check says so. Without questions the record is as before.
  // A part of a split first review cannot know its place among the parts (partOrder), so it records the form (M3).
  const asked=record.verdict?.question??0,round=Number.isInteger(record.round)?record.round:0;
- if(asked>0)record.questions={count:asked,...(!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIds(round,asked)}),
+ if(asked>0)record.questions={count:asked,...(!diff?.split&&!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIds(round,asked,diff?.split?.index??null,record.questionPhase)}),
   open:`Each question needs its record in the PR body before the change is reported ready: "asc-question <id> 対象内" (and the re-check gets --in-scope-question <id>) or "asc-question <id> 未確認 探した場所: <places>" (review.md 質問の処置). merge-check fails on a missing record, on an 未確認 the decision owner has not decided, and on a 対象内 no re-check confirmed.`};
  else delete record.questions;
  const mismatch=questionCountProblem(resultText,record.verdict);
@@ -393,7 +401,7 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
  const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
  if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
  // A first review that left none still gets one re-check (a fixed Low); a re-check or a check of base merges does not.
- if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS&&kind!==MERGE_RESOLUTION_KIND){
+ if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){
   return {items,round:first.status.review.round+1,base,...inScopeQuestions(items,inScopeIds)};
  }
  if(next.recheck.refused==='closed'){
@@ -415,7 +423,8 @@ function inScopeQuestions(items,ids){
  for(let step=0;;step++){
   if(step>MAX_RECHECKS)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
   const round=group[0].status.review.round;
-  for(const [part,item] of group.entries())for(const [n,id] of questionIds(round,item.status.review.verdict.question??0,group.length>1?part+1:null).entries()){
+  const phase=group[0].status.review.questionPhase??(group[0].status.review.kind===MERGE_RESOLUTION_KIND?group[0].status.targetHead:null);
+  for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIds(round,item.status.review.verdict.question??0,group.length>1?part+1:null,phase).entries()){
    if(known.has(id))throw Error(`${item.outputDir}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step>0,item});
   }
@@ -522,7 +531,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
     if(group.round!==next.mergeResolution.round)return fail(`${item.file}: a check of base merge resolutions is not round 0`);
    }else{
     if(group.kind!=='remediation')return fail(`${item.file}: expected re-check ${before.round+1} after ${before.items[0].file}; pass every review in order, first to last`);
-    const reopensQuestion=next.recheck.refused==='closed'&&before.kind!==MERGE_RESOLUTION_KIND&&before.round<MAX_RECHECKS&&Array.isArray(item.status.review.inScopeQuestions)&&item.status.review.inScopeQuestions.length>0;
+    const reopensQuestion=next.recheck.refused==='closed'&&before.round<MAX_RECHECKS&&Array.isArray(item.status.review.inScopeQuestions)&&item.status.review.inScopeQuestions.length>0;
     if(next.recheck.refused==='closed'&&!reopensQuestion)return fail(`${item.file}: ${before.items[0].file} left no High or Medium, so no re-check follows it without a question found reached`);
     if(next.recheck.refused&&!reopensQuestion)return fail(`${item.file}: re-check ${group.round} is beyond the ${MAX_RECHECKS} re-checks host-session runs`);
     const expectedRound=reopensQuestion?before.round+1:next.recheck.round;
@@ -537,11 +546,16 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
  // were asked to confirm it (review.inScopeQuestions): each names a question of an earlier review of this chain by the
  // hash of its status.json and its number. A malformed, repeated or unknown entry fails the chain (fail closed).
  const questions=[],byKey=new Map(),questionNames=new Set();
+ let phase=null;
  for(const [index,group] of groups.entries()){
-  for(const [part,item] of partOrder(group.items,groups[index+1]?.items[0]).entries())for(const [n,id] of questionIds(group.round,item.status.review.verdict.question??0,group.items.length>1?part+1:null).entries()){
+  if(group.kind===MERGE_RESOLUTION_KIND)phase=group.targetHead;
+  for(const item of group.items)if(item.status.review.questionPhase!=null&&item.status.review.questionPhase!==phase)
+   return fail(`${item.file}: its question identifiers name a different base merge resolution`);
+  for(const [part,item] of partOrder(group.items,groups[index+1]?.items[0]).entries())for(const [n,id] of questionIds(group.round,item.status.review.verdict.question??0,group.items.length>1?part+1:null,phase).entries()){
    if(questionNames.has(id))return fail(`${item.file}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    questionNames.add(id);
-   const q={id,group:index,file:item.file,askedBy:[]};questions.push(q);byKey.set(`${item.statusSha256}#${n+1}`,q);
+   const q={id,group:index,file:item.file,source:item.statusSha256,raisedAt:item.status.finishedAt??item.status.completedAt??null,askedBy:[]};
+   questions.push(q);byKey.set(`${item.statusSha256}#${n+1}`,q);
   }
   const askedByGroup=new Map();
   for(const item of group.items){
@@ -563,7 +577,12 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
   const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0;
   for(const [q,items] of askedByGroup){
    const ended=items.map(({status})=>Date.parse(status.finishedAt??status.completedAt??''));
-   q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length,
+   const answered=items.every(item=>{
+    const prefix=`- ${q.id}:`;
+    const replies=unfencedLines(item.result).filter(line=>line.trim().startsWith(prefix));
+    return replies.length===1&&replies[0].trim()===`${prefix} resolved`;
+   });
+   q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length&&answered,
     endedAt:ended.every(Number.isFinite)?new Date(Math.max(...ended)).toISOString():null});
   }
  }

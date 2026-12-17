@@ -47,6 +47,27 @@ function commonDirOf(worktree){
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
 const settlement=(gitDir,hashes)=>path.join(gitDir,LEDGER_DIR,'legacy-resolved',`${keyOf(hashes)}.json`);
+const questionFile=(gitDir,head)=>{
+ if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head??''))throw Error('Review questions require a full Git commit SHA');
+ return path.join(gitDir,LEDGER_DIR,'question-heads',head);
+};
+
+export function rememberQuestionHead(commonDir,head){
+ const file=questionFile(commonDir,head);
+ fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+ try{fs.writeFileSync(file,head+'\n',{flag:'wx',mode:0o600});}
+ catch(error){if(error.code!=='EEXIST')throw error;}
+}
+export function hasReviewQuestions(worktree,heads){
+ const commonDir=commonDirOf(worktree);
+ return heads.filter(Boolean).some(head=>{
+  try{
+   const file=questionFile(commonDir,head);
+   if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN',`the review question record for ${head} is not a regular file`);
+   return true;
+  }catch(error){if(error.code==='ENOENT')return false;throw error;}
+ });
+}
 
 export function recordLegacyResolution(gitDir,hashes){
  const file=settlement(gitDir,hashes);

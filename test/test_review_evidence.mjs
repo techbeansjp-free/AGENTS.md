@@ -228,7 +228,7 @@ test('completeReviewRecord: a part of a split first review records the id form; 
  assert.match(flagged.questionCount,/lists 1 question/);assert.match(out,/ASC WARNING: result\.txt lists 1 question/);
  const fine={round:0,questionCount:'old'};completeReviewRecord(fine,text);assert.equal('questionCount' in fine,false);
 });
-test('listedQuestions counts distinct Q<n> under the questions heading, outside fences; questionCountProblem flags only more listed than counted',()=>{
+test('questionCountProblem checks the count and numbering of question labels outside code fences',()=>{
  const rows=[
   ['## ASC questions\nQ1 a\nQ2 b\n## ASC findings\nQ3 not here',2],
   ['## ASC questions\n- **Q1** a\n### Q2 b\n1. Q3 c\n> Q4 d',4],
@@ -245,7 +245,9 @@ test('listedQuestions counts distinct Q<n> under the questions heading, outside 
  const two='## ASC questions\nQ1\nQ2\n';
  assert.match(questionCountProblem(two,{high:0,medium:0,low:0}),/lists 2 question.*counts none \(no question=\)/);
  assert.match(questionCountProblem(two,{high:0,medium:0,low:0,question:1}),/lists 2 question.*counts 1;/);
- for(const verdict of [{high:0,medium:0,low:0,question:2},{high:0,medium:0,low:0,question:3},null])assert.equal(questionCountProblem(two,verdict),null,JSON.stringify(verdict));
+ for(const verdict of [{high:0,medium:0,low:0,question:2},null])assert.equal(questionCountProblem(two,verdict),null,JSON.stringify(verdict));
+ assert.match(questionCountProblem(two,{high:0,medium:0,low:0,question:3}),/must list Q1 through Q3/);
+ assert.match(questionCountProblem('## ASC questions\nQ2\n',{high:0,medium:0,low:0,question:1}),/must list Q1 through Q1/);
  assert.equal(questionCountProblem('no questions\n',{high:0,medium:0,low:0}),null);
 });
 // #2179 independent review L1: one function gives the lines outside fenced code to every reader of free text.
