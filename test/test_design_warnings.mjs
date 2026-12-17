@@ -10,6 +10,7 @@ import {spawnSync} from 'node:child_process';
 import * as dw from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
+import {hunkSpans} from '../src/review-context.mjs';
 
 const {scanScript,regexProblems,relativeImports,designWarnings}=dw;
 const kinds=(pattern,flags)=>regexProblems(pattern,flags).map(p=>p.startsWith('入れ子')?'nested':'leading');
@@ -60,6 +61,11 @@ test('scanScript and relativeImports take time linear in the input (review M2: a
  assertLinear(s=>relativeImports(s),n=>"import a from './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
  // The unclosed / of the repeat does not hide a closed one on the next line.
  assert.deepEqual(scanScript('(/[(/[\nx=/a+b/;').regexes.map(r=>r.pattern),['a+b']);
+});
+
+test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{
+ assertLinear(p=>regexProblems(p),n=>'(a?)'.repeat(n)+'x','regexProblems of (a?) repeated',200);
+ assert.deepEqual(regexProblems('(a?)'.repeat(2000)+'x'),[`${dw.PATTERN_MAX}文字を超えるため検査していない`]);
 });
 
 test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
@@ -113,6 +119,19 @@ test('designWarnings: only added lines of changed code that is not a test; the q
  // A git that fails or cannot give the diff: one line that says the check did not run, never a throw.
  assert.match(designWarnings(root,'main',()=>{throw Error('x');}).join('\n'),/設計の警告の検査をしていない/);
  assert.match(designWarnings(root,'main',(cwd,args)=>args.includes('diff')?null:git(cwd,args)).join('\n'),/設計の警告の検査をしていない/);
+});
+
+test('designWarnings (second review M2): a hunk that only removes lines adds no line, so the line before it is not named',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs',"import {b} from './b.mjs';\nexport const t=s=>s.replace(/\\s+$/,'');\nexport const x=1;\nexport const y=2;\n");
+ w('src/b.mjs',"import {t} from './a.mjs';\nexport const b=t;\n");g('add','.');g('commit','-qm','base');
+ w('src/a.mjs',"import {b} from './b.mjs';\nexport const t=s=>s.replace(/\\s+$/,'');\n");
+ const lines=designWarnings(root,'main',git);
+ assert.doesNotMatch(lines.join('\n'),/src\/a\.mjs:2 正規表現/,'the regex of line 2 was not added');
+ assert.match(lines.join('\n'),/import の既存の循環（この変更で足したimportは載らない）/);
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n@@ -9 +8 @@\n',{addedOnly:true})],[['a.mjs',[[8,8]]]]);
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n')],[['a.mjs',[[2,2]]]],'the other callers keep the line before a removal');
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n',{addedOnly:true})],[['a.mjs',[]]],'a file of removals only is still changed');
 });
 
 test('designWarnings (review M1): a quoted non-ASCII path and the user\'s diff prefix settings read the same lines',t=>{

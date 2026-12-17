@@ -1367,7 +1367,9 @@ export async function runReviewRun(args,deps={}){
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
  // A re-check with the parent's notes (a finding it disputes with its basis) or the user's later prompts: a request of
  // this run, the previous request unchanged plus them, so the Reviewer of the re-check judges them.
- const design=designLines(worktree,base,deps.designWarnings);
+ // A re-check adds only the warnings its previous request does not hold already (not the same lines once per round).
+ const held=recheck?fs.readFileSync(promptFile,'utf8'):'';
+ const design=designLines(worktree,base,deps.designWarnings).filter(l=>!held.includes(l));
  if(recheck&&(o.uncertain.length||additions.length||verification||design.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`

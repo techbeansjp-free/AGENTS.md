@@ -133,8 +133,11 @@ const canBeEmpty=it=>!fixesStart(it)&&(it.atom.kind==='anchor'||it.atom.kind==='
 /** The first unbounded run a search may start at any position, read past the items that can match nothing (also inside
  * a group), when something after it can reject the match; null when a fixed token, ^, \b or a lookbehind comes first. */
 function leading(items,after){
+ // after[k]: something after item k can reject the match; found once from the right (no copy of the rest per item).
+ const rest=new Array(items.length);let later=after;
+ for(let k=items.length-1;k>=0;k--){rest[k]=later;later=later||mandatory(items[k]);}
  for(let k=0;k<items.length;k++){
-  const it=items[k],followed=()=>after||items.slice(k+1).some(mandatory);
+  const it=items[k],followed=()=>rest[k];
   if(fixesStart(it))return null;
   if(unbounded(it.q))return followed()?it:null;
   if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f);if(r)return r;}}
@@ -152,7 +155,10 @@ function nested(alt,found=[]){
 }
 const clip=(t,n=60)=>t.length>n?`${t.slice(0,n)}…`:t;
 /** The reasons a pattern may take time that grows with the square of the input or faster; [] if none was seen. */
+// A longer pattern is not read: one line says so (the nesting of the checks is at most quadratic in the pattern).
+export const PATTERN_MAX=4096;
 export function regexProblems(pattern,flags=''){
+ if(pattern.length>PATTERN_MAX)return [`${PATTERN_MAX}文字を超えるため検査していない`];
  const top=parsePattern(pattern),problems=[];
  for(const it of nested(top))problems.push(`入れ子の量指定子\`${clip(pattern.slice(it.from,it.to))}\`は、繰り返しの区切りが無く、指数か二乗の時間になり得る`);
  if(!flags.includes('y')){
@@ -264,16 +270,22 @@ export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
   const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--diff-filter=AMR',from,'--']);
   others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
   if(diff===null||others===null)return notChecked('変更の差分を読めない');
-  spans=hunkSpans(diff);
+  // Only the lines the change added: a hunk that only removes lines (+N,0) adds none.
+  spans=hunkSpans(diff,{addedOnly:true});
  }catch{return notChecked('変更の差分を読めない');}
+ // The added lines as sorted ranges, not one entry per line (a large change of a file that is not code costs nothing).
  const added=new Map();
- for(const [file,list] of spans){const set=new Set();for(const [a,b] of list)for(let k=a;k<=b;k++)set.add(k);added.set(file,set);}
+ for(const [file,list] of spans)added.set(file,[...list].sort((x,y)=>x[0]-y[0]));
  for(const f of others.split('\0').filter(Boolean))added.set(f,'all');
  // In path order, so a cycle is named from the same file whether its files are committed or not.
  const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
  if(!code.length)return [];
  const warnings=[],scripts=new Map();let cut=null,bytes=0,files=0;
- const isAdded=(rel,line)=>{const l=added.get(rel);return l==='all'||Boolean(l?.has(line));};
+ const isAdded=(rel,line)=>{
+  const l=added.get(rel);if(l==='all')return true;if(!l)return false;
+  let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>line)hi=m-1;else return true;}
+  return false;
+ };
  for(const rel of code.filter(f=>SCRIPT_PATH.test(f))){
   if(files>=lim.files){cut=cutReason('files',lim);break;}
   if(now()-started>lim.ms){cut=cutReason('ms',lim);break;}

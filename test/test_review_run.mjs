@@ -1648,7 +1648,7 @@ test('--pre-commit chain: the test runs once before the Host\'s commit, the comm
 // Review M1: a -U0 diff over spawnSync's default 1 MB still gives the warnings. Review M4: the review after the commit
 // carries the same warnings and the parent's answers (--uncertain '設計: …') in its request.
 test('#2348: --pre-commit warns of a square-time regular expression and an import cycle with their places, and still passes; the review request carries them',async t=>{
- const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  f.commit('lib/big.mjs','export const v=0;\n');
  fs.writeFileSync(path.join(f.repo,'lib/big.mjs'),Array.from({length:60000},(_,k)=>`export const v${k}=${k};`).join('\n')+'\n');
  fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),"import {b} from './b.mjs';\nexport const add=(a,c)=>a+c;\nexport const trim=s=>s.replace(/\\s+$/,'');\nexport const a=b;\n");
@@ -1668,6 +1668,14 @@ test('#2348: --pre-commit warns of a square-time regular expression and an impor
  const input=f.launches()[0].input;
  assert.match(input,/## 設計の警告（ASCがHEADの変更に実行した機械検査。/);assert.match(input,regex);assert.match(input,cycle);
  assert.match(input,/- 設計: 依存の向きと循環: calcとbの循環は残す。理由: 試験の例/);
+ // Review L1 of the second review: a re-check does not repeat the warnings its previous request holds.
+ fs.writeFileSync(path.join(f.repo,'lib/b.mjs'),"import {add} from './calc.mjs';\nexport const b=add;\nexport const c=1;\n");
+ git(f.repo,'add','-A');git(f.repo,'commit','-qm','fix');f.review(CLEAN);
+ const recheck=await runReviewRun([f.repo,'--base','main'],f.deps);
+ assert.equal(recheck.exitCode,0,recheck.stdout);
+ const again=f.launches()[1].input;
+ assert.equal(again.split('\n').filter(l=>regex.test(l)).length,1,'the regex warning once, not once per round');
+ assert.equal(again.split('\n').filter(l=>cycle.test(l)).length,1,'the cycle warning once');
  // A document only: no warning and no question.
  const d=setup(t,{file:'docs/a.md',text:'a\n',testCommand:true});fs.writeFileSync(path.join(d.repo,'README.md'),'x\n');
  const doc=(await runReviewRun([d.repo,'--base','main','--pre-commit'],{...d.deps,cwd:d.repo})).stdout;assert(!doc.includes('設計の'),doc);
