@@ -38,6 +38,7 @@ import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProbl
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
+import {designWarnings} from './design-warnings.mjs';
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
@@ -662,9 +663,10 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * not reach the tree; else the command without the commit is named. The shell's directory does not matter (#2326: the
  * chain's git names the worktree with -C; the hook refuses a git add or commit after --pre-commit that does not,
  * commitChainDecision of src/edit-context.mjs). A commit on the default or merge-target branch is refused first (commitBranchStop).
+ * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false}){
+export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=git(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -679,6 +681,9 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  }
  const tree=worktreeTree(worktree);
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
+ // #2348: the machine checks of the design (a regular expression of square time, a cycle of relative imports) and the
+ // line that asks for the answers to the design questions: warnings only, before the test, so a failed test shows them too.
+ try{lines.push(...(warn??designWarnings)(worktree,base,git));}catch{/* a warning never stops the chain */}
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;

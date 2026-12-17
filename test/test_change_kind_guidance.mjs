@@ -618,7 +618,7 @@ test('the decision section is short and general, and the entry does not grow',()
  assert(Buffer.byteLength(g.text)<=1300&&Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(g.text)} B`);
  // #2179: the partitions, the properties and the old-new comparison are chosen from「書く前に」(one list for every change);
  // the section keeps what is particular to a decision.
- for(const want of ['「書く前に」のscenarioと技法（partition・table・property・old-new）','判断できない入力','別の書き方','再利用','設計','弱めて'])assert(g.text.includes(want),want);
+ for(const want of ['「書く前に」のscenarioと技法（partition・table・property・old-new）','判断できない入力','別の書き方','再利用','設計','弱めて','担う層（OS・Host・入力の形式・この関数）','確立した方法'])assert(g.text.includes(want),want);
  // General rules: no file name, identifier, tool or task word.
  for(const w of [/\.mjs|\.js|src\//,/[A-Za-z_]{3,}\(/,/guard|hook|risk-check|bench|rescore|verdict|light|worktree|glob|sed\b/i,/Reviewer|Medium|High|Low/])assert(!w.test(g.text),`${w}`);
  const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
@@ -706,7 +706,8 @@ test('the sections of a kind of change do not list inputs or techniques again: t
  }
  // Within the bounds of the earlier tests. (PR #2313 initial review part-01 M1) +235 B storage, +165 B money, +236 B
  // decision over the sizes with labels only: the inputs particular to the kind and the red-first fix are kept.
- assert(Buffer.byteLength(text('storage'))<=1420&&Buffer.byteLength(text('money'))<=880&&Buffer.byteLength(text('decision'))<=900);
+ // #2348: +144 B decision (900 before): the layer and the established method are checked before a decision is added.
+ assert(Buffer.byteLength(text('storage'))<=1420&&Buffer.byteLength(text('money'))<=880&&Buffer.byteLength(text('decision'))<=1040);
  // The check before a change no longer holds the unverified-premise rule: it is in the list (asked of every change).
  const pre=text('precheck'),list=sectionText(md,METHOD);
  assert(!pre.includes('未確認の前提')&&list.includes('結果を左右する前提は許可の範囲で最小の実行で先に確かめる'));

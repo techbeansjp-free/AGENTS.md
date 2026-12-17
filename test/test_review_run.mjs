@@ -1637,6 +1637,24 @@ test('--pre-commit chain: the test runs once before the Host\'s commit, the comm
  assert.equal(other.exitCode,0,other.stdout);assert.equal(g.testRuns(),2,'the untested tree is tested at HEAD');
 });
 
+// #2348: --pre-commit names the design warnings of the changed code (a regular expression of square time on an added
+// line, a cycle of relative imports with its path) and asks for the answers to the design questions; it stops nothing.
+test('#2348: --pre-commit warns of a square-time regular expression and an import cycle with their places, and still passes',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),"import {b} from './b.mjs';\nexport const add=(a,c)=>a+c;\nexport const trim=s=>s.replace(/\\s+$/,'');\nexport const a=b;\n");
+ fs.writeFileSync(path.join(f.repo,'lib/b.mjs'),"import {add} from './calc.mjs';\nexport const b=add;\n");
+ const pre=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.repo});
+ assert.equal(pre.exitCode,0,pre.stdout);
+ assert.match(pre.stdout,/ASC review-run: 設計の警告（止めない。/);
+ assert.match(pre.stdout,/- lib\/calc\.mjs:3 正規表現 \/\\s\+\$\/：先頭の`\\s\+`を開始位置ごとに読み直し、入力長の二乗の時間になり得る/);
+ assert.match(pre.stdout,/- lib\/b\.mjs import の循環：lib\/b\.mjs:1 → lib\/calc\.mjs:1 → lib\/b\.mjs/);
+ assert.match(pre.stdout,/PR本文の「設計の確認」に、書く前の設計の問い/);
+ assert.equal(f.testRuns(),1,'the test ran: a warning stops nothing');
+ // A document only: no warning and no question.
+ const d=setup(t,{file:'docs/a.md',text:'a\n',testCommand:true});fs.writeFileSync(path.join(d.repo,'README.md'),'x\n');
+ const doc=(await runReviewRun([d.repo,'--base','main','--pre-commit'],{...d.deps,cwd:d.repo})).stdout;assert(!doc.includes('設計の'),doc);
+});
+
 // #2326 (M1 of the review of 70116c649): a commit made inside review-run (`--commit-message-file`) passed none of what the
 // Host judges on its own Bash: the settings of the session's start directory, the user's PreToolUse hooks, the default
 // ask where no allow rule names the command. The chain's commit is the Host's own `git -C <wt>` call, so each of those
