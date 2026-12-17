@@ -404,14 +404,19 @@ export function verifyEvidenceChain(entries){
  * The evidence passes only when it is that chain, or when its first review took those findings over (review.carried
  * names exactly that chain's reviews, on every part). Returns the reason it does not, or null.
  */
-export function carriedProblem(initialItems,entries,open){
+export function carriedProblem(initialItems,entries,open,groups=[]){
  if(!open)return null;
  // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is
  // either a review of the evidence or one every part of its first review carried.
  // Fail closed: an open review that names no status, or evidence with no first review, is never taken as covered.
  const given=new Set(entries.map(entry=>entry.statusSha256)),has=(set,open)=>Array.isArray(open.statusSha256)&&open.statusSha256.length>0&&open.statusSha256.every(hash=>set.has(hash));
- const carried=initialItems.map(item=>new Set(item.status.review.carried?.statusSha256??[]));
- const left=(open.entries??[open]).filter(one=>!has(given,one)&&!(carried.length&&carried.every(set=>has(set,one))));
+ let offset=initialItems.length;
+ const carriedGroups=[initialItems,...groups.slice(1).map(group=>{
+  const items=entries.slice(offset,offset+group.parts);
+  offset+=group.parts;
+  return items;
+ })].map(items=>items.map(item=>new Set(item.status.review.carried?.statusSha256??[])));
+ const left=(open.entries??[open]).filter(one=>!has(given,one)&&!carriedGroups.some(group=>group.length&&group.every(set=>has(set,one))));
  if(!left.length)return null;
  const sum=key=>left.reduce((total,one)=>total+one[key],0);
  return `an earlier review of this work (${left.map(one=>one.dir).join(', ')}) left High ${sum('high')} and Medium ${sum('medium')} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in a worktree of this branch (it takes the open findings over) and pass that chain`;
