@@ -24,11 +24,18 @@ test('regular expressions: the leading quantifier an unanchored search reads aga
   // also inside a group ((?:a?|b) can match empty).
   ['-?\\d+\\.','',['leading']],['x?\\s+$','',['leading']],['(?=\\s)\\s+$','',['leading']],['(?:a?|b)\\s+$','',['leading']],
   ['\\B\\s+$','',['leading']],['(?:-)?\\d+\\.','',['leading']],['(?:a+)?b','',['leading']],['x{0,3}\\s+$','',['leading']],
-  // Anchored, sticky, behind a lookbehind, nothing after the run, or a separator in every repeat: no warning.
+  // Review 3 (the second counterexample, so the direction turned): a start that cannot be told is warned of: ^ with m,
+  // a lookbehind other than the negative one of the run's own class, \b before a run that is not \w, a run inside a
+  // lookahead.
+  ['^\\s*\\/\\/.*$','gm',['leading']],['^\\s*["\']?(?:push|release)\\s*:','m',['leading']],['(?<!x)\\s+$','',['leading']],
+  ['(?<=:)-?\\d+\\.','',['leading']],['\\b.+x','',['leading']],['(?=.*\\d).{8,}','',['leading']],['(?!.*x)y','',['leading']],
+  // Anchored (^ without m), sticky, \b before \w, behind (?<![c]) of the run's own class c, nothing after the run, or a
+  // separator in every repeat: no warning.
+  ['^\\s*x','',[]],['\\b\\w+@','',[]],
   ['^\\s+$','',[]],['\\s+$','y',[]],['(?<![\\w.-])[\\w.-]+\\/','',[]],['\\d+','g',[]],['\\d+x?','g',[]],
   ['^(?:\\/[^/]+)*$','',[]],['^(?:[^,]*,)+$','',[]],['^(?:(?:then|else)\\s+)*x','',[]],['^(?:[^()]|\\([^()]*\\))*$','',[]],['a{2,3}b','',[]],['[+*]+?','',[]],
-  // The other side of M3: a fixed token, ^, a lookbehind or y before the run still fixes it.
-  ['^-?\\d+\\.','',[]],['(?<=:)-?\\d+\\.','',[]],['-?\\d+\\.','y',[]],['x\\s+$','',[]],['(?:a|b)\\s+$','',[]],['-?^\\d+\\.','',[]],
+  // The other side of M3: a fixed token, ^ (without m) or y before the run still fixes it.
+  ['^-?\\d+\\.','',[]],['-?\\d+\\.','y',[]],['x\\s+$','',[]],['(?:a|b)\\s+$','',[]],['-?^\\d+\\.','',[]],
  ])assert.deepEqual(kinds(pattern,flags),want,`/${pattern}/${flags}`);
  // The place is named: the quantified part, verbatim.
  assert.match(regexProblems('[\\w.-]+\\/x','g')[0],/^先頭の`\[\\w\.-\]\+`を開始位置ごとに読み直し、入力長の二乗の時間になり得る/);

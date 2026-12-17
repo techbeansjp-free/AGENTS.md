@@ -103,8 +103,8 @@ export function parsePattern(p){
   }
   if(c==='('){
    const m=/^\((\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/.exec(p.slice(i));i+=m[0].length;
-   const head=m[1]??'';const kind=head==='?='||head==='?!'?'ahead':head==='?<='||head==='?<!'?'behind':'group';
-   const inner=alt();if(p[i]===')')i++;return {kind,alt:inner};
+   const head=m[1]??'';const kind=head==='?='||head==='?!'?'ahead':head==='?<='||head==='?<!'?'behind':'group',negative=head.endsWith('!');
+   const inner=alt();if(p[i]===')')i++;return {kind,alt:inner,negative};
   }
   i++;return {kind:'char',text:c,wide:c==='.'};
  };
@@ -126,21 +126,35 @@ const mandatory=it=>it.atom.kind==='anchor'?it.atom.text!=='^':!(it.q&&it.q.min=
 const separator=it=>!unbounded(it.q)&&!(it.q&&it.q.min===0)&&(it.atom.kind==='char'&&!it.atom.wide||it.atom.kind==='group'&&it.atom.alt.alts.every(a=>a.items.some(separator)));
 // A run of ., \S, \W or \D: it takes the separator too ((?:.*,)+), unlike a negated class that excludes it ((?:[^,]*,)+).
 const anyRun=it=>unbounded(it.q)&&it.atom.kind==='char'&&/^(?:\.|\\[SWD])$/.test(it.atom.text);
-// What fixes where a match may start: ^, \b (only at a word's edge), a lookbehind. Anything else of zero width ($, \B, a
-// lookahead) or that can match nothing (min 0, a group with an alternative that can) leaves every position open.
-const fixesStart=it=>it.atom.kind==='behind'||it.atom.kind==='anchor'&&(it.atom.text==='^'||it.atom.text==='\\b');
-const canBeEmpty=it=>!fixesStart(it)&&(it.atom.kind==='anchor'||it.atom.kind==='ahead'||Boolean(it.q&&it.q.min===0)||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(canBeEmpty)));
+// What fixes where a match may start, only in the forms that can be told (#2348 review 3: the second counterexample of
+// this judgement, so the direction is turned: anything else of zero width is taken to leave every position open and is
+// warned of): ^ without the m flag; \b before a run of \w (only at a word's start); a negative lookbehind of the same one
+// class as the run after it ((?<![\w.-])[\w.-]+: only at the run's start). ^ with m, other lookbehinds, \B, $ and
+// lookaheads are read past.
+const fixesStart=(it,next,multiline)=>{
+ const a=it.atom,n=next?.atom;
+ if(a.kind==='anchor'&&a.text==='^')return !multiline;
+ if(a.kind==='anchor'&&a.text==='\\b')return n?.kind==='char'&&n.text==='\\w';
+ if(a.kind==='behind'&&a.negative&&a.alt.alts.length===1&&a.alt.alts[0].items.length===1){
+  const only=a.alt.alts[0].items[0];return !only.q&&only.atom.kind==='char'&&n?.kind==='char'&&only.atom.text===n.text;
+ }
+ return false;
+};
+const zeroWidth=it=>it.atom.kind==='anchor'||it.atom.kind==='ahead'||it.atom.kind==='behind';
+const canBeEmpty=it=>zeroWidth(it)||Boolean(it.q&&it.q.min===0)||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(canBeEmpty));
 /** The first unbounded run a search may start at any position, read past the items that can match nothing (also inside
- * a group), when something after it can reject the match; null when a fixed token, ^, \b or a lookbehind comes first. */
-function leading(items,after){
+ * a group), when something after it can reject the match; null when a fixed token or a start fixesStart can tell comes first. */
+function leading(items,after,multiline){
  // after[k]: something after item k can reject the match; found once from the right (no copy of the rest per item).
  const rest=new Array(items.length);let later=after;
  for(let k=items.length-1;k>=0;k--){rest[k]=later;later=later||mandatory(items[k]);}
  for(let k=0;k<items.length;k++){
   const it=items[k],followed=()=>rest[k];
-  if(fixesStart(it))return null;
+  if(fixesStart(it,items[k+1],multiline))return null;
   if(unbounded(it.q))return followed()?it:null;
-  if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f);if(r)return r;}}
+  if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f,multiline);if(r)return r;}}
+  // A lookahead reads on from each position too ((?=.*\d).{8,}); what follows inside it is all that can reject it.
+  if(it.atom.kind==='ahead')for(const s of it.atom.alt.alts){const r=leading(s.items,false,multiline);if(r)return r;}
   if(!canBeEmpty(it))return null;
  }
  return null;
@@ -162,8 +176,8 @@ export function regexProblems(pattern,flags=''){
  const top=parsePattern(pattern),problems=[];
  for(const it of nested(top))problems.push(`入れ子の量指定子\`${clip(pattern.slice(it.from,it.to))}\`は、繰り返しの区切りが無く、指数か二乗の時間になり得る`);
  if(!flags.includes('y')){
-  const lead=top.alts.map(s=>leading(s.items,false)).find(Boolean);
-  if(lead)problems.push(`先頭の\`${clip(pattern.slice(lead.from,lead.to))}\`を開始位置ごとに読み直し、入力長の二乗の時間になり得る（先頭を^・後読みで固定するか、1回の走査にする）`);
+  const lead=top.alts.map(s=>leading(s.items,false,flags.includes('m'))).find(Boolean);
+  if(lead)problems.push(`先頭の\`${clip(pattern.slice(lead.from,lead.to))}\`を開始位置ごとに読み直し、入力長の二乗の時間になり得る（先頭をmの無い^で固定するか、(?<![…])で同じ文字の続きを除くか、1回の走査にする）`);
  }
  return problems;
 }
