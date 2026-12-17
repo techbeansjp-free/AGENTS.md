@@ -1204,7 +1204,7 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  const ok=exec('--local-check',result.evidence);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);
  const none=exec();assert.equal(none.status,2,none.stderr);
