@@ -39,13 +39,17 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,currentBranch} from './review-ledger.mjs';
+import {readLedger,currentBranch,DETACHED_LEDGER} from './review-ledger.mjs';
+import {gitPathOutput} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
-export function additionalBranchFindings(worktree,previous){
+export function additionalBranchFindings(worktree,previous,branch=currentBranch(worktree)){
  const linked=new Set(previous.map(item=>item.statusSha256));
- return joinOpen(readLedger(worktree,[currentBranch(worktree)]).filter(entry=>entry.statusSha256.some(hash=>!linked.has(hash))));
+ const stateDir=reviewStateDir(worktree);
+ if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
+ const ledger=[...readLedger(worktree,[branch]),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:path.dirname(stateDir)})];
+ return joinOpen(ledger.filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
@@ -93,7 +97,11 @@ const git=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?r.stdout.tri
 const DESIGN_DIFF_BUFFER=256*1024*1024;
 const designGit=(cwd,args)=>{const r=gitRun(cwd,args,{maxBuffer:DESIGN_DIFF_BUFFER});return r.status===0?r.stdout.trim():null;};
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
-export function reviewStateDir(worktree){const dir=git(worktree,['rev-parse','--absolute-git-dir']);return dir?path.join(dir,STATE_DIR):null;}
+export function reviewStateDir(worktree){
+ const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);
+ const dir=gitPathOutput(result.stdout??'');
+ return result.status===0&&dir?path.join(dir,STATE_DIR):null;
+}
 
 const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 /**
@@ -256,7 +264,9 @@ const chainStop=(code,message)=>Object.assign(Error(message),{code});
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
 export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
- const runs=reviewRuns(stateDir),owed=owedRun(runs);
+ const selected=branches??[currentBranch(worktree)];
+ const runs=reviewRuns(stateDir).filter(run=>!run.status?.branch||selected.includes(run.status.branch));
+ const owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const twins=twinRechecks(runs);
  if(twins)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
@@ -264,8 +274,8 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  // #2324: the branch's record in the Git common directory (review-ledger.mjs) holds what reviews of the same branch left
  // open in another worktree, in an output directory outside this record, or as a split review: those are owed too.
- const ledger=readLedger(worktree,branches??[currentBranch(worktree)]);
- if(!owed||openOf(owed)===0)return joinOpen(ledger);
+ const ledger=[...readLedger(worktree,selected),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:path.dirname(stateDir)})];
+ if(!owed||owed.status.reviewLedger===true||openOf(owed)===0)return joinOpen(ledger);
  const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
  // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
  return joinOpen([{dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,

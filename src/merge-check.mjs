@@ -308,7 +308,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  let open;const notes=[];
  try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch});}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
- const why=carriedProblem(chain.initial.items,entries,open);
+ const why=carriedProblem(chain.initial.items,entries,open,chain.groups);
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);

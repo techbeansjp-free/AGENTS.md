@@ -1465,12 +1465,13 @@ test('CodeRabbit 4th (host-session:1189): a new first review beside a single rev
  const SECTION=/## ASC open findings of an earlier review of this work[\s\S]*M1 add ignores strings/;
  // 1. <run>/review holds a Medium; the new first review goes to <run>/fresh (not a part): carried.
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);await f.run(['--request-file',f.requestFile]);
- const run1=path.join(stateOf(f),'001');f.review(CLEAN);
+ const run1=path.join(stateOf(f),'001'),before=openChain(f.repo);f.review(CLEAN);
  await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 新しい初回','--prompt-file',f.requestFile,'--diff-base','main','--output-dir',path.join(run1,'fresh')]));
  assert.match(f.launches().at(-1).input,SECTION,'the single review of the same run is carried');
  const fresh=loadReviewStatus([path.join(run1,'fresh')]);
- assert.deepEqual(fresh[0].status.review.carried?.statusSha256,openChain(f.repo).statusSha256,'what merge-check reads is what the launch carried');
- assert.equal(carriedProblem(fresh,fresh,openChain(f.repo)),null);
+ assert.deepEqual(fresh[0].status.review.carried?.statusSha256,before.statusSha256,'what merge-check read before the review is what the launch carried');
+ assert.equal(openChain(f.repo),null,'the complete fresh review resolved the shared record');
+ assert.equal(carriedProblem(fresh,fresh,before),null);
 });
 
 // ---- #2179 (one shape for a split review): a diff over the limit of one request is split by host-session in the run's
@@ -2048,6 +2049,37 @@ test('#2324: given a Medium left in an output directory outside the record, when
  assert.equal(carriedProblem(verifyEvidenceChain(entries).initial.items,entries,open),null);
  assert.equal(openChain(f.repo),null);
 });
+test('#2340: a path-limited review preserves previous findings until a review covers the whole change',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.commit('lib/other.mjs','export const other=1;\n');
+ f.review(INITIAL);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'first'))).status,'completed');
+ const owed=openChain(f.repo).statusSha256;
+ f.review(CLEAN);
+ const limited=path.join(f.root,'limited');
+ const options=sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--diff-path','lib/other.mjs','--output-dir',limited]);
+ assert.equal((await f.deps.runHostSession(options)).status,'completed');
+ assert.equal(verifyEvidenceChain(loadReviewStatus([limited])).ok,false);
+ assert.deepEqual(openChain(f.repo).statusSha256,owed);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'whole'))).status,'completed');
+ assert.equal(openChain(f.repo),null);
+});
+test('#2340: a review resolved in another worktree stays resolved when the branch returns',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review(INITIAL);
+ const first=path.join(reviewStateDir(f.repo),'001','review');
+ assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ assert.equal(openChain(f.repo)?.medium,1);
+ git(f.repo,'checkout','-q','--detach');
+ const w2=path.join(f.root,'w2');
+ git(f.repo,'worktree','add','-q',w2,'feature');
+ f.review(CLEAN);
+ assert.equal((await hostReview(f,w2,path.join(f.root,'clean'))).status,'completed');
+ git(f.repo,'worktree','remove',w2);
+ git(f.repo,'checkout','-q','feature');
+ assert.equal(openChain(f.repo),null);
+});
 test('#2324: given a split review outside the record with a Medium in each part, then a new first review carries every part, and its clean result resolves it',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const ext=path.join(f.root,'outside','split');
@@ -2113,6 +2145,7 @@ test('#2340 review 5 M1: given a detached HEAD, when host-session writes outside
  // Without --output-dir the directory is a new one outside the record: refused too.
  const {sessionOptions}=await import('../src/host-session.mjs');
  await assert.rejects(f.deps.runHostSession(sessionOptions(['claude',detached,'--name','d','--prompt-file',f.requestFile,'--diff-base','main'])),/detached HEAD/);
+ await assert.rejects(hostReview(f,detached,path.join(reviewStateDir(detached),'001','review','nested')),/detached HEAD/);
  assert.equal(f.launches().length,0);
  // Inside the worktree's review-run record: runs as before.
  assert.equal((await hostReview(f,detached,path.join(reviewStateDir(detached),'001','review'))).status,'completed');
@@ -2146,7 +2179,7 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  recordReview({commonDir:common,branch:'feature',review:review('f',1)});
  const both=openChain(f.repo);assert.equal(both.medium,2);assert.equal(both.entries.length,2);
  const items=[{status:{review:{carried:{statusSha256:[h('f')]}}}}];
- assert.match(carriedProblem(items,[],both),new RegExp(`\\(${path.join(f.root,'c').replace(/[\\/.]/g,'\\$&')}\\) left High 0 and Medium 1 open`));
+ assert(carriedProblem(items,[],both).includes(`(${path.join(f.root,'c')}) left High 0 and Medium 1 open`));
  assert.equal(carriedProblem([{status:{review:{carried:{statusSha256:[h('c'),h('f')]}}}}],[],both),null);
  // Fail closed: no first review, or an open review that names no status, is not covered.
  assert.match(carriedProblem([],[],both),/left High 0 and Medium 2 open/);
@@ -2156,6 +2189,21 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  const dir=ledgerBranchDir(common,'feature'),[name]=fs.readdirSync(dir).filter(n=>n.endsWith('.json'));
  fs.writeFileSync(path.join(dir,name),'{');
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
+});
+test('#2324: branch and common Git directory preserve significant trailing whitespace',{skip:process.platform==='win32'},async t=>{
+ const {currentBranch,recordReview,readLedger}=await import('../src/review-ledger.mjs');
+ const root=tempDir('asc-ledger-identity-');
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),common=path.join(root,'git admin '),branch='feature\u00a0';
+ fs.mkdirSync(repo);
+ git(repo,'init','--quiet','--separate-git-dir',common);
+ git(repo,'symbolic-ref','HEAD',`refs/heads/${branch}`);
+ assert.equal(currentBranch(repo),branch);
+ const dir=path.join(root,'review'),hash='b'.repeat(64);
+ recordReview({commonDir:common,branch,review:{dir,targetHead:'a'.repeat(40),files:[path.join(dir,'status.json')],
+  statusSha256:[hash],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0\n']}});
+ assert.deepEqual(readLedger(repo,[branch]).map(entry=>entry.statusSha256),[[hash]]);
+ assert.deepEqual(readLedger(repo,['feature']),[]);
 });
 // #2324 review M1: the record is written before the status says completed; a review whose record cannot be written is
 // not completed (a single review and every part of a split review), so no usable evidence leaves its Medium unrecorded.
