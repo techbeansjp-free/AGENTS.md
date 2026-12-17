@@ -4,47 +4,66 @@
  * - a regular expression whose time can grow with the square (or worse) of the input: a quantified token at the start of
  *   an unanchored pattern that something after it can reject (every start position reads the run again), and a
  *   quantified group that holds a quantifier with no fixed token between the repeats (nested quantifiers);
- * - a cycle of relative imports through a changed file, with its path.
+ * - a cycle of relative imports through a changed file, once per cycle, with its path, and whether an import the change
+ *   added is on it.
  * A light static check in place of eslint-plugin-regexp and madge (not dependencies of this package): it reads regular
  * expression literals and RegExp('...') of the added lines only, and relative import/export specifiers. It may miss
  * kinds (overlapping alternatives, a quantified class that overlaps its separator, as (?:\w+\w)+) and may warn on a
- * pattern only ever run on short strings; the warning says what it saw and the writer decides.
+ * pattern only ever run on short strings; the warning says what it saw and the writer decides. A form it cannot tell is
+ * warned of (a warning stops nothing).
+ * The check is linear in what it reads (each file read and scanned once, one import graph, its strongly connected
+ * components), with bounds on the files, the bytes and the time; past a bound it says so in one line and stops checking.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import {isCodePath,TEST_PATH} from './guidance-section.mjs';
+import {hunkSpans} from './review-context.mjs';
 
 export const SCRIPT_PATH=/\.(?:[cm]?[jt]sx?)$/i;
-const WARN_MAX=10,GRAPH_MAX=5000,FILE_MAX=2_000_000;
+const WARN_MAX=10,FILE_MAX=2_000_000;
+/** The bounds of one check: files read, bytes read, milliseconds. */
+export const DESIGN_LIMITS=Object.freeze({files:5000,bytes:50_000_000,ms:20_000});
 const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','of','new','delete','void','throw','yield','await','instanceof']);
 
 /**
- * Walk JavaScript source once: strings, template literals, comments and regular expression literals.
- * Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}]}. A `/` is a regular expression
- * where an expression may begin (after an operator, an opening bracket, a comma or a keyword); else division.
+ * Walk JavaScript source once: strings, template literals (with ${} nested to any depth), comments and regular
+ * expression literals. Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}]}. A `/` is
+ * a regular expression where an expression may begin (after an operator, an opening bracket, a comma or a keyword), not
+ * right after `<` (a JSX closing tag `</b>`); else division. A `/` whose literal does not close on its line is division,
+ * and the rest of that line is not read again for another opening `/` (linear time).
  */
 export function scanScript(source){
- const s=String(source),out=[],regexes=[];let i=0,line=1,prev='',word='';
- const push=(from,to)=>{out.push(s.slice(from,to));for(let k=from;k<to;k++)if(s[k]==='\n')line++;};
- const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(const c of t)if(c==='\n')line++;};
+ const s=String(source),out=[],regexes=[],opened=[];let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
+ const push=(from,to)=>{out.push(s.slice(from,to));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
+ const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
+ // A template literal's text from `from` (after ` or the } that closes a ${): to its end `, or into the code of a ${.
+ const template=from=>{
+  let j=from;while(j<s.length&&s[j]!=='`'&&!(s[j]==='$'&&s[j+1]==='{'))j+=s[j]==='\\'?2:1;
+  if(j<s.length&&s[j]==='$'){opened.push(depth);depth++;push(i,j+2);i=j+2;prev='{';word='';return;}
+  const to=Math.min(j+1,s.length);push(i,to);i=to;prev='`';word='';
+ };
  while(i<s.length){
   const c=s[i];
   if(c==='/'&&s[i+1]==='/'){const e=s.indexOf('\n',i);const to=e<0?s.length:e;blank(i,to);i=to;continue;}
   if(c==='/'&&s[i+1]==='*'){const e=s.indexOf('*/',i+2);const to=e<0?s.length:e+2;blank(i,to);i=to;continue;}
-  if(c==='"'||c==="'"||c==='`'){
-   let j=i+1;while(j<s.length&&s[j]!==c&&!(c!=='`'&&s[j]==='\n'))j+=s[j]==='\\'?2:1;
+  if(c==='`'){template(i+1);continue;}
+  if(c==='{'){depth++;prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='"'||c==="'"){
+   let j=i+1;while(j<s.length&&s[j]!==c&&s[j]!=='\n')j+=s[j]==='\\'?2:1;
    const to=Math.min(j+1,s.length);
    // RegExp('...') with one plain string: the string is the pattern.
-   if(c!=='`'&&/\bRegExp\s*\(\s*$/.test(s.slice(Math.max(0,i-40),i)))regexes.push({line,pattern:s.slice(i+1,j).replace(/\\([\s\S])/g,'$1'),flags:''});
+   if(/\bRegExp\s*\(\s*$/.test(s.slice(Math.max(0,i-40),i)))regexes.push({line,pattern:s.slice(i+1,j).replace(/\\([\s\S])/g,'$1'),flags:''});
    push(i,to);i=to;prev=c;word='';continue;
   }
-  if(c==='/'&&(prev===''||'(,=:[!&|?{};+-*%<>~^'.includes(prev)||KEYWORD_BEFORE_REGEX.has(word))){
+  if(c==='/'&&i>unclosed&&s[i-1]!=='<'&&(prev===''||'(,=:[!&|?{};+-*%<>~^'.includes(prev)||KEYWORD_BEFORE_REGEX.has(word))){
    let j=i+1,inClass=false;
    while(j<s.length&&s[j]!=='\n'&&(inClass||s[j]!=='/')){if(s[j]==='\\')j++;else if(s[j]==='[')inClass=true;else if(s[j]===']')inClass=false;j++;}
    if(j<s.length&&s[j]==='/'){
     let k=j+1;while(k<s.length&&/[a-z]/i.test(s[k]))k++;
     regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});push(i,k);i=k;prev='/';word='';continue;
    }
+   unclosed=j;
   }
   if(/\s/.test(c)){push(i,i+1);i++;continue;}
   if(/[\w$]/.test(c)){let j=i;while(j<s.length&&/[\w$]/.test(s[j]))j++;word=s.slice(i,j);prev='a';push(i,j);i=j;continue;}
@@ -107,12 +126,20 @@ const mandatory=it=>it.atom.kind==='anchor'?it.atom.text!=='^':!(it.q&&it.q.min=
 const separator=it=>!unbounded(it.q)&&!(it.q&&it.q.min===0)&&(it.atom.kind==='char'&&!it.atom.wide||it.atom.kind==='group'&&it.atom.alt.alts.every(a=>a.items.some(separator)));
 // A run of ., \S, \W or \D: it takes the separator too ((?:.*,)+), unlike a negated class that excludes it ((?:[^,]*,)+).
 const anyRun=it=>unbounded(it.q)&&it.atom.kind==='char'&&/^(?:\.|\\[SWD])$/.test(it.atom.text);
-function leading(seq,after){
- const items=seq.items;if(!items.length)return null;
- const first=items[0],followed=after||items.slice(1).some(mandatory);
- if(first.atom.kind==='anchor'||first.atom.kind==='behind'||first.atom.kind==='ahead')return null;
- if(unbounded(first.q))return followed?first:null;
- if(first.atom.kind==='group'&&(!first.q||first.q.min>=1))for(const s of first.atom.alt.alts){const r=leading(s,followed);if(r)return r;}
+// What fixes where a match may start: ^, \b (only at a word's edge), a lookbehind. Anything else of zero width ($, \B, a
+// lookahead) or that can match nothing (min 0, a group with an alternative that can) leaves every position open.
+const fixesStart=it=>it.atom.kind==='behind'||it.atom.kind==='anchor'&&(it.atom.text==='^'||it.atom.text==='\\b');
+const canBeEmpty=it=>!fixesStart(it)&&(it.atom.kind==='anchor'||it.atom.kind==='ahead'||Boolean(it.q&&it.q.min===0)||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(canBeEmpty)));
+/** The first unbounded run a search may start at any position, read past the items that can match nothing (also inside
+ * a group), when something after it can reject the match; null when a fixed token, ^, \b or a lookbehind comes first. */
+function leading(items,after){
+ for(let k=0;k<items.length;k++){
+  const it=items[k],followed=()=>after||items.slice(k+1).some(mandatory);
+  if(fixesStart(it))return null;
+  if(unbounded(it.q))return followed()?it:null;
+  if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f);if(r)return r;}}
+  if(!canBeEmpty(it))return null;
+ }
  return null;
 }
 function nested(alt,found=[]){
@@ -129,16 +156,19 @@ export function regexProblems(pattern,flags=''){
  const top=parsePattern(pattern),problems=[];
  for(const it of nested(top))problems.push(`入れ子の量指定子\`${clip(pattern.slice(it.from,it.to))}\`は、繰り返しの区切りが無く、指数か二乗の時間になり得る`);
  if(!flags.includes('y')){
-  const lead=top.alts.map(s=>leading(s,false)).find(Boolean);
+  const lead=top.alts.map(s=>leading(s.items,false)).find(Boolean);
   if(lead)problems.push(`先頭の\`${clip(pattern.slice(lead.from,lead.to))}\`を開始位置ごとに読み直し、入力長の二乗の時間になり得る（先頭を^・後読みで固定するか、1回の走査にする）`);
  }
  return problems;
 }
 
-const IMPORT_FROM=/\b(?:import|export)\b[^;'"]*?\bfrom\s*(['"])(\.{1,2}\/[^'"\n]+)\1|\bimport\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\3/g;
-/** Relative specifiers of import/export ... from, import '...' and import('...') in code without comments. */
+// The text between the keyword and `from` has a bound, so a keyword without a `from` is not read to the end of the file.
+const IMPORT_FROM=/\b(?:import|export)\b[^;'"]{0,2000}?\bfrom\s*(['"])(\.{1,2}\/[^'"\n]+)\1|\bimport\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\3/g;
+/** Relative specifiers of import/export ... from, import '...' and import('...') in code without comments, with their
+ * lines (counted once, as the matches come). */
 export function relativeImports(code){
- const out=[];for(const m of String(code).matchAll(IMPORT_FROM)){const spec=m[2]??m[4];out.push({spec,line:code.slice(0,m.index).split('\n').length});}
+ const s=String(code),out=[];let line=1,at=0;
+ for(const m of s.matchAll(IMPORT_FROM)){for(let k=at;k<m.index;k++)if(s.charCodeAt(k)===10)line++;at=m.index;out.push({spec:m[2]??m[4],line});}
  return out;
 }
 const EXTENSIONS=['','.mjs','.js','.cjs','.ts','.tsx','.mts','.cts','.jsx','/index.mjs','/index.js','/index.ts'];
@@ -150,61 +180,131 @@ function resolveImport(root,from,spec){
  try{if(ts!==base&&fs.statSync(ts).isFile())return ts;}catch{/* not found */}
  return null;
 }
-const readCode=f=>{try{const st=fs.statSync(f);if(st.size>FILE_MAX)return null;return scanScript(fs.readFileSync(f,'utf8')).code;}catch{return null;}};
-/** The shortest cycle of relative imports from file back to it: [{file, line}] (the line of the import in each), or null. */
-export function importCycle(root,file,read=readCode){
- const start=path.resolve(file),prev=new Map([[start,null]]),queue=[start];
- const edges=f=>{const code=read(f);if(code===null)return [];return relativeImports(code).flatMap(({spec,line})=>{const to=resolveImport(root,f,spec);return to&&SCRIPT_PATH.test(to)?[{to,line}]:[];});};
- while(queue.length&&prev.size<GRAPH_MAX){
-  const f=queue.shift();
-  for(const {to,line} of edges(f)){
-   if(to===start){const pathOf=[];let at={file:f,line};while(at){pathOf.unshift(at);const p=prev.get(at.file);at=p&&{file:p.file,line:p.line};}return pathOf;}
-   if(!prev.has(to)){prev.set(to,{file:f,line});queue.push(to);}
+/** The text of a regular file of at most FILE_MAX bytes; null for a link, a device, a directory or a larger file. */
+const readRegular=f=>{try{const st=fs.lstatSync(f);if(!st.isFile()||st.size>FILE_MAX)return null;return fs.readFileSync(f,'utf8');}catch{return null;}};
+const cutReason=(kind,lim)=>kind==='files'?`file ${lim.files}件`:kind==='bytes'?`${lim.bytes} byte`:`${lim.ms / 1000}秒`;
+
+/**
+ * The cycles of relative imports through the changed files (absolute paths), one per strongly connected component that
+ * holds a changed file: {cycles: [{path: [{file, line}], added}], cut}. path is the shortest cycle from the first changed
+ * file of the component back to it (the line of the import in each file); added is whether an import inside the
+ * component is on an added line (added(file, line)). Each file is read once and the components are found once (Tarjan),
+ * so the time is linear in the files and imports read. cut names the bound that stopped the reading, or null.
+ */
+export function importCycles(root,changed,{read=readRegular,added=()=>false,limits={},now=Date.now,started=now()}={}){
+ const lim={...DESIGN_LIMITS,...limits},edges=new Map(),queue=[];let bytes=0,cut=null;
+ const visit=f=>{if(!edges.has(f)){edges.set(f,null);queue.push(f);}};
+ for(const f of changed)visit(path.resolve(f));
+ for(let q=0;q<queue.length;q++){
+  if(q>=lim.files){cut=cutReason('files',lim);break;}
+  if(now()-started>lim.ms){cut=cutReason('ms',lim);break;}
+  const f=queue[q],text=read(f);
+  if(text===null){edges.set(f,[]);continue;}
+  bytes+=text.length;if(bytes>lim.bytes){cut=cutReason('bytes',lim);break;}
+  const list=[];
+  for(const {spec,line} of relativeImports(scanScript(text).code)){const to=resolveImport(root,f,spec);if(to&&SCRIPT_PATH.test(to)){list.push({to,line});visit(to);}}
+  edges.set(f,list);
+ }
+ const out=e=>edges.get(e)??[];
+ // Tarjan's strongly connected components, without recursion.
+ const index=new Map(),low=new Map(),on=new Set(),stack=[],components=[];let n=0;
+ const enter=v=>{index.set(v,n);low.set(v,n);n++;stack.push(v);on.add(v);};
+ for(const v of edges.keys()){
+  if(index.has(v))continue;
+  enter(v);const work=[[v,0]];
+  while(work.length){
+   const top=work.at(-1),u=top[0],list=out(u);
+   if(top[1]<list.length){
+    const w=list[top[1]++].to;
+    if(!index.has(w)){enter(w);work.push([w,0]);}else if(on.has(w))low.set(u,Math.min(low.get(u),index.get(w)));
+    continue;
+   }
+   work.pop();
+   if(work.length){const p=work.at(-1)[0];low.set(p,Math.min(low.get(p),low.get(u)));}
+   if(low.get(u)===index.get(u)){const c=[];let w;do{w=stack.pop();on.delete(w);c.push(w);}while(w!==u);components.push(c);}
   }
  }
- return null;
+ const changedOrder=new Map([...new Set(changed.map(f=>path.resolve(f)))].map((f,k)=>[f,k]));
+ const cycles=[];
+ for(const c of components){
+  const inside=new Set(c);
+  if(c.length===1&&!out(c[0]).some(e=>e.to===c[0]))continue;
+  const starts=c.filter(f=>changedOrder.has(f)).sort((a,b)=>changedOrder.get(a)-changedOrder.get(b));
+  if(!starts.length)continue;
+  const start=starts[0],prev=new Map([[start,null]]),queueB=[start];let found=null;
+  for(let q=0;q<queueB.length&&!found;q++){
+   const f=queueB[q];
+   for(const {to,line} of out(f)){
+    if(!inside.has(to))continue;
+    if(to===start){found={file:f,line};break;}
+    if(!prev.has(to)){prev.set(to,{file:f,line});queueB.push(to);}
+   }
+  }
+  const cyclePath=[];for(let at=found;at;at=prev.get(at.file))cyclePath.unshift(at);
+  cycles.push({path:cyclePath,added:c.some(f=>out(f).some(e=>inside.has(e.to)&&added(f,e.line)))});
+ }
+ return {cycles,cut};
 }
 
-/** Lines added by the working tree over base, per file: Map(relative path → Set of line numbers), and the untracked files (all lines). */
-function addedLines(worktree,base,git){
- const diff=git(worktree,['diff','-U0','--no-color','--no-ext-diff','--diff-filter=AMR',base,'--'])??'';
- const added=new Map();let file=null;
- for(const l of diff.split('\n')){
-  const f=/^\+\+\+ b\/(.*)$/.exec(l);if(f){file=f[1];added.set(file,new Set());continue;}
-  const h=/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(l);
-  if(h&&file){const from=Number(h[1]),n=h[2]===undefined?1:Number(h[2]);for(let k=0;k<n;k++)added.get(file).add(from+k);}
- }
- for(const f of (git(worktree,['ls-files','--others','--exclude-standard'])??'').split('\n').filter(Boolean))added.set(f,'all');
- return added;
-}
+/** The question line, given with any changed code: the answers go to the PR body and to the review (--uncertain). */
+export const DESIGN_QUESTION='ASC review-run: 書く前の設計の問い（責務の層・境界、確立した方法、共通化、依存の向きと循環、securityの境界）への答えを1行ずつ、PR本文の「設計の確認」に書き、commitの後のreview-runに --uncertain \'設計: <問い>: <答え>\' で渡す（警告を残すなら、その理由も同じく渡す）。';
+const notChecked=why=>[`ASC review-run: 設計の警告の検査をしていない（${why}）。止めない。`,DESIGN_QUESTION];
 
 /**
  * The warnings for the changed code of worktree over base (a ref; its merge base with HEAD is used): lines for the
- * review-run output, [] when there is no changed code. Never throws: a read that fails gives no warning for it.
+ * review-run output, [] when there is no changed code. Never throws. The diff is read with fixed prefixes and unquoted
+ * paths whatever the user's Git settings (diff.noprefix, diff.mnemonicPrefix, core.quotePath), the untracked files with
+ * -z; a diff git cannot give is said in one line (not taken for no change). Bounds: DESIGN_LIMITS (or limits).
  */
-export function designWarnings(worktree,base,git){
- let added;
- try{const from=git(worktree,['merge-base',base,'HEAD'])??base;added=addedLines(worktree,from,git);}catch{return [];}
- const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f));
+export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
+ const lim={...DESIGN_LIMITS,...limits},started=now();
+ let spans,others;
+ try{
+  const from=git(worktree,['merge-base',base,'HEAD'])??base;
+  const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--diff-filter=AMR',from,'--']);
+  others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
+  if(diff===null||others===null)return notChecked('変更の差分を読めない');
+  spans=hunkSpans(diff);
+ }catch{return notChecked('変更の差分を読めない');}
+ const added=new Map();
+ for(const [file,list] of spans){const set=new Set();for(const [a,b] of list)for(let k=a;k<=b;k++)set.add(k);added.set(file,set);}
+ for(const f of others.split('\0').filter(Boolean))added.set(f,'all');
+ // In path order, so a cycle is named from the same file whether its files are committed or not.
+ const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
  if(!code.length)return [];
- const warnings=[];
+ const warnings=[],scripts=new Map();let cut=null,bytes=0,files=0;
+ const isAdded=(rel,line)=>{const l=added.get(rel);return l==='all'||Boolean(l?.has(line));};
  for(const rel of code.filter(f=>SCRIPT_PATH.test(f))){
-  const abs=path.join(worktree,rel);let text;
-  try{if(fs.statSync(abs).size>FILE_MAX)continue;text=fs.readFileSync(abs,'utf8');}catch{continue;}
-  const lines=added.get(rel),{regexes}=scanScript(text);
-  for(const r of regexes){
-   if(lines!=='all'&&!lines.has(r.line))continue;
-   for(const p of regexProblems(r.pattern,r.flags))warnings.push(`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
-  }
+  if(files>=lim.files){cut=cutReason('files',lim);break;}
+  if(now()-started>lim.ms){cut=cutReason('ms',lim);break;}
+  const abs=path.join(worktree,rel),text=readRegular(abs);files++;
+  if(text===null)continue;
+  bytes+=text.length;if(bytes>lim.bytes){cut=cutReason('bytes',lim);break;}
+  scripts.set(abs,text);
   try{
-   const cycle=importCycle(worktree,abs);
-   if(cycle)warnings.push(`- ${rel} import の循環：${[...cycle.map(c=>`${path.relative(worktree,c.file)}:${c.line}`),rel].join(' → ')}`);
+   for(const r of scanScript(text).regexes){
+    if(!isAdded(rel,r.line))continue;
+    for(const p of regexProblems(r.pattern,r.flags))warnings.push(`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
+   }
+  }catch{/* no warning for this file */}
+ }
+ if(!cut){
+  try{
+   const rels=f=>path.relative(worktree,f).split(path.sep).join('/');
+   // The changed files are read once: the graph takes their text from the scan above.
+   const r=importCycles(worktree,[...scripts.keys()],{read:f=>scripts.has(f)?scripts.get(f):readRegular(f),added:(f,line)=>isAdded(rels(f),line),limits:lim,now,started});
+   for(const {path:cycle,added:made} of r.cycles){
+    const shown=[...cycle.map(c=>`${rels(c.file)}:${c.line}`),rels(cycle[0].file)].join(' → ');
+    warnings.push(made?`- ${rels(cycle[0].file)} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${shown}`:`- ${rels(cycle[0].file)} import の既存の循環（この変更で足したimportは載らない）：${shown}`);
+   }
+   cut=r.cut;
   }catch{/* no warning */}
  }
  const lines=[];
  if(warnings.length){
   lines.push(`ASC review-run: 設計の警告（止めない。直すか、残す理由をPR本文の「設計の確認」に書く）${warnings.length>WARN_MAX?`。${warnings.length}件のうち${WARN_MAX}件`:''}:`,...warnings.slice(0,WARN_MAX));
  }
- lines.push('ASC review-run: PR本文の「設計の確認」に、書く前の設計の問い（責務の層・境界、確立した方法、共通化、依存の向きと循環、securityの境界）への答えを1行ずつ書く。');
+ if(cut)lines.push(`ASC review-run: 設計の警告の検査を上限（${cut}）で打ち切った。以降は見ていない。止めない。`);
+ lines.push(DESIGN_QUESTION);
  return lines;
 }
