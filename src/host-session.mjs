@@ -20,8 +20,8 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,questionIds,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution} from './review-ledger.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIds,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -996,7 +996,7 @@ const worktreeTop=targetDirectory=>gitPathOutput(git(targetDirectory,['rev-parse
 function reviewRunDirectory(target,outputDir){
  if(typeof target!=='string'||typeof outputDir!=='string')return false;
  try{
-  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(git(target,['rev-parse','--absolute-git-dir']).trim(),'asc-review'));
+  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),'asc-review'));
   return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
@@ -1070,7 +1070,7 @@ export function remediationNote(state,cli=ascCli()){
  let authz=true;if(!review.round&&!mergeCheck&&!state.split&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
  const rule=review.round?`残ったHigh・Mediumを記録で残さず直し${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}${CLASS_FIX}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
- const viaReviewRun=state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
+ const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
  if(viaReviewRun&&!asked&&!reached){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
@@ -1078,6 +1078,7 @@ export function remediationNote(state,cli=ascCli()){
   return `${head}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
  }
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const branchNote=state.branch===null?'同じworktreeでこの修正のブランチをチェックアウトしてから、':'';
  const root=state.split?null:probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
@@ -1100,11 +1101,11 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
- if(!found&&!lowOnly&&asked)return `${head}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ if(!found&&!lowOnly&&asked)return `${head}${branchNote}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
- if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
+ if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
@@ -1134,7 +1135,7 @@ function finalStatusText(state){
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
-  recordReview({commonDir:state.branch?state.gitCommonDir:state.gitDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
+  recordReview({commonDir:state.branch?state.gitCommonDir:state.gitDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],mergeBase:state.diff?.mergeBase,
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
   return text;
@@ -1144,16 +1145,55 @@ function finalStatusText(state){
   return JSON.stringify(state,null,2)+'\n';
  }
 }
+function completeReviewChain(group){
+ const groups=[group],seen=new Set();
+ while(group[0]?.status?.review?.kind!=='initial'){
+  const links=group[0]?.status?.review?.previous??[];
+  if(!links.length||groups.length>=64||links.some(link=>!link?.outputDir||seen.has(link.statusSha256)))return null;
+  for(const link of links)seen.add(link.statusSha256);
+  group=loadReviewStatus(links.map(link=>link.outputDir));
+  if(group.some(entry=>entryProblem(entry)))return null;
+  groups.unshift(group);
+ }
+ const combined=groups.flat();
+ if(combined.some(({status})=>!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return null;
+ const chain=verifyEvidenceChain(combined,{allowOpenLast:true});
+ if(!chain.ok)return null;
+ return chain.initial.items.every(({status})=>status.diff.mergeBase!==status.targetHead)?chain:null;
+}
 function removeCompletedReviewPredecessors(outputDir){
  try{
   const group=loadReviewStatus([outputDir]);
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))return;
   const [first]=group.map(entry=>entry.status);
   if(group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
+  if(!completeReviewChain(group))return;
   assertReviewBranch(first.targetDirectory,first.branch);
   const supersedes=supersededBy(first.review).filter(hash=>group.every(({status})=>supersededBy(status.review).includes(hash)));
-  removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes});
-  removeSuperseded({commonDir:first.gitDir,branch:DETACHED_LEDGER,supersedes});
+  const canRemove=entry=>{
+   if(first.review.kind!=='initial')return true;
+   const from=first.diff.mergeBase;
+   const oldBase=entry.mergeBase??loadReviewStatus(entry.files).find(item=>item.statusSha256===entry.statusSha256[0])?.status?.diff?.mergeBase;
+   if(from===first.targetHead||!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??''))return false;
+   try{git(first.targetDirectory,['merge-base','--is-ancestor',from,oldBase]);return true;}catch{return false;}
+  };
+  removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes,canRemove});
+  removeSuperseded({commonDir:first.gitDir,branch:DETACHED_LEDGER,supersedes,canRemove});
+  if(!first.gitDir)return;
+  const priorFiles=[...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))];
+  const roots=new Set();
+  for(const file of priorFiles){
+   if(typeof file!=='string'||path.basename(file)!=='status.json')continue;
+   const relative=path.relative(path.join(first.gitDir,'asc-review'),file).split(path.sep);
+   if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
+    roots.add(path.join(first.gitDir,'asc-review',...relative.slice(0,2)));
+  }
+  for(const root of roots){
+   const legacy=loadReviewStatus([root]);
+   if(legacy.some(entry=>entryProblem(entry)||entry.status.reviewLedger===true||(entry.status.branch&&entry.status.branch!==first.branch)||!supersedes.includes(entry.statusSha256))||reviewGroupProblem(legacy))continue;
+   if(!canRemove({mergeBase:legacy[0].status.diff?.mergeBase,files:legacy.map(entry=>entry.file),statusSha256:legacy.map(entry=>entry.statusSha256)}))continue;
+   recordLegacyResolution(first.gitDir,legacy.map(entry=>entry.statusSha256));
+  }
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
 }
@@ -1456,9 +1496,12 @@ export async function runHostSession(options){
  // These checks, like diff errors, stop before any output.
  const previousDirs=options.previousReviews??[];
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
+ if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
  const previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base})}):null;
+ if(previous?.items.some(item=>item.status.branch===null&&item.status.gitDir!==fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))))
+  throw Error('The previous detached review is recorded in a different worktree. Check out this branch in that worktree and run the re-check there. Nothing was launched');
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
