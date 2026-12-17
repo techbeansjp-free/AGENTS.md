@@ -9,7 +9,8 @@
 // words 310 to 370 ms on a loaded machine; 75 to 110 ms the next round): the heap and the compiled code are not yet
 // grown for the long input, and a collection of the garbage of an earlier run falls in a later one. So a measure that is
 // over the bound is taken again, both sizes (up to ATTEMPTS rounds), keeping the best of all; the garbage is collected
-// before each run when the process allows it (node --expose-gc). A quadratic form stays about 16 times in every round.
+// before each run only when the process allows it (node --expose-gc; npm test and CI do not pass it, so there the
+// measuring again is what keeps an outlier from failing). A quadratic form stays about 16 times in every round.
 import assert from 'node:assert/strict';
 const TIMES=9,FLOOR=5,RUNS=3,ATTEMPTS=3;
 const once=f=>{globalThis.gc?.();const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
