@@ -241,7 +241,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,carri
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
   ...(resolution?{resolution:{baseCommit:resolution.baseCommit,merges:resolution.merges}}:{}),
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
-  ...(carried?{carried:{statusSha256:carried.statusSha256,high:carried.high,medium:carried.medium}}:{}),
+  ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   worktreeClean:worktree.tracked===0&&worktree.untracked===0,worktree,verdict:null,resultSha256:null};
 }
 const VERDICT_MISSING_NOTICE='This review has no usable verdict line (it must be the last line, apart from sha256/HEAD lines before it). --previous-review and merge-check reject it: run the review again now, before any commit.';
@@ -345,7 +345,7 @@ export function entryProblem(entry){
  * its own findings after it.
  * Returns {ok:false, reason} or {ok:true, reviewed, initial, last, groups}. Hashes are recomputed from the files.
  */
-export function verifyEvidenceChain(entries){
+export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
  for(const entry of entries){const problem=entryProblem(entry);if(problem)return fail(problem);}
@@ -390,7 +390,7 @@ export function verifyEvidenceChain(entries){
  const last=groups.at(-1);
  const sum=key=>last.items.reduce((total,item)=>total+item.status.review.verdict[key],0);
  const counts={high:sum('high'),medium:sum('medium'),low:sum('low')};
- if(counts.high||counts.medium){
+ if(!allowOpenLast&&(counts.high||counts.medium)){
   const dirs=last.items.map(item=>`--previous-review ${path.dirname(item.file)}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }

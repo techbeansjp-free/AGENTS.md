@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch} from './review-ledger.mjs';
+import {currentBranch,readLedger} from './review-ledger.mjs';
+import {originRepository} from './delegation-check.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
 /**
@@ -291,6 +292,34 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null}={}){
 const failRecord=message=>{throw Error(message);};
 /** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
 const branchName=value=>typeof value==='string'&&value?value:null;
+function checkOpenWithoutReview(worktree,repo,head,prBranch){
+ const failed=detail=>item('openFindings','fail',detail);
+ if(!prBranch)return failed(UNKNOWN_BRANCH);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
+ const read=args=>{
+  const r=spawnSync('git',['-C',worktree,...args],{encoding:'utf8',timeout:10000,env});
+  return r.status===0?r.stdout:null;
+ };
+ const remotes=(read(['remote'])??'').split('\n').filter(Boolean);
+ const matches=remotes.some(remote=>{
+  const origin=originRepository(args=>read(args)?.trim()??null,{remote,env});
+  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase();
+ });
+ if(!matches||read(['cat-file','-t',head])?.trim()!=='commit')
+  return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
+ const list=read(['worktree','list','--porcelain','-z']);
+ if(!list)return failed('Git could not list the worktrees that may hold open review findings');
+ const open=readLedger(worktree,[prBranch]);
+ for(const record of list.split('\0\0')){
+  const [name,...details]=record.split('\0');
+  if(!name.startsWith('worktree '))continue;
+  const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
+  if(branch!==prBranch&&!details.includes(`HEAD ${head}`))continue;
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches:[branch??null,prBranch]});
+  if(owes)open.push(owes);
+ }
+ return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
+}
 const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
 export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
 const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
@@ -607,7 +636,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord}={}){
+export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -650,6 +679,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
+  if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>checkOpenWithoutReview(localWorktree,repo,head,branchName(prData.headRefName))));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
    let evidence=null;

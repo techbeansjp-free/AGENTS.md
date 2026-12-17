@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,currentBranch,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,currentBranch,DETACHED_LEDGER,legacyResolved} from './review-ledger.mjs';
 import {gitPathOutput} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -202,6 +202,20 @@ export function chainState(runs){
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
+function activeReviewRuns(worktree,stateDir){
+ const branch=currentBranch(worktree);
+ const runs=reviewRuns(stateDir).filter(run=>!run.status?.branch||run.status.branch===branch);
+ if(twinRechecks(runs))return runs;
+ const gitDir=path.dirname(stateDir);
+ let recorded;
+ return runs.filter(run=>{
+  if(!usable(run)||openOf(run)===0)return true;
+  const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));
+  if(run.status.reviewLedger!==true)return !legacyResolved(gitDir,hashes);
+  recorded??=new Set([...readLedger(worktree,[branch]),...readLedger(worktree,[DETACHED_LEDGER],{commonDir:gitDir})].flatMap(entry=>entry.statusSha256));
+  return hashes.some(hash=>recorded.has(hash));
+ });
+}
 /** #2313 (CodeRabbit 4th on 4098d42f9, review-run:177; lost when the split reviews took one shape in 89b165340): two
  * completed re-checks of the same review (the same links back) since the newest first review, or null. Which one the
  * chain continues is not known, and the newer one being clean says nothing of what the older one left open: the chain
@@ -285,8 +299,10 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   return open;
  }
  const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
+ const hashes=files.map(file=>sha256Of(fs.readFileSync(file)));
+ if(legacyResolved(path.dirname(stateDir),hashes))return joinOpen(ledger);
  // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
- return joinOpen([{dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
+ return joinOpen([{dir:owed.outputDir,files,statusSha256:hashes,high:v.high,medium:v.medium,
   results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})},...ledger]);
 }
 /** #2324: the open reviews as one carried record (each review once); `entries` keeps each review,
@@ -705,13 +721,15 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  * a detached HEAD, `main`, `master`, the base's branch, and each remote's default branch. Returns the stop line or null.
  */
 export function commitBranchStop(worktree,base){
- // CodeRabbit on #2335: the full ref (a tag named main would make --short say heads/main).
- const full=git(worktree,['symbolic-ref','-q','HEAD']),branch=full?.startsWith('refs/heads/')?full.slice(11):null;
+ let branch=null;try{branch=currentBranch(worktree);}catch{/* An unknown branch cannot be committed. */}
  if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
  const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
  const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
  const named=new Set(['main','master',local(base)]);
- for(const m of remotes){const d=git(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
+ for(const m of remotes){
+  const result=gitRun(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);
+  if(result.status===0)named.add(local(gitPathOutput(result.stdout)));
+ }
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
 }
@@ -1062,7 +1080,10 @@ export async function runReviewRun(args,deps={}){
    `ASC review-run: 利用者がReviewerにClaude Codeを選んでいる場合だけ、--host claudeを付ける: ${cmd('host')}`);
   return done(2);
  }
- const runs=reviewRuns(stateDir),chain=chainState(runs),chainLast=chain.last;
+ let runs;
+ try{runs=activeReviewRuns(worktree,stateDir);}
+ catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ const chain=chainState(runs),chainLast=chain.last;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
@@ -1194,6 +1215,13 @@ export async function runReviewRun(args,deps={}){
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
  if(!recheck&&r.path==='light'&&!forcedFull){
+  let open;
+  try{open=openChain(worktree,{stateDir,required:true});}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
+  if(open){
+   stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
+   return stopped();
+  }
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
   if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved}))stderr.push(LIGHT_UNRECORDED(stateDir));

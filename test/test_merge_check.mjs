@@ -6,6 +6,7 @@ import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {recordReview} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -950,6 +951,7 @@ function localFixture(t,exit=0){
   assert.equal(p.status,0,p.stderr);return p.stdout.trim();
  };
  git(['init','-q','--template=','--object-format=sha1']);
+ git(['remote','add','origin',`https://github.com/${REPO}.git`]);
  const object=(type,data)=>git(['hash-object','-w','-t',type,'--stdin'],data);
  const tree=entries=>git(['mktree'],entries.join('\n')+'\n');
  const blob=(name,body)=>`100644 blob ${object('blob',body)}\t${name}`;
@@ -1088,7 +1090,7 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  const opt=['--local-check',result.evidence],ok=exec('--reviewed',head,...opt);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
  for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
@@ -1104,7 +1106,7 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const r=(${runner.toString()})(${JSON.stringify(world)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  shim(w);
- const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  const full=['--head',head,'--base','main','--reviewed',head,'--local-check',result.evidence];
  const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`;
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
@@ -1126,6 +1128,14 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const failed=run(REPO,'7',...full);
  assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);
  assert.equal(hook()?.decision,'deny');
+ shim(w);
+ recordReview({commonDir:path.join(root,'.git'),branch:w.pr.headRefName,review:{dir:'/reviews/first',targetHead:head,files:['/reviews/first/status.json'],
+  statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ const outstanding=run(REPO,'7',...full);
+ assert.equal(outstanding.status,2,outstanding.stdout);
+ const verdict=JSON.parse(outstanding.stdout);
+ assert.equal(status(verdict,'openFindings'),'fail');
+ assert.equal(verdict.mergeEvidence.written,false);
 });
 
 // #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or

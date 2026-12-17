@@ -2062,6 +2062,10 @@ test('#2340: a path-limited review preserves previous findings until a review co
  assert.equal((await f.deps.runHostSession(options)).status,'completed');
  assert.equal(verifyEvidenceChain(loadReviewStatus([limited])).ok,false);
  assert.deepEqual(openChain(f.repo).statusSha256,owed);
+ const empty=path.join(f.root,'empty');
+ const emptyOptions=sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','HEAD','--output-dir',empty]);
+ assert.equal((await f.deps.runHostSession(emptyOptions)).status,'completed');
+ assert.deepEqual(openChain(f.repo).statusSha256,owed);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'whole'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
@@ -2078,6 +2082,23 @@ test('#2340: a review resolved in another worktree stays resolved when the branc
  assert.equal((await hostReview(f,w2,path.join(f.root,'clean'))).status,'completed');
  git(f.repo,'worktree','remove',w2);
  git(f.repo,'checkout','-q','feature');
+ assert.equal(openChain(f.repo),null);
+ const next=await f.run(['--request-file',f.requestFile]);
+ assert.doesNotMatch(next.stdout,/前回レビュー済み/);
+});
+test('#2340: legacy findings carried into a full review stay resolved when reopening the worktree record',async t=>{
+ const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(reviewStateDir(f.repo),'001','review');
+ assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const file=path.join(first,'status.json'),status=JSON.parse(fs.readFileSync(file,'utf8'));
+ delete status.reviewLedger;
+ delete status.branch;
+ fs.writeFileSync(file,JSON.stringify(status)+'\n');
+ fs.rmSync(ledgerBranchDir(path.dirname(reviewStateDir(f.repo)),'feature'),{recursive:true});
+ assert.equal(openChain(f.repo)?.medium,1);
+ f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'new'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
 test('#2324: given a split review outside the record with a Medium in each part, then a new first review carries every part, and its clean result resolves it',async t=>{
@@ -2151,6 +2172,19 @@ test('#2340 review 5 M1: given a detached HEAD, when host-session writes outside
  assert.equal((await hostReview(f,detached,path.join(reviewStateDir(detached),'001','review'))).status,'completed');
  // On a branch, outside the record: runs as before (the branch's record keeps it).
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside','b'))).status,'completed');
+});
+test('#2340: a detached worktree refuses a re-check before launching any part',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(f.root,'first');
+ assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const detached=path.join(f.root,'detached');
+ git(f.repo,'worktree','add','-q','--detach',detached,'feature');
+ const output=path.join(reviewStateDir(detached),'001','review'),launched=f.launches().length;
+ const options=sessionOptions(['claude',detached,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',output]);
+ await assert.rejects(f.deps.runHostSession(options),/re-check needs the branch.*Nothing was launched/);
+ assert.equal(f.launches().length,launched);
+ assert.equal(fs.existsSync(output),false);
 });
 test('#2340 review 5 M1: a split review on a detached HEAD with its output outside the worktree record is refused before any part',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
