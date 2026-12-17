@@ -35,7 +35,7 @@ import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
 import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
-import {toolDecision as defaultToolDecision} from './edit-context.mjs';
+import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -555,9 +555,9 @@ export const noopTest=command=>String(command).split(/&&|\|\||;|\n/).map(x=>x.tr
  * ask is a refusal too. Returns the line of the stop, or null.
  */
 export function testCommandStop(command,worktree,decide=defaultToolDecision){
- let d;try{d=decide({tool_name:'Bash',cwd:worktree,tool_input:{command}});}catch{d={decision:'ask',reason:'guardの判定に失敗した'};}
+ const d=startedCommandDecision(command,worktree,decide);
  if(!d)return null;
- return `ASC review-run: この検証の命令は実行しない。Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${oneLine(d.reason,200)}）。検証の命令でmerge・外部への変更・削除等は行えない。Reviewerを起動していない。testだけを実行する命令を--test-commandに渡す（projectのtestは.agent-skill-chain/light-path.jsonのtestCommandに宣言できる）。`;
+ return `ASC review-run: この検証の命令は実行しない。Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${oneLine(d.reason,200)}）。ASCが起動する検証では利用者に確かめられないので、起動する前に止めた。検証の命令でmerge・外部への変更・削除等は行えない。Reviewerを起動していない。${Array.isArray(command)?'.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にする（外部への操作は、利用者がBashで確かめて実行する）。':'testだけを実行する命令を--test-commandに渡す（projectのtestは.agent-skill-chain/light-path.jsonのtestCommandに宣言できる）。'}`;
 }
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
@@ -572,7 +572,8 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
   return {ok:false,message:`ASC review-run: projectの必須の検証を命令の中で実行する（review.md：HEADで必須の検証を通してからレビューする）。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。Reviewerを起動していない。`};
  }
- if(!declared){const refused=givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
+ // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
+ {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
  const x=execTest({worktree,declared,command:o.testCommand,run,platform});
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
@@ -710,7 +711,7 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
- if(plan.command!==undefined){const refused=givenTestStop(plan.command,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));

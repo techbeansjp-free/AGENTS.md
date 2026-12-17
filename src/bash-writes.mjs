@@ -61,13 +61,41 @@ export function substitutionsIn(raw,quotes=false){
 // included) can join the parts of a word (r'm', g\h, "gh", $'rm', a line continuation, the same nested in sh -c "…"), so a
 // text with one of them may (the lexed words decide); a text without one holds the word as written or not at all. A test of
 // the text before lexing only saves the lexing (the guards: src/external-change-guard.mjs, src/delete-guard.mjs,
-// src/merge-guard.mjs). Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.
+// src/merge-guard.mjs). Brace expansion and variables are not read: lex does not expand them ($'…' escapes it decodes, ansiC).
 export const QUOTED=/['"\\]/;
+const SIMPLE_ESCAPES={a:'\x07',b:'\b',e:'\x1b',E:'\x1b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v','\\':'\\',"'":"'",'"':'"','?':'?'};
+/**
+ * The text of the ANSI-C quoted string $'…' whose body starts at from (after $'), as bash gives it, and the index after
+ * its closing quote: \a \b \e \E \f \n \r \t \v \\ \' \" \?, \NNN (1 to 3 octal digits), \xHH (1 or 2 hex digits),
+ * \uHHHH and \UHHHHHHHH (1 to 4 and 1 to 8), \cX (control-X); any other escape keeps its backslash, and a NUL ends the
+ * text (bash drops the rest). A command named so ($'\x74erraform', $'\147h') is then read by the same rules as one
+ * written plainly.
+ */
+export function ansiC(s,from){
+ let t='',j=from,cut=false;
+ const add=x=>{if(cut)return;const k=x.indexOf('\0');if(k>=0){t+=x.slice(0,k);cut=true;}else t+=x;};
+ const digits=(re,max)=>{let d='';while(d.length<max&&j<s.length&&re.test(s[j]))d+=s[j++];return d;};
+ while(j<s.length&&s[j]!=="'"){
+  if(s[j]!=='\\'){add(s[j++]);continue;}
+  const e=s[j+1];j+=2;
+  if(e===undefined)break;
+  if(Object.hasOwn(SIMPLE_ESCAPES,e)){add(SIMPLE_ESCAPES[e]);continue;}
+  if(/[0-7]/.test(e)){j--;add(String.fromCharCode(parseInt(digits(/[0-7]/,3),8)&0xff));continue;}
+  if(e==='x'||e==='u'||e==='U'){
+   const d=digits(/[0-9a-fA-F]/,e==='x'?2:e==='u'?4:8);
+   if(!d){add('\\'+e);continue;}
+   const n=parseInt(d,16);add(e==='x'?String.fromCharCode(n):n<=0x10ffff?String.fromCodePoint(n):'');continue;
+  }
+  if(e==='c'&&j<s.length&&s[j]!=="'"){const x=s[j++];add(x==='?'?'\x7f':String.fromCharCode(x.toUpperCase().charCodeAt(0)&0x1f));continue;}
+  add('\\'+e);
+ }
+ return {text:t,end:j+1};
+}
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // #2186, #2330: the text of nested code that a guard does not read as commands (below the depth it reads to), with every
 // line continuation, backslash and quote removed, and the $ of $'…' and $"…" (any deeper level may spell a word r"m", r\m,
 // r$'m' or m$"erge"). The delete and merge guards refuse such code when this text holds their word (fail-closed).
-export const unquoted=s=>s.replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'');
+export const unquoted=s=>s.replace(/\$'((?:\\[\s\S]|[^'\\])*)'?/g,(m,b)=>ansiC(b+"'",0).text).replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'');
 // #2295 (carried from #2186 and PR #2304): the one contract of "these words are data, not run", for the three guards
 // (src/external-change-guard.mjs, src/delete-guard.mjs, src/merge-guard.mjs). The arguments of a bare echo or printf
 // print and run nothing only while (1) the names echo and printf are still the shell's own in every shell that reads a
@@ -191,7 +219,7 @@ export function lex(s){
    if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
    // #2186 (review M1): $"…" (a translated string) is read as "…": r$"m" is rm to the shell.
    if(c==='$'&&s[i+1]==='"'){i++;continue;}
-   if(c==='$'&&s[i+1]==="'"){let j=i+2;let t='';for(;j<s.length&&s[j]!=="'";j++){if(s[j]==='\\'){t+=({n:'\n',t:'\t'})[s[j+1]]??s[j+1]??'';j++;}else t+=s[j];}v+=t;i=j+1;continue;}
+   if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);v+=a.text;i=a.end;continue;}
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
     if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}

@@ -788,6 +788,17 @@ export function toolDecision(input,options={}){
  }
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }
+/**
+ * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
+ * command (--test-command, or the testCommand of .agent-skill-chain/light-path.json that review-run, host-session's
+ * re-check and local-check run). command: shell text, or argv words (quoted as one Bash command). Nobody can confirm
+ * inside the CLI, so the caller stops before it starts anything when this gives a decision (deny or ask); a judgement that
+ * fails is an ask. null: the command runs as before.
+ */
+export function startedCommandDecision(command,cwd,decide=toolDecision){
+ const text=Array.isArray(command)?command.map(x=>shellArg(String(x),'linux')).join(' '):String(command);
+ try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return {decision:'ask',reason:'guardの判定に失敗した'};}
+}
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
 // than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked

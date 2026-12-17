@@ -924,17 +924,20 @@ function localFixture(t,exit=0){
  const object=(type,data)=>git(['hash-object','-w','-t',type,'--stdin'],data);
  const tree=entries=>git(['mktree'],entries.join('\n')+'\n');
  const blob=(name,body)=>`100644 blob ${object('blob',body)}\t${name}`;
+ // The check is a file of the tree, not node -e code: code that starts processes (git) is a command the guards ask about,
+ // and local-check runs no command they would ask about (src/edit-context.mjs startedCommandDecision).
+ const script=`
+  const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
+  if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
+  fs.writeFileSync('untracked','build output');
+  console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`;
  const revision=(config,value)=>{
-  const files=[blob('value',value)];
+  const files=[blob('check.cjs',script),blob('value',value)];
   if(config)files.push(`040000 tree ${tree([blob('light-path.json',JSON.stringify(config))])}\t.agent-skill-chain`);
   const who='test <test@example.invalid> 1700000000 +0000';
   return object('commit',`tree ${tree(files)}\nauthor ${who}\ncommitter ${who}\n\nfixture\n`);
  };
- const testCommand=[process.execPath,'-e',`
-  const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
-  if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
-  fs.writeFileSync('untracked','build output');
-  console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`];
+ const testCommand=[process.execPath,'check.cjs'];
  const config={enabled:false,testCommand},baseSha=revision(config,'base'),head=revision({testCommand:[process.execPath,'-e','process.exit(99)']},'PR');
  fs.writeFileSync(path.join(root,'value'),'dirty');fs.writeFileSync(path.join(root,'untracked'),'local');
  const execute=(base=baseSha,nodeArgs=[])=>spawnSync(process.execPath,[...nodeArgs,cli,'local-check',root,'--head',head,'--base',base],{encoding:'utf8',env:{...process.env,TMPDIR:root,TEMP:root,TMP:root}});

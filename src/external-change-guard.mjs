@@ -26,7 +26,7 @@ const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless
 // the lexed words decide. A quote or a backslash ($'…' and $"…" included) can join the parts of a word (ter'r'aform,
 // np\x, "npx", ter$'raform', a line continuation, the same nested in sh -c "…"), so a text with one of them is always
 // lexed. A form of the text with the quotes removed would have to copy every rule of lex, and each review found a rule
-// it missed. (Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.) QUOTED and mayHold:
+// it missed. (Brace expansion and variables are not read: lex does not expand them. $'…' escapes it decodes as bash does.) QUOTED and mayHold:
 // src/bash-writes.mjs (#2295: the delete and merge guards test their text the same way).
 const hinted=s=>mayHold(HINT,s);
 // npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
