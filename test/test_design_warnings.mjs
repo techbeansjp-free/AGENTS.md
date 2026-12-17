@@ -31,7 +31,8 @@ test('regular expressions: the leading quantifier an unanchored search reads aga
   ['(?<=:)-?\\d+\\.','',['leading']],['\\b.+x','',['leading']],['(?=.*\\d).{8,}','',['leading']],['(?!.*x)y','',['leading']],
   // Anchored (^ without m), sticky, \b before \w, behind (?<![c]) of the run's own class c, nothing after the run, or a
   // separator in every repeat: no warning.
-  ['^\\s*x','',[]],['\\b\\w+@','',[]],
+  ['(?:^|\\/)[^/]*x','m',['leading']],['(?:^|a?)\\s+$','',['leading']],
+  ['^\\s*x','',[]],['\\b\\w+@','',[]],['(?:^)\\s+$','',[]],['(?:^|\\/)[^/]*x','',[]],['(?:^|\\/)[^/]*(?:Test|Spec)\\.','',[]],
   ['^\\s+$','',[]],['\\s+$','y',[]],['(?<![\\w.-])[\\w.-]+\\/','',[]],['\\d+','g',[]],['\\d+x?','g',[]],
   ['^(?:\\/[^/]+)*$','',[]],['^(?:[^,]*,)+$','',[]],['^(?:(?:then|else)\\s+)*x','',[]],['^(?:[^()]|\\([^()]*\\))*$','',[]],['a{2,3}b','',[]],['[+*]+?','',[]],
   // The other side of M3: a fixed token, ^ (without m) or y before the run still fixes it.

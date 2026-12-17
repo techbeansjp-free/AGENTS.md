@@ -141,7 +141,9 @@ const fixesStart=(it,next,multiline)=>{
  return false;
 };
 const zeroWidth=it=>it.atom.kind==='anchor'||it.atom.kind==='ahead'||it.atom.kind==='behind';
-const canBeEmpty=it=>zeroWidth(it)||Boolean(it.q&&it.q.min===0)||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(canBeEmpty));
+// ^ without m is not read past: a group each alternative of which is fixed or matches a token ((?:^|\/)[^/]*) fixes it.
+const canBeEmpty=(it,multiline)=>!(it.atom.kind==='anchor'&&it.atom.text==='^'&&!multiline)&&(zeroWidth(it)||Boolean(it.q&&it.q.min===0)
+ ||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(x=>canBeEmpty(x,multiline))));
 /** The first unbounded run a search may start at any position, read past the items that can match nothing (also inside
  * a group), when something after it can reject the match; null when a fixed token or a start fixesStart can tell comes first. */
 function leading(items,after,multiline){
@@ -155,7 +157,7 @@ function leading(items,after,multiline){
   if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f,multiline);if(r)return r;}}
   // A lookahead reads on from each position too ((?=.*\d).{8,}); what follows inside it is all that can reject it.
   if(it.atom.kind==='ahead')for(const s of it.atom.alt.alts){const r=leading(s.items,false,multiline);if(r)return r;}
-  if(!canBeEmpty(it))return null;
+  if(!canBeEmpty(it,multiline))return null;
  }
  return null;
 }
