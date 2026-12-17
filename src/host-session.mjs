@@ -1262,7 +1262,7 @@ export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. */
-export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform}){
+export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
@@ -1270,6 +1270,12 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
+ // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
+ // confirm inside this CLI) stops before anything starts.
+ // edit-context is imported here, when needed: a static import would close a cycle (edit-context → review-run → here).
+ const {startedCommandDecision}=await import('./edit-context.mjs');
+ const guard=startedCommandDecision(config.testCommand,root,decide);
+ if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
  const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true});
  if(run.error){
