@@ -7,7 +7,9 @@
  *    stdin or a stdin left open (the hook's own timeout) never gives exit 2 or a deny/block.
  * Claude Code reads exit 2 of a PreToolUse, UserPromptSubmit or Stop hook as a blocking error (stderr goes to the model
  * and the tool call, prompt or stop is blocked; https://code.claude.com/docs/en/hooks "Exit code 2 behavior"), so the
- * hooks must never end with 2.
+ * hooks must never end with 2. A failure or a timeout (the registered `timeout`) is a non-blocking error, except that on
+ * Windows without Git Bash a failed or timed-out PreToolUse hook with onFailure unset blocks the call (same page, "Failed
+ * hooks on Windows without Git Bash"; read 2026-12-16), so ASC's PreToolUse entries set onFailure "continue".
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,13 +22,15 @@ import {fileURLToPath} from 'node:url';
 import {preToolUse,toolDecision,DECISIONS,runEditContextHook} from '../src/edit-context.mjs';
 import {detectSecrets} from '../src/secret-guard.mjs';
 import {stopDecision} from '../src/delegation-stop.mjs';
-import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND} from '../src/project-assets.mjs';
+import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/h/u',TEMP='/tmp/user-temp';
-const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME}};
+// #2314: a passed merge-check of PR 12, so the --admin merge below is asked (not refused for want of evidence).
+const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME},evidenceDir:passedEvidence([[12,'a'.repeat(40)]])};
 function hookOptions(t){const dir=tempDir('asc-hook-sets-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {dir,stateDir:path.join(dir,'state'),decision};}
 const bash=command=>({session_id:'s',cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const permission=out=>out?JSON.parse(out).hookSpecificOutput?.permissionDecision??null:null;
@@ -58,11 +62,23 @@ const PASS_BASH=[
  'claude -p "summarize README"','codex exec "review this diff"',
  // -c of the command that npx runs, and of npm exec with a command (npm runs no -c then)
  "npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npm exec grep -c 'terraform apply' README.md",
+ // a plain command name after npx or npm exec, an exported setting that is not call, and npm commands that only look like an
+ // abbreviation of publish or deprecate
+ 'npx vitest','npm exec -- eslint .',"npx grep 'terraform apply' README.md",'export NODE_ENV=test; npx vitest','npm run pub','npm dedupe','npm pub --dry-run',
+ // a scoped package, a word with , and no listed word, options with =, npm config set of other keys or a call without a
+ // listed operation, and a workspace named like an abbreviation (review M1, M2, L1)
+ 'npx @scope/pkg@1.2.3','npx eslint,x','npm exec --package=x -- eslint .','npx --package=release-it release-it',
+ 'npm config set registry https://release.example',"npm config set call 'echo ok'",'npm -w pub run build','npm --prefix dep ci',
 ];
+// Nesting past the depth the guards read, without rm, find, xargs or a merge: the delete and merge guards do not refuse it
+// (#2186: only code that may delete or merge is refused there); the external change check asks, since the code below its
+// depth is not read and so its words do not decide what runs.
+const DEEP_BASH=['echo $(echo $(echo $(echo $(git rev-parse HEAD))))',"sh -c 'sh -c \"sh -c \\\"sh -c ls\\\"\"'",'eval eval eval eval echo ok'];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
  for(const e of EDITS){const input={session_id:'s',cwd:REPO,...e};assert.equal(toolDecision(input,decision),null,e.tool_name);assert.equal(permission(preToolUse(input,o)),null,e.tool_name);}
  for(const c of PASS_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
+ for(const c of DEEP_BASH){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',c);assert.match(d.reason,/入れ子が深く読み切れない/,c);}
  // Subagents other than the independent reviewer, and the reviewer launched the documented way.
  const request=preparedRequest(o.dir);
  for(const input of [agent('general-purpose','調べて'),agent('Explore','find x',{run_in_background:true}),agent('Plan','plan',{},'Task'),
@@ -85,10 +101,19 @@ test('1. the independent reviewer launched without a prepared request or in the 
 
 // 2. Still stopped.
 const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete','rm -rf "$UNSET_VAR/x"',
- 'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash'];
+ 'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
+ // a deletion nested past the depth the delete guard reads (#2186: fail-closed, it passed as nothing found)
+ 'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'",
+ // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge)
+ 'echo $(echo $(echo $(echo $(gh pr merge 12 --merge))))','eval eval eval eval gh pr merge 12 --merge'];
 const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','kubectl delete ns prod','npm publish','docker push example/app:1','gh release create v1',
  'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`,
- 'echo $(echo $(echo $(echo $(terraform apply))))'];
+ 'echo $(echo $(echo $(echo $(terraform apply))))',
+ // the first word of npx run as shell code, npm_config_call set in its own statement, npm's abbreviated command names
+ "npx 'terraform apply'","export npm_config_call='terraform apply'; npx",'npm pub',"npm exe -c 'terraform apply'",
+ // the first word of npx as cmd.exe splits it, a call kept by npm config set, a command after an option value (review M1, M2, L1)
+ 'npx terraform,apply',"npm config set call 'terraform apply'","npm set call='terraform apply'",'npm --tag next pub',
+ "npm exec -- npm config set call 'terraform apply'"];
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const c of ASK){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',`${c} -> ${JSON.stringify(d)}`);}
@@ -170,5 +195,13 @@ test('3. the registered commands exit 0 without a decision when the launcher thr
    const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',env:{PATH,CLAUDE_PROJECT_DIR:project}});
    assert.equal(r.status,0,`${command.slice(0,40)} ${project} ${PATH}`);assert.ok(!blocked(r.stdout));
   }
+ }
+});
+test('3. a failed or timed-out run of a registered PreToolUse hook lets the call go ahead, also on Windows without Git Bash',()=>{
+ const pre=Object.values(SETTINGS_HOOKS).filter(h=>h.event==='PreToolUse');
+ assert.ok(pre.length);
+ for(const h of pre)for(const c of h.entry().hooks){
+  assert.equal(c.onFailure,'continue',h.name);
+  assert.ok(Number.isInteger(c.timeout)&&c.timeout>0,h.name);
  }
 });

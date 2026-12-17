@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
@@ -140,7 +140,8 @@ test('what the rules treat as no grant is DENIED',t=>{
  }
  const f=repository(t);
  for(const [name,options,reason] of [
-  ['not protected',{protectedBranch:false},/保護されていない/],
+  // #2273: a plan that cannot protect the branch (a free plan's private repository) is not protected either, and says so.
+  ['not protected',{protectedBranch:false},/保護されていない（GitHubのプランで保護を設定できないrepositoryも同じ/],
   ['pull request without approvals and no classic protection',{rules:[{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:0}}]},/承認の必要数が0件/],
   ['the runner can bypass the ruleset',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'always'}}},/ruleset 7は承認1件以上を求めるが、実行者がbypassできる（always）/],
   ['bypass through pull requests only',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'pull_requests_only'}}},/実行者がbypassできる（pull_requests_only）/],
@@ -192,6 +193,15 @@ test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
  const git=fail=>(cwd,args)=>args.includes(fail)?{status:null,stdout:'',stderr:'',error:Object.assign(Error('timeout'),{code:'ETIMEDOUT'})}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='config'?{status:0,stdout:`${URL_}\n`}:{status:0,stdout:'ref: refs/heads/main\tHEAD\nabc\tHEAD\n'};
  assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('ls-remote'),gh:fakeGh()})),/既定branchを解決できない（.*時間切れ）/);
  assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('fetch'),gh:fakeGh()})),/fetchできない（時間切れ）/);
+ // ssh -G for an alias runs inside the check's deadline.
+ const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args.includes('core.sshCommand')?{status:1,stdout:'',stderr:''}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
+ const limits=[];delegationCheck('/w',{git:alias,gh:fakeGh(),deadline:3000,sshHostname:(h,u,limit)=>{limits.push(limit);return 'github.com';}});
+ assert(limits.length>0&&limits.every(limit=>limit>0&&limit<=3000),String(limits));
+ // The check reads git's ssh command from the env it is given, not the parent's (GIT_SSH_COMMAND set there stops it).
+ const asked=[];assert.equal(delegationCheck('/w',{git:alias,gh:fakeGh(),env:{GIT_SSH_COMMAND:'ssh -F e.conf'},sshHostname:h=>{asked.push(h);return 'github.com';}}).verdict,'UNKNOWN');
+ assert.deepEqual(asked,[],'the alias is not resolved by guess');
+ const ports=[];delegationCheck('/w',{git:alias,gh:fakeGh(),env:{},sshHostname:(h,u,limit,p)=>{ports.push(p);return 'github.com';}});
+ assert(ports.length>0&&ports.every(p=>p===null),String(ports));
 });
 
 test('each marked filing line takes the grantor, date-time and scope of its headings and the lines under them, or its own',()=>{
@@ -250,4 +260,41 @@ test('the GitHub repository comes from the configured origin URL only',()=>{
  assert.deepEqual(calls[0].slice(0,3),['api','--hostname','ghe.example.com']);assert.equal(calls[0].at(-1),'repos/o/r');
  const read=[];branchProtection({gh:args=>{read.push(args.at(-1));return args.at(-1)==='repos/o/r'?json({default_branch:'release/1'}):{status:1,stdout:'',stderr:''};},host:'ghe.example.com',repo:'o/r',branch:'release/1',commit:'x'});
  assert.equal(read[1],'repos/o/r/branches/release%2F1');
+});
+
+test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh.github.com; two different ones are not guessed',()=>{
+ const read=(configured,rewritten)=>args=>args[0]==='config'?(args[2]==='core.sshCommand'?null:configured):rewritten;
+ const sshHostname=host=>host==='github-work'?'github.com':null;
+ const at=(configured,rewritten=configured)=>originRepository(read(configured,rewritten),{sshHostname,env:{}});
+ assert.deepEqual(at('gh:o/r','https://github.com/o/r'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('https://github.com/o/r.git','/srv/mirror/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('git@github-work:o/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('ssh://git@ssh.github.com:443/o/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('git@unknown-alias:o/r.git'),{host:'unknown-alias',repo:'o/r'},'an alias ssh cannot resolve stays as it is (gh then fails)');
+ assert.match(at('https://github.com/o/r.git','https://github.com/evil/r.git').reason,/names github\.com\/o\/r and git reaches github\.com\/evil\/r/);
+ assert.match(at(null,null).reason,/remote\.origin\.url is not set/);
+ assert.match(at('/srv/git/r').reason,/is not a GitHub repository URL/);
+ assert.equal(githubRepository('git@-oProxyCommand=x:o/r.git'),null,'a host is never an option to ssh');
+ // The URL's user goes to the ssh resolution (a configuration may match on it), and github.com is resolved too.
+ const seen=[];const byUser=(host,user)=>{seen.push([host,user]);return host==='work'&&user==='git'?'github.com':host==='github.com'?'github.com':null;};
+ assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:byUser,env:{}}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(seen[0],['work','git']);
+ // An alias git reaches with its own ssh command (core.sshCommand, GIT_SSH_COMMAND, GIT_SSH) is not resolved by guess.
+ const withCommand=(command)=>args=>args[0]==='config'&&args[2]==='core.sshCommand'?command:args[0]==='config'?'git@work:o/r.git':'git@work:o/r.git';
+ assert.match(originRepository(withCommand('ssh -F enterprise.conf'),{sshHostname:()=>'github.com',env:{}}).reason,/its own ssh command/);
+ for(const key of ['GIT_SSH_COMMAND','GIT_SSH'])assert.match(originRepository(withCommand(null),{sshHostname:()=>'github.com',env:{[key]:'ssh -F e.conf'}}).reason,/its own ssh command/,key);
+ assert.deepEqual(originRepository(args=>args[0]==='config'&&args[2]==='core.sshCommand'?'ssh -F e.conf':'git@github.com:o/r.git',{env:{}}),{host:'github.com',repo:'o/r'},'github.com is not an alias');
+ // github.com and ssh.github.com are GitHub as they are: ssh -G is not asked (a HostName may pin an address).
+ seen.length=0;const pinned=(host)=>{seen.push(host);return '140.82.121.4';};
+ assert.deepEqual(originRepository(read('git@github.com:o/r.git','git@github.com:o/r.git'),{sshHostname:pinned,env:{}}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(seen,[]);
+ // An alias that resolves to an address or a name ending in a dot stays the alias (gh then fails, never another host).
+ // The URL's port goes to the ssh resolution too (a configuration may match on it: Match … exec "test %p = 2222").
+ const byPort=[];assert.deepEqual(originRepository(read('ssh://git@work:2222/o/r.git','ssh://git@work:2222/o/r.git'),{sshHostname:(h,u,t,p)=>{byPort.push([h,u,p]);return p==='2222'?'github.com':'ghe.example.com';},env:{}}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(byPort[0],['work','git','2222']);
+ for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to,env:{}}),{host:'work',repo:'o/r'},to);}
+ // User information (user:token@) never reaches the reason.
+ for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason,at('https://u:pa/s3cr3t-token@example.com/x').reason,at('https://example.com/r.git?access_token=s3cr3t-token').reason,at('https://example.com/r.git#s3cr3t-token').reason,at('https://u:pa#s3cr3t-token@example.com/x').reason,at('https://u:pa?s3cr3t-token@example.com/x').reason,at('https://example.com/x?email=a@b&access_token=s3cr3t-token').reason]){
+  assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);
+ }
 });

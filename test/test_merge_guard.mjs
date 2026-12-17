@@ -9,17 +9,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,grantGuidance,modelGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
-import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
+import {DECISIONS,editContext,preToolUse,toolDecision,onceGiven} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
 const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
 const decide=(command,env={})=>mergeDecision(call(command),{env});
+// #2314: a passed merge-check of PR 12 at H, so a bound merge also passes the evidence check of the hook.
+const EVIDENCE=passedEvidence([[12,H]]);
 
 // All refusal messages now limit their variable advice to commands without remote reads.
-const VARIABLE_ADVICE=/完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、\${HEAD:\?} の形でも渡せる/;
+const VARIABLE_ADVICE=/完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:\?}の形を含む）では照合できず拒否する/;
 const DENY=[
  'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
  'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',
@@ -106,7 +109,7 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(asked?.decision,'ask');assert.match(asked.reason,/--admin/);
  assert.equal(decide(`gh pr merge 12 --admin=false --match-head-commit ${H}`),null);
  // L1: the asks of one call are combined (the merge ask does not hide the external-change ask).
- const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{}});
+ const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{},evidenceDir:EVIDENCE});
  assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
  // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
@@ -135,7 +138,7 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(mergeDecision));
  assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
  const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const denied=out('gh pr merge 12 --merge');
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(denied.permissionDecision,'deny');
@@ -212,13 +215,19 @@ test('a host-session launch that names a model gets the model paragraph once; a 
  // model; a plain host-session launch (ASC decides the model) gets none and leaves the rule for the next Agent launch.
  const stateDir=tempDir('asc-model-rule-');
  try{
-  const hook=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput.additionalContext??'':'';};
-  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x'}};
+  const full=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{},evidenceDir:EVIDENCE}});return out?JSON.parse(out).hookSpecificOutput:{};};
+  const hook=(input,sid)=>full(input,sid).additionalContext??'';
+  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x',model:'opus'}};
   assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
-  assert(hook(agent,'m1').includes(RULE),'the rule was not used up by the plain launch');
-  const withModel=hook(bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p'),'m2');
-  assert(withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'a launch that names a model gets both');
-  assert(!hook(agent,'m2').includes(RULE),'once per session');
+  // #2179 (owner decision 2026-12-15): the rule comes before the launch, in the reason of a refusal of the first one.
+  const first=full(agent,'m1');
+  assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(RULE),'the rule was not used up by the plain launch');
+  const named=bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p');
+  const refused=full(named,'m2');
+  assert.equal(refused.permissionDecision,'deny');assert(refused.permissionDecisionReason.includes(RULE));
+  const withModel=hook(named,'m2');
+  assert(!withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'the retried launch gets the model paragraph, the rule once');
+  assert(!hook(agent,'m2').includes(RULE)&&full(agent,'m2').permissionDecision===undefined,'once per session');
  }finally{fs.rmSync(stateDir,{recursive:true,force:true});}
 });
 
@@ -249,7 +258,9 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
  assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{}}),'');
  // Through the hook entry, with no decision.
  const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
+ // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
+ assert.equal(JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{},evidenceDir:EVIDENCE}})).hookSpecificOutput.permissionDecision,'deny');
+ const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{},evidenceDir:EVIDENCE}})).hookSpecificOutput;
  assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
  // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
  for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
@@ -308,7 +319,10 @@ test('the submission and review sections are whole blocks under the cap',()=>{
 
 test('hook: creation and launch sections join the edit guidance; the model paragraph once per session',t=>{
  const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
+ // #2179 (owner decision 2026-12-15): these sessions were shown the merge and model rules already (a first merge or
+ // launch is refused once with them: test/test_rule_gate.mjs); what is tested here is the guidance of the calls after.
+ for(const sid of ['s','fresh','other','ask'])for(const id of ['merge-grant','model-selection'])onceGiven({session_id:sid},o.stateDir)(id);
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const context=text=>text?JSON.parse(text).hookSpecificOutput.additionalContext??'':'';
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
@@ -334,7 +348,7 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
  // #2179: the merge-grant rule that cannot be read names the section to read instead (src/rule-delivery.mjs ruleText).
- const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}});
+ const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{},evidenceDir:EVIDENCE}});
  assert(!broken.includes(RECORD)&&!broken.includes('permissionDecision'));
  assert.equal(JSON.parse(broken).hookSpecificOutput.additionalContext.replace(/^ASCの規則（[^\n]*\n/,'').replace(/^ASC: 次の段落を読めなかった。fileで読む: [^\n]*$/,''),'');
 });
@@ -383,4 +397,85 @@ test('#2277: remote reads can supply even a local rev-parse, and unparsed code r
   "bash -oe pipefail script.sh <<<'git fetch'",
   'echo $(echo $(echo $(printf local)))',"echo $(echo $(echo $(echo '$(git fetch)')))"])
   assert.equal(decide(code+' && '+variable),null,code);
+});
+
+test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sudo) is read as that wrapper',()=>{
+ for(const c of ['/usr/bin/env gh pr merge 12 --merge','/usr/bin/sudo -u me gh pr merge 12','/usr/bin/env GH_TOKEN=x gh pr merge 12 --merge']){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);
+ }
+ assert.equal(decide(`/usr/bin/env gh pr merge 12 --merge --match-head-commit ${H}`),null);
+ // #2186 (B): env --chdir, --unset and --split-string take the next word, so the command after it is read
+ for(const c of ['env --chdir /w gh pr merge 12 --merge','env --unset GH_TOKEN gh pr merge 12','env -C /w gh pr merge 12'])
+  assert.equal(decide(c)?.decision,'deny',c);
+ // a remote read through a path-named wrapper makes the variable binding live, as without the path
+ const variable='gh pr merge 1 --match-head-commit "${H:?}"';
+ for(const code of ['/usr/bin/env git fetch','git fetch']){
+  const c=code+' && '+variable;
+  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c)[0].head,'live',c);
+ }
+ assert.equal(decide('/usr/bin/env git log && '+variable),null);
+ // the launch guidance of host-session through a path-named wrapper, as without the path (#2179: only a launch that
+ // names --model gets it, so both sides are checked through the wrapper)
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w']){
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c+' --model opus'),{env:{}})),want,c);
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),[],c);
+ }
+ assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{}})),[]);
+});
+
+test('#2186 (review M1, property): other spellings of a wrapper option give the same merge decision',()=>{
+ const forms=['env -C /w','env -iC /w','env -i -C /w','env -C/w','env --chdir /w','env --chdir=/w','env --chd /w','env -iu V','env --uns V',
+  'sudo -u me','sudo -iu me','sudo --user me','sudo --user=me','sudo --us me','sudo -D /w','sudo -nD /w','sudo --chd /w',
+  // an option that is not known may take the next word or not
+  'sudo --frob me','env -Z me','nice --frob 5','xargs -Z me'];
+ let n=0;
+ for(const f of forms){
+  for(const [c,want] of [[`${f} gh pr merge 12 --merge`,'deny'],[`${f} gh pr merge 12 --merge --match-head-commit ${H}`,null],[`${f} gh pr view 12 --merge`,null]]){
+   assert.equal(decide(c)?.decision??null,want,c);n++;
+  }
+  assert.equal(mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).some(m=>m.admin),true,f);n++;
+ }
+ assert.equal(n,21*4);
+ // too many readings of the wrappers' options are not read: refused, not passed
+ assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`)?.decision,'deny');
+});
+
+// #2330: nested code past the depth the guard reads (INNER_DEPTH, 3 levels) passed as no merge (null): 4 levels of $(…),
+// eval or sh -c around gh pr merge, even a bound one, which then also skipped the check of merge-check's evidence. Code
+// left unread that may hold gh … merge (quotes, backslashes and the $ of $'…' and $"…" removed) is refused (fail-closed).
+test('#2330: a gh pr merge nested past the depth read is refused, in any form of nesting and spelling',()=>{
+ const q=s=>"'"+s.replace(/'/g,"'\\''")+"'";
+ const nest=(wrap,n,code)=>{for(let i=0;i<n;i++)code=wrap(code);return code;};
+ const bq=(n,code)=>{for(let i=0;i<n;i++)code='echo `'+code.replace(/[\\`$]/g,c=>'\\'+c)+'`';return code;};
+ const forms={
+  subst:c=>`echo $(${c})`,eval:c=>`eval ${c}`,sh:c=>`sh -c ${q(c)}`,bash:c=>`bash -c ${q(c)}`,
+  wrapped:c=>`env A=1 sudo -u me sh -c ${q(c)}`,process:c=>`cat <(${c})`,heredoc:c=>`bash <<'E'\n${c}\nE`,
+ };
+ const merges=['gh pr merge 12 --merge',`gh pr merge 12 --merge --match-head-commit ${H}`,'g"h" pr m$"erge" 12','g\\h pr $\'merge\' 12','gh pr merge 12 --help'];
+ let n=0;
+ for(const depth of [4,5]){
+  const cases=[...Object.entries(forms).flatMap(([k,f])=>merges.map(m=>[`${k}${depth}`,nest(f,depth,m)])),
+   ...merges.map(m=>[`backquote${depth}`,bq(depth,m)]),
+   // a mixed chain: eval, sh -c, $(…) and backquotes
+   [`mixed${depth}`,nest(c=>`eval ${q(`sh -c ${q(`echo $(${c})`)}`)}`,depth-2,'gh pr merge 12')]];
+  for(const [k,c] of cases){
+   const d=decide(c);
+   assert.equal(d?.decision,'deny',`${k}: ${c}`);
+   assert.match(d.reason,/入れ子.*読む深さ（3段）を超えて/,k);
+   assert.doesNotMatch(d.reason,/undefined/,k);
+   assert.deepEqual(mergeCalls(c).map(m=>m.head),['deep'],k);
+   n++;
+  }
+ }
+ assert.equal(n,2*(7*5+5+1));
+ // the other side: deep code without gh … merge passes, and the decisions to 3 levels do not change (old-new)
+ for(const depth of [4,5])for(const f of Object.values(forms))for(const c of ['echo ok','gh pr view 12','git merge main'])
+  assert.equal(decide(nest(f,depth,c)),null,nest(f,depth,c));
+ for(const f of Object.values(forms)){
+  assert.match(decide(nest(f,3,'gh pr merge 12 --merge'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/,f(''));
+  assert.equal(decide(nest(f,3,`gh pr merge 12 --merge --match-head-commit ${H}`)),null,f(''));
+ }
+ assert.match(decide(bq(3,'gh pr merge 12'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/);
 });

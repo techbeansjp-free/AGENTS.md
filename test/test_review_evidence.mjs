@@ -1,9 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,unfencedLines,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
+import {reviewGroupProblem} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+
+// #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
+// (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
+test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions follows any review that left none',()=>{
+ const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0};
+ const rows=[
+  // kind, round, open -> recheck, mergeResolution
+  ['initial',0,0,R('initial',0),M],                       // a fixed Low gets one re-check; a base merge gets its check
+  ['initial',0,1,R('initial',0),{refused:'open'}],         // open findings are not passed over by a base merge
+  ['remediation',1,0,{refused:'closed'},M],                // a closed chain: no re-check, the check of a base merge only
+  ['remediation',1,1,R('remediation',1),{refused:'open'}],
+  ['remediation',2,0,{refused:'closed'},M],                // after two re-checks too
+  ['remediation',2,1,{refused:'limit'},{refused:'open'}],  // the loop stops at MAX_RECHECKS
+  [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M],        // a check that left none: the next base merge only
+  [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),{refused:'open'}], // its findings are fixed like a first review's
+ ];
+ for(const [kind,round,open,recheck,mergeResolution] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution},`${kind} ${round} open=${open}`);
+});
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -166,25 +186,25 @@ test('previousReviews: in-scope questions are found back along the chain and ref
   review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:'main',previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result),...review}});
  const first='## ASC questions\nQ1 a\nQ2 b\n## ASC findings\n- M1 c\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
  const initial=write('initial',status(first),first);
- const got=previousReviews([initial.dir],['r0-Q2']);
+ const got=previousReviews([initial.dir],{inScopeIds:['r0-Q2']});
  assert.deepEqual(got.inScope,[{id:'r0-Q2',statusSha256:initial.sha,question:2,outputDir:initial.dir}]);assert.deepEqual(got.earlier,[]);
  assert.equal('inScope' in previousReviews([initial.dir]),false,'no field without ids');
- assert.throws(()=>previousReviews([initial.dir],['r0-Q3']),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
- assert.throws(()=>previousReviews([initial.dir],['r1-Q1']),/not a question of the previous reviews/);
- assert.throws(()=>previousReviews([initial.dir],['r0-Q1','r0-Q1']),/given more than once/);
+ assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q3']}),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
+ assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r1-Q1']}),/not a question of the previous reviews/);
+ assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q1','r0-Q1']}),/given more than once/);
  // A re-check without High or Medium: no further re-check, unless a question was found reached (it is a Medium).
  const second='- M1 c: resolved\n## ASC questions\nQ1 d\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
  const link={outputDir:initial.dir,statusSha256:initial.sha,targetHead:'a'.repeat(40)};
  const recheck=write('recheck1',status(second,{kind:'remediation',round:1,previous:[link]}),second);
  assert.throws(()=>previousReviews([recheck.dir]),/left no High or Medium finding.*--in-scope-question <id>/);
- const back=previousReviews([recheck.dir],['r0-Q2','r1-Q1']);
+ const back=previousReviews([recheck.dir],{inScopeIds:['r0-Q2','r1-Q1']});
  assert.equal(back.round,2);assert.deepEqual(back.inScope.map(q=>[q.id,q.statusSha256,q.question]),[['r0-Q2',initial.sha,2],['r1-Q1',recheck.sha,1]]);
  assert.deepEqual(back.earlier.map(item=>item.outputDir),[initial.dir],'the earlier review travels with its result');
  // The earlier review must be the one the re-check named: a changed status.json, or a link without a directory, stops.
  const forged=write('forged',status(second,{kind:'remediation',round:1,previous:[{...link,statusSha256:'f'.repeat(64)}]}),second);
- assert.throws(()=>previousReviews([forged.dir],['r0-Q1']),/is not the one the later review named/);
+ assert.throws(()=>previousReviews([forged.dir],{inScopeIds:['r0-Q1']}),/is not the one the later review named/);
  const lost=write('lost',status(second,{kind:'remediation',round:1,previous:[{statusSha256:initial.sha}]}),second);
- assert.throws(()=>previousReviews([lost.dir],['r0-Q1']),/has no output directory/);
+ assert.throws(()=>previousReviews([lost.dir],{inScopeIds:['r0-Q1']}),/has no output directory/);
  // The re-check request names them as previous Medium findings, with the earlier result as data; none: as before.
  const section=recheckSection({round:2,previous:back.items,inScope:back.inScope,earlier:back.earlier});
  assert.match(section,/A previous question is not a previous finding, except those listed below as reached: list each with the previous findings as "- <id>: resolved" or "- <id>: unresolved \(<file:line>, <why>\)", not under ## ASC questions\./);
@@ -260,7 +280,7 @@ test('verdictSection asks for sameKind; recheckSection carries the out-of-scope 
 test('recheckSection: a previous question is no finding, and every named place of the same kind stays in scope',()=>{
  const section=recheckSection({round:1,previous:[{outputDir:'/o/review',targetHead:'a'.repeat(40),result:'## ASC questions\nQ1 x\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=1\n',status:{review:{}}}]});
  const scope=section.slice(0,section.indexOf('```text'));
- assert.match(scope,/confirm that the fix resolves it, including the other places of the same kind it named, and check/);
+ assert.match(scope,/confirm that the fix resolves it, including the other places of the same kind it named.*and check/);
  assert.match(scope,/A previous question is not a previous finding\./);
 });
 test('recheckSection: the reasons of split reviews with the same finding id and place name their own output directory',()=>{
@@ -286,4 +306,28 @@ test('withoutRemediationNote: only the recorded line, before the verdict or befo
  assert.equal(withoutRemediationNote(reviewer,sha256(note)),reviewer,'A Reviewer line with the label but another text stays');
  const fenced=`H1\n${note}\n\`\`\`text\n\nASC-REVIEW high=1 medium=0 low=0\n\`\`\`\n`;
  assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
+});
+
+// #2179 (one shape for a split review): the reviews of one output directory are one review only when a split or a first
+// review limited to some paths has all its parts, as merge-check takes them.
+test('reviewGroupProblem: one review passes; the parts of a split pass only all together, at one HEAD',()=>{
+ const H='a'.repeat(40),scope=['p1','p2'],scopeSha256=createHash('sha256').update(scope.join('\0')).digest('hex');
+ const part=(i,{head=H,index=i}={})=>({file:`/r/part-0${i}/status.json`,status:{targetHead:head,review:{kind:'initial',round:0},diff:{paths:[`p${i}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[`p${i}`],changedPaths:2,split:{id:'s',index,count:2,scopePaths:2,scopeSha256}}}});
+ assert.equal(reviewGroupProblem([{file:'/r/status.json',status:{targetHead:H,review:{kind:'initial',round:0},diff:{paths:[]}}}]),null);
+ assert.equal(reviewGroupProblem([part(1),part(2)]),null);
+ assert.match(reviewGroupProblem([part(1)]),/cover 1 of 2|1 of the 2 parts/);
+ assert.match(reviewGroupProblem([part(1),part(2,{index:1})]),/do not agree/);
+ assert.match(reviewGroupProblem([part(1),part(2,{head:'b'.repeat(40)})]),/one review at one HEAD/);
+ assert.equal(reviewGroupProblem([]),'no review');
+});
+
+// (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000
+// short runs (within CARRIED_MAX) does not overflow the call stack, in the carried section and the other fenced blocks.
+test('fenceOf: a text of many short backtick runs gets its fence without a stack overflow',async()=>{
+ const m=await import('../src/review-evidence.mjs');
+ const result=`${'`a'.repeat(130000)}\nASC-REVIEW high=0 medium=1 low=0\n`;
+ const text=m.carriedSection({dir:'/w/.git/asc-review/001/review',high:0,medium:1,results:[result]});
+ assert(text.includes('```text\n'),text.slice(0,300));
+ assert.equal(m.fenceOf('no ticks'),'```');assert.equal(m.fenceOf('a ```` b ` c'),'`````');
+ assert.equal(m.fenceOf('`a'.repeat(130000)+'\n``````x'),'```````');
 });

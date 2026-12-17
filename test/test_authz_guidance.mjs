@@ -124,7 +124,8 @@ test('riskCheck output carries the authorization field right after path, and lea
  assert.match(out.split('\n')[0],/^ASC risk-check: path=normal — /);const keys=JSON.parse(out.slice(out.indexOf('\n')));assert.deepEqual(Object.keys(keys).slice(3,6),['path','review','authorization'],'Seen with the path even when the output is cut');assert.deepEqual(Object.keys(keys.authorization),['note','guidance','paths']);
  const b=repo();t.after(()=>fs.rmSync(b.dir,{recursive:true,force:true}));
  b.put('src/a.mjs','export const x=2;\n');b.commit();
- const p=riskCheck(b.dir,'main');assert.equal(p.path,'light',p.reasons.join(';'));
+ // #2179 (re-check M3): code is normal by its kind; without authorization it still has no field.
+ const p=riskCheck(b.dir,'main');assert.equal(p.path,'normal');assert(!p.reasons.some(x=>/authorization/.test(x)),p.reasons.join(';'));
  assert.equal('authorization' in JSON.parse(JSON.stringify(p)),false,'A change without authorization has no field');
 });
 // #2164 review: a removed file's lines are in host-session's diff, so risk-check reads them too (status keeps it normal).

@@ -1,7 +1,12 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {verifyEvidenceChain,unfencedLines,MAX_RECHECKS} from './review-evidence.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,MAX_RECHECKS} from './review-evidence.mjs';
+import {openChain,reviewStateDir} from './review-run.mjs';
+import {currentBranch} from './review-ledger.mjs';
+import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -88,7 +93,7 @@ function checkCount(out,expected,route,total){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,baseRefName,mergeStateStatus,mergeCommit{oid},body,closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,headRefName,baseRefName,baseRefOid,mergeStateStatus,mergeCommit{oid},body,closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -189,29 +194,16 @@ function compare(gh,repo,from,to){
 
 /**
  * A clean merge of the base into the PR: the merge brings onto its base parent exactly the PR side's own changes
- * (same paths, status and blobs), and no path was changed on both sides since their merge base. A merge that
- * resolved or edited anything is not accepted here and needs review.
+ * (same content and mode), and no path was changed on both sides since their merge base unless both made the same
+ * change. A merge that resolved or edited anything is not accepted here and needs review. The judgement is
+ * baseMergeVerdict (base-merge.mjs), the one host-session uses when it launches the check of such a merge (#2306).
  */
 function cleanMerge(gh,repo,merge,prParent,baseParent){
  const prSide=compare(gh,repo,baseParent,prParent).files,baseSide=compare(gh,repo,prParent,baseParent).files;
  const applied=compare(gh,repo,baseParent,merge);
  if(applied.merge_base_commit?.sha!==baseParent)return `${baseParent} is not an ancestor of ${merge}`;
- const paths=f=>[f.filename,f.previous_filename].filter(Boolean);
- const changedOnBase=new Set(baseSide.flatMap(paths));
- const both=prSide.flatMap(paths).filter(p=>changedOnBase.has(p));
- if(both.length)return `both sides changed ${[...new Set(both)].slice(0,5).join(', ')}`;
- const key=f=>`${f.filename}\0${f.previous_filename??''}\0${f.status}\0${f.sha}`;
- const want=new Set(prSide.map(key)),got=new Set(applied.files.map(key));
- const extra=[...got].filter(k=>!want.has(k)),missing=[...want].filter(k=>!got.has(k));
- if(extra.length||missing.length)return `the merge differs from the PR side's changes at ${[...extra,...missing].map(k=>k.split('\0')[0]).slice(0,5).join(', ')}`;
- // compare lists no file mode: the merge must keep the PR side's mode of every path it brings.
- const brought=applied.files.filter(f=>f.status!=='removed').map(f=>f.filename);
- if(brought.length){
-  const mine=treeModes(gh,repo,merge),theirs=treeModes(gh,repo,prParent);
-  const changed=brought.filter(p=>mine.get(p)!==theirs.get(p));
-  if(changed.length)return `the merge changed the file mode of ${changed.slice(0,5).join(', ')}`;
- }
- return null;
+ const commits={merge,pr:prParent,base:baseParent};
+ return baseMergeVerdict({prSide,baseSide,applied:applied.files,modes:role=>treeModes(gh,repo,commits[role])}).reason;
 }
 
 function treeModes(gh,repo,sha){
@@ -227,27 +219,97 @@ function checkReviewed(gh,repo,head,reviewed,base){
  if(reviewed===head)return item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
  const chain=[];let sha=head;
  for(let depth=0;sha!==reviewed;depth++){
-  if(depth>=20)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within 20 merges from ${head}`,{chain});
+  if(depth>=MAX_BASE_MERGES)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES} merges from ${head}`,{chain});
   const commit=gh(['api',`repos/${repo}/commits/${sha}`]);
   const parents=(commit.parents??[]).map(p=>p.sha);
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});
   const unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);
-  if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
+  if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain,unclean:true});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
 }
 
 /**
+ * #2306: why the commits from the previous review's HEAD to the HEAD of a check of base merge resolutions are not only
+ * merges of the base (first parent the PR side, second parent on the base), or not the merges its evidence records; else null.
+ */
+function baseMergesOnly(gh,repo,group,before,base){
+ const merges=[];let sha=group.targetHead;
+ for(let depth=0;sha!==before;depth++){
+  if(depth>=MAX_BASE_MERGES)return `the previous review's HEAD ${before} is not reached within ${MAX_BASE_MERGES} merges from ${group.targetHead}`;
+  const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
+  if(parents.length!==2)return `${sha} after the previous review's HEAD ${before} is not a merge of ${base} (${parents.length} parent(s)); a check of base merge resolutions covers base merges only, so that commit is unreviewed`;
+  const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
+  if(!['identical','ahead'].includes(onBase.status))return `${sha} merges ${parents[1]}, which is not on ${base} (${onBase.status}); a check of base merge resolutions covers base merges only`;
+  merges.push(sha);sha=parents[0];
+ }
+ if(JSON.stringify(group.merges)!==JSON.stringify(merges))return `the evidence records other merges than the ones between ${before} and ${group.targetHead}; run the check again with host-session --previous-review`;
+ return null;
+}
+
+/**
+ * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
+ * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
+ */
+export function openRecord(targets,statuses=[],notes=[],{prBranch=null}={}){
+ const [target]=targets;
+ if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
+ if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+ const stateDir=reviewStateDir(target);
+ if(!stateDir)return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
+ // (CodeRabbit 5th on cddaf73c3) The worktree at that path now is the one reviewed: its Git directory is the one the first
+ // review recorded (status.gitDir), or the one its review-run record is under (an output directory in <git-dir>/asc-review/).
+ // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
+ const now=realOr(path.dirname(stateDir));
+ const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
+ // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is
+ // checked as above and its record read, but whether it is the worktree reviewed is not; the evidence says so.
+ if(!recorded.length)notes.push(OLD_RECORD_NOTE);
+ if(recorded.length&&recorded.some(dir=>dir!==now))return failRecord(`${target} is now the worktree of ${now}, not of ${recorded.join(', ')} where the first review ran (the reviewed worktree was moved or replaced), so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path (git worktree move), then run merge-check again`);
+ // #2324: the branch's record of open findings is read for the branch the first review recorded (the worktree's branch
+ // now when the record is older) and the PR's head branch: a review of the same work in another worktree or output
+ // directory is owed too, another branch's is not.
+ try{
+  const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
+  // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
+  const branches=[...recorded,prBranch].filter(branchName);
+  if(!branches.length)return failRecord(UNKNOWN_BRANCH);
+  return openChain(target,{stateDir,branches});
+ }
+ catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
+}
+const failRecord=message=>{throw Error(message);};
+/** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
+const branchName=value=>typeof value==='string'&&value?value:null;
+const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
+export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
+const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
+// The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
+const recordGitDir=outputDir=>{if(typeof outputDir!=='string')return null;const at=path.resolve(outputDir).split(path.sep),i=at.lastIndexOf('asc-review');if(i<1||!/^\d{3,9}$/.test(at[i+1]??''))return null;const dir=at.slice(0,i).join(path.sep)||path.sep;return fs.existsSync(path.join(dir,'HEAD'))?realOr(dir):null;};
+
+/**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null){
  const chain=verifyEvidenceChain(entries);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
+ // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
+ // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
+ // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
+ // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
+ // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
+ // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
+ if(!chain.initial.items.some(entry=>branchName(entry.status?.branch))&&!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
+ let open;const notes=[];
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch});}
+ catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
+ const why=carriedProblem(chain.initial.items,entries,open);
+ if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
@@ -258,9 +320,15 @@ function checkEvidence(gh,repo,head,base,entries){
   if(!index)continue;
   const before=chain.groups[index-1].targetHead,compared=gh(['api',`repos/${repo}/compare/${before}...${group.targetHead}`]);
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
+  // #2306: a check of base merge resolutions saw only the resolved paths, so every commit between the two HEADs must be
+  // a merge of the base (host-session checks this in Git when it runs; here it is read from GitHub).
+  if(group.kind===MERGE_RESOLUTION_KIND){
+   const why=baseMergesOnly(gh,repo,group,before,base);
+   if(why)return {evidence:item('reviewEvidence','fail',`${group.file}: ${why}`),reviewed:null};
+  }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
 }
 
 /**
@@ -273,11 +341,13 @@ const DISPOSITIONS=['対象内','未確認'],DECISIONS=['対象内','対象外',
 // A comment by anyone else (a passer-by on a public repository) decides nothing. GitHub cannot tell the owner from an
 // Agent using the owner's account: that an Agent writes the line only on the owner's statement is a rule (review.md).
 const DECIDERS=new Set(['OWNER','MEMBER','COLLABORATOR']);
-// The areas where a project's choice to merge with unconfirmed questions does not apply (money, migration): a narrow
-// list of its own over the paths the reviews covered. risk-check's protected categories join billing with every
-// authorization word and migration with `model`, which would stop nearly every change.
+// Identify protected areas by the reviewed paths as an extra check on the project's opt-in.
 const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
-export const stopArea=file=>STOP_AREA.test(String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2'));
+const PROTECTED_REVIEW_PATH=/(?:^|[^a-z])(?:auth|authn|authz|authentication|authorization|security|permissions?|credentials?|secrets?|access[_-]control|trust[_-]boundary|data[_-](?:loss|deletion)|delete[_-]guard)(?:[^a-z]|$)|認可|認証|権限|機密|削除/i;
+export const stopArea=file=>{
+ const words=String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2');
+ return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words);
+};
 
 /** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
 export function markedLines(text,marker){
@@ -348,11 +418,10 @@ function checkQuestions(gh,repo,pr,base,prData,questions,paths,lastReview){
  let config=null;
  if(found){try{config=JSON.parse(decode(found));}catch{config=undefined;}
   if(!config||typeof config!=='object'||Array.isArray(config)||(config.allowUnconfirmedQuestions!==undefined&&typeof config.allowUnconfirmedQuestions!=='boolean'))return item('questions','fail',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} is not an object with "allowUnconfirmedQuestions": true|false; ${ask}`,extra);}
- if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (not for money or migration paths)`,extra);
- // The choice does not cover money or migration. The area is read from the paths the reviews covered; unknown stops.
+ if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (protected paths still require a decision)`,extra);
  const listed=paths.every(list=>Array.isArray(list)&&list.length&&list.every(p=>typeof p==='string')),area=listed?[...new Set(paths.flat())].filter(stopArea):[];
- if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches money or migration paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
- return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and no covered path is a money or migration path. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
+ if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
+ return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and every covered path is outside the protected path patterns. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
 }
 
 /**
@@ -437,7 +506,7 @@ function checkLight(gh,repo,head,base){
    }
    if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
    const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
-   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now));
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textFacts(was,now)); // #2179: both texts (the authorization rules read them), as risk-check's localFiles gives them
   }
  }
  const gate=riskGate(files,config),reasons=[...gate.reasons];
@@ -624,7 +693,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
+export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -671,7 +740,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -683,8 +752,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    // A re-check runs only after a first review (Low only); after a re-check without High or Medium none runs (review.md).
    const lastReview=evidence?.chain?.at?.(-1);
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
-    :'; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD';
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
+    :`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':'a re-check'} without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD. Merges of ${base} resolved by hand may follow it: host-session ... --previous-review <the last review output-dir> checks their resolutions alone`;
+   // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
+   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review that command is refused and says why`;
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
    if(questions.length)items.push(attempt('questions',()=>checkQuestions(gh,repo,pr,base,prData,questions,paths,chainEnd)));
@@ -709,6 +780,6 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

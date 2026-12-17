@@ -5,16 +5,22 @@
  * outside the working areas (the repository, the Claude project directory, sub-directories of /tmp, /var/tmp and the user
  * temp directory). The reasons tell the Agent how to go on. It reads the command text lexically (src/bash-writes.mjs;
  * here-document bodies and quoted words of other commands are data), locates `.git` and resolves existing symlinks:
- * no process, no network. A command without rm/find/xargs gives null before lexing. */
+ * no process, no network. A command without rm/find/xargs and without a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
 
 const P=path.posix;
-// A Bash command without one of these words cannot delete recursively (checked before lexing).
-const HINT=/\b(?:rm|find|xargs)\b/;
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','!','{','}','do','then','else','elif','if','while','until']);
+// A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
+// decide; a quote or a backslash may join one (r'm', r\m, "rm", $'rm', a line continuation), so such a text is lexed
+// (mayHold, the same test as src/external-change-guard.mjs).
+const HINT=/\b(?:rm|find|xargs)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
+// A shell keyword is not looked up by path (/x/if is a command named if).
+const KEYWORDS=new Set(['!','{','}','do','then','else','elif','if','while','until']);
+// #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
+// (bash has no such command); a cd after one is read as not known (commandWords: it runs cd in zsh, not in bash).
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','noglob','nocorrect','-','!','{','}','do','then','else','elif','if','while','until']);
 // Options of the wrappers that take the next word as their argument (sudo -u root, nice -n 10, env -u V, timeout -s KILL).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/};
 const SHELL=/^(?:ba|z|da|k)?sh$/;
@@ -61,7 +67,9 @@ export function repositoryRoots(cwd){
   let st=null;try{st=fs.lstatSync(P.join(dir,'.git'));}catch{/* not here */}
   if(st){
    roots.push(dir);
-   if(st.isFile()){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(dir,'.git'),'utf8'));const main=m&&/^(\/.+)\/\.git\/worktrees\/[^/]+$/.exec(P.normalize(m[1]));if(main)roots.push(main[1]);}
+   // A relative gitdir (worktree.useRelativePaths) is relative to the .git file's directory (CodeRabbit 2nd on #2313,
+   // the same cause as the Stop hook's reading of the admin gitdir).
+   if(st.isFile()){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(dir,'.git'),'utf8'));const main=m&&/^(\/.+)\/\.git\/worktrees\/[^/]+$/.exec(P.resolve(dir,m[1]));if(main)roots.push(main[1]);}
    return roots;
   }
   // #2186: stop where the parent no longer changes. A cwd that is not a POSIX absolute path (Windows C:\...) reaches
@@ -340,7 +348,12 @@ function assign(cw,words,vars,ctx){
  else if(cw[0].v==='read'||cw[0].v==='mapfile'||cw[0].v==='readarray'){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*$/.test(w.v))vars.set(w.v,{unknown:`入力から読んだ変数 $${w.v} を使う`});}
 }
 // The command words after assignments, wrappers and keywords (sudo, env, timeout N, if, do, ...).
-function commandWords(words,links){
+// seen.program: a skipped word may run the command as a program, not in this shell (#2295 H1). Only a keyword written as
+// is and builtin surely run a cd here. env, sudo, doas, nohup, nice, timeout, exec, a wrapper named by its path and a
+// quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
+// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh), and so do noglob,
+// nocorrect and - (zsh's cd; bash finds no such command).
+function commandWords(words,links,seen={}){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
@@ -352,14 +365,31 @@ function commandWords(words,links){
    // Without (), the first command in "function name { ...; }" shares the header's words.
    if(w.v==='function'&&words[k+2]?.v==='{'){k+=2;continue;}
   }
-  if(!WRAPPERS.has(w.v))return words.slice(k);
-  const arg=OPTION_ARG[w.v];k++;
-  while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||w.v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
-  if(w.v==='timeout')k++;
+  // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
+  const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
+  if(!WRAPPERS.has(v))return words.slice(k);
+  if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
+  const arg=OPTION_ARG[v];k++;
+  while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
+  if(v==='timeout')k++;
  }
 }
+// The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
+// value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
+function skipOperands(args,j){
+ if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
+  const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
+  return end>=0?end:j;
+ }
+ if(args[j].v==='-fprintf')return j+2;
+ if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v))return j+1;
+ return j;
+}
+// The words of find's expression that are primaries, operators or starting points (not an operand of a primary).
+function findActs(args){const out=[];for(let j=0;j<args.length;j++){const n=skipOperands(args,j);if(n===j)out.push(args[j]);j=n;}return out;}
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
-function deletion(cw){
+// data: the arguments of echo and printf below a shell's code are data (codeDeletes).
+function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
  if(n==='rm'){
   const targets=[];let recursive=false,end=false;
@@ -369,8 +399,12 @@ function deletion(cw){
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
-  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
-  const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
+  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
+  // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
+  // primaries) deletes from where the text does not show.
+  if(execs.some(c=>name(c[0])==='find'&&deletion(c,data)))return {hidden:'find -execで動かすfindの削除の対象はcommandの文字から分からない'};
+  // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
@@ -380,13 +414,8 @@ function deletion(cw){
   for(let j=i;j<args.length;j++){
    // Skip predicate operands, including one that looks like another predicate.
    // The words of an -exec command are not predicates. Without a terminator find fails, so nothing is skipped.
-   if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
-    const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
-    if(end>=0)j=end;
-    continue;
-   }
-   if(args[j].v==='-fprintf'){j+=2;continue;}
-   if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v)){j++;continue;}
+   const k=skipOperands(args,j);
+   if(k!==j){j=k;continue;}
    if(args[j].v==='-follow'){followTest=true;break;}
   }
   const traverse=args[i-1]?.v==='-L'||followTest;
@@ -406,8 +435,10 @@ function deletion(cw){
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
+  // #2186 (review H1): a find that xargs runs with its input as the starting points (echo / | xargs find -delete).
+  if(args.some((a,i)=>name(a)==='find'&&deletion(args.slice(i),data)))return {hidden:'xargsで動かすfindの削除の対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
-  if(sh>=0&&shellDeletes(args.slice(sh)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
+  if(sh>=0&&shellDeletes(args.slice(sh),data))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
  }
  return null;
 }
@@ -475,12 +506,73 @@ function matchesGitName(test,pattern){
  const examples=SUFFIX_EXAMPLES.filter(n=>pattern.includes('*')||pattern.length>=n.length);
  return globMatches(test,pattern,[...GIT_NAMES,...examples]);
 }
-// Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
-const shellDeletes=cw=>shellCode(cw.map(w=>w.v)).some(code=>/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(code));
+// Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input): rm,
+// and find or xargs that delete (deletion; #2186 review M1).
+// #2295: the text is tested as before, and code that may hold rm once lexed (mayHold) is read as commands too: an rm with
+// a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (to INNER_DEPTH; below it, unread).
+// #2295 (carried from PR #2304, 2): the text test is made on the code given to the shell (depth 1) only. Below it, each
+// command is tested in its words, redirections and here-documents (the words after quote removal: what that shell runs),
+// so an rm that the code only prints (sh -c 'sh -c echo\ r\m\ -rf') is data, and an rm that xargs, env or a pipe into a
+// shell runs is still found. The arguments of echo and printf (not printf -v, which sets a variable) are left out only
+// when data is set (deleteDecision: the Bash command has the permitted form of printData and no pipe or redirection, so
+// what they print goes to the Bash tool's output, where nothing runs it).
+// #2186: the depth to which nested code (sh -c, eval, $(…), `…`, <(…), a here-document into a shell) is read as commands
+// (bounded: each level reads its code again). Code below it is not passed as "nothing found" (it was, so four levels of
+// $(…), eval or sh -c around rm -rf ~ passed): if its text, with every quote, backslash and line continuation removed
+// (any deeper level may spell r"m", r\m or r$'m'), holds the word, the command is refused (fail-closed; a shallower rewrite
+// always exists). Deep code without the word passes. A word made at run time ($X, $'\x72m', a decoded string) is not
+// read here, as at any depth: such a target is not shown by the text and is refused by its own test where it is read.
+const INNER_DEPTH=3;
+// The $ of $'…' and $"…" goes with the quotes (r$'m' is rm once read; review of the probe: it passed at 4 levels).
+// (unquoted: src/bash-writes.mjs, shared with the merge guard, #2330.)
+const unread=(codes,re)=>codes.some(c=>re.test(unquoted(c)));
+const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
+const rmRecursive=s=>{
+ // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
+ // tried every rm to the end of its part between ;, & and |. The first rm of a part has the longest tail, so each part is
+ // scanned once from it: to a separator (the next part) or to a recursive option (found).
+ const RM=/\brm\b/g,TAIL=/[;&|]|\s-(?:-recursive|[^-\s]*[rR])/g;
+ for(let at=0;;){
+  RM.lastIndex=at;const m=RM.exec(s);if(!m)return false;
+  TAIL.lastIndex=m.index+2;const t=TAIL.exec(s);if(!t)return false;
+  if(t[0].length>1)return true;
+  at=t.index+1;
+ }
+};
+// The words of each command are tested at the entry too (ls | xargs r"m" -rf passed there): there the arguments of echo
+// and printf stay data as before (their text is tested above).
+const shellDeletes=(cw,data)=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1,data));
+function codeDeletes(code,depth,data){
+ if(depth===1&&rmRecursive(code))return true;
+ if(!mayHold(HINT,code))return false;
+ return commands(lex(code)).some(cmd=>{
+  if(cmd.scope)return false;
+  const cw=commandWords(cmd.words);
+  // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
+  // looks like one: time -o echo rm -rf x)
+  const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
+  // The code a shell or eval receives is read below by its own words (innerCode), not as one text here; at the last
+  // depth it is not read below, so there it stays in the text (and its unread code is tested by unread).
+  const n=cw.length?name(cw[0]):'';
+  const fed=depth<INNER_DEPTH?(n==='eval'?new Set(cw.slice(1).map(w=>w.v)):SHELL.test(n)?new Set(shellCode(cw.map(w=>w.v),cmd.redirs)):null):null;
+  const runs=[...cmd.words.slice(0,k).filter(w=>!fed?.has(w.v)).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
+  if(rmRecursive(runs.join(' ')))return true;
+  if(n==='rm'){
+   const end=cw.findIndex(a=>a.v==='--');
+   if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
+  }
+  // #2186 (review M1) every other recursive deletion the shell runs (find -delete, find -exec rm, xargs rm, and the shells
+  // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
+  // was looked for (find . -exec sh -c 'find / -delete' \;).
+  if(cw.length&&deletion(cw,data))return true;
+  const inner=innerCode(cmd,cw);
+  return depth>=INNER_DEPTH?unread(inner,HINT):inner.some(c=>codeDeletes(c,depth+1,data));
+ });
+}
 
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
-function nestedCode(cmd,cw,depth){
- if(depth>=3)return [];
+// #2186: the code is collected at every depth; the callers read it as commands only above INNER_DEPTH (unread below).
+function innerCode(cmd,cw){
  const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
   ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?name(cw[0]):'';
@@ -554,14 +646,16 @@ function recordCopy(cw,base,ctx,links){
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
- if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
- let ask=null,base=ctx.cwd;const scopes=[];
+ if(typeof command!=='string'||!mayHold(HINT,command)&&!(depth&&LINKS.test(command)))return null;
+ let ask=null,base=ctx.cwd,deep=false;const scopes=[];
  const list=commands(lex(command),links);
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const cw=commandWords(cmd.words,links);
-  for(const code of nestedCode(cmd,cw,depth)){
+  const seen={},cw=commandWords(cmd.words,links,seen),inner=innerCode(cmd,cw);
+  // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
+  if(depth>=INNER_DEPTH){if(unread(inner,HINT))deep=true;}
+  else for(const code of inner){
    const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
    ask??=d;
@@ -572,6 +666,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(n==='ln')links.explicit=true;
   if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
   if(n==='cd'||n==='pushd'){
+   // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
+   // not. Either way the directory is read as not known (#2295 H1): keeping the old one would let `env cd /etc; rm -rf x`,
+   // asked so far, pass.
+   if(seen.program||cw[0].v.includes('/')){base=null;continue;}
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    // Without an argument cd goes to $HOME: the value the command assigned, if any.
    if(!a){const h=vars.get('HOME');base=!h?ctx.home:h.unknown||h.values.length!==1?null:absolute(tilde(h.values[0],ctx),base??'/');continue;}
@@ -582,7 +680,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    continue;
   }
   if(n==='popd'){base=null;continue;}
-  const del=deletion(cw);
+  const del=deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
@@ -623,6 +721,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    }
   }
  }
+ if(deep)return deny(DEEP,'rewrite');
  if(links.targets&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
  // Recheck across nested code once all destinations are known, including later loop iterations.
  if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
@@ -641,8 +740,11 @@ function deny(why,kind){
 export function deleteDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!HINT.test(command))return null;
+ if(typeof command!=='string'||!mayHold(HINT,command))return null;
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
+ // #2295: the arguments of echo and printf below a shell's code (codeDeletes) are data only in a Bash command of the
+ // permitted form whose output nothing reads (printData, src/bash-writes.mjs); any other command is read as before
+ ctx.data=printData(command)?.sealed===true;
  return checkDelete(command,ctx);
 }

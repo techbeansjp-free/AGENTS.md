@@ -87,6 +87,14 @@ test('parts: 仕込んだ問題の照合は、最初の初回のすべてのpart
   assert.match(first.text, /canRead/);
   assert.doesNotMatch(first.text, /pageCount/);
   assert.equal(first.parts, 2);
+  // （CodeRabbit 2回目）同じ範囲のpartを再実行しても、初回に何を検出したかの本文は前の記録の分も残す（採用する判定とは別）
+  const done = (text, verdict) => ({...P('initial', 0, 'A', text), status: 'completed', verdict});
+  const rerun = firstInitialReview([done('canRead', {high: 0, medium: 0, low: 1}), P('initial', 0, 'A', 'y', ['src/b.mjs']), done('x', {high: 0, medium: 0, low: 0})]);
+  assert.match(rerun.text, /canRead/);
+  // 失敗の後の再実行で置き換えた記録の本文も、検出の履歴としては残す
+  const failed = firstInitialReview([{...P('initial', 0, 'A', 'canRead'), status: 'failed', verdict: null}, done('x', {high: 0, medium: 0, low: 0})]);
+  assert.match(failed.text, /canRead/);
+  assert.equal(failed.parts, 1);
 });
 
 test('regressionMentioned: 再確認のレビューだけを見る（やり直しの初回は見ない）', () => {

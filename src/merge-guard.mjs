@@ -4,6 +4,8 @@
  *   checked HEAD, so the Agent goes on at once.
  * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
  *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
+ * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs),
+ *   and so is a variable HEAD (`${HEAD:?}`), which that check cannot compare.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
@@ -21,13 +23,14 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt} from './bash-writes.mjs';
-import {commands,commandWords,innerCode,INNER_DEPTH,switchedOff} from './external-change-guard.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted} from './bash-writes.mjs';
+import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 import {ruleText} from './rule-delivery.mjs';
+import {entryOutput} from './action-rules.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -36,12 +39,19 @@ export const MERGE_SECTIONS=[
  {id:'merge-precheck',heading:'許可されたmergeの直前',file:GRANT},
  {id:'merge-run',heading:'許可されたmergeの実行',file:GRANT},
 ];
-// A Bash command without both words cannot hold `gh pr merge` (checked before lexing).
-const HINT=/\bgh\b[\s\S]*\bmerge\b/;
+// #2295: whether a text holds a word of first and, after its first one, a word of then (as /first[\s\S]*then/ finds, in time
+// linear in the text: that form tries every start of first and took 17 s on 120 KB of `gh `). then needs the g flag.
+const after=(first,then)=>s=>{const m=first.exec(s);if(!m)return false;then.lastIndex=m.index+m[0].length;return then.test(s);};
+// A Bash command without both words cannot hold `gh pr merge` (checked before lexing). #2295: the lexed words decide; a
+// quote or a backslash may join one (g'h', me\rge, "gh", $'gh', a line continuation), so such a text is lexed (mayHold, the
+// same test as src/external-change-guard.mjs).
+const GH_MERGE=after(/\bgh\b/,/\bmerge\b/g);
+const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)};
+const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands.
-const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
+export const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
 const base=v=>v.split('/').at(-1);
 const headOf=(value,token,live,source)=>{
  if(value===undefined||value==='')return 'missing';
@@ -68,7 +78,7 @@ function mergeFlags(cw){
  return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
 }
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null. A remote read anywhere in the same Bash input
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330). A remote read anywhere in the same Bash input
 // rules out variables, including values passed via loops, stdin, a file or a nested shell.
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
@@ -109,30 +119,89 @@ function readsRemote(cw){
  return ['ls-remote','fetch','pull'].includes(op);
 }
 
-/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
-export function mergeCalls(command,depth=0){
+// #2295 (carried from PR #2304, 3): the texts of a Bash command that the command whose readings are cut may run or read,
+// or null (the whole command, as before). The arguments of a bare echo or printf (printsOnly, src/bash-writes.mjs) at the
+// top of the command are left out only when the Bash command has the permitted form of printData (src/bash-writes.mjs:
+// echo and printf are the shell's own and set nothing) and what they print cannot reach another command (sealed: no pipe
+// or redirection; the form has no substitution, parenthesis, $ or comment). Every other word and redirection target is
+// kept, so are all the words of the cut command.
+function liveParts(command){
+ if(printData(command)?.sealed!==true)return null;
+ const parts=[];
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  for(const w of printsOnly(cmd.words)?cmd.words.slice(0,1):cmd.words)parts.push(w.v);
+  for(const r of cmd.redirs)parts.push(r.heredoc??r.target?.v??'');
+ }
+ return parts;
+}
+
+// #2314: the literal full SHA of the last --match-head-commit of a call whose head is 'ok', or null (a checked variable).
+function literalHead(cw,tokens){
+ let sha=null;
+ for(let i=1;i<cw.length;i++){
+  const eq=/^--match-head-commit=(.*)$/s.exec(cw[i]);
+  if(cw[i]!=='--match-head-commit'&&!eq){if(VALUE_OPTION.test(cw[i]))i++;continue;}
+  const k=eq?i:i+1;sha=tokens[k]?.expand?null:(eq?eq[1]:cw[k]);
+  if(!eq)i++;
+ }
+ return sha;
+}
+/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, to INNER_DEPTH levels; below
+ * it, code that may hold one is one call {head:'deep'}, #2330).
+ * options.detail (#2314): each call also carries its words (cw) and the literal HEAD (sha, null for a variable). */
+export function mergeCalls(command,depth=0,{detail=false}={}){
  if(typeof command!=='string'||!HINT.test(command))return [];
  const merges=[];
  let live=false;
+ // #2295: a command whose readings are cut is refused where the Bash command may merge: its text holds both words as
+ // written (as before #2295), or holds finds both in its lexed words, here-documents and the code nested in them (b: the
+ // bound of that lexing, a few times the command; past it holds is true). Decided once, at the first cut. (#2295: without
+ // the arguments of echo and printf where what they print cannot reach the cut command: liveParts.)
+ let cutMerges;
+ const mayMerge=()=>{
+  if(cutMerges===undefined){
+   const b={left:1,text:4*command.length+1e5},parts=liveParts(command);
+   cutMerges=parts?GH_MERGE(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(MERGE,p,b))
+    :GH_MERGE(command)||holds(GH,command,b)&&holds(MERGE,command,b);
+  }
+  return cutMerges;
+ };
+ // #2330: code below INNER_DEPTH is not read as commands. It passed as no merge (four levels of $(…), eval or sh -c around
+ // gh pr merge gave null, also skipping the evidence check). If its text with quotes and backslashes removed (unquoted,
+ // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
+ // always exists); deep code without it passes. A name made at run time is not read here, as at any depth.
+ let deep=false;
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
-   const cw=commandWords(words[0]==='do'?words.slice(1):words);
+   // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
+   // the next word or not); too many readings are refused as code not read.
+   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   if(rds.cut&&mayMerge())merges.push({cut:true});
    // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
-   const nested=innerCode(cmd,cw);
-   for(const r of cmd.redirs)nested.push(...r.target?.subs??[]);
+   const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
+   for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
-    else if(inner.trim())live=true;
+    else if(inner.trim()){
+     live=true;
+     if(!deep&&GH_MERGE(unquoted(inner))){deep=true;merges.push({deep:true});}
+    }
    }
-   const flags=mergeFlags(cw);
-   if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
-   else if(readsRemote(cw))live=true;
+   for(const {cw} of rds){
+    const flags=mergeFlags(cw);
+    if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
+    else if(readsRemote(cw))live=true;
+   }
   }
  }
  visit(command,depth);
- return merges.map(({cw,tokens,code,flags})=>mergeCall(cw,tokens,live,code,flags)).filter(Boolean);
+ return merges.map(({cut,deep,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:mergeCall(cw,tokens,live,code,flags);
+  return c&&detail&&cw?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
+ }).filter(Boolean);
 }
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
@@ -142,7 +211,10 @@ const DENY_REASON={
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
  live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
-const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、${HEAD:?} の形でも渡せる'+SECTION_NOTE+'。';
+// #2330: a merge in code below the depth read; the variable note does not apply to it.
+const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。入れ子を浅くし、\`gh pr merge\`を確認済みの完全なSHAつきで直接書く${SECTION_NOTE}。`;
+// #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
+const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（${HEAD:?}の形を含む）では照合できず拒否する'+SECTION_NOTE+'。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
@@ -151,7 +223,7 @@ export function mergeDecision(input,options={}){
  if(!enabled(input,options))return null;
  const calls=mergeCalls(input.tool_input.command);
  const unbound=calls.find(c=>c.head!=='ok');
- if(unbound)return {decision:'deny',reason:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
+ if(unbound)return {decision:'deny',reason:unbound.head==='deep'?DEEP_REASON:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
  return calls.some(c=>c.admin)?{decision:'ask',reason:ADMIN_REASON}:null;
 }
 
@@ -182,7 +254,8 @@ export const SUBMIT_SECTIONS=[
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
 ];
-const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
+// #2295: the same words in the same order as /\bgh\b[\s\S]*\b(?:create|new)\b/, in linear time (after).
+const SUBMIT_HINT={test:after(/\bgh\b/,/\b(?:create|new)\b/g)},LAUNCH_HINT=/\bhost-session\b/;
 const HELP=v=>v==='-h'||v==='--help';
 // gh pr create options that take the next word.
 const CREATE_VALUE=/^(?:-B|--base|-H|--head|-T|--template|-a|--assignee|-l|--label|-m|--milestone|-p|--project|-r|--reviewer|-t|--title|--recover)$/;
@@ -230,8 +303,8 @@ function anyCommand(command,pick,depth=0,resolve=false){
  for(const cmd of commands(lex(command))){
   if(cmd.scope){if(cmd.scope==='('){scopes.push(known);known=new Map(known);}else if(scopes.length)known=scopes.pop();continue;}
   const words=cmd.words.map(w=>resolve?resolved(w,command,known):w.v);
-  const cw=commandWords(words[0]==='do'?words.slice(1):words);
-  if(pick(cw)||innerCode(cmd,cw,depth).some(code=>anyCommand(code,pick,depth+1,resolve)))return true;
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+  if(rds.some(({cw})=>pick(cw))||[...new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth)))].some(code=>anyCommand(code,pick,depth+1,resolve)))return true;
   if(resolve)assign(known,cmd);
  }
  return false;
@@ -240,7 +313,7 @@ const bash=input=>input?.tool_name==='Bash'&&typeof input.tool_input?.command===
 // The sections as additionalContext text. PreToolUse context reaches the model with the result of the call, so it
 // serves the steps after it (the PR body, the review's result), not a check before the call.
 const give=(sections,moment,options)=>sections.map(s=>({s,g:guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))}))
- .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id)??true)))
+ .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id,g.text)??true)))
  .map(({s,g})=>`ASCの案内（${g.source}。${moment}に${s.once?'このsessionで1回だけ':'毎回'}示す${s.note?`。${s.note}`:''}）\n${g.text}`).join('\n\n');
 
 /** The submission sections for a Bash command holding `gh pr create|new`, or ''. options as for mergeGuidance;
@@ -302,9 +375,11 @@ function ciCall(cw){
  const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
  return pos[0]==='pr'&&(pos[1]==='checks'||pos[1]==='view'&&cw.some(a=>/statusCheckRollup/.test(a)))||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
 }
+const GH_CI=after(/\bgh\b/,/\b(?:checks|run|statusCheckRollup)\b/g);
 export const STEP_SECTIONS=[
  {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:ascCall('worktree-verify'),hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
- {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/,moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
+ // #2295: /\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/ in linear time (after)
+ {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:{test:s=>/\bmerge-check\b/.test(s)||GH_CI(s)},moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
 ];
 /** The step blocks for a Bash command holding their command, or ''. A block already given in this session (options.once)
  * is not given again; checked only after the cheap text hint. */
@@ -331,7 +406,8 @@ function ghPrCall(cw){
  const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
  return pos[0]==='pr'&&pos.length>1;
 }
-const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
+// #2295: /\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/ in linear time (after)
+const GH_PR=after(/\bgh\b/,/\bpr\b/g),GH_PR_HINT={test:s=>/\bmerge-check\b/.test(s)||GH_PR(s)};
 // Any redirection (>, >>, 2>, &>, >&, 2>&1...), a pipe of stderr (|&) or a command substitution anywhere in the command.
 const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
 // A merge-check that may not run (review r4 M1): after && or || or ;, in a list or a compound command
@@ -347,12 +423,13 @@ const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
  const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
  // Marked also when every block was read already (text ''): nothing is left to give in this session.
- return (options.once?.(id)??true)?text:'';
+ // #2325: an empty text reaches nobody and needs no delivery: marked delivered.
+ return (options.once?.(id,text,{delivered:!text})??true)?text:'';
 };
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant','',{delivered:true});return '';}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
@@ -361,4 +438,149 @@ export function modelGuidance(input,options={}){
  // and leaves it for the first launch that does choose: an Agent or Task, or a host-session that names a model.
  if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)))return '';
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
+}
+
+// --- #2179 (owner decision 2026-12-15): the rules before the call ---
+// The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
+// longer prints them). The guidance above reaches the model with the call's result: a `gh pr merge` that is the first
+// `gh pr` command, or a first subagent launch, in a session whose prompt held none of PROMPT_WORDS, ran before any
+// rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
+// whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
+// given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
+// Without a session id, or when the marker cannot be made, nothing is refused (a lost marker would refuse for ever):
+// the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
+const GATE={
+ 'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
+  lead:'ASC: この`gh pr merge`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、`merge-check`をまだ実行していなければ実行する。許可がある場合だけ同じ`gh pr merge`を再実行する（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。'},
+ 'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
+  lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
+};
+/** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
+ * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
+export function gatedRules(input,options={}){
+ const command=bash(input),ids=[];
+ if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
+ // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
+ // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
+ // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
+ // the request the prompt names (status.json agentModel; options.preparedModel reads it) chose nothing: ASC chose it.
+ // Any other model, an older record without it, or a record that cannot be read is gated as before.
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task'){
+  const t=input.tool_input,model=typeof t?.model==='string'?t.model.trim():'';
+  if(model&&!(t.subagent_type==='asc-independent-reviewer'&&typeof options.preparedModel==='function'&&options.preparedModel(t.prompt)===model))ids.push('model-selection');
+ }
+ else if(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true))ids.push('model-selection');
+ return ids;
+}
+/** The first of gatedRules, or null. */
+export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
+// A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
+// runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
+// fable). It is refused too, with this short reason; the call of a later response runs.
+const SIBLING={
+ 'merge-grant':'ASC: この`gh pr merge`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、許可がある場合だけ次の応答で同じ`gh pr merge`を再実行する（再実行は止めない）。',
+ 'model-selection':'ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則に沿うように見直して、次の応答で起動し直す（再実行は止めない）。',
+};
+/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same
+ * response as that one, or null. options.once: onceGiven of src/edit-context.mjs (marking; source(id) is the tool_use_id
+ * that set the marker); options.read: the block is already in the Context; options.sameResponse(toolUseId): whether
+ * that call is in the same response as this one. */
+export function ruleGate(input,options={}){
+ const once=options.once,sid=input?.session_id;
+ if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
+ // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
+ // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
+ const shown=[],siblings=[];
+ for(const id of gatedRules(input,options)){
+  // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
+  // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
+  // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
+  // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
+  const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
+  if(st==='pending'){siblings.push(SIBLING[id]);continue;}
+  if(st==='delivered'){
+   const earlier=once.source?.(id);
+   if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
+   continue;
+  }
+  const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
+  // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
+  if(!once(id,text,{delivered:!text})||!once.given(id)||!text)continue;
+  shown.push(`${GATE[id].lead}\n${text}`);
+ }
+ return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
+}
+
+// --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
+// worktree-create prints the entry rules on stderr after its JSON (entryOutput of src/action-rules.mjs). Real-host runs
+// piped that call (`worktree-create … 2>&1 | tail -20`, `| head -60`): a tail keeps only the end of the rules and a
+// `2>/dev/null` none. A Bash command whose worktree-create call is piped, redirected or captured gets what the CLI
+// prints (the rules, or the note naming the Skill) whole from the hook, with the call's result. A call that shows its
+// whole output gets nothing here, and neither does a project whose read trigger does not start with worktree-create.
+// (CodeRabbit on 16956f325) The cut is read from the simple command that runs the call (lex and commands of
+// src/bash-writes.mjs, as anyCommand reads it): a line continuation does not end it, and the word in another command
+// (`echo worktree-create; …`) is not the call. A call's output is cut when its command, or a group ( … ) or { …; }
+// around it (or a compound command: if … fi, a loop … done, case … esac), pipes its stdout on (| or |&) or redirects an
+// output to a file; `2>&1` and `>&2` only join the two
+// streams, which the model still gets. A call inside a command substitution is captured (cut); one inside sh -c or eval
+// is cut as the command that runs it is.
+const ENTRY_DELIVERED='entry-rules';
+const OUTPUT_REDIRECT=new Set(['>','>>','>|','&>','&>>','>&']);
+const joins=r=>r.op==='>&'&&r.target&&!r.target.expand&&/^[12]$/.test(r.target.v);
+// (CodeRabbit 3rd on 970122229) Tables without a prototype: a word such as `constructor` is no keyword.
+const OPENS=Object.assign(Object.create(null),{if:'if',for:'loop',while:'loop',until:'loop',select:'loop',case:'case'}),CLOSES=Object.assign(Object.create(null),{fi:'if',done:'loop',esac:'case'});
+const cutBy=(end,redirs)=>end==='|'||end==='|&'||redirs.some(r=>OUTPUT_REDIRECT.has(r.op)&&!joins(r));
+/** The worktree-create calls of a Bash command: [{cut}] (also inside sh -c, eval and substitutions, below depth 3). */
+function createCalls(command,depth=0,captured=false){
+ let known=new Map();const scopes=[],groups=[],found=[];
+ const cmds=commands(lex(command));
+ const close=(g,cut)=>{if(!g)return;if(cut)for(const c of g.calls)c.cut=true;groups.at(-1)?.calls.push(...g.calls);};
+ for(let i=0;i<cmds.length;i++){
+  const cmd=cmds[i];
+  if(cmd.scope){
+   if(cmd.scope==='('){scopes.push(known);known=new Map(known);groups.push({kind:'(',calls:[]});continue;}
+   if(scopes.length)known=scopes.pop();
+   // A redirect after `)` comes as the next command without words.
+   const next=cmds[i+1],after=next&&!next.scope&&!next.words.length?next:null;
+   close(groups.at(-1)?.kind==='('?groups.pop():null,cutBy(after?after.end:cmd.end,after?after.redirs:[]));
+   continue;
+  }
+  let words=cmd.words.map(w=>resolved(w,command,known));
+  if(words[0]==='}'&&groups.at(-1)?.kind==='{'){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);}
+  // (CodeRabbit 2nd on #2313) A compound command (if … fi, for/while/until/select … done, case … esac) is a group too:
+  // the pipe or redirect after its closing word cuts the calls inside it. The header of for, select and case is no command.
+  if(CLOSES[words[0]]&&groups.at(-1)?.kind===CLOSES[words[0]]){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  // (CodeRabbit 5th on cddaf73c3) An opening word also right after then, else, do (`if a; then if b; then …; fi; fi`) or
+  // `{`: each opens its own group, so the inner fi closes the inner one and the outer redirect reaches the call.
+  let header=false;
+  for(;;){
+   while(['do','then','else','elif','!'].includes(words[0]))words=words.slice(1);
+   if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);continue;}
+   if(!OPENS[words[0]])break;
+   groups.push({kind:OPENS[words[0]],calls:[]});
+   if(['for','select','case'].includes(words[0])){header=true;break;}
+   words=words.slice(1);
+  }
+  if(header){assign(known,cmd);continue;}
+  const rds=commandReadings(words),own=cutBy(cmd.end,cmd.redirs),add=c=>{found.push(c);groups.at(-1)?.calls.push(c);};
+  if(rds.some(({cw})=>ascCall('worktree-create')(cw)))add({cut:captured||own});
+  if(depth<INNER_DEPTH){
+   const subs=new Set(cmd.words.flatMap(w=>w.subs??[]));
+   for(const code of new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth))))
+    for(const c of createCalls(code,depth+1,captured||subs.has(code)||own))add(c);
+  }
+  assign(known,cmd);
+ }
+ return found;
+}
+export function entryGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!/\bworktree-create\b/.test(command))return '';
+ if(!createCalls(command).some(c=>c.cut)||options.once?.given?.(ENTRY_DELIVERED))return '';
+ const env=options.env??process.env,dir=typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR)?env.CLAUDE_PROJECT_DIR:input?.cwd;
+ // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.
+ const text=entryOutput([dir],{env:{...env,CLAUDECODE:'1'},...(options.packageRoot?{packageRoot:options.packageRoot}:{})});
+ if(!text)return '';
+ return (options.once?.(ENTRY_DELIVERED,text)??true)?`ASCの案内（この\`worktree-create\`の出力は絞られている（pipe・redirect等）ので、stderrに出る次の文をhookが全文で示す。このsessionで1回だけ）\n${text.trimEnd()}`:'';
 }

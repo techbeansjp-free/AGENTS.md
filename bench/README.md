@@ -22,7 +22,7 @@ node bench/run.mjs quick
 `--no-asc`では、ASCを入れず（`project-assets`も軽い道の設定も無い）同じ初期コードを雛形にする（ASCなしの基準値用。指示文は同じ）。
 2. 課題（`tasks/T1`〜`T6`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
    試行の前に、課題ごとの初期コード（雛形＋`files/`）で`npm test`を実行し、1つでも失敗すれば測らずに終了値2で止める（失敗する課題とtestの出力の末尾を示す）。初期コードのtestが失敗すると、どの試行も壊れたtestから始まり、試行がtest scriptを直す（`package.json`の変更。ASCではrisk-checkが依存の変更とみなし、軽い道を使えない）ため、課題と関係の無い作業が結果に混ざる。`fixture/package.json`のtest scriptは`node --test`（引数なし）とする。`node --test test/`はNode.js 24でdirectoryをfileとして扱い失敗する（#2174の旧い基準値はこの状態で測っていた）。引数なしの`node --test`は、Node.js 24では`.`で始まるdirectory（`.worktrees/`）を探さないが、Node.js 20では`.worktrees/`の中まで探し、試行がrepositoryの直下で`npm test`を実行するとworktreeのtestも動く（どちらも確かめた）。Node.js 22での探索範囲は確かめていない。判定用のcloneには`.worktrees/`が無いため、合否には影響しない。事前確認と判定の`npm test`・受入testには、親が`node --test`のときに入る`NODE_TEST_CONTEXT`を渡さない（渡すと子の失敗が親へ回り、終了値0になる）。
-3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。本体の`claude`は、実行前に`PATH`から決めた本物の実行fileで起動する（下の「試行の中で起動したclaude」のshimを通さない）。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
+3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。`--permission-mode`は下の「確認ありの設定で測る」で変えられる（既定は`bypassPermissions`）。本体の`claude`は、実行前に`PATH`から決めた本物の実行fileで起動する（下の「試行の中で起動したclaude」のshimを通さない）。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
 4. 全試行が終わった後に（実行中の試行から判定用のcloneが見えないように）、各課題のcommitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。受入testの結果は`hiddenPass`・`failures`として別に残す。
 5. 表と、保存した基準値（`baselines/*.json`、`--baseline <名前>`で絞る）との比較を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
 
@@ -84,6 +84,24 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 - 子sessionのmodelは`conditions.childModelsObserved`に記録し、比べる条件（`modelsObserved`）に入れない（ASCが選ぶレビューのmodelは比べたい対象のため）。
 - 試行の中のshellの設定（`~/.zshrc`等）が`PATH`の先頭に別の`claude`を足すと、shimを通らず数えられない。shimを通らなかったことは機械では検出しない。
 - 保存した基準値（`baselines/*.json`・`baselines/standard/*.json`）はshimの前に測った。それらの試行のレビューは同じsessionのサブエージェント（Agent tool）で行われ、費用は本体の`modelUsage`に入っているため、子sessionは無く、値はそのまま比べられる（比べる条件は変えていない）。
+
+### 確認ありの設定で測る（`--permission-mode`。#2179・#2192）
+
+`--permission-mode <mode>`で、試行の本体の`claude -p`に渡す確認の設定を選ぶ。値は`acceptEdits`・`auto`・`bypassPermissions`・`default`・`dontAsk`・`manual`のどれか。Claude Code 2.1.347の`claude --help`の選択肢から、変更を行わない`plan`を除き、選択肢に出ないが受け付ける`default`を足した（`claude --permission-mode <値> --version`で、`default`・`manual`・`auto`を受け付け、知らない値を拒否することを確かめた）。ASCあり・なし（`--no-asc`）の試行に同じ値を渡す。既定は`bypassPermissions`で、保存した基準値（4件とも`bypassPermissions`で測った）と同じ条件のまま比べられる。
+
+**利用者の経路のtokenを測るときは、確認ありの設定（例：`acceptEdits`）で測る。** `bypassPermissions`ではClaude Code自身の確認（例：`cd`の後の`git commit`、変数を代入したBash）に当たらず、確認ありで使う利用者に起きる「拒否→回復」の往復とそのtokenが入らない（PR #2313の実Hostで、`acceptEdits`では拒否と回復の往復が見えた）。そのため**`bypassPermissions`の値は、確認ありの設定の値と比べられない**。比べる条件（`conditions.permissionMode`）が違う基準値・`--against`との比較は無効になり、差を出さず、その旨の警告を出す。確認ありの比較は、同じmodeで測ってsave-baselineで保存した基準値と行う。
+
+確認ありの設定のheadlessの`claude -p`は確認を出せず、確認の要る道具の呼出しを拒否する。拒否は結果のeventの`permission_denials`に残り、拒否された道具の結果は`is_error`の`tool_result`として試行に返る。試行ごとに`permissionDenials`として次を記録する（`lib.mjs`の`permissionDenialsOf`）。
+
+- `count`：拒否の件数（`permission_denials`の件数）。`byTool`：道具ごとの件数。
+- `turnsAfterFirst`：最初の拒否の結果の後のassistantのmessageの数（同じmessage idは1回）。拒否からの回復に使った往復を含む。
+- 拒否を1件でも道具の結果と対応付けられなければ（`tool_use_id`が無い、結果の行が無い・読めない）、`turnsAfterFirst`と`recovered`は`null`（欠測）とし、件数は残す。
+- `recovered`：最後の拒否の結果の後に、拒否されていない道具の成功した結果があったか。拒否が無ければ`null`。拒否された操作そのもの（例：`git commit`）が後で成功したかは見ない。拒否の後に別の道具（`Read`等）だけが成功しても`true`になる。
+
+結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・往復を数えられない試行の数（`turnsUnmeasured`。拒否を道具の結果と対応付けられない試行。往復の合計は下限で、表では`≥`）・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。
+
+- 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
+- 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
@@ -201,7 +219,7 @@ node bench/run.mjs standard --tasks-dir <directory> --tasks <U<数字>,...> --ag
 
 ## 記録する実行条件
 
-結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、ASCの種類（`asc.source`。checkout・package）と版（`asc.version`）・packageの内容のhash（`asc.packageHash`）、試行ごとの設定directoryの有無（`isolatedConfig`）、試行に`--no-session-persistence`を付けたか（`noSessionPersistence`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file。レビュー対象のbranchを持つ課題は`branch/`と`branch.json`も）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
+結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、ASCの種類（`asc.source`。checkout・package）と版（`asc.version`）・packageの内容のhash（`asc.packageHash`）、試行ごとの設定directoryの有無（`isolatedConfig`）、試行に`--no-session-persistence`を付けたか（`noSessionPersistence`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file。レビュー対象のbranchを持つ課題は`branch/`と`branch.json`も）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode（`permissionMode`。`--permission-mode`の値）・設定の読込み元・1試行の予算と時間の上限。
 
 費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分と、試行の中で起動した`claude`（子session、上の節）の分を含む。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`（本体）、子sessionを足したAPIの時間（`apiMs`）を記録し、表では実時間の隣にAPI時間を出す。
 
@@ -245,8 +263,8 @@ node bench/review-loop.mjs <after.json> <作業領域>
 ```
 
 - 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
-- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
-- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。1回のレビューを`--diff-path`で分けたpart（`kind`・`round`・`targetHead`が同じ記録が続き、どれも`diff.paths`を持ち、`diff.changedPathsSha256`が同じもの）は、`merge-check`と同じく1回に数える。同じHEADで全体のレビューをもう一度行った記録（`diff.paths`が空）は、まとめずにやり直しと数える。`reviews`は全件（partごと）、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビュー（分けたpartはすべての本文）で照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し（`review-run`の出力先は試行のrepositoryのGitの管理directoryの`asc-review/`から拾う。手順の完了も同じ）、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。1回のレビューを`--diff-path`で分けたpart（`kind`・`round`・`targetHead`が同じ記録が続き、どれも`diff.paths`を持ち、`diff.changedPathsSha256`が同じもの）は、`merge-check`と同じく1回に数える。同じ範囲のpartの再実行は、前の記録が失敗・判定行なしのときだけそれに代わり、前の記録が完了していれば両方の判定を合算する（完了したpartのHigh・Mediumを指摘なしの再実行で消さない）。同じHEADで全体のレビューをもう一度行った記録（`diff.paths`が空）は、まとめずにやり直しと数える。`reviews`は全件（partごと）、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビュー（分けたpartはすべての本文。同じ範囲のpartを再実行した記録の本文も含む）で照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
 - 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
 ### Q1P〜Q3S（前提・規則への疑義。premiseだけ、#2248）

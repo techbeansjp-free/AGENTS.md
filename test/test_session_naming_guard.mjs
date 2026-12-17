@@ -22,6 +22,12 @@ const DENY_CLAUDE=[
  'bash -c "claude -p x"','eval claude -p x','echo "$(claude -p x)"','claude -p x | tee out.txt','bash <<EOF\nclaude -p x\nEOF',
  'claude -p --resume abc --fork-session x','for i in 1 2; do claude -p x; done',
  'pnpm exec claude -p x','npx @anthropic-ai/claude-code -p x','gh pr create --body "直接の`claude -p`は"',
+ // #2186 (CodeRabbit, same kind): a name split by quotes or a backslash is the same word after quote removal
+ "c'l'aude -p x",'cl\\aude -p x',
+ // (review M1) the raw text is still read: \\ and a newline end the word before claude
+ 'echo x\\\\\nclaude -p x','echo ok\\\\\nclaude -p x',
+ // (re-check N1) a line continuation of the code nested in double quotes joins the word
+ 'bash -c "cl\\\\\naude -p x"',
 ];
 const DENY_CODEX=[
  'codex exec --sandbox read-only "review"','codex exec - < prompt.txt','codex -m gpt-5 exec x','codex --full-auto exec x','codex e x',
@@ -76,6 +82,18 @@ test('is one of the hook decisions: a deny before the external-change ask, the g
  assert.equal(fs.existsSync(o.stateDir),false,'a denied call gives no guidance and makes no marker');
  assert.equal(JSON.parse(preToolUse(call("claude -p -n '自動: #1 x' x && terraform apply"),o)).hookSpecificOutput.permissionDecision,'ask');
  assert.equal(preToolUse(call("claude -p -n '自動: #1 x' x"),o),'');
+});
+
+test('#2332: a claude or codex in code nested below the depth read (4 levels and more) is refused, not passed',()=>{
+ const four=c=>`echo $(echo $(echo $(echo $(${c}))))`;
+ for(const c of [
+  four('claude -p x'),four('codex exec x'),four("c'l'aude -p x"),four('cl\\aude -p x'),four('co$\'dex\' exec x'),
+  'eval eval eval eval claude -p x','eval eval eval eval codex exec x','sh -c "sh -c \\"sh -c \\\\\\"sh -c claude\\\\\\\\ -p\\\\\\\\ x\\\\\\"\\""',
+  `echo $(echo $(echo $(echo $(echo $(claude -p x)))))`,four("claude -p -n '自動: #1 x' x"),
+ ]){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/^ASCの別セッションの命名：.*読む深さ（3段）を超えて/,c);}
+ // Code at the depth read is still read as commands; deep code without claude or codex passes.
+ for(const c of ["echo $(echo $(echo $(claude -p -n '自動: #1 x' x)))",'echo $(echo $(echo $(echo $(ls))))','echo $(echo $(echo $(echo $(codexx))))'])assert.equal(decide(c),null,c);
+ assert.equal(decide('echo $(echo $(echo $(claude -p x)))')?.decision,'deny');
 });
 
 test('#2186: by default an unnamed claude -p or codex exec is never refused; ASC_SESSION_NAMING_DENY=1 turns it on',()=>{

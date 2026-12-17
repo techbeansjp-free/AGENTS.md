@@ -73,6 +73,8 @@ test('after compaction or /clear the entry rules follow the state, whole and wit
  // #2179: the merge section left the entry; its wording is in merge-grant.md#許可の段階と範囲.
  const grant=fs.readFileSync(new URL('../skills/asc/references/merge-grant.md',import.meta.url),'utf8');
  for(const q of quoted)assert(skill.includes(q)||grant.includes(q),`「${q}」 is not in skills/asc/SKILL.md or merge-grant.md`);
+ // (Fable on #2313) The model boundary is re-sent too, in one sentence (the merge boundary is in the blocks).
+ assert(rules.includes('Fable・Astra・snapshot方式・Controllerは利用者が明示して選んだ場合だけ使う'),rules);
  for(const source of ['compact','clear']){const text=resumeContext('/w',{git,source,env:{}});assert(text.endsWith(`\n${rules}`),source);assert.match(text,/次の手順: /);}
  // Outside Git the state is one line, and the rules still follow.
  assert(resumeContext('/w',{git:()=>({status:128,stdout:''}),source:'compact',env:{}}).endsWith(rules));
@@ -383,7 +385,7 @@ test('DENIED says in one line that the record does not authorize filing; ASC_RES
   assert.equal(r.status,0,r.stderr);
   const lines=r.stdout.split('\n').filter(l=>l.includes('委任'));
   assert.equal(lines.length,1,r.stdout);
-  assert.match(lines[0],/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はDENIED（既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない。既定branchが保護されていない。照会 \d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}）。委任の記録は起票を許可しない。起票は既定どおり利用者に聞く。$/);
+  assert.match(lines[0],/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はDENIED（既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない。既定branchが保護されていない（GitHubのプランで保護を設定できないrepositoryも同じ。無料プランのprivate repository等では記録の起票の行は使えない）。照会 \d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}）。委任の記録は起票を許可しない。起票は既定どおり利用者に聞く。$/);
   assert.doesNotMatch(r.stdout,/AUTHORIZED|・Issueの起票/);
  }
  const before=calls().length,off=hook('compact',{extra:{ASC_RESUME_DELEGATION_CHECK:'Off'}});note('switched off compact',off);

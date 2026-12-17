@@ -7,11 +7,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {ruleText,RULES,PROMPT_WORDS} from '../src/rule-delivery.mjs';
+import {ruleText,RULES,PROMPT_WORDS,promptWants} from '../src/rule-delivery.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import os from 'node:os';
+import {fileURLToPath} from 'node:url';
+// #2314: merge-check runs outside this repository, so it neither removes nor writes evidence in its shared Git directory.
+const MC_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 import {actionRules} from '../src/action-rules.mjs';
 import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 
@@ -66,6 +70,44 @@ test('the prompt hook gives each rule once per session on its words, and nothing
  assert.equal(out.hookSpecificOutput.hookEventName,'UserPromptSubmit');assert.equal(out.decision,undefined);
 });
 
+// #2179: `merge` as a part of a name (a file, a path, an identifier) gave the whole merge rule to a task that never merges.
+// Only those name shapes are left out; a doubtful shape gives the rule (the first gh pr and merge-check give it too).
+test('the prompt hook gives the merge rule on merge as a word, not on merge inside a name',()=>{
+ const stateDir=tmp();
+ const gives=(prompt,k)=>context(promptContext({session_id:`mw-${k}`,prompt},{stateDir,env:{}})).includes(blocks('merge-grant')[0]);
+ const words=['mergeして','PRをmergeまで進めて','merge the PR','Merged?','MERGEして','マージして','auto-mergeを有効にして','merge-checkを実行して',
+  'git merge main','`gh pr merge 3`を実行して','`merge`して','commit/push/mergeまで','src/mergeを直して','/merge','mergedの状態を見る','automergeを使う',
+  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して','MERGED?','MERGESの扱い','#12mergeして','PR#2179mergeまで',
+  // Review M1 (#2179): merge as a word just before `(`, an upper-case word, or a number gives the rule.
+  'PRをmerge(squash)してください','PRをmerge (squash)してください','レビューが通ったらmergeOKです','mergePRして','mergePRsを進めて',
+  'merge2件目を進めて','merge1回目','merge2を足して','merge(してよい)','merge(全部)して','1.mergeして','merge(','Please merge.Then stop','`a`とmerge(squash)して','手順の`merge(squash)して','merge(squash, ブランチ削除)して',
+  'v1.2mergeして','0.5.400mergeして','_merge_して','__merge__して',
+  // Review M1 (#2179, second review): ASCII arguments with a comma outside a code span, and a closed code span used as the
+  // verb of the request, are doubtful shapes: they give the rule. Only merge() and a code span read as code are names.
+  'PRをmerge(squash, delete branch)してください','Please merge(squash, no-ff).','PRをmerge (squash, delete branch)してください',
+  '`merge(squash)`して','PRを`merge(squash, no-ff)`してください','Please `merge(squash)` the PR','`merge(squash)`',
+  'merge(a, b)の戻り値を直して','merge2(a, b)を直して','merge(squash)して',
+  '`merge(squash)`をしてください','`merge(squash)`を実行して','`merge(squash, no-ff)`をお願いします','`merge(squash)`とpushをして',
+  '`merge(squash)`の実行をお願いします','`merge(squash)`はお願いします'];
+ const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
+  'lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
+  '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで',
+  'merge()を呼んで','`merge(x)`を直して','`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`を呼んで','`merge(x)`は配列を返す','merge2()を呼んで','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
+  'v2merge.tsを直して','x__merge__の定義を読んで'];
+ words.forEach((p,k)=>assert(gives(p,`w${k}`),`a word: ${p}`));
+ names.forEach((p,k)=>assert(!gives(p,`n${k}`),`a name: ${p}`));
+ // The table, without the hook: promptWants is what the hook asks.
+ for(const p of words)assert(promptWants('merge-grant',p),p);
+ for(const p of names)assert(!promptWants('merge-grant',p),p);
+ // Properties: a name beside a word never takes the rule away, and a space between merge and its note changes nothing.
+ // (A word with an unclosed backtick is left out: the next text's backtick closes it into a code span, as Markdown reads it.)
+ const balanced=s=>(s.match(/`/g)??[]).length%2===0;
+ for(const n of names)for(const w of words.filter(balanced))assert(promptWants('merge-grant',`${n}。${w}`)&&promptWants('merge-grant',`${w}。${n}`),`${n} / ${w}`);
+ for(const p of words.filter(w=>/merge\(/.test(w)))assert(promptWants('merge-grant',p.replace('merge(','merge (')),p);
+ // Only merge is narrowed: the other words and the model rule are as before.
+ assert(promptWants('merge-grant','releaseNotes.mdを直して')&&promptWants('model-selection','subagent.tsを直して'));
+});
+
 test('the light tasks of the bench speak of neither rule',()=>{
  for(const t of ['T1','T2','T3','T4']){
   const prompt=fs.readFileSync(new URL(`../bench/tasks/${t}/prompt.txt`,import.meta.url),'utf8');
@@ -115,25 +157,29 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
 test('merge-check prints the merge rules also when its arguments are wrong',()=>{
  const first=blocks('merge-grant')[0];
  for(const args of [['o/r','1','--reveiw-status','s.json','--head','x','--base','main'],['o/r','x','--head','x','--base','main','--light'],['o/r','1','--head']]){
-  const r=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check',...args],{encoding:'utf8'});
+  const r=spawnSync(process.execPath,[MC_CLI,'merge-check',...args],{encoding:'utf8',cwd:os.tmpdir()});
   assert.notEqual(r.status,0,args.join(' '));assert(r.stderr.includes(first),args.join(' '));assert.match(r.stderr,/Usage:/);
  }
- const after=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check','o/r','1','--head','--after-merge'],{encoding:'utf8'});
+ const after=spawnSync(process.execPath,[MC_CLI,'merge-check','o/r','1','--head','--after-merge'],{encoding:'utf8',cwd:os.tmpdir()});
  assert(!after.stderr.includes(first));
 });
 
-test('the first subagent launch gives the model rule once; a refused merge does not use the merge rule up',()=>{
+test('the first subagent launch is refused once with the model rule; a refused merge gives the merge rule in its reason',()=>{
  const stateDir=tmp(),model=blocks('model-selection')[0];
- const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'},cwd:'/w'});
- assert(context(preToolUse(agent('m1'),{stateDir})).includes(model));
- assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
+ const hook=input=>JSON.parse(preToolUse(input,{stateDir})||'{"hookSpecificOutput":{}}').hookSpecificOutput;
+ const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},cwd:'/w'});
+ // #2179 (owner decision 2026-12-15): before the launch, in the reason of a refusal; the same launch then runs, with no rule.
+ const first=hook(agent('m1'));
+ assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(model));
+ assert.equal(hook(agent('m1')).permissionDecision,undefined);assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
  // #2179: a host-session launch without --model chooses no model (ASC decides it): no rule, and the rule is not used up.
  assert.equal(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})),'');
- assert(context(preToolUse(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2'),{stateDir})).includes(model));
- // A gh pr merge without --match-head-commit is refused: the reason alone, the rule stays to be given.
- const denied=JSON.parse(preToolUse(bash('gh pr merge 12 --merge','m3'),{stateDir})).hookSpecificOutput;
+ assert(hook(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2')).permissionDecisionReason.includes(model));
+ // A gh pr merge without --match-head-commit is refused: both reasons at once, and the rule is given (not again later).
+ const denied=hook(bash('gh pr merge 12 --merge','m3'));
  assert.equal(denied.permissionDecision,'deny');assert.equal(denied.additionalContext,undefined);
- assert(context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
+ assert(denied.permissionDecisionReason.includes('--match-head-commit')&&denied.permissionDecisionReason.includes(blocks('merge-grant')[0]));
+ assert(!context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
 });
 
 // Review (final HEAD) L2: the shell pre-filter (PROMPT_CANDIDATES of src/project-assets.mjs) and PROMPT_WORDS are two

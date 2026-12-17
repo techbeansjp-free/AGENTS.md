@@ -29,7 +29,7 @@ function fixture(t){
  return {root,work,pkg,claude:path.join(work,'CLAUDE.md')};
 }
 const text=()=>{const s=readTriggerText();assert.equal(typeof s,'string');assert(s.includes('.agent-skill-chain/skills/asc/SKILL.md'));return s;};
-const block=()=>`<!-- asc:read-trigger v1 -->\n${text()}\n<!-- /asc:read-trigger -->\n`;
+const block=()=>`<!-- asc:read-trigger v2 -->\n${text()}\n<!-- /asc:read-trigger -->\n`;
 const approve=(o)=>`${o.id}@${o.beforeSha256}:${o.blockSha256}`;
 const opts=(f)=>({packageRoot:f.pkg,registerClaudeSkill:true});
 
@@ -37,8 +37,13 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(text().startsWith('このプロジェクトでASCを使う。'));
  // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading files).
  assert(text().includes('変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）'));
- // #2179 (C6): the Skill tool first, before searching or reading files; the path only for a Host without the tool; the procedure starts with the place and `start`.
- assert(text().includes('fileを探す・読む前に`asc` Skillを呼ぶ（Skillツールが無い環境では.agent-skill-chain/skills/asc/SKILL.md）。手順は作業場所の決定と`start`から始まる。'));
+ // #2179: a change starts with worktree-create (the exact command), not with a `Skill(asc)` call: that call was one
+ // request of its own in every measured session. The text says not to call the Skill then (without it, 2 of 3 real-host
+ // runs still called it first), and names the Skill only for the output that asks for it and for the scenes the output
+ // does not cover; the path only for a Host without the tool.
+ assert(text().includes('は、最初のBashを`node .agent-skill-chain/bin/asc.mjs worktree-create . <Issue番号> <feature|fix|refactor|test|docs|chore> <slug> <base>`で始め（fileの読取りは同じBashの後ろに続ける）、出力の規則に従う（この時`asc` Skillは呼ばない）。'));
+ assert(!text().includes('fileを探す・読む前に`asc` Skillを呼ぶ'));
+ assert(text().includes('出力が示した時・失敗時と、Issue番号無し・独自の命名規約・作業の再開・複数Issue・PR後の対応・merge・ASCの更新の依頼だけ、先に`asc` Skillを呼ぶ（Skillツールが無ければ.agent-skill-chain/skills/asc/SKILL.md）。'));
  assert(text().includes('ASCの更新の依頼'));
  assert(text().includes('通常の質問・翻訳等はASCの対象ではない。'));
  // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence), no '@' (never read as a CLAUDE.md import),
@@ -52,7 +57,8 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  // text needs a new measurement first.
  assert(text().includes('変更のレビュー・指摘の是正は`review-and-remediation` Skill'));assert(text().includes('.agent-skill-chain/skills/README.mdの目的別一覧'));
  // #2179 (C3, C6): the text is shorter and names the Skill tool; its hash is measured in the paid trials of #2179.
- assert.equal(sha(block()),'f55666304ca704ddb2bbb3cc4b6c38f8649f361a2a42103f3e9b79f40a1f132d');
+ // #2179 (entry without a Skill turn): the v2 block, the one the real-host runs of that change used.
+ assert.equal(sha(block()),'b28b076c758ab73249a545dd20de5301d49467aee2549773c1519ce2ff20c615');
 });
 
 test('the plan shows the CLAUDE.md pointer with a diff and both hashes and writes nothing; --apply --no-read-trigger declines it',t=>{
@@ -61,7 +67,7 @@ test('the plan shows the CLAUDE.md pointer with a diff and both hashes and write
  assert.equal(plan.readTrigger.default,'claude-md');
  const o=plan.readTrigger.options[0];
  assert.deepEqual([o.id,o.path,o.action,o.beforeSha256,o.blockSha256],['claude-md','CLAUDE.md','append',sha('# Project\n\nOwner rules.\n'),sha(block())]);
- assert.match(o.diff,/^--- a\/CLAUDE\.md\n\+\+\+ b\/CLAUDE\.md\n@@ -3,0 \+4,4 @@\n\+\n\+<!-- asc:read-trigger v1 -->\n\+/);
+ assert.match(o.diff,/^--- a\/CLAUDE\.md\n\+\+\+ b\/CLAUDE\.md\n@@ -3,0 \+4,4 @@\n\+\n\+<!-- asc:read-trigger v2 -->\n\+/);
  assert(o.diff.includes(text()));
  assert.equal(plan.readTrigger.onApply,'claude-md');
  assert.equal(fs.readFileSync(f.claude,'utf8'),'# Project\n\nOwner rules.\n','the plan writes nothing');
@@ -117,9 +123,9 @@ test('absent file, missing final newline and CRLF: existing bytes are kept, CRLF
  projectAssets(a.work,{...opts(a),apply:true,adoptReadTrigger:approve(oa)});assert.equal(fs.readFileSync(a.claude,'utf8'),block());
  const b=fixture(t);const ob=Buffer.from('# P\nlast line');fs.writeFileSync(b.claude,ob);
  const pb=projectAssets(b.work,opts(b)).readTrigger.options[0];
- assert.match(pb.diff,/-last line\n\\ No newline at end of file\n\+last line\n\+\n\+<!-- asc:read-trigger v1 -->/);
+ assert.match(pb.diff,/-last line\n\\ No newline at end of file\n\+last line\n\+\n\+<!-- asc:read-trigger v2 -->/);
  projectAssets(b.work,{...opts(b),apply:true,adoptReadTrigger:approve(pb)});
- const ab=fs.readFileSync(b.claude);assert(ab.subarray(0,ob.length).equals(ob));assert(ab.toString().startsWith('# P\nlast line\n\n<!-- asc:read-trigger v1 -->'));
+ const ab=fs.readFileSync(b.claude);assert(ab.subarray(0,ob.length).equals(ob));assert(ab.toString().startsWith('# P\nlast line\n\n<!-- asc:read-trigger v2 -->'));
  const c=fixture(t);const oc=Buffer.from('# P\r\nrule\r\n');fs.writeFileSync(c.claude,oc);
  const pc=projectAssets(c.work,opts(c)).readTrigger.options[0];assert.match(pc.diff,/CRLF/);assert.equal(pc.blockSha256,sha(block()));
  projectAssets(c.work,{...opts(c),apply:true,adoptReadTrigger:approve(pc)});

@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sha256} from './review-evidence.mjs';
 import {CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {startedCommandDecision} from './edit-context.mjs';
 import {GIT_NULL_DEVICE,LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
@@ -46,7 +47,7 @@ function outputHash(file){
  }finally{fs.closeSync(fd);}
 }
 
-export function localCheck(worktree,{head,base}){
+export function localCheck(worktree,{head,base,decide}){
  if(!SHA.test(head)||!SHA.test(base))throw Error('--head and --base must be full 40-character commit SHAs');
  const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-local-check-'));
  const dir=path.join(root,'checkout'),log=path.join(root,LOG);
@@ -57,6 +58,10 @@ export function localCheck(worktree,{head,base}){
   if(git(dir,'cat-file','-t',base)!=='commit'||!/^100(?:644|755) blob /.test(git(dir,'ls-tree',base,'--',CONFIG_FILE)))
    throw Error(`No regular ${CONFIG_FILE} at base ${base}; declare testCommand there`);
   const argv=command(parseLightConfig(git(dir,'cat-file','blob',`${base}:${CONFIG_FILE}`)));
+  // The argv runs here and not through the Bash tool: the guards judge it first; a deny or an ask (nobody can confirm
+  // inside this CLI) stops before it starts.
+  const guard=startedCommandDecision(argv,dir,decide);
+  if(guard)throw Error(`local-check: the declared testCommand is not run: the ASC guards would ${guard.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside local-check. Declare a testCommand that only runs the tests.`);
   const env={...process.env,PWD:dir};
   for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
   const fd=fs.openSync(log,'wx',0o600);

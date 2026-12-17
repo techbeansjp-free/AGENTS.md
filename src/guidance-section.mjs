@@ -252,6 +252,10 @@ export const DOCKER_WORD=/docker|compose|container|devcontainer|コンテナ/i;
 export const LOG_WORD=/(?:logger|logging|console\s*\.\s*(?:log|info|warn|error|debug)|\blog\s*\.\s*(?:info|warn|error|debug|trace)|slog|syslog|println|metrics?|alert|telemetry|tracing|prometheus|statsd|opentelemetry|sentry|datadog|grafana|pagerduty)|ログ|メトリクス|アラート/i;
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
+ // #2179: what is decided before writing (the scenarios, the design, the verification technique), one list for every
+ // change of code: a list per kind of change would reach only the changes its words name. Given with the first read of
+ // code or the first change (READ_SECTIONS of src/edit-context.mjs), so before the sections chosen by what an edit writes.
+ {id:'method',heading:'書く前に',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
  {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令で届く',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:(paths,texts,unknown,ctx)=>paths.some(p=>isStorage(p)||isMigrationPath(p))||bodyNames(paths,ctx,storedDataWord)},
@@ -355,6 +359,36 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 // One argument of a shown command. POSIX shells expand $ and ` inside double quotes (a path or ref may hold them):
 // single quotes there, none for a plain word; Windows: double quotes.
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
+/**
+ * Not yet observed on a real Host (#2326 review M2): that a Claude Code subagent runs this chain through to the commit is
+ * checked only by unit tests and CI; the observation on a real subagent stays open as #2326's criterion 1.
+ * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
+ * Host's own Bash in that call, so the Host judges it like every other command: its permission rules, the settings of the session's
+ * start directory, the user's PreToolUse hooks, the default ask where no allow rule names it (#2326 M1: a commit made
+ * inside an ASC CLI passed none of these). Each git names the worktree with -C (#2326): a Claude Code subagent's shell
+ * returns to its start directory at every Bash call, so a bare `git add -A && git commit` would act on that checkout.
+ * No `cd` in the chain (#2313, real Host, headless: Claude Code's own check of a version-control command after `cd`
+ * refused `cd <wt> && … git commit` 4 of 4 times), and none is needed. The hook refuses a git add or commit after
+ * --pre-commit that does not name the same worktree (commitChainDecision, src/edit-context.mjs). Claude Code matches a rule written as
+ * `Bash(git commit:*)` against the command as written (measured: it does not stop `git -C <wt> commit`), so the hook
+ * applies the deny and ask rules for git add and commit of the settings the Host reads to the chain (commitRuleDecision).
+ * The message is best a file outside the worktree (`git add -A` would commit one inside it); the hook does not judge it. `review-run --pre-commit` runs the test on the working tree before it (a
+ * failure, or a test that changes the tree, ends the && chain before the commit); the review-run after it does not run
+ * that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the
+ * worktree (each with a leading space).
+ */
+export const MESSAGE_FILE_PLACEHOLDER="'<commit messageのfile（worktreeの外）>'";
+export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
+ const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`,git=`git -C ${q(worktree)}`;
+ return `${rr}${args} --pre-commit && ${git} add -A && ${git} commit -F ${MESSAGE_FILE_PLACEHOLDER} && ${rr}${after}`;
+}
+// #2313: the placeholder of a chain where the base declares no testCommand (worktree-create's next and the hook's note).
+export const TEST_PLACEHOLDER=" --test-command '<testの命令>'";
+export const TEST_PLACEHOLDER_NOTE="baseのlight-path.jsonにtestCommandが無いので、<testの命令>はこのprojectのtestの命令（testが無いprojectなら代わりに--no-test '<理由>'）。";
+/** The rule on `cd` every chain line carries: none in the chain's call (the Host's check would stop the commit). #2313
+ * (real Host, headless, 2 of 3 natural trials): a chain written with `A=…; W=$A/…` was refused too ("A variable set in
+ * this command can't be checked before it runs") and cost a turn: the printed absolute paths are kept as they are. */
+export const NO_CD_IN_CHAIN='この命令と同じBashに`cd`と変数の代入（`W=…;`）を入れず、示した絶対pathのまま書く（`cd`の後の`git commit`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）';
 // {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
 // already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of

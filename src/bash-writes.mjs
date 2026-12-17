@@ -9,6 +9,11 @@
 const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
 const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
+// #2186: the first characters of OPS; another character cannot start an operator, so OPS is not searched there (time).
+const OP_START=new Set('&|;<>()');
+const opAt=(s,i)=>OP_START.has(s[i])&&OPS.some(o=>s.startsWith(o,i));
+// A run of characters that a word takes as they are (none ends the word, quotes, expands or globs): taken at once (time).
+const PLAIN_RUN=/[^ \t\n&|;<>()\\'"$`*?[\]]+/y;
 // Balanced $( ), ${ }, $(( )) and backquotes are kept in the word as written (not analysed).
 function skipBalanced(s,i,open,close){
  let depth=0;
@@ -22,12 +27,21 @@ function skipBalanced(s,i,open,close){
  }
  return s.length;
 }
+// #2186: a backquoted substitution whose text starts at i: the index of its closing ` (s.length if none) and its code. Inside
+// backquotes a backslash keeps $, ` and \ from their meaning (\` is a nested backquote, not the end), and the shell runs
+// the text with those backslashes removed, so `echo \`rm -rf ~\`` runs echo `rm -rf ~` (it ended at \` before).
+function backquote(s,i){
+ let j=i;
+ while(j<s.length&&s[j]!=='`'){if(s[j]==='\\')j++;j++;}
+ const end=Math.min(j,s.length);
+ return {end,code:s.slice(i,end).replace(/\\([$`\\])/g,'$1')};
+}
 function skipDouble(s,i){
  for(;i<s.length;i++){
   if(s[i]==='\\'){i++;continue;}
   if(s[i]==='"')return i;
   if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
-  if(s[i]==='`'){const j=s.indexOf('`',i+1);i=j<0?s.length:j;}
+  if(s[i]==='`')i=backquote(s,i+1).end;
  }
  return s.length;
 }
@@ -39,10 +53,158 @@ export function substitutionsIn(raw,quotes=false){
   if(raw[i]==='\\'){i++;continue;}
   if(quotes&&raw[i]==="'"){const j=raw.indexOf("'",i+1);i=j<0?raw.length:j;continue;}
   if(raw[i]==='$'&&raw[i+1]==='('&&raw[i+2]!=='('){const e=skipBalanced(raw,i+1,'(',')');subs.push(raw.slice(i+2,e));i=e;}
-  else if(raw[i]==='`'){let j=i+1;while(j<raw.length&&raw[j]!=='`'){if(raw[j]==='\\')j++;j++;}subs.push(raw.slice(i+1,j));i=j;}
+  else if(raw[i]==='`'){const b=backquote(raw,i+1);subs.push(b.code);i=b.end;}
  }
  return subs;
 }
+// #2186, #2295: whether the text s may hold a word that re finds once it is lexed. A quote or a backslash ($'…' and $"…"
+// included) can join the parts of a word (r'm', g\h, "gh", $'rm', a line continuation, the same nested in sh -c "…"), so a
+// text with one of them may (the lexed words decide); a text without one holds the word as written or not at all. A test of
+// the text before lexing only saves the lexing (the guards: src/external-change-guard.mjs, src/delete-guard.mjs,
+// src/merge-guard.mjs). Brace expansion and variables are not read: lex does not expand them ($'…' escapes it decodes, ansiC).
+export const QUOTED=/['"\\]/;
+const SIMPLE_ESCAPES={a:'\x07',b:'\b',e:'\x1b',E:'\x1b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v','\\':'\\',"'":"'",'"':'"','?':'?'};
+/**
+ * The text of the ANSI-C quoted string $'…' whose body starts at from (after $'), as bash gives it, and the index after
+ * its closing quote: \a \b \e \E \f \n \r \t \v \\ \' \" \?, \NNN (1 to 3 octal digits), \xHH (1 or 2 hex digits),
+ * \uHHHH and \UHHHHHHHH (1 to 4 and 1 to 8), \cX (control-X); any other escape keeps its backslash, and a NUL ends the
+ * text (bash drops the rest). A command named so ($'\x74erraform', $'\147h') is then read by the same rules as one
+ * written plainly. exact is false when another shell or version may read it otherwise: an escape left with its backslash
+ * (\z, \x{74}, \x without digits) or a NUL (bash ends the string there, zsh keeps it); lex then takes the word as not known.
+ * keepNul (unquoted's fail-closed text): a NUL is a space and nothing is dropped.
+ */
+export function ansiC(s,from,{keepNul=false}={}){
+ let t='',j=from,cut=false,exact=true;
+ const add=x=>{if(cut)return;const k=keepNul?-1:x.indexOf('\0');if(k>=0){t+=x.slice(0,k);cut=true;exact=false;}else t+=keepNul?x.replaceAll('\0',' '):x;};
+ const digits=(re,max)=>{let d='';while(d.length<max&&j<s.length&&re.test(s[j]))d+=s[j++];return d;};
+ while(j<s.length&&s[j]!=="'"){
+  if(s[j]!=='\\'){add(s[j++]);continue;}
+  const e=s[j+1];j+=2;
+  if(e===undefined)break;
+  if(Object.hasOwn(SIMPLE_ESCAPES,e)){add(SIMPLE_ESCAPES[e]);continue;}
+  if(/[0-7]/.test(e)){j--;add(String.fromCharCode(parseInt(digits(/[0-7]/,3),8)&0xff));continue;}
+  if(e==='x'||e==='u'||e==='U'){
+   const d=digits(/[0-9a-fA-F]/,e==='x'?2:e==='u'?4:8);
+   if(!d){exact=false;add('\\'+e);continue;}
+   const n=parseInt(d,16);add(e==='x'?String.fromCharCode(n):n<=0x10ffff?String.fromCodePoint(n):'');continue;
+  }
+  if(e==='c'&&j<s.length&&s[j]!=="'"&&s[j]!=='\\'){const x=s[j++];add(x==='?'?'\x7f':String.fromCharCode(x.toUpperCase().charCodeAt(0)&0x1f));continue;}
+  exact=false;add('\\'+e);
+ }
+ return {text:t,end:j+1,exact};
+}
+export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+// #2186, #2330: the text of nested code that a guard does not read as commands (below the depth it reads to), with every
+// line continuation, backslash and quote removed, and the $ of $'…' and $"…" (any deeper level may spell a word r"m", r\m,
+// r$'m' or m$"erge"). The delete and merge guards refuse such code when this text holds their word (fail-closed).
+export const unquoted=s=>s.replace(/\$'((?:\\[\s\S]|[^'\\])*)'?/g,(m,b)=>ansiC(b+"'",0,{keepNul:true}).text).replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'');
+// #2295 (carried from #2186 and PR #2304): the one contract of "these words are data, not run", for the three guards
+// (src/external-change-guard.mjs, src/delete-guard.mjs, src/merge-guard.mjs). The arguments of a bare echo or printf
+// print and run nothing only while (1) the names echo and printf are still the shell's own in every shell that reads a
+// part of the Bash command, (2) printf sets nothing (-v, or a numeric format: zsh and ksh evaluate its argument as
+// arithmetic, which assigns), (3) a shell started by the command reads no code before its own (BASH_ENV, ENV, ZDOTDIR,
+// HOME, --rcfile, -i) and (4) for sealed, nothing in the command can read what they print. Listing the ways to break one
+// of these and refusing them missed some (review H1: {ali,}as, BASH_ALIASES[echo]=, galiases[echo]=, a . after an
+// assignment), so the test is the other way round: printData gives the data reading only to a Bash command made of the
+// permitted simple form, and every other command is read as before #2295 (all its words may run). The form is tested on
+// the whole text with its quotes and backslashes removed, in no order and at no depth: a word is what the text holds
+// between blanks (space, tab, newline) and the operators ; & | < >, wherever it stands (the command of a nested sh -c is
+// made of the same characters; whether a character is quoted, and at which depth, is not asked, so a quoted blank or
+// operator ends a word here too, and no rule below relies on an operator to end a command). The permitted form:
+// - no $, backquote, <<, backslash before a newline (it joins two lines in one shell and not in the one that reads \\
+//   before it) or control character (but newline and tab) anywhere in the text as written;
+// - every word is {} or made only of letters, digits, _ . / : = @ % + , - and characters above ASCII (so no brace, glob,
+//   bracket, tilde, parenthesis, #, ! or ^: nothing expands into another word, defines a function or is a comment);
+// - no word holds "alias" or "function" (any case), and no word is a builtin or a reserved word of bash, zsh, ksh or dash
+//   (SHELL_WORDS) other than the ones that change no name and set no variable wherever they stand (HARMLESS; also : and
+//   zsh's -, which runs the word after it; not wait, whose -p sets a variable in bash 5.1). A lone . is permitted right
+//   after the word find (its starting point) only, with no < or > anywhere before it in the text (after a redirection
+//   whose target ends in find, the . is the command);
+// - the word after a shell (sh, bash, zsh, dash, ksh and the like: SHELL_NAME, also by a path or with a version) is -c,
+//   and the one after that is no option and starts no redirection (an option may follow the redirection);
+// - the word after printf does not start with - and starts no redirection, and with a printf anywhere every % is %s or %%;
+// - a word with = stands only among the arguments of a bare echo or printf of the Bash command itself (so no assignment,
+//   no env NAME=value).
+// sealed: the text also has no | or > (what is printed goes to the Bash tool's output only).
+// inert (re-check H-new): sealed, or what is printed can reach only programs that run nothing they read and write no file.
+// A pipe or a file may carry it to code that runs it (xargs -I % sh -c %, parallel, a shell, a loop that reads, xargs -a
+// f), so each | and each < or > of the text without quotes and backslashes (inertRoutes) is one of:
+// - a | whose next word is a bare name of INERT_READERS (not a path, not after a line break, a redirection or &);
+// - an || as written (not after a backslash; \|| and '|'| are a pipe after an argument | and are refused);
+// - a copy of a stream or a closed one: < or >, then &, then a word of digits only or - (2>&1, >&2, >&-). A target that
+//   is a file (> f, >> f, >& f, &> f, >| f, < f, <> f, also the null device) is refused.
+// INERT_READERS: cat, head, tail, grep, wc. None has an option or an operand that runs a command or writes a file
+// (checked: the manual pages of macOS 26 for the five, the GNU coreutils manual for cat, head, tail and wc, and the
+// options of GNU grep 3.11). Left out on purpose: tee and uniq (an output file), sort (-o, --compress-program), sed (w,
+// e), awk, less and more (a shell escape), xargs, env and every other name.
+// Not tested (the environment the command starts in is the user's own): an alias or a function for these names made
+// before the command, the startup files of the user's shells, and the files that a program of the command reads.
+export const PRINTS=new Set(['echo','printf']);
+const SHELL_WORDS=new Set(('alias autoload bg bind bindkey break builtin bye caller cap case cd chdir clone command compadd comparguments compcall compctl '
+ +'compdescribe compfiles compgen compgroups complete compopt compquote compset comptags comptry compvalues continue coproc declare dirs disable disown do '
+ +'done echo echotc echoti elif else emulate enable end enum esac eval exec exit export false fc fg fi float for foreach function functions getcap getln '
+ +'getopts hash help hist history if in integer jobs kill let limit local log login logout mapfile newgrp nocorrect noglob popd print printf private pushd '
+ +'pushln pwd r read readarray readonly rehash repeat return sched select set setcap setopt shift shopt sleep source stat strftime suspend syserror sysopen '
+ +'sysread sysseek syswrite test then time times trap true ttyctl type typeset ulimit umask unalias unfunction unhash unlimit unset unsetopt until vared '
+ +'vmap vpath wait whence where which while zcompile zcurses zformat zftp zgdbmpath zle zmodload zparseopts zprof zpty zregexparse zselect zsocket zstat '
+ +'zstyle zsystem ztcp ztie zuntie alarm pcre_compile pcre_match pcre_study').split(' '));
+const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit kill sleep type which where whence if then else elif fi while until do done in'.split(' '));
+const DATA_WORD=/^[\w./:=@%+,\-\u0080-\u{10FFFF}]+$/u,NAME_FAMILY=/alias|function/,SHELL_NAME=/^(?:r?ba|r?z|da|a|m?k|pdk|c|tc|fi|ya)?sh[\d.-]*$/;
+const WORD_END=new Set(';&|<>\n');
+const INERT_READERS=new Set('cat head tail grep wc'.split(' '));
+const flat=s=>s.replace(/['"\\]/g,'');
+// the blanks of the shell only: another space (a no-break space) is a character of its word
+const flatWords=s=>flat(s).match(/[;&|<>\n]|[^ \t\n;&|<>]+/g)??[];
+// The shell takes a redirection and its target out before it reads the words of a command, so a word "after" another may
+// stand behind one (printf 2>f -v HOME x; <find . f and >'a b find' . f, where . is the command). optionAt: whether the
+// word at j may be an option: it starts with -, or a redirection starts there (<, >, a number or & before one), whatever
+// follows it.
+const REDIRECTS=new Set('<>');
+const optionAt=(words,j)=>{const t=words[j];return t!==undefined&&(t.startsWith('-')||REDIRECTS.has(t)||(t==='&'||/^\d+$/.test(t))&&REDIRECTS.has(words[j+1]));};
+// Whether every pipe and redirection of the text is one of the routes of inert (above).
+function inertRoutes(command){
+ const words=flatWords(command.replace(/(?<!\\)\|\|/g,';'));
+ for(let i=0;i<words.length;i++){
+  const t=words[i];
+  if(t==='|'&&!INERT_READERS.has(words[i+1]))return false;
+  if(REDIRECTS.has(t)&&(words[i+1]!=='&'||!/^(?:\d+|-)$/.test(words[i+2]??'')))return false;
+ }
+ return true;
+}
+/** null, or {sealed, inert} when the Bash command has the permitted form (above): then the arguments of each bare echo
+ * and printf in it (printsOnly), at any depth, are data. Time linear in the command. */
+export function printData(command){
+ if(/[$`\x00-\x08\x0b-\x1f\x7f]|<<|\\\n/.test(command))return null;
+ const words=flatWords(command);let printf=false,redirected=false;
+ for(let i=0;i<words.length;i++){
+  const t=words[i];
+  if(REDIRECTS.has(t))redirected=true;
+  if(WORD_END.has(t)||t==='{}')continue;
+  if(!DATA_WORD.test(t))return null;
+  const w=t.toLowerCase();
+  if(NAME_FAMILY.test(w))return null;
+  if(w==='.'){if(words[i-1]!=='find'||redirected)return null;continue;}
+  if(SHELL_WORDS.has(w)&&!HARMLESS.has(w))return null;
+  if(SHELL_NAME.test(w.slice(w.lastIndexOf('/')+1))&&(words[i+1]!=='-c'||optionAt(words,i+2)))return null;
+  if(w==='printf'){printf=true;if(optionAt(words,i+1))return null;}
+ }
+ if(printf&&/%(?![s%])/.test(flat(command).replace(/%%/g,'')))return null;
+ // The text without the arguments of its own bare echo and printf commands: a word with = may stand only among them.
+ let live='',at=0,head=null,target=false;
+ for(const t of lex(command)){
+  if(t.t==='op'){head=null;continue;}
+  if(t.t==='redir'){target=true;continue;}
+  if(target){target=false;continue;}
+  if(head===null){head=t.v;continue;}
+  if(PRINTS.has(head)&&t.start!==undefined){live+=command.slice(at,t.start)+' ';at=t.adjacent;}
+ }
+ if(flat(live+command.slice(at)).includes('='))return null;
+ const sealed=!/[|>]/.test(command);
+ return {sealed,inert:sealed||inertRoutes(command)};
+}
+/** Whether the first word of a command (lexed words, or their values) is a bare echo or printf (not a path, not after a
+ * wrapper or an assignment) without a -v among its words. Its arguments are data where printData says so. */
+export const printsOnly=words=>{const v=w=>typeof w==='string'?w:w.v;return words.length>0&&PRINTS.has(v(words[0]))&&!words.some(w=>v(w).startsWith('-v'));};
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
 // process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
@@ -50,12 +212,17 @@ export function lex(s){
  const word=()=>{
   let v='',expand=false,any=false,bracket=false;const subs=[],globs=[];
   while(i<s.length){
+   PLAIN_RUN.lastIndex=i;const run=PLAIN_RUN.exec(s);
+   if(run){v+=run[0];i+=run[0].length;any=true;continue;}
    const c=s[i];
-   if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
+   if(c===' '||c==='\t'||c==='\n'||opAt(s,i))break;
    any=true;
    if(c==='\\'){if(s[i+1]==='\n'){i+=2;continue;}v+=s[i+1]??'';i+=2;continue;}
    if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
-   if(c==='$'&&s[i+1]==="'"){let j=i+2;let t='';for(;j<s.length&&s[j]!=="'";j++){if(s[j]==='\\'){t+=({n:'\n',t:'\t'})[s[j+1]]??s[j+1]??'';j++;}else t+=s[j];}v+=t;i=j+1;continue;}
+   // #2186 (review M1): $"…" (a translated string) is read as "…": r$"m" is rm to the shell.
+   if(c==='$'&&s[i+1]==='"'){i++;continue;}
+   // A $'…' that another shell may read otherwise is not known, as an expansion is (the guards ask about such a name).
+   if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);v+=a.text;if(!a.exact)expand=true;i=a.end;continue;}
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
     if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}
@@ -69,7 +236,7 @@ export function lex(s){
     if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
     v+=c;i++;continue;
    }
-   if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;subs.push(s.slice(i+1,e));v+=s.slice(i,e+1);i=e+1;continue;}
+   if(c==='`'){expand=true;const b=backquote(s,i+1);subs.push(b.code);v+=s.slice(i,b.end+1);i=b.end+1;continue;}
    v+=c;i++;
   }
   return any?{t:'w',v,expand,subs,globs}:null;
@@ -98,7 +265,7 @@ export function lex(s){
   if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,subs:substitutionsIn(s.slice(i+2,e-2),true),adjacent:e});i=e;continue;}
   // Process substitution <(…) / >(…) is a word (not a redirection); its code is kept in subs and not analysed here.
   if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1});i=e+1;continue;}
-  const op=OPS.find(o=>s.startsWith(o,i));
+  const op=OP_START.has(c)?OPS.find(o=>s.startsWith(o,i)):undefined;
   if(op){
    i+=op.length;
    if(REDIR.has(op)){
@@ -189,7 +356,7 @@ export function codeWrites(lang,code){
 }
 const nonOptions=args=>{const r=[];let end=false;for(const a of args){if(!end&&a.v==='--'){end=true;continue;}if(!end&&a.v.startsWith('-')&&a.v!=='-')continue;r.push(a);}return r;};
 // The command words after env assignments and wrappers (sudo, env, nohup, timeout N, ...).
-function commandWords(words){
+export function commandWords(words){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].v))k++;
@@ -243,12 +410,13 @@ export function ascArgs(v){
 export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 // The ASC start command (ascArgs): {dir, paths of --path}, or null.
 // #2179: worktree-create runs the start of the worktree it makes ({create: true}). It names the Skill as start does, so the
-// edit-context hook marks the ASC entry line given; it gives no section (a document-only task would pay for the code
-// sections). The check before a change comes with the first read of code (reads below) or the first change.
+// edit-context hook marks the ASC entry line given; alone it gives only the list before writing, and nothing when its type
+// is docs (a document-only task would pay for the code sections). The check before a change comes with the first read of code (reads below) or the first change.
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;
- if(sub==='worktree-create')return {dir:null,paths:[],create:true};
+ // #2179: its type (the third argument: feature, fix... or docs) says whether the work is on documents only.
+ if(sub==='worktree-create')return {dir:null,paths:[],create:true,docs:cw[a[3]]?.v==='docs'};
  if(sub!=='start')return null;
  const rest=a.slice(1).map(i=>cw[i]),paths=[];let dir=null;
  for(let j=0;j<rest.length;j++){
@@ -530,5 +698,6 @@ export function readCommand(command,depth=0){
    cdBase=typeof d==='string'&&cdBase!==null?(/^[/~]/.test(d)?d:`${cdBase}/${d}`):null;
   }
  }
- return {starts,writes,reads,texts:[...texts]};
+ // cd: the directory the shell is in after the command as written ('.' when no cd; null when it cannot be read).
+ return {starts,writes,reads,texts:[...texts],cd:cdBase};
 }

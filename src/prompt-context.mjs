@@ -11,7 +11,7 @@
  * session's transcript; no Git, no network. */
 import {readStdin,onceGiven,alreadyRead,defaultStateDir} from './edit-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {ruleText,PROMPT_WORDS} from './rule-delivery.mjs';
+import {ruleText,PROMPT_WORDS,promptWants} from './rule-delivery.mjs';
 import {detectSecrets,secretGuardOff} from './secret-guard.mjs';
 
 const MOMENT={
@@ -26,14 +26,14 @@ export function promptContext(input,{stateDir=defaultStateDir(),packageRoot,env=
   if(typeof prompt!=='string'||!prompt||typeof sid!=='string'||!sid)return '';
   // review r4 M2: a prompt the secret guard blocks never reaches the model, nor does this context: the rule is not used up.
   if(!secretGuardOff(env)&&detectSecrets(prompt).length)return '';
-  const ids=Object.keys(PROMPT_WORDS).filter(id=>PROMPT_WORDS[id].test(prompt));
+  const ids=Object.keys(PROMPT_WORDS).filter(id=>promptWants(id,prompt));
   if(!ids.length)return '';
   const once=onceGiven(input,stateDir);let read=null;
   const texts=[];
   for(const id of ids){
    if(once.given(id))continue;
    let text;try{text=ruleText(id,{moment:MOMENT[id],read:t=>(read??=alreadyRead(input,{stateDir}))(t),packageRoot});}catch{continue;}
-   if(once(id)&&text)texts.push(text);
+   if(once(id,text,{delivered:!text})&&text)texts.push(text);
   }
   return texts.length?JSON.stringify({hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:texts.join('\n\n')}}):'';
  }catch{return '';}

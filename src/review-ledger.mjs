@@ -1,0 +1,119 @@
+/**
+ * #2324: the High and Medium a review of a branch left open, kept where every worktree of the repository reads them
+ * (`<git-common-dir>/asc-review-open/<branch key>/<key>.json`), so that a new first review in another worktree, or one
+ * whose host-session output went to a directory outside the worktree's review-run record, or a split review, carries
+ * them, and merge-check refuses evidence that neither continues nor carried them (openChain in review-run.mjs).
+ *
+ * One file per review that left High or Medium open (its key: the hashes of its status.json files), with a copy of its
+ * results, so a lost output directory does not drop the findings. A completed review adds its own file when it leaves
+ * High or Medium open, and removes only the files of the reviews it continued (review.previous) or carried
+ * (review.carried): two reviews completing at once each add their own file and never write over another's. A file that
+ * cannot be read is not removed and stops the reader: a record that is gone or unreadable is never "resolved".
+ * The files of one branch only are read: another branch's findings are not mixed in. A detached HEAD has no branch,
+ * and keeps the worktree's own review-run record only: host-session refuses, before the launch, a review on a detached
+ * HEAD whose output is outside that record (it would be kept nowhere a later review or merge-check reads), and
+ * merge-check fails evidence for which neither the evidence (status.branch) nor the PR (headRefName) gives a branch.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+
+export const LEDGER_DIR='asc-review-open',LEDGER_SCHEMA='asc-review-open/v1';
+const ENTRY_NAME=/^[0-9a-f]{64}\.json$/,HEX=/^[0-9a-f]{64}$/;
+const sha256=text=>createHash('sha256').update(text).digest('hex');
+const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
+const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
+const stop=(code,message)=>Object.assign(Error(message),{code});
+
+/** The branch the worktree has checked out, or null on a detached HEAD. A Git query that fails otherwise throws. */
+export function currentBranch(worktree){
+ const r=gitRun(worktree,['symbolic-ref','-q','HEAD']);
+ const branch=/^refs\/heads\/(.+)$/.exec(r.stdout?.trim()??'')?.[1];
+ if(r.status===0&&branch)return branch;
+ if(r.status===1)return null;
+ throw stop('ASC_CHAIN_UNREADABLE',`the branch of ${worktree} cannot be read (git symbolic-ref: ${String(r.stderr??r.error?.message??'').trim().split('\n')[0]||`exit ${r.status}`}), so whether an earlier review of it left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
+}
+function commonDirOf(worktree){
+ const r=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+ if(r.status!==0||!r.stdout.trim())throw stop('ASC_CHAIN_UNREADABLE',`the Git common directory of ${worktree} cannot be read, so whether an earlier review of its branch left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
+ return r.stdout.trim();
+}
+export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
+const keyOf=hashes=>sha256([...hashes].sort().join(' '));
+
+function entryProblem(entry,branch,name){
+ if(entry?.schema!==LEDGER_SCHEMA)return 'not an asc-review-open/v1 record';
+ if(entry.branch!==branch)return `it is of the branch ${JSON.stringify(entry.branch)}, not ${JSON.stringify(branch)}`;
+ const {statusSha256:hashes,files,results,resultSha256}=entry;
+ if(!Array.isArray(hashes)||!hashes.length||!hashes.every(h=>HEX.test(String(h))))return 'its statusSha256 is malformed';
+ if(`${keyOf(hashes)}.json`!==name)return 'its name is not the key of its statusSha256';
+ if(!Array.isArray(files)||files.length!==hashes.length||!files.every(f=>typeof f==='string'&&f))return 'its files are malformed';
+ if(!Array.isArray(results)||results.length!==hashes.length||!results.every(r=>typeof r==='string'))return 'its results are malformed';
+ if(!Array.isArray(resultSha256)||resultSha256.length!==results.length||results.some((r,i)=>sha256(r)!==resultSha256[i]))return 'its results do not match their hashes';
+ if(!Number.isSafeInteger(entry.high)||!Number.isSafeInteger(entry.medium)||entry.high<0||entry.medium<0||entry.high+entry.medium===0)return 'its counts are malformed';
+ if(typeof entry.dir!=='string'||!entry.dir)return 'its dir is malformed';
+ return null;
+}
+
+/**
+ * The reviews of these branches that left High or Medium open, each {dir, files, statusSha256, high, medium, results,
+ * branch, ledgerFile}, in the order of their files. A directory or file that cannot be read, or a file that is not a
+ * record, throws (fail closed); a branch with no directory has none.
+ */
+export function readLedger(worktree,branches){
+ const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
+ if(!wanted.length)return [];
+ const common=commonDirOf(worktree),out=[];
+ for(const branch of wanted){
+  const dir=ledgerBranchDir(common,branch);let names;
+  try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)).sort();}
+  catch(error){if(error.code==='ENOENT')continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
+  for(const name of names){
+   const file=path.join(dir,name);let entry;
+   try{entry=JSON.parse(fs.readFileSync(file,'utf8'));}
+   catch(error){throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be read (${error.code??error.message}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);}
+   const problem=entryProblem(entry,branch,name);
+   if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
+   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file});
+  }
+ }
+ return out;
+}
+
+/**
+ * After a review of `branch` completed: adds its record when it left High or Medium open, then removes the records of the
+ * reviews it continued or carried (`supersedes`, their status hashes; none for a part of a split review). The new record is written first (renamed into
+ * place), so a stop between the two leaves more open, never less. A record that cannot be read is left as it is.
+ */
+export function recordReview({commonDir,branch,review,supersedes=[]}){
+ if(!commonDir||!branch)return null;
+ const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ let file=null;
+ if(review.high+review.medium>0){
+  file=path.join(dir,own);
+  const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
+   results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString()};
+  const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
+  fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});
+  fs.renameSync(tmp,file);
+ }
+ removeSuperseded({commonDir,branch,supersedes,keep:own});
+ return file;
+}
+/** Removes the records of the reviews named by `supersedes` (each wholly named), except `keep`. A record that cannot be
+ * read is left as it is. A split review calls this once, after every part completed (a part records only itself). */
+export function removeSuperseded({commonDir,branch,supersedes=[],keep=null}){
+ const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
+ if(!commonDir||!branch||!covered.size)return;
+ const dir=ledgerBranchDir(commonDir,branch);let names;
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)&&n!==keep);}catch(error){if(error.code==='ENOENT')return;throw error;}
+ for(const name of names){
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
+  if(entryProblem(entry,branch,name))continue;
+  if(entry.statusSha256.every(h=>covered.has(h)))fs.rmSync(path.join(dir,name),{force:true});
+ }
+}
+/** The status hashes a review continued or carried (review.previous and review.carried of its record). */
+export const supersededBy=review=>[...(review?.previous??[]).map(link=>link?.statusSha256),...(review?.carried?.statusSha256??[])].filter(Boolean);

@@ -1,9 +1,12 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
+import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -12,7 +15,7 @@ function mergedLast(args,env){
  const dir=tempDir('asc-mc-');
  try{
   const file=path.join(dir,'out.txt'),fd=fs.openSync(file,'w');
-  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env});}finally{fs.closeSync(fd);}
+  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env,cwd:dir});}finally{fs.closeSync(fd);}
   const lines=fs.readFileSync(file,'utf8').trim().split('\n');
   return {status:r.status,lines,last:JSON.parse(lines.at(-1))};
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -24,7 +27,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,baseRefName:'main',mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -200,6 +203,21 @@ test('the reviewed HEAD accepts only a chain of clean merges of the base on it',
   w=>{w.trees={th:{truncated:true,tree:[]}};}                                         // the tree is truncated
  ];
  for(const [n,change] of cases.entries()){const r=check(make(change));assert.notEqual(r.status,'pass',`case ${n}: ${r.detail}`);}
+ // #2306 (astra M1): both sides made the same change to src/a.mjs, so the merge brings nothing for it onto the base.
+ // That resolves nothing by hand and is a clean merge (host-session has nothing to show for it either: base-merge.mjs).
+ const modes=(merge,pr,onBase)=>({th:{truncated:false,tree:[{path:'src/a.mjs',mode:merge},{path:'docs/new.md',mode:'100644'}]},tm:{truncated:false,tree:[{path:'src/a.mjs',mode:pr},{path:'docs/new.md',mode:'100644'}]},tb:{truncated:false,tree:[{path:'src/a.mjs',mode:onBase}]},tr:{truncated:false,tree:[{path:'src/a.mjs',mode:pr}]}});
+ const alike=(change=()=>{})=>make(w=>{
+  w.commitInfo[MAIN]={commit:{tree:{sha:'tb'}}};w.compare[`${M1}...${MAIN}`].files.push(file('src/a.mjs','1'));
+  w.compare[`${MAIN}...${HEAD}`].files=[file('docs/new.md','2','added')];w.trees=modes('100644','100644','100644');change(w);});
+ const same=check(alike());assert.equal(same.status,'pass',same.detail);
+ assert.match(check(alike(w=>{w.trees=modes('100644','100644','100755');})).detail,/the merge changed the file mode of src\/a\.mjs/,'One content, two modes: the merge chose one');
+ assert.match(check(alike(w=>{w.compare[`${MAIN}...${HEAD}`].files.push(file('src/a.mjs','8'));})).detail,/the merge differs from the PR side's changes at src\/a\.mjs/,'The merge edited the path both sides changed alike');
+ assert.match(check(alike(w=>{w.compare[`${M1}...${MAIN}`].files.at(-1).status='removed';})).detail,/both sides changed src\/a\.mjs/,'Changed on one side, removed on the other');
+ // A rename GitHub pairs on one list and not on the other is the same change.
+ const renamed=check(make(w=>{
+  w.compare[`${MAIN}...${M1}`].files[1]={filename:'docs/new.md',previous_filename:'docs/old.md',sha:'2',status:'renamed'};
+  w.compare[`${MAIN}...${HEAD}`].files[1]=file('docs/old.md','7','removed');w.compare[`${MAIN}...${HEAD}`].files.push(file('docs/new.md','2','added'));}));
+ assert.equal(renamed.status,'pass',renamed.detail);
 });
 
 test('under a strict base the PR HEAD must contain the base; otherwise it is reported only',()=>{
@@ -405,7 +423,7 @@ else if(route.startsWith('repos/o/r/compare/'))out({status:'ahead'});
 else{process.stderr.write('HTTP 502');process.exit(1);}
 `,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--after-merge'],{encoding:'utf8',env});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--after-merge'],{encoding:'utf8',env,cwd:root});
  assert.equal(exec.status,0,exec.stdout+exec.stderr);
  // #2179: after the merge, the sync and cleanup rules of the packaged post-merge.md go to stderr.
  assert.match(exec.stderr,/^ASCの規則（skills\/asc\/references\/post-merge\.md#マージ後の同期と整理。[\s\S]*許可された提出PRのmergeが完了したら[\s\S]*対象remoteをfetchし/);assert.doesNotMatch(exec.stderr,/読めなかった/);
@@ -430,7 +448,7 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
  const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
- const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env});
+ const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env,cwd:root});
  const failed=exec([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD]);
  assert.equal(failed.status,2,failed.stderr);assert.equal(JSON.parse(failed.stdout).items[0].status,'fail');
  // #2179: before a merge, on a failure too, the stages, scope and the check of grants go to stderr (stdout stays JSON).
@@ -495,15 +513,15 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(status(run(w,{base:'release/v1+hotfix'}),'base'),'pass');
  const log=[];readOnlyGh(runner(world(),log))(['api','graphql','-f','query={repository(owner:"mutation",name:"r"){pullRequest(number:7){number}}}']);assert.equal(log.length,1);
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8'});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8',cwd:os.tmpdir()});
  assert.equal(exec.status,1);
 });
 
 const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
-test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
- const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['src/util.mjs']]),log),sleep:()=>{}});
+test('--light passes for a small plain document when the base enables it, and reads only GET routes',()=>{
+ const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['docs/util.md']]),log),sleep:()=>{}});
  assert.equal(result.passed,true,JSON.stringify(result.items));
  assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
@@ -517,15 +535,18 @@ test('--light fails for a protected path, a missing config, a deploy workflow an
  }
  const w=lightWorld([['src/a.mjs']]);w.workflows={'deploy.yml':'on:\n  push:\njobs:\n  d:\n    steps:\n      - run: npm publish'};
  assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
+ // #2179 (re-check M3): code is not light with or without a testCommand; a document needs none.
  const k=lightWorld([['src/a.mjs']]);k.lightConfig={enabled:true};
- assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
+ assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
+ assert.match(light(lightWorld([['src/a.mjs']])).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
+ const kd=lightWorld([['docs/a.md']]);kd.lightConfig={enabled:true};assert.equal(status(light(kd),'lightPath'),'pass');
 });
 
-test('--light: without a config file the light path is on by default (#2116), only for docs without a testCommand',()=>{
+test('--light: without a config file the light path is on by default (#2116), only for docs',()=>{
  const docs=lightWorld([['docs/guide.md']]);delete docs.lightConfig;
  assert.equal(status(light(docs),'lightPath'),'pass');
  const code=lightWorld([['src/a.mjs']]);delete code.lightConfig;
- assert.match(light(code).items.find(i=>i.name==='lightPath').detail,/testCommand is not set/);
+ assert.match(light(code).items.find(i=>i.name==='lightPath').detail,/src\/a\.mjs: not a plain document/);
  // Only a 404 is absence: another error reading the config fails closed, never the on-by-default absence.
  const err=lightWorld([['docs/guide.md']]);delete err.lightConfig;err.lightConfigError='HTTP 500';
  const e=light(err);assert.equal(e.passed,false);assert.equal(status(e,'lightPath'),'unreadable');
@@ -546,8 +567,8 @@ test('--light fails for a submodule patch, removed and renamed files, 4 files, a
  assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 non-test files/);
  assert.match(detail(lightWorld([['test/a.test.mjs','-it("x",()=>{})\n+y']])),/removes a test declaration/);
  assert.match(detail(lightWorld([['src/a.mjs','+it.skip(1)']])),/skip or disable/);
- const ok=light(lightWorld([['src/a.mjs']]));assert.equal(status(ok,'lightPath'),'pass');
- assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['src/a.mjs']);
+ const ok=light(lightWorld([['docs/a.md']]));assert.equal(status(ok,'lightPath'),'pass');
+ assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['docs/a.md']);
  // The config answers only at ?ref=main: a regression reading the default branch finds none and is normal.
  const log=[],w=lightWorld([['src/a.mjs']]);mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,log),sleep:()=>{}});
  assert(log.some(a=>a[1]==='repos/o/r/contents/.agent-skill-chain/light-path.json?ref=main'));
@@ -559,10 +580,21 @@ test('--light fails for a submodule patch, removed and renamed files, 4 files, a
 test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',()=>{
  assert.throws(()=>mergeCheck({...base,light:true},{runner:runner(world())}),/mutually exclusive/);
  assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main'},{runner:runner(world())}),/--reviewed/);
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8'});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
  assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
 });
+
+// #2179 (design C): the same table as risk-check (test_light_path_allowlist), through the compare and contents of GitHub.
+for(const c of CASES){
+ test(`--light: ${c.name} is ${c.expect==='light'?'eligible':'not eligible'} (the same decision as risk-check)`,()=>{
+  const w=lightWorld(Object.entries(c.files).map(([p,[was,now]])=>[p,hunk(was,now).patch,was===''?'added':'modified']));
+  for(const f of w.prFiles){const [was,now]=c.files[f.filename],h=hunk(was,now);Object.assign(f,{additions:h.additions,deletions:h.deletions,changes:h.additions+h.deletions});}
+  w.texts={base:{},head:{}};for(const [p,[was,now]] of Object.entries(c.files)){if(was!=='')w.texts.base[p]=was;w.texts.head[p]=now;}
+  const r=light(w);
+  assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',r.items.find(i=>i.name==='lightPath')?.detail);
+ });
+}
 
 const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
 test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{
@@ -572,7 +604,7 @@ test('--light fails for a symlink or a submodule by Git tree mode (also a symlin
  }
  // nested path, walked through sub trees by sha
  const n=lightWorld([['src/deep/a.mjs']]);n.modes={head:{'src/deep/a.mjs':'120000'}};assert.match(lightDetail(n),/symlink/);
- assert.equal(status(light(lightWorld([['src/deep/a.mjs']])),'lightPath'),'pass');
+ assert.equal(status(light(lightWorld([['docs/deep/a.md']])),'lightPath'),'pass');
  // a mode change together with a content change is seen through the base mode
  const m=lightWorld([['bin/run.sh']]);m.modes={head:{'bin/run.sh':'100755'}};assert.match(lightDetail(m),/mode change/);
  // a truncated tree that lacks the entry fails closed
@@ -582,15 +614,17 @@ test('--light fails for a symlink or a submodule by Git tree mode (also a symlin
 });
 
 test('--light checks every file up to the configured maxFiles and reads the config first',()=>{
- const w=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
- w.modes={head:{'src/d.mjs':'120000'}};assert.match(lightDetail(w),/src\/d\.mjs: symlink/);
- const v=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
+ const w=lightWorld(['a','b','c','d'].map(n=>[`docs/${n}.md`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
+ w.modes={head:{'docs/d.md':'120000'}};assert.match(lightDetail(w),/docs\/d\.md: symlink/);
+ const v=lightWorld(['a','b','c','d'].map(n=>[`docs/${n}.md`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
 });
 
 test('#2265: --light checks every file, test files included, when only the non-test files are within maxFiles',()=>{
- const many=[['src/a.mjs'],['src/b.mjs'],...['a','b','c','d','e'].map(n=>[`test/${n}.test.mjs`])];
- assert.equal(status(light(lightWorld(many)),'lightPath'),'pass');
- assert.match(light(lightWorld(many)).items.find(i=>i.name==='lightPath').detail,/7 file\(s\) \(2 non-test\)/);
+ // #2179 (design C): every test file is normal by itself; every file is still read and named.
+ const many=[['src/a.mjs'],['src/b.mjs'],...['a','b','c','d','e'].map(n=>[`test/${n}.test.mjs`,'+x','added'])];
+ assert.equal(status(light(lightWorld(many)),'lightPath'),'fail');
+ for(const n of ['a','b','c','d','e'])assert.match(lightDetail(lightWorld(many)),new RegExp(`test/${n}\\.test\\.mjs: changes the test area`));
+ assert.doesNotMatch(lightDetail(lightWorld(many)),/non-test files changed/);
  // The 5th test file is a symlink, or turns a skip on in a value line: still read through the tree and the contents.
  const w=lightWorld(many);w.modes={head:{'test/e.test.mjs':'120000'}};assert.match(lightDetail(w),/test\/e\.test\.mjs: symlink/);
  const s=lightWorld([...many.slice(0,6),['test/e.test.mjs','-  false\n+  true']]);
@@ -604,7 +638,7 @@ test('--light sees a multi-line skip change of only the value line, and a remove
  const w=lightWorld([['src/a.mjs','-  false\n+  true']]);w.texts={base:{'src/a.mjs':'x({\n skip:\n  false\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  true\n})\n'}};
  assert.match(lightDetail(w),/skip or disable/);
  const ok=lightWorld([['src/a.mjs','-  true\n+  false']]);ok.texts={base:{'src/a.mjs':'x({\n skip:\n  true\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  false\n})\n'}};
- assert.equal(status(light(ok),'lightPath'),'pass');
+ assert.doesNotMatch(light(ok).items.find(i=>i.name==='lightPath').detail,/skip or disable/);
  const d=lightWorld([['test/a.test.mjs','+// c']]);d.texts={base:{'test/a.test.mjs':"it('a',()=>{});\nit('b',()=>{});\n"},head:{'test/a.test.mjs':"it('a',()=>{});\n// c\n"}};
  assert.match(lightDetail(d),/removes a test declaration/);
  const big=lightWorld([['src/a.mjs']]);big.big='src/a.mjs';assert.match(lightDetail(big),/unreadable/);
@@ -624,15 +658,20 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 
 // --review-status (review.md「重要度別の是正と再レビュー」): the chain of host-session reviews from the first full review to
 // the last re-check. Entries are built as host-session writes them; each re-check names the previous status.json by hash.
+// (CodeRabbit 4th on 4098d42f9) The worktree the reviews ran in: merge-check reads its record of earlier reviews and fails
+// when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
+const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 function reviewChain(specs){
  const entries=[];
  for(const [index,spec] of specs.entries()){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
-  const before=entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,...(spec.finishedAt?{finishedAt:spec.finishedAt}:{}),
-   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
+  // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
+  const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...(spec.finishedAt?{finishedAt:spec.finishedAt}:{}),...('branch' in spec?{branch:spec.branch}:{}),
+   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
+    ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
     // #2179 independent review M1: inScope [[entry index, question number, id]] as host-session --in-scope-question records
     // it; inScopeRaw any value as is (the fail-closed cases).
     ...(Array.isArray(spec.inScope)?{inScopeQuestions:spec.inScope.map(([at,question,id])=>({id,statusSha256:entries[at].statusSha256,question}))}:{}),
@@ -775,7 +814,7 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  const unreadable=questions(BOTH,asking(2),w=>{w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
  assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
 });
-test('questions: a project may choose to merge with unconfirmed ones on the base, never for money or migration paths',()=>{
+test('questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths',()=>{
  const allow=config=>w=>{w.evidenceConfig=config;};
  const allowed=questions(BOTH,asking(2),allow({required:false,allowUnconfirmedQuestions:true}));
  assert.equal(allowed.result.passed,true,JSON.stringify(allowed.found));assert.equal(allowed.found.allowed,true);assert.deepEqual(allowed.found.undecided,['r0-Q2']);
@@ -789,9 +828,9 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=main`));
  // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
  const on={required:false,allowUnconfirmedQuestions:true};
- for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs']){
+ for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
   const stopped=questions(BOTH,asking(2,0,{covered:['a',file]}),allow(on));
-  assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches money or migration paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
+  assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches protected paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
  }
  for(const file of ['src/syntax.mjs','src/feedback.mjs','src/payload.mjs','src/reorder.mjs','docs/guide.md'])assert.equal(stopArea(file),false,file);
  const unknown=asking(2);delete unknown[1].status.diff.coveredPathList;
@@ -799,6 +838,13 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  // The decision owner's own record passes in that area too: the choice is what the area limits, not the decision.
  const decided=questions(BOTH,asking(2,0,{covered:['src/billing/plan.mjs']}),w=>{allow(on)(w);withComments(comment(1,'asc-question-decision r0-Q2 保留'))(w);});
  assert.equal(decided.result.passed,true,JSON.stringify(decided.found));
+});
+test('questions: a base merge resolution cannot reuse the identifier of an earlier question',()=>{
+ const question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ const entries=reviewChain([{head:REVIEWED,result:question},{kind:'merge-resolution',round:0,follow:true,merges:1,result:question}]);
+ const checked=withEvidence(evidenceWorld(),entries);
+ assert.equal(checked.passed,false);
+ assert.match(detail(checked,'reviewEvidence'),/question r0-Q1 names more than one review/);
 });
 // #2179 independent review M1: how a question is held × what follows the review that raised it. 対象内 (the parent's or
 // the decision owner's) passes only through a re-check that was asked about it (--in-scope-question) and ended without
@@ -865,6 +911,17 @@ test('questions: a re-check\'s record of the questions it was asked about is mat
  const escaped=questions('Relates to #1',uncounted);
  assert.equal(escaped.result.passed,false);assert.match(detail(escaped.result,'reviewEvidence'),/\/reviews\/0\/status\.json: result\.txt lists 1 question\(s\) \(Q<n>\) under ## ASC questions, and its verdict line counts none/);
 });
+test('questions: every part of a split re-check must have been asked',()=>{
+ const answer=[[0,1,'r0-Q1']];
+ const build=second=>reviewChain([
+  {head:REVIEWED,result:'ASC-REVIEW high=0 medium=1 low=0 question=1\n'},
+  ...['a','b'].map((p,i)=>({round:1,covered:[p],inScope:i===0||second?answer:undefined,
+   split:{id:'split',index:i+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}})),
+ ]);
+ const body='asc-question r0-Q1 対象内';
+ assert.equal(questions(body,build(true)).result.passed,true);
+ assert.equal(questions(body,build(false)).result.passed,false);
+});
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{
  for(const unfinished of ['prepared','running','failed']){
@@ -878,6 +935,15 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  // After a re-check without High or Medium, host-session runs no further re-check, so that is not the advice.
  assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it .*new first review/);
  assert.doesNotMatch(detail(late,'reviewedHead'),/needs one re-check/);
+ // #2310: the advice names the way a hand-resolved base merge is still checked; and a check of base merge resolutions
+ // that left none is called that, not a re-check.
+ assert.match(detail(late,'reviewedHead'),/of this HEAD\. Merges of main resolved by hand may follow it: host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone$/);
+ const afterCheck=evidenceWorld();afterCheck.commitInfo[HEAD]={parents:[{sha:MERGE}]};
+ afterCheck.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};afterCheck.compare[`${MAIN}...main`]='identical';
+ afterCheck.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};
+ const closedCheck=withEvidence(afterCheck,reviewChain([{head:REVIEWED,low:1},{kind:'merge-resolution',round:0,follow:true,head:MERGE,mergeBase:REVIEWED,merges:[MERGE]}]));
+ assert.equal(status(closedCheck,'reviewEvidence'),'pass',detail(closedCheck,'reviewEvidence'));
+ assert.match(detail(closedCheck,'reviewedHead'),/is not a merge; review the new commits; the last review is a check of base merge resolutions without High or Medium, so host-session runs no further re-check/);
  // After a first review with Low only, one re-check can still run.
  const lowOnly=withEvidence(after,reviewChain([{head:REVIEWED,low:1}]));
  assert.match(detail(lowOnly,'reviewedHead'),/a commit after the last review needs one re-check with host-session --previous-review/);
@@ -939,6 +1005,78 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  assert.throws(()=>mergeCheck({...base,reviewStatus:chain},{runner:runner(world())}),/mutually exclusive/);
  assert.throws(()=>mergeCheck({...base,reviewed:null,reviewStatus:[]},{runner:runner(world())}),/at least one/);
 });
+// #2306: a check of base merge resolutions (kind merge-resolution) is the review of the hand-resolved merge commit. It may
+// follow any review that left no High or Medium; merge-check reads from GitHub that only base merges lie between the two HEADs.
+test('#2306: --review-status accepts a check of base merge resolutions after a clean review, and refuses one whose range, target or predecessor differs',()=>{
+ // HEAD = merge(REVIEWED, MAIN), resolved by hand: both sides changed src/a.mjs, so it is not a clean merge.
+ const resolved=(change=()=>{})=>{
+  const w=evidenceWorld();
+  w.commitInfo[HEAD]={parents:[{sha:REVIEWED},{sha:MAIN}],commit:{tree:{sha:'th'}}};
+  Object.assign(w.compare,{[`${MAIN}...main`]:'identical',
+   [`${MAIN}...${REVIEWED}`]:{status:'diverged',files:[{filename:'src/a.mjs',sha:'1',status:'modified'}]},
+   [`${REVIEWED}...${MAIN}`]:{status:'diverged',files:[{filename:'src/a.mjs',sha:'3',status:'modified'}]},
+   [`${MAIN}...${HEAD}`]:{status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'src/a.mjs',sha:'5',status:'modified'}]}});
+  change(w);return w;
+ };
+ const check={kind:'merge-resolution',round:0,follow:true,head:HEAD,mergeBase:REVIEWED,merges:[HEAD]};
+ // Without the check the merge commit is unreviewed, and the failure names the command that checks it (also after a closed chain).
+ for(const before of [[{head:REVIEWED,low:1}],[{head:REVIEWED,medium:1},{head:REVIEWED,low:1}]]){
+  const unreviewed=withEvidence(resolved(),reviewChain(before));
+  assert.equal(unreviewed.passed,false);
+  assert.match(detail(unreviewed,'reviewedHead'),/is not a clean merge of main: both sides changed src\/a\.mjs; review it; when only merges of main follow the last review, host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone/);
+  assert.doesNotMatch(detail(unreviewed,'reviewedHead'),/runs no further re-check/);
+ }
+ // After a first review, after a closed re-check and after two re-checks.
+ for(const before of [[{head:REVIEWED,low:1}],[{head:REVIEWED,medium:1},{head:REVIEWED,low:1}],[{head:REVIEWED,high:1},{head:REVIEWED,high:1},{head:REVIEWED}]]){
+  const result=withEvidence(resolved(),reviewChain([...before,check]));
+  assert.equal(result.passed,true,JSON.stringify(result.items.filter(i=>i.status==='fail')));
+  assert.equal(result.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
+  assert.match(detail(result,'reviewEvidence'),/-> merge-resolution at a{12}; the last reports high=0 medium=0/);
+  assert.equal(detail(result,'reviewedHead'),'the PR HEAD is the reviewed HEAD');
+ }
+ const evidence=(w,specs)=>detail(withEvidence(w,reviewChain(specs)),'reviewEvidence');
+ const first={head:REVIEWED,low:1};
+ // A commit that is not a merge lies in the range, the merged parent is not on the base, or the PR side is not the first parent.
+ assert.match(evidence(resolved(w=>{w.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};}),[first,check]),/is not a merge of main .*covers base merges only/);
+ assert.match(evidence(resolved(w=>{w.compare[`${MAIN}...main`]='diverged';}),[first,check]),/merges .* which is not on main \(diverged\)/);
+ assert.match(evidence(resolved(w=>{w.commitInfo[HEAD]={parents:[{sha:MAIN},{sha:REVIEWED}]};w.compare[`${REVIEWED}...main`]='diverged';}),[first,check]),/which is not on main/);
+ // The merges the evidence records are not those between the two HEADs.
+ assert.match(evidence(resolved(),[first,{...check,merges:[MERGE]}]),/records other merges than the ones between/);
+ assert.match(evidence(resolved(),[first,{...check,merges:undefined}]),/records other merges than the ones between/);
+ // Open findings before it, a diff that does not start at the reviewed HEAD, another predecessor, two runs, a round.
+ assert.match(evidence(resolved(),[{head:REVIEWED,high:1},check]),/follows only a review without High or Medium/);
+ assert.match(evidence(resolved(),[first,{...check,mergeBase:MB}]),/does not start at the previous review's HEAD/);
+ assert.match(evidence(resolved(),[first,{...check,previous:[{outputDir:'/o',statusSha256:'0'.repeat(64),targetHead:REVIEWED}]}]),/does not name the review given before it/);
+ assert.match(evidence(resolved(),[first,{...check,round:1}]),/expected re-check 1 after|is not round 0/);
+ assert.match(evidence(resolved(),[check]),/must start with the first full review/);
+ // Evidence of another merge commit: the PR HEAD is not the one it checked.
+ const elsewhere=resolved(w=>{w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};w.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};});
+ const wrong=withEvidence(elsewhere,reviewChain([first,{...check,head:MERGE,merges:[MERGE]}]));
+ assert.equal(wrong.passed,false);assert.equal(status(wrong,'reviewedHead'),'fail');
+ // A High or Medium from the check: not passed until fixed and re-checked; the re-check after it is round 1 of that check.
+ const found=resolved(w=>{w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};
+  w.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};w.compare[`${MERGE}...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MERGE}};});
+ const open={...check,head:MERGE,merges:[MERGE],medium:1};
+ assert.match(evidence(found,[first,open]),/merge-resolution round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
+ const fixed=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
+ assert.equal(status(fixed,'reviewEvidence'),'pass',detail(fixed,'reviewEvidence'));assert.equal(fixed.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
+ assert.match(evidence(found,[first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]),/re-check 3 is beyond the 2 re-checks/);
+ // A re-check after a check (or a re-check) that left no High or Medium is not one host-session runs.
+ assert.match(evidence(found,[first,{...open,medium:0},{follow:true,round:1,head:HEAD,mergeBase:MERGE}]),/left no High or Medium, so no re-check follows it/);
+ assert.match(evidence(evidenceWorld(),[{head:REVIEWED,medium:1},{head:REVIEWED},{round:2}]),/left no High or Medium, so no re-check follows it/);
+});
+// #2310: a check of base merge resolutions covers at most MAX_BASE_MERGES merges from the previous review's HEAD, the
+// limit host-session refuses past (test_host_session "#2310"): the same bound on both sides.
+test('#2310: --review-status accepts a check of base merge resolutions over MAX_BASE_MERGES merges and refuses one more',()=>{
+ const range=n=>{
+  const w=evidenceWorld(),shas=Array.from({length:n},(_,i)=>i?`${(i+1).toString(16).padStart(4,'0')}${'f'.repeat(36)}`:HEAD);
+  for(const [i,sha] of shas.entries()){const side=`${(i+1).toString(16).padStart(4,'0')}${'9'.repeat(36)}`;w.commitInfo[sha]={parents:[{sha:shas[i+1]??REVIEWED},{sha:side}]};w.compare[`${side}...main`]='identical';}
+  return withEvidence(w,reviewChain([{head:REVIEWED,low:1},{kind:'merge-resolution',round:0,follow:true,head:HEAD,mergeBase:REVIEWED,merges:shas}]));
+ };
+ const most=range(MAX_BASE_MERGES);
+ assert.equal(status(most,'reviewEvidence'),'pass',detail(most,'reviewEvidence'));
+ assert.match(detail(range(MAX_BASE_MERGES+1),'reviewEvidence'),new RegExp(`is not reached within ${MAX_BASE_MERGES} merges from`));
+});
 test('--review-status accepts a first review in parts only when the parts cover every changed path',()=>{
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);
  // The re-check names both parts.
@@ -951,6 +1089,51 @@ test('--review-status accepts a first review in parts only when the parts cover 
  const missing=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],low:0}]);
  assert.match(detail(withEvidence(evidenceWorld(),missing),'reviewEvidence'),/cover 1 of 2 changed paths/);
 });
+// CodeRabbit 4th on 4098d42f9 (merge-check:274): a record of earlier reviews that cannot be checked does not pass.
+test('CodeRabbit 4th (merge-check:274): no worktree, not a Git worktree, no or differing targetDirectory, a record that says two things: reviewEvidence fails with the way on',t=>{
+ const w=()=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};return x;};
+ assert.equal(withEvidence(w(),reviewChain([{low:1}])).passed,true,'the worktree is there: checked and passed');
+ const plain=tempDir('asc-mc-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ const gone=path.join(plain,'moved-away');
+ const fails=(entries,pattern)=>{const r=withEvidence(w(),entries);assert.equal(r.passed,false,JSON.stringify(r.items));assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),pattern);};
+ fails(reviewChain([{low:1,target:gone}]),/is not there, so whether an earlier review there left High or Medium open cannot be checked\. Run merge-check before that worktree is removed or moved/);
+ fails(reviewChain([{low:1,target:plain}]),/is not a Git worktree now/);
+ const none=reviewChain([{low:1}]);delete none[0].status.targetDirectory;fails(none,/does not name one worktree/);
+ const parts=reviewChain([{head:HEAD,paths:['a'],covered:['a'],low:0},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],target:plain}]);
+ fails(parts,/does not name one worktree/);
+ // The record's own stop (openChain: two re-checks of one step) is given as it is, not as "cannot be read".
+ const said=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w()),sleep:()=>{},readOpen:()=>{throw Error('the review record of /w has 2 re-checks of the same step');}});
+ assert.equal(said.passed,false);assert.match(detail(said,'reviewEvidence'),/^the review record of \/w has 2 re-checks of the same step$/);
+});
+// #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
+// (a first review on a detached HEAD); the open record it returns refuses, and none passes.
+test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{
+ const w=headRefName=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(headRefName===undefined)delete x.pr.headRefName;else x.pr.headRefName=headRefName;return x;};
+ const owed={dir:'/outside/a',high:0,medium:1,statusSha256:['f'.repeat(64)]};
+ const run=(headRefName,spec={})=>{const seen=[],log=[];
+  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1,...spec}])},{runner:runner(w(headRefName),log),sleep:()=>{},
+   readOpen:(targets,statuses,notes,options)=>{seen.push(options?.prBranch);return options?.prBranch==='feature'?{...owed,entries:[owed]}:null;}});
+  return {result,seen,log};};
+ const refused=run('feature');
+ assert.deepEqual(refused.seen,['feature'],'readOpen receives the PR head branch');
+ assert(refused.log.some(args=>args[1]==='graphql'&&/headRefName/.test(args[3])),'the PR query asks for headRefName');
+ assert.equal(refused.result.passed,false);assert.equal(status(refused.result,'reviewEvidence'),'fail');
+ assert.match(detail(refused.result,'reviewEvidence'),/\(\/outside\/a\) left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
+ // The PR branch owes nothing: passes.
+ const other=run('other');assert.deepEqual(other.seen,['other']);assert.equal(status(other.result,'reviewEvidence'),'pass',detail(other.result,'reviewEvidence'));
+ // #2340 review 5 M2: no branch from the evidence (status.branch) nor a non-empty headRefName: the branch's record cannot
+ // be checked, so reviewEvidence fails (fail closed) without reading the record, whatever form the missing name takes.
+ for(const [label,headRefName,spec] of [['no headRefName',undefined,{}],['an empty headRefName','',{}],['a headRefName that is not a string',7,{}],
+  ['branch null and no headRefName',undefined,{branch:null}],['branch empty and an empty headRefName','',{branch:''}]]){
+  const missing=run(headRefName,spec);
+  assert.equal(missing.result.passed,false,label);assert.equal(status(missing.result,'reviewEvidence'),'fail',label);
+  assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
+  assert.deepEqual(missing.seen,[],label);
+ }
+ // A branch the evidence names is enough without headRefName: the record is read (readOpen takes it from the statuses).
+ const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[null]);
+ assert.equal(status(named.result,'reviewEvidence'),'pass',detail(named.result,'reviewEvidence'));
+});
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
  const dir=tempDir('asc-review-status-');
  const files=reviewChain([{head:REVIEWED,high:1},{low:1}]).map((entry,index)=>{
@@ -962,15 +1145,15 @@ test('CLI: --review-status reads status.json and result.txt beside it, and --rev
  // Another file name is refused rather than judged by the status.json beside it.
  const copy=path.join(dir,'r1','copy.json');fs.copyFileSync(files[0],copy);
  assert.match(loadReviewStatus([copy])[0].error,/pass a host-session output directory or its status\.json/);
- const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8'});
+ const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(both.status,0);assert.match(both.stderr,/mutually exclusive/);
  // #2179: the rules come first, so a check that ends in an error still gives them.
  assert.match(both.stderr,/^ASCの規則（skills\/asc\/references\/merge-grant\.md#許可の段階と範囲。/);
- const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8'});
+ const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(dangling.status,0);assert.match(dangling.stderr,/Usage/);
  // Both forms reach the check (it then fails on gh, which this test does not fake): repeated flags and one flag with a list.
  for(const form of [['--review-status',files[0],'--review-status',files[1]],['--review-status',files[0],files[1]]]){
-  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir}});
+  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir},cwd:dir});
   assert.equal(exec.status,2,exec.stderr);assert.equal(JSON.parse(exec.stdout).items[0].name,'pullRequest');
  }
 });
@@ -987,17 +1170,20 @@ function localFixture(t,exit=0){
  const object=(type,data)=>git(['hash-object','-w','-t',type,'--stdin'],data);
  const tree=entries=>git(['mktree'],entries.join('\n')+'\n');
  const blob=(name,body)=>`100644 blob ${object('blob',body)}\t${name}`;
+ // The check is a file of the tree, not node -e code: code that starts processes (git) is a command the guards ask about,
+ // and local-check runs no command they would ask about (src/edit-context.mjs startedCommandDecision).
+ const script=`
+  const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
+  if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
+  fs.writeFileSync('untracked','build output');
+  console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`;
  const revision=(config,value)=>{
-  const files=[blob('value',value)];
+  const files=[blob('check.cjs',script),blob('value',value)];
   if(config)files.push(`040000 tree ${tree([blob('light-path.json',JSON.stringify(config))])}\t.agent-skill-chain`);
   const who='test <test@example.invalid> 1700000000 +0000';
   return object('commit',`tree ${tree(files)}\nauthor ${who}\ncommitter ${who}\n\nfixture\n`);
  };
- const testCommand=[process.execPath,'-e',`
-  const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
-  if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
-  fs.writeFileSync('untracked','build output');
-  console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`];
+ const testCommand=[process.execPath,'check.cjs'];
  const config={enabled:false,testCommand},baseSha=revision(config,'base'),head=revision({testCommand:[process.execPath,'-e','process.exit(99)']},'PR');
  fs.writeFileSync(path.join(root,'value'),'dirty');fs.writeFileSync(path.join(root,'untracked'),'local');
  const execute=(base=baseSha,nodeArgs=[])=>spawnSync(process.execPath,[...nodeArgs,cli,'local-check',root,'--head',head,'--base',base],{encoding:'utf8',env:{...process.env,TMPDIR:root,TEMP:root,TMP:root}});
@@ -1119,11 +1305,44 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const opt=['--local-check',result.evidence],ok=exec('--reviewed',head,...opt);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
  for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
   assert.equal(exec(...args).status,1);
+});
+
+// #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
+// same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
+test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head}=localFixture(t);
+ const shim=world=>fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(world)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ shim(w);
+ const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const full=['--head',head,'--base','main','--reviewed',head,'--local-check',result.evidence];
+ const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`;
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+ assert.equal(hook()?.decision,'deny','no merge-check yet');
+ const ok=run(REPO,'7',...full);
+ assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).mergeEvidence.written,true);
+ const written=JSON.parse(fs.readFileSync(JSON.parse(ok.stdout).mergeEvidence.path,'utf8'));
+ assert.deepEqual([written.repo,written.pr,written.head,written.base,written.baseSha],[REPO,7,head,'main',MAIN]);
+ assert.equal(hook(),null);
+ // The repository name left out (the case seen on a real Host): an argument error, and the evidence of PR 7 is gone.
+ assert.equal(run('7',...full).status,1);
+ assert.match(hook()?.reason??'',/合格したmerge-checkの記録が無い[\s\S]*merge-check <owner\/repo> <PR>/);
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ // review L2: an argument error that names --after-merge removes it too.
+ assert.equal(run(REPO,'7','--head',head,'--base','main','--review-status','--after-merge').status,1);
+ assert.equal(hook()?.decision,'deny');
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ shim({...w,pr:{...w.pr,isDraft:true}});
+ const failed=run(REPO,'7',...full);
+ assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);
+ assert.equal(hook()?.decision,'deny');
 });
 
 // #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or
@@ -1192,9 +1411,22 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const ok=exec('--local-check',result.evidence);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);
  const none=exec();assert.equal(none.status,2,none.stderr);
  assert.equal(JSON.parse(none.stdout).items.find(i=>i.name==='requiredChecks').status,'missing');
+});
+
+// #2313: a first review recorded before status.gitDir (and not under <git-dir>/asc-review/) names no Git directory: the
+// evidence still passes, and its detail says the worktree's identity was not checked; a record with gitDir says nothing.
+test('#2313 (merge-check:266): an older first review without gitDir passes with the note that the worktree identity is unchecked',()=>{
+ const old=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]));
+ assert.equal(status(old,'reviewEvidence'),'pass',detail(old,'reviewEvidence'));
+ assert.match(detail(old,'reviewEvidence'),/\n古い記録のため、worktreeの同一性は未照合（初回のstatus\.jsonにgitDirが無い）$/);
+ const entries=reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]);
+ entries[0].status.gitDir=fs.realpathSync(spawnSync('git',['-C',TARGET,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim());
+ const fresh=withEvidence(evidenceWorld(),entries);
+ assert.equal(status(fresh,'reviewEvidence'),'pass',detail(fresh,'reviewEvidence'));
+ assert.doesNotMatch(detail(fresh,'reviewEvidence'),/古い記録/);
 });

@@ -3,50 +3,58 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
+import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
-const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
+// #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
+const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
 const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
 
-test('a small low-risk change is light',()=>{
- const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{additions:900})],CFG);
- assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestFiles:1,nonTestLines:3,docsOnly:false});
+test('a small change to a plain document is light; code is normal (#2179 re-check M3)',()=>{
+ const r=riskGate([file('docs/util.md')],CFG);
+ assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:1,nonTestFiles:1,nonTestLines:3,docsOnly:true});
+ // Code is normal by its kind, however small and whatever it names.
+ const c=riskGate([file('src/util.mjs')],CFG);assert.equal(c.path,'normal');assert(has(c,/^src\/util\.mjs: not a plain document \(code/),c.reasons.join(';'));
+ // #2179 (design C): a test file beside it, even a new one, makes it normal.
+ const t=riskGate([file('docs/util.md'),file('test/util.test.mjs',{status:'added',additions:900})],CFG);
+ assert.equal(t.path,'normal');assert(has(t,/test\/util\.test\.mjs: changes the test area/),t.reasons.join(';'));
 });
 
 test('docs only needs no testCommand',()=>{
  const r=riskGate([file('docs/guide.md')],{enabled:true});
  assert.equal(r.path,'light');assert.equal(r.stats.docsOnly,true);
- assert.equal(has(riskGate([file('src/a.mjs')],{enabled:true}),/testCommand/),true);
- assert.equal(has(riskGate([file('src/a.mjs')],{enabled:true,testCommand:[]}),/testCommand/),true);
+ // Code is normal with or without a testCommand, by its kind (no testCommand reason: none is run for the light path).
+ for(const cfg of [{enabled:true},{enabled:true,testCommand:[]},CFG,null]){const c=riskGate([file('src/a.mjs')],cfg);assert.equal(c.path,'normal');assert(has(c,/not a plain document/));assert(!has(c,/testCommand/));}
 });
 
 test('each condition makes the gate normal',()=>{
  const normal=(files,cfg,re)=>{const r=riskGate(files,cfg);assert.equal(r.path,'normal');assert(has(r,re),r.reasons.join(';'));};
- normal([file('src/a.mjs')],null,/testCommand is not set/);
- normal([file('src/a.mjs')],{...CFG,enabled:false},/disabled/);
+ normal([file('src/a.mjs')],null,/src\/a\.mjs: not a plain document/);
+ normal([file('docs/a.md')],{...CFG,enabled:false},/disabled/);
  for(const enabled of ['false','true',0,1,null])normal([file('docs/a.md')],{...CFG,enabled},/invalid light-path\.json/);
- normal([file('src/a.mjs')],{invalid:true},/invalid light-path\.json/);
- normal([file('src/a.mjs')],{...CFG,reviewRequired:true},/reviewRequired/);
- normal([file('src/a.mjs')],{...CFG,deployOnMerge:true},/deployOnMerge/);
+ normal([file('docs/a.md')],{invalid:true},/invalid light-path\.json/);
+ normal([file('docs/a.md')],{...CFG,reviewRequired:true},/reviewRequired/);
+ normal([file('docs/a.md')],{...CFG,deployOnMerge:true},/deployOnMerge/);
  normal([],CFG,/no change/);
- normal(['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),CFG,/4 non-test files changed \(max 3; test files are not counted\)/);
- normal(['a','b'].map(n=>file(`src/${n}.mjs`)),{...CFG,maxFiles:1},/2 non-test files/);
- normal([file('src/a.mjs',{additions:51})],CFG,/52 non-test lines/);
- normal([file('src/a.mjs',{additions:11})],{...CFG,maxLines:10},/non-test lines/);
- for(const status of ['removed','renamed','copied','other'])normal([file('src/a.mjs',{status})],CFG,/src\/a\.mjs: status/);
+ normal(['a','b','c','d'].map(n=>file(`docs/${n}.md`)),CFG,/4 non-test files changed \(max 3; test files are not counted\)/);
+ normal(['a','b'].map(n=>file(`docs/${n}.md`)),{...CFG,maxFiles:1},/2 non-test files/);
+ normal([file('docs/a.md',{additions:51})],CFG,/52 non-test lines/);
+ normal([file('docs/a.md',{additions:11})],{...CFG,maxLines:10},/non-test lines/);
+ for(const status of ['removed','renamed','copied','other'])normal([file('docs/a.md',{status})],CFG,/docs\/a\.md: status/);
  normal([file('src/a.bin',{binary:true})],CFG,/binary/);
  normal([file('vendor/x',{submodule:true})],CFG,/submodule/);
- normal([file('src/a.mjs')],{...CFG,protectedPaths:['^src/']},/protected path/);
- normal([file('src/a.mjs')],{...CFG,protectedPaths:['(']},/invalid pattern/);
+ normal([file('docs/a.md')],{...CFG,protectedPaths:['^docs/']},/protected path/);
+ normal([file('docs/a.md')],{...CFG,protectedPaths:['(']},/invalid pattern/);
 });
 
 test('#2265: test files are not counted against maxFiles, the same isTest as the line limit',()=>{
- const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p));
+ const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p,{status:'added'})); // #2179: a new test file (a changed one is normal)
  // Only test files added beside a small change: light, and the count names the non-test files.
  const r=riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],CFG);
- assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
- // At the limit (3 non-test files plus tests) still light; one more non-test file is normal.
- assert.equal(riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...tests],CFG).path,'light');
+ // #2179 (design C): the tests make it normal by themselves; the count still names the non-test files only.
+ assert.equal(r.path,'normal');assert(!has(r,/non-test files changed/),r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
+ // At the limit (3 non-test files plus tests) no size reason; one more non-test file adds one.
+ assert(!has(riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...tests],CFG),/non-test files changed/));
  const over=riskGate([...['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),...tests],CFG);
  assert.equal(over.path,'normal');assert(has(over,/^4 non-test files changed \(max 3/),over.reasons.join(';'));
  // Documents are counted (not tests): 2 source files and 2 docs are over the limit.
@@ -59,11 +67,11 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
  // Names only TEST_INFRA knows (FooTest.java, conftest.py, helpers) are not exempt: counted like their lines.
  assert(has(riskGate(['src/FooTest.java','pkg/conftest.py','src/spec_helper.rb','src/a.mjs'].map(p=>file(p)),CFG),/4 non-test files/));
  // A configured maxFiles counts the same way.
- assert.equal(riskGate([file('src/a.mjs'),...tests],{...CFG,maxFiles:1}).path,'light');
+ assert(!has(riskGate([file('src/a.mjs'),...tests],{...CFG,maxFiles:1}),/non-test files changed/));
  assert(has(riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],{...CFG,maxFiles:1}),/2 non-test files changed \(max 1/));
- // Only tests: light with a testCommand, normal without one (not docs only); a protected test path is still normal.
- assert.equal(riskGate(tests,CFG).path,'light');
- assert(has(riskGate(tests,{enabled:true}),/testCommand is not set/));
+ // Only tests: normal by the test area (#2179 design C), with or without a testCommand.
+ assert(has(riskGate(tests,CFG),/changes the test area/));
+ assert(has(riskGate(tests,{enabled:true}),/changes the test area/));
  const prot=riskGate([file('src/a.mjs'),file('test/auth.test.mjs'),...tests],CFG);
  assert.equal(prot.path,'normal');assert(has(prot,/test\/auth\.test\.mjs: protected path/),prot.reasons.join(';'));
  // Every test file is still checked one by one: a skip or a removed declaration in the 6th test file is normal.
@@ -74,7 +82,7 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
 test('test skip markers in test files make it normal',()=>{
  for(const l of ["it.skip('x',()=>{})",'xdescribe("a")','@pytest.mark.skip','t.Skip("x")','@Disabled','#[ignore]','test.todo("a")'])
   assert.equal(riskGate([file('test/a.test.mjs',{addedLines:[l]})],CFG).path,'normal',l);
- assert.equal(riskGate([file('test/a.test.mjs',{addedLines:["it('x',()=>{})"]})],CFG).path,'light');
+ assert(has(riskGate([file('test/a.test.mjs',{status:'added',addedLines:["it('x',()=>{})"]})],CFG),/changes the test area/));
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'normal');
 });
 
@@ -83,13 +91,14 @@ test('test weakening: more deletions, a removed declaration, skips anywhere, wid
  t(file('test/a.test.mjs',{additions:1,deletions:5}),/removes more test lines than it adds/);
  for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
   t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
- assert.equal(riskGate([file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']})],CFG).path,'light');
+ // #2179 (design C): a changed line of an existing test is normal (it may weaken an expectation or a condition).
+ t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes the test area/);
  for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
   t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
- assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
+ assert(!has(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG),/skip or disable/));
  for(const p of ['src/FooTest.java','src/foo_spec.rb','src/AppSpec.ts','pkg/conftest.py','src/testhelper.js','src/spec_helper.rb','src/setup.mjs','src/setupTests.ts'])
   t(file(p,{additions:0,deletions:2}),/removes more test lines/);
- assert.equal(riskGate([file('src/latest.mjs',{additions:0,deletions:2})],CFG).path,'light');
+ assert(!has(riskGate([file('src/latest.mjs',{additions:0,deletions:2})],CFG),/test lines|test area/));
 });
 
 test('wider protected paths and deploy triggers',()=>{
@@ -129,17 +138,17 @@ const withRepo=(setup,change,fn)=>{
 };
 const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.stringify(cfg));
 
-test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: light when the base enables it and the change is a small plain document',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');
- assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
+ assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['docs/util.md']);assert.match(o.digest,/^[0-9a-f]{64}$/);
  const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);
  // #2179 (C4): light prints one line; the whole result is the file named at its end (read here, then its directory removed).
  assert.equal(cli1.stdout.trimEnd().split('\n').length,1,'light: one stdout line');
  const file1=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];assert(file1&&path.isAbsolute(file1));
- try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['src/util.mjs']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
+ try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['docs/util.md']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
 }));
 
-test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2179)',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2179)',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  const work=tempDir('asc-reltmp-');
  try{
   fs.mkdirSync(path.join(work,'rel'));
@@ -148,7 +157,7 @@ test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2
   const file=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];
   assert(file&&path.isAbsolute(file),'absolute path: '+file);
   assert(fs.existsSync(file));
-  const full=JSON.parse(fs.readFileSync(file,'utf8'));assert(path.isAbsolute(full.testLog),'testLog absolute: '+full.testLog);
+  const full=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(full.path,'light');assert.equal(full.testLog,undefined,'risk-check runs no test');
  }finally{fs.rmSync(work,{recursive:true,force:true});}
 }));
 
@@ -158,15 +167,16 @@ test('riskCheck: a config only in the working tree or the change itself does not
  assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,2);
 }));
 
-test('riskCheck: without a config file the light path is on by default (#2116), and only docs changes pass without a testCommand',()=>{
+test('riskCheck: without a config file the light path is on by default (#2116), and only docs changes pass, with or without a testCommand',()=>{
  withRepo(null,r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{
   assert.equal(localConfig(r.dir,'main'),null);
   const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
   assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,0);
   assert.equal(o.config,'absent (on by default)');assert.equal(localConfig(path.join(r.dir,'docs'),'main'),null);
  });
- withRepo(null,r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand is not set/));});
- withRepo(enable({testCommand:['node','-e','0']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));});
+ withRepo(null,r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/src\/a\.mjs: not a plain document/));});
+ // #2179 (re-check M3): a testCommand does not make code light.
+ withRepo(enable({testCommand:['node','-e','0']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/src\/a\.mjs: not a plain document/),o.reasons.join(';'));});
  withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));});
 });
 
@@ -184,11 +194,14 @@ test('riskCheck: a base whose config cannot be read is not taken as absent (fail
  assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});
 }));
 
-test('riskCheck: invalid config, uncommitted changes, rename and failing testCommand are normal',()=>{
+test('riskCheck: invalid config, uncommitted changes and rename are normal; a testCommand is never run',()=>{
  withRepo(r=>r.put('.agent-skill-chain/light-path.json','{'),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/invalid light-path/));});
  withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.commit('c');r.put('src/b.mjs','b\n');},r=>{assert(has(riskCheck(r.dir,'main'),/uncommitted/));});
  withRepo(r=>{enable()(r);r.put('src/old.mjs','line1\nline2\nline3\nline4\n');},r=>{r.git('mv','src/old.mjs','src/new.mjs');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\/new\.mjs: status renamed/));});
- withRepo(enable({enabled:true,testCommand:['node','-e','process.exit(3)']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/testCommand failed \(exit 3\)/));});
+ // #2179 (design C): risk-check runs no test: a failing testCommand neither runs nor changes the decision.
+ for(const p of ['docs/a.md','src/a.mjs'])withRepo(enable({enabled:true,testCommand:['node','-e',"require('fs').writeFileSync('ran','');process.exit(3)"]}),r=>{r.put(p,'a\n');r.commit('c');},r=>{
+  const o=riskCheck(r.dir,'main');assert.equal(o.path,p.endsWith('.md')?'light':'normal',o.reasons.join(';'));assert(!has(o,/testCommand/));assert.equal(o.testLog,undefined);assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
+ });
  withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'nope').path,'normal');});
 });
 
@@ -215,7 +228,7 @@ test('riskCheck: two modified files with spaces in names are parsed in pairs, an
  withRepo(r=>{enable()(r);r.put('src/a.mjs','1\n');},r=>{r.put('src/a.mjs','1\nit.skip(1)\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/adds a test skip/));});
 });
 
-test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/ok.yml','on: pull_request\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/ok.yml','on: pull_request\n');},r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{
  assert.equal(riskCheck(r.dir,'main').path,'light');
  const sub=path.join(r.dir,'sub');fs.mkdirSync(sub);
  assert.equal(riskCheck(sub,'main').path,'light','run from a subdirectory too');
@@ -223,6 +236,10 @@ test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>wit
 
 test('risk-check CLI help and capabilities list it',()=>{
  assert.match(spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,/risk-check <worktree> --base/);
+ // (PR #2313 final initial review part-01 L1) light writes the record the Stop hook reads: the help does not say read-only.
+ const help=spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,list=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8'}).stdout.split('\n').find(l=>l.includes('light path（独立レビュー省略）の対象か'));
+ assert.doesNotMatch(help,/読取り専用/);assert.match(help,/asc-review\//);
+ assert(list,'the risk-check line of the command list');assert.doesNotMatch(list,/読取り専用/);
  assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('risk-check'));
 });
 
@@ -230,8 +247,9 @@ test('re-review: test-like production names count their lines; editing a test li
  for(const p of ['src/setup.mjs','src/ProductSpec.ts','src/AppTest.java']){
   const r=riskGate([file(p,{additions:500,deletions:0})],CFG);assert.equal(r.path,'normal');assert(has(r,/500 non-test lines/),p);
  }
+ // Not a removed test (no declaration is lost), but a changed expectation: normal by #2179 (design C).
  const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
- assert.equal(edit.path,'light',edit.reasons.join(';'));
+ assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes the test area/));
  const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
  assert(has(gone,/removes a test declaration/));
  const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);
@@ -250,10 +268,10 @@ test('re-review 2: a comment does not replace a removed declaration; nested flow
  assert.deepEqual(deployWorkflows([{name:'c.yml',text:'on: {pull_request: {branches: [main]}, push: {branches: [main]}}\njobs: {d: {steps: [{run: ./deploy.sh}]}}'}]),['c.yml']);
 });
 
-test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdirectory runs, testCommand side effects',()=>{
+test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdirectory runs, no testCommand run',()=>{
  assert(has(riskGate([file('src/a.mjs',{skipDelta:1})],CFG),/skip or disable/));
  assert(has(riskGate([file('test/a.test.mjs',{declDelta:-1})],CFG),/removes a test declaration/));
- assert.equal(riskGate([file('src/a.mjs',{skipDelta:0,declDelta:0})],CFG).path,'light');
+ assert(!has(riskGate([file('src/a.mjs',{skipDelta:0,declDelta:0})],CFG),/skip or disable|removes a test declaration/));
  assert(has(riskGate([file('src/a.mjs',{unreadable:'unreadable at the HEAD (x)'})],CFG),/src\/a\.mjs: unreadable/));
  assert.deepEqual(textDeltas('x({\n skip:\n  false\n})\n','x({\n skip:\n  true\n})\n'),{skipDelta:1,declDelta:0});
  // value-line-only skip change: one added and one removed line, no marker on the added line itself
@@ -266,25 +284,26 @@ test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdir
  withRepo(r=>{enable()(r);r.put('src/sub/a.mjs',"it('a',()=>{})\n");},r=>{r.put('src/sub/a.mjs',"it.skip('a',()=>{})\n");r.commit('c');},r=>{
   const sub=path.join(r.dir,'src/sub'),f=localFiles(sub,'main')[0];assert.deepEqual(f.addedLines,["it.skip('a',()=>{})"]);const o=riskCheck(sub,'main');assert.equal(o.path,'normal');assert(has(o,/adds a test skip/),o.reasons.join(';'));
  });
- // a testCommand that dirties the tree, or commits, is normal
+ // #2179 (design C): a testCommand that would dirty the tree, or commit, is not run: a document stays light, the tree clean
  for(const code of ["require('fs').writeFileSync('junk.txt','x')","require('child_process').execSync('git commit -q --allow-empty -m x')"])
-  withRepo(enable({enabled:true,testCommand:['node','-e',code]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand changed the worktree/),o.reasons.join(';'));});
+  withRepo(enable({enabled:true,testCommand:['node','-e',code]}),r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{const head=r.git('rev-parse','HEAD');const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(r.git('rev-parse','HEAD'),head);assert.equal(r.git('status','--porcelain'),'');});
 });
 
-test('pilot: an authorization change is normal by path and by changed lines, a plain change stays light',()=>{
+test('pilot: an authorization change is normal by path and by changed lines, a plain change names no authorization',()=>{
  for(const p of ['src/access.mjs','src/policy.ts','src/guards/doc.mjs','src/owner.mjs'])assert(has(riskGate([file(p)],CFG),/protected path/),p);
  const r=riskGate([file('src/doc.mjs',{addedLines:['  return doc.ownerId===user.id||(doc.editors??[]).includes(user.id);'],removedLines:['  return doc.ownerId===user.id;']})],CFG);
  assert(has(r,/authorization/),r.reasons.join(';'));
  assert(has(riskGate([file('src/doc.mjs',{removedLines:["  if(user.role==='admin')return true;"]})],CFG),/authorization/));
- assert.equal(riskGate([file('src/math.mjs',{addedLines:['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}']})],CFG).path,'light');
- assert.equal(riskGate([file('src/port.mjs',{addedLines:["if(!/^\\d+$/.test(s))throw new Error('bad port');"]})],CFG).path,'light');
+ // A plain change names no authorization (normal by its kind since #2179 re-check M3, not by authorization).
+ assert(!has(riskGate([file('src/math.mjs',{addedLines:['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}']})],CFG),/authorization/));
+ assert(!has(riskGate([file('src/port.mjs',{addedLines:["if(!/^\\d+$/.test(s))throw new Error('bad port');"]})],CFG),/authorization/));
 });
 
 test('review: authorization names in snake_case and camelCase compounds are seen; cancel/canvas and comments are not',()=>{
  for(const l of ['def can_edit(u,d): return u.id in d.editor_ids','return userIsAdmin||x;','if(!hasPermission(u))return false;','return doc.createdBy===user.id||user.isStaff;','const ok=checkRole(r);','x.userCanEdit=true;'])
   assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
- for(const l of ['cancel(timer);','const canvas=document.body;','// the owner of this cache is the caller','const n=Number(s);'])
-  assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+ for(const l of ['cancel(timer);','const canvas=document.body;','const n=Number(s);','// the owner of this cache is the caller'])
+  assert(!has(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG),/authorization/),l);
  assert(has(riskGate([file('src/doc.mjs',{removedLines:['  if(user.role!==\'admin\')return false;'],addedLines:['  return true;']})],CFG),/authorization/));
  assert.equal(riskGate([file('docs/guide.md',{addedLines:['admin and owner roles']})],{enabled:true}).path,'light');
 });
@@ -297,13 +316,13 @@ test('riskCheck: an authorization condition changed in an ordinary file is norma
 test('review 2: derived words, acronyms, digits, can compounds anywhere, comments inside code lines',()=>{
  for(const l of ['if(!permitted)return;','return isPrivileged;','const p=RBACPolicy;','if(ACLCheck(x))go();','const r=role2;','if(canEdit(doc))go();','if(docCanEdit(d))go();','ability.can(\'read\',doc)','/* note */ return isadmin;','#define ROLE_ADMIN 1','*role = ROLE_ADMIN;'])
   assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
- for(const l of ['# the admin decides','/* owner */','cancel(timer);','const scanner=1;'])
-  assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+ for(const l of ['cancel(timer);','const scanner=1;','# the admin decides','/* owner */'])
+  assert(!has(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG),/authorization/),l);
 });
 
 // #2179: the normal path names how to launch the review (route 1, and the subagent only on a request prepared by
 // host-session claude-subagent, in the foreground), right after path so a cut output (| head) keeps it; the light path does not.
-test('riskCheck: normal names the review launch; light does not',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: normal names the review launch; light does not',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  assert.equal(riskCheck(r.dir,'main').review,undefined);
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
@@ -318,7 +337,10 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  // #2179: what the request holds and the rules of the launch come here, before the launch (the hook gave the request
  // block with the review's result, and no parent of 18 trials launched again; the stderr paragraph said the same twice).
- for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文の所在','要約と原文が食い違えば原文に従う','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
+ for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文（Issue・依頼の本文を要約せずそのまま貼る。長ければ該当節と所在','要約と原文が食い違えば原文に従う',
+  // #2179 first-review convergence: an uncertain point is treated before the request (a test, or a decision with its
+  // basis) and written with it; one that cannot be checked is still written ("write it treated", never "do not write it").
+  'testにして確かめるか、処置（例：要求が定めないので既存の振る舞いのまま）と根拠を決め、「点・処置・根拠」で書く','確かめられない点はそう書いて残す','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
   '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない','現在のHostの新規Contextで行い（既定は1系統）、実装の会話履歴・自己評価は渡さない（Codexで`fork_turns`を選べる場合は`none`）',
   // Independent check (2026-12-14): every rule of the stderr paragraph that is no longer printed (review.md「独立レビューと提出」,
   // its first paragraph: new Context, one Reviewer, naming, the tool restriction by launch settings, no history or
@@ -329,7 +351,14 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
   '起動が失敗したら独立レビューは未完了','自己確認や別Hostへの切替えで代えない','結果の判定行の直前の「ASCの是正」の行に従う'])assert(o.review.includes(words),words);
  // The command stays first and whole; the request points follow it.
  assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
- assert([...o.review].length<1600,`${[...o.review].length} characters`);
+ // #2179 (integration): the review-run launch comes first (about 100 characters); a parent on the review-run path never sees
+ // this field (review-run runs risk-check itself), so the bound grows by that much.
+ // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
+ // so a long temporary directory neither fails the test nor hides a longer text.
+ // (CodeRabbit) The known CLI path is quoted as reviewLaunch quotes it and replaced as written, so a path with spaces is replaced too.
+ const body=o.review.replaceAll(shellArg(ascCli()),'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
+ assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
+ assert([...body].length<1400,`${[...body].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
@@ -339,7 +368,7 @@ test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
   const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
   fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
   const wt='/p/a b$(id)',ref="x`y`'z";
-  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/^commit後: node (.+) risk-check (.+) --base (.+)$/);assert(head);
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux',captured:true,claude:false}).match(/ && node (.+) risk-check (.+) --base (.+)（出力に従う：/);assert(head);
   const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
   assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
   assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");
@@ -348,13 +377,13 @@ test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
 });
 // #2179 Walk Test: a dirty tree was refused without the file names, and the refusal ended the output (files [], no
 // authorization rules, no review line), so resumed Agents moved a work note into .git/info/exclude or went on without the rules.
-test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  r.put('HANDOFF.md','note\n');
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check, then run it again/),o.reasons.join(';'));
  assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
  assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから、`git restore --source=HEAD --staged --worktree -- <path>`/);
- assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
+ assert.deepEqual(o.files,['docs/util.md']);assert.match(o.review,/host-session claude/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  assert(!has(o,/testCommand/),o.reasons.join(';'));
  // The suggested per-worktree exclusion (a directory whose .gitignore is `*`) makes the same tree light, without .git/info/exclude.
@@ -364,7 +393,7 @@ test('riskCheck: a dirty tree stays normal and names its files, the next step, t
 }));
 
 // The step for a tracked file (a staged and a further unstaged change) leaves a clean tree, so the same change is light.
-test('riskCheck: the restore step for a tracked file clears both its staged and unstaged changes',()=>withRepo(enable(),r=>{r.put('NOTES.md','base\n');r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('riskCheck: the restore step for a tracked file clears both its staged and unstaged changes',()=>withRepo(enable(),r=>{r.put('NOTES.md','base\n');r.put('docs/util.md','a\n');r.commit('c');},r=>{
  r.put('NOTES.md','staged\n');r.git('add','NOTES.md');r.put('NOTES.md','working\n');
  assert.equal(riskCheck(r.dir,'main').path,'normal');
  r.git('restore','NOTES.md');assert.equal(riskCheck(r.dir,'main').path,'normal');
@@ -420,17 +449,19 @@ test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabl
  assert.equal(riskCheck(r.dir,'main').path,'normal');assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
 }));
 
-test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+test('risk-check CLI: the decision is the first stdout line, the whole result a file, and no testCommand runs (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR');require('fs').writeFileSync('ran','')"]}),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.doesNotMatch(p.stdout+p.stderr,/NOISE/);
- assert.equal(p.stdout.trimEnd().split('\n').length,1,'light: the verdict line only; the whole result is a file beside the testCommand log (#2179 C4)');
+ assert.equal(fs.existsSync(path.join(r.dir,'ran')),false,'risk-check runs no test (#2179 design C)');
+ assert.equal(p.stdout.trimEnd().split('\n').length,1,'light: the verdict line only; the whole result is a file (#2179 C4)');
  const jsonFile=/全結果のJSON: (.+)$/.exec(p.stdout.trimEnd())?.[1];
- const o=JSON.parse(fs.readFileSync(jsonFile,'utf8'));assert.equal(path.dirname(jsonFile),path.dirname(o.testLog),'beside the log');
- // light prints the submission rules only (the record and the closing keyword; no review launch).
- assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
- assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
- assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
- try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
+ try{
+  const o=JSON.parse(fs.readFileSync(jsonFile,'utf8'));assert.equal(o.testLog,undefined);
+  // light prints the submission rules only (the record and the closing keyword; no review launch).
+  assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
+  assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
+  assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
+ }finally{fs.rmSync(path.dirname(jsonFile),{recursive:true,force:true});}
 }));
 
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
@@ -439,11 +470,10 @@ test('risk-check CLI: a dirty tree makes line 1 say the result is not the decisi
  assert.equal(JSON.parse(p.stdout.slice(p.stdout.indexOf('\n'))).path,'normal');
 }));
 
-test('risk-check: a failing testCommand names its log, and a multi-line reason stays on one verdict line (#2179)',()=>{
+test('risk-check: code is normal without running a failing testCommand, and a multi-line reason stays on one verdict line (#2179)',()=>{
  withRepo(enable({enabled:true,testCommand:['node','-e',"console.error('BOOM');process.exit(3)"]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
-  const o=riskCheck(r.dir,'main');assert(has(o,/testCommand failed \(exit 3\); log: /));assert.match(fs.readFileSync(o.testLog,'utf8'),/BOOM/);
-  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal — .*exit 3/);
-  fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
+  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(!has(o,/testCommand/));assert.equal(o.testLog,undefined);
+  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal — .*src\/a\.mjs: not a plain document/);
  });
  const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
 });

@@ -448,7 +448,7 @@ test('distribution inventory remains bounded after adding a second Host',t=>{
 test('the inventory bound includes retained preimages as well as all seventeen registered Skills',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
- const bound=348,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
+ const bound=356,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
  assert.ok(active>=304&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
  const record='.agent-skill-chain/distribution.json';
  const retired=count=>JSON.stringify({schema:'asc-project-assets/v1',files:Object.fromEntries(Array.from({length:count},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))});
@@ -460,7 +460,7 @@ test('the inventory bound includes retained preimages as well as all seventeen r
 });
 
 test('a record from a release with a larger bound is read for rollback, keeping its unknown assets; broken records are still refused (#2166)',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=348;
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=356;
  const sha=value=>createHash('sha256').update(value).digest('hex');
  projectAssets(f.work,{...options,apply:true});
  const written=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(written.assetLimit,bound);
@@ -855,6 +855,21 @@ test('every relative link of the installed asc Skill and its managed-runtime cop
 // #2092: the embedded ASC entry. Stage 1 (#2095) proved it while writing the relay; stage 2 writes it (the relay stays
 // proven, so an earlier release's relay is updated and this release can be rolled back to stage 1 by the ordinary procedure).
 const ascEntries=['.claude/skills/asc/SKILL.md','.agents/skills/asc/SKILL.md'],ascCopy='.agent-skill-chain/skills/asc/SKILL.md';
+// #2179 review L1: the number of references an extraction below must read, counted from the shipped skills/asc/SKILL.md by
+// splitting on `](` and on backticks (not with the extraction's regex, so one misread cannot pass both). The tests compare
+// it exactly: a misread fails on any count, with no fixed floor to lower when the body shrinks.
+function shippedReferences(){
+ const source=fs.readFileSync('skills/asc/SKILL.md','utf8'),body=source.slice(source.indexOf('\n---\n')+5);
+ assert(!body.includes('``'),'the count reads single backtick code spans only');
+ let links=0;
+ for(const piece of body.split('](').slice(1)){
+  const end=piece.indexOf(')'),target=end<0?'':piece.slice(0,end);
+  if(target!==''&&!target.startsWith('#')&&!target.includes(':')&&!/\s/.test(target))links++;
+ }
+ const spans=body.split('`').filter((_,k)=>k%2===1).filter(s=>(s.startsWith('../')||s.startsWith('references/'))&&!/\s/.test(s)).length;
+ assert(links>0&&spans>0,`links ${links}, spans ${spans}`);
+ return links+spans;
+}
 // The relay body of the asc entry written before #2092 stage 2 (still proven as an owned preimage).
 const ASC_RELAY='\n[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)を読み、指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n';
 function relayAscEntries(f){
@@ -880,7 +895,8 @@ test('the shipped ASC Skill embeds with every rebased reference resolving in an 
  const f=fixture(t);projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
  const text=embeddedAscEntry(fs.readFileSync(path.join(f.work,ascCopy))).toString();
  const targets=[...text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...text.matchAll(/`(\.\.\/[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ // Against a misread: every reference of the shipped body (rebased) and the heading's link to the project copy.
+ assert.equal(targets.length,shippedReferences()+1,`${targets.length} references read`);
  // Independently of the generator's patterns: no link target, reference definition or code-span path stays project-copy relative.
  for(const [,target] of text.matchAll(/\]\(([^)]*)\)/g))assert.match(target,/^(?:#|https?:|\.\.\/\.\.\/\.\.\/\.agent-skill-chain\/)/,target);
  assert.doesNotMatch(text,/^ {0,3}\[[^\]]+\]:/m);assert.doesNotMatch(text,/`(?:\.\/|\.\.\/(?!\.\.\/\.\.\/\.agent-skill-chain\/)|references\/)/);
@@ -938,7 +954,7 @@ test('#2234 generator v2 on the shipped ASC Skill: shorter than v1, and every bo
  assert(v2.length<v1.length,`${v2.length} < ${v1.length}`);
  const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v2.toString().endsWith(body));
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ assert.equal(targets.length,shippedReferences(),`${targets.length} references read`);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
  // The heading's fixed example must name a file the shipped Skill still has (renaming it needs another proving release).
  const example=/（例：`(references\/[^`]+)`→`(\.agent-skill-chain\/skills\/asc\/references\/[^`]+)`）/.exec(v2.toString());assert(example);
@@ -958,7 +974,7 @@ test('#2234 generator v3 on the shipped ASC Skill: shorter than v1, every body r
  assert(v3.length<v1.length,`${v3.length} < ${v1.length}`);
  const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v3.toString().endsWith(body));
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ assert.equal(targets.length,shippedReferences(),`${targets.length} references read`);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
  const text=v3.toString(),heading=text.slice(0,text.length-body.length);
  // The heading names no document of the Skill (v2's example went with reading it before worktree-create).

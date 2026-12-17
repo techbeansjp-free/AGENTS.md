@@ -6,9 +6,12 @@ import {spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
+import {editHookRegistered} from './project-assets.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
+import {localConfig} from './risk-check.mjs';
+import {hasTestCommand} from './probe.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,ascCli,shellArg,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -49,9 +52,14 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
-export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなければその場でpathの節を読む';
-export function startGuidance(paths,{env=process.env}={}){
- const hook=env.CLAUDECODE==='1';
+// #2179 (real host, 3 of 3): CLAUDECODE=1 alone does not mean the hook is there. In a project installed with --no-edit-hook
+// the guidance never came and the parent never read ifNotDelivered (the output kept saying the hook gives it), so the
+// short form is printed only when the project's settings are seen to register the hook (editHookRegistered of
+// src/project-assets.mjs, for the directories in dirs, and no user or managed settings turn hooks off); else, as in a Host
+// without the hook, path and sections to read.
+export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなかった場合だけifNotDeliveredの節を読む';
+export function startGuidance(paths,{env=process.env,dirs=[]}={}){
+ const hook=env.CLAUDECODE==='1'&&editHookRegistered(typeof dirs==='function'?dirs():dirs,{env});
  const of=(relative,sections)=>{
   if(!sections.length)return null;
   const file=skillFile(relative);
@@ -64,14 +72,69 @@ export function startGuidance(paths,{env=process.env}={}){
  const result=main?{...main,...(writing?{writing}:{})}:writing?{writing}:null;
  return result&&hook?{delivery:HOOK_DELIVERY,...result}:result;
 }
+// #2179: what start and worktree-create print of the guidance. Where the hook gives the sections (delivery), the path and
+// the headings are one fallback string, ifNotDelivered, not a path and a list beside each other: with those (and the
+// delivery line saying not to read them first), the parent still read implementation.md itself in 3 of 3 bench trials,
+// right before the hook gave the same sections. A Host without the hook gets path and sections to read, as before.
+const pointer=(g,where)=>`${where(g.path)}#${g.sections.join('、#')}`;
+export function guidanceView(g,{where=p=>p,delivery=true}={}){
+ if(!g?.delivery)return g;
+ const fallback=[...(g.path&&g.sections?.length?[pointer(g,where)]:[]),...(g.writing?.path&&g.writing.sections?.length?[pointer(g.writing,where)]:[])];
+ return {...(delivery?{delivery:g.delivery}:{}),ifNotDelivered:fallback.join(' / ')};
+}
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
- return `commit後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`;
+ // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
+ // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
+ // The git commands run after `cd` to the worktree: run from another checkout they would stage and commit there (astra H8).
+ // && ends with review-run (its exit 0 includes open High/Medium). No --test-command/--no-test/--restart here (H3-H5).
+ // Later commands name the worktree by its absolute path: a relative `cd .worktrees/*<slug>` failed in 2 of 3 measured
+ // sessions (the cwd was already inside the worktree, so the glob matched nothing and the turn was lost).
+ // #2179 (astra H7): no request file. review-run takes the request from the conversation's record (the prompt before this
+ // worktree-create and the prompts after it); a file the parent wrote lacked a sentence in 2 of 3 measured sessions.
+ // #2179 (x2179all, N=5): with the record, the command has no request argument at all. The line used to add
+ // 「Issueがあれば--issue <N>を足す」; 5 of 5 parents did, gh was not there, and each lost 2 turns (about 65k tokens) on the
+ // way back to this same command. The CLI holds the state of the work: the request is already in the record.
+ // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/review-run.mjs, the reading
+ // review-run does later): only a Host without a record (Codex, no record file) is shown --request-file and --issue.
+ // #2179 (astra A-H5, C-H2): review-run starts Claude Code as the Reviewer, so it is the next command only inside
+ // Claude Code (`claude`: CLAUDECODE=1 where the CLI ran). Another Host gets its own route: risk-check, whose output names
+ // the host-session launch of the Host in use.
+ // #2179 (astra A-H3): no --base: review-run takes the base this worktree-create recorded.
+ // #2179 (astra C-H1): the commit is part of a change request; a user who forbade commits is not overridden by this line.
+ // #2179 (x2179h, x2179i): inside Claude Code one chain (commitChain) ended onto the edit's own Bash call: the test,
+ // then the Host's own `git -C <wt> add -A && git -C <wt> commit -F <file>`, then the review (4 of 4 parents ran "edit +
+ // test" and then "commit + review" in two turns while the commit came before the test in the printed command). The
+ // commit is the Host's own Bash, which its rules and hooks judge; a commit inside the CLI passed no rule or hook at all
+ // (#2326 M1). #2313 (real Host, headless, 4 of 4): Claude Code refused `cd <wt> && … git commit` (its own check of a
+ // version-control command after `cd`), so the chain has no `cd`; #2326: each git names the worktree with -C, so it holds
+ // from any shell directory (a subagent's shell returns to its start directory). Another Host keeps
+ // `cd <wt> && git add -A && git commit` (no such check measured; Codex keeps no cwd between calls).
+ // #2313: a project whose light-path.json at the base declares no testCommand gets the --test-command placeholder in the
+ // chain now: review-run would stop for it after the edit and the parent would lose a turn. Not when the base cannot be read.
+ const commit=`cd ${q(repo)} && git add -A && git commit -m '<msg>'`,rest='以後の`cd`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
+ if(testDeclared===undefined){const c=localConfig(repo,base);testDeclared=c?.invalid?true:hasTestCommand(c);}
+ const test=testDeclared?'':TEST_PLACEHOLDER;
+ if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
+  `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
+ return `編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}`+
+  `（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
+  (test?TEST_PLACEHOLDER_NOTE:'')+
+  (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
+  `出力に従い再確認まで省かない。${rest}`;
+}
+// The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare
+// repository, a common directory not named .git, any failure): then the hook is not taken as registered.
+function mainCheckout(repo){
+ try{
+  const common=gitRaw(repo,['rev-parse','--path-format=absolute','--git-common-dir'],'utf8').trim();
+  return path.basename(common)==='.git'?path.dirname(common):null;
+ }catch{return null;}
 }
 function describeProject({repo,gitManaged},paths){
- const context=projectContext(repo,paths),guidance=startGuidance(paths);
+ const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs:()=>gitManaged?[mainCheckout(repo),repo]:[repo]});
  if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
@@ -134,16 +197,16 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届ける（Readツールで読んだ場合は最初の変更で。届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届けるので先に読まない（Readツールで読んだ場合は最初の変更で。届かなかった場合だけguidance.ifNotDeliveredのfileの節を読む）。';
+// A Host without the hook (no guidance.delivery): the sections are read before the change from guidance.path and, for a
+// document path, guidance.writing.path (a document-only path has writing alone; review L2 on #2179).
+export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前に、guidanceにあるguidance.pathとguidance.writing.pathの節を読む。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
 // notice that only asks for start to be run again with every path (the notice above already says when to).
 export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
 const NESTED_NOTICE=/^Nested AGENTS\.md\/CLAUDE\.md are not scanned/;
 // When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
 export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
-// #2179 (C4): in a Host whose hook gives the sections (guidance.delivery) the path of the reference is given from the package
-// root (the CLI's bin/ is beside it; CREATED_NOTICE says so), not as an absolute path.
-const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.url));const r=path.relative(root,file);return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r.split(path.sep).join('/'):file;};
 /**
  * #2254 (owner decision): how a Codex user lets the Agent commit in a worktree created inside a workspace-write sandbox.
  * Codex keeps every .git inside its writable roots read-only, and the admin directory of the worktree it was started in
@@ -165,12 +228,24 @@ export function codexSandboxCommitNotice(root,common,platform=process.platform){
 }
 
 // #2254: under a parent Codex sandbox (CODEX_SANDBOX) the output also says how the user lets the Agent commit there.
+/**
+ * (CodeRabbit 5th on cddaf73c3) worktree-create's view when the start of the work (recordOrigin) may not have been
+ * recorded: the worktree is there (its path stays), the failure and the way on are said (originError), and no next
+ * command is given (it takes the recorded base and request). `next`: a function, called only when the origin is recorded.
+ */
+export function createdWithOrigin(created,start,origin,next,{base,issue}){
+ const view=createdView(created,start,start?.error||!origin?null:next());
+ if(!origin)view.originError=`The start of this work (base ${base}, Issue ${issue}) could not be recorded in the Git directory of the worktree ${created.repo}: review-run would take another base and would not find the request, and the Stop hook would not know this worktree. No next command is given. Make that Git directory writable, remove this new worktree and its branch ${created.branch} (nothing is committed there yet), then run the same worktree-create again`;
+ return view;
+}
 export function createdView(created,start,next,environment=process.env,platform=process.platform){
  const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,repositoryRoot,gitCommonDir,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;
  const view=start?.error?{error:start.error}:{
-  // The delivery line is in the notice (CREATED_NOTICE); path and sections stay for a Host without the hook.
-  ...(start?.guidance?{guidance:{path:start.guidance.delivery&&start.guidance.path?packageRelative(start.guidance.path):start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
+  // The delivery line is in the notice (CREATED_NOTICE); a Host without the hook gets path and sections to read.
+  // #2179: ifNotDelivered holds the absolute path, as guidance.path does: the reference of a project's install is outside
+  // the CLI's package (.agent-skill-chain/skills/, beside managed-runtime/), so a path from the package root did not hold.
+  ...(start?.guidance?{guidance:start.guidance.delivery?guidanceView(start.guidance,{delivery:false}):{path:start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
   // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
    ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
@@ -179,7 +254,7 @@ export function createdView(created,start,next,environment=process.env,platform=
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
   ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile&&worktreesExclude!=='added'?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
-  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,
+  notice:start?.error?CREATED_START_FAILED:start?.guidance&&!start.guidance.delivery?CREATED_NOTICE_READ:CREATED_NOTICE,
   ...(environment.CODEX_SANDBOX&&repositoryRoot&&gitCommonDir?{codexSandbox:codexSandboxCommitNotice(repositoryRoot,gitCommonDir,platform)}:{}),
   ...(next?{next}:{}),start:view};
 }

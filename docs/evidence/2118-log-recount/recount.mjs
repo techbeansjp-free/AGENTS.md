@@ -11,7 +11,7 @@ import readline from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {detectSecrets} from '../../../src/secret-guard.mjs';
 
-export const SCHEMA = 'asc-2118-log-recount/v1';
+export const SCHEMA = 'asc-2118-log-recount/v2';
 
 // The previous report (pasted by the owner on 2026-12-04) read "Claude Code の会話ログ 2026-11-05〜12-04（30日）".
 // The time zone is not written there; JST (the owner's zone) is assumed.
@@ -50,8 +50,18 @@ export const DENIALS = [
   ['safety', /^Permission for this command was denied by a built-in Claude Code safety/],
   ['permissionRule', /^Permission to use \S+ with \S+ .* has been denied/s],
   ['userRejected', /^The user doesn't want to proceed with this tool use/],
-  ['ascHook', /^PreToolUse:\S+ hook error: ASC:/],
+  // ASC hooks write `ASC:` (asc-guard) or `ASCの…` (the local delete guard, the merge HEAD binding).
+  ['ascHook', /^PreToolUse:\S+ hook error: ASC(?::|の)/],
 ];
+
+// A separate automated session is named 「自動: …」, renamed 「済: 自動: …」 when done (host-session). Since some Claude Code
+// version, the prompt given to such a session is recorded with origin.kind human, so the title is what tells it apart.
+// A person can open such a session and keep typing: input from the IDE entrypoint, or a second input from the terminal
+// entrypoint (`cli`, which `claude -p` also writes, with one prompt), keeps it human. A session whose human-origin inputs
+// all come from an SDK entrypoint (`sdk-cli`, `sdk-ts`, …: `claude -p`, benchmarks) is automated even without a title.
+export const IDE_ENTRYPOINT = 'claude-vscode';
+export const SDK_ENTRYPOINT = /^sdk-/;
+export const AUTOMATED_TITLE = /^(?:済[:：]\s*)?自動[:：]/;
 
 const SYSTEM_TAGS = /<(ide_[a-z_]+|system-reminder|browser_[a-z_]+)\b[^>]*>[\s\S]*?<\/\1>/g;
 const PASTED = /<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content\b[^>]*>/g;
@@ -107,13 +117,14 @@ export function compareVersions(a, b) {
 /** An error whose message is fixed text: safe to print (no path, no record content). */
 export class RecountError extends Error {}
 
-const emptyFlags = () => ({human: 0, a: false, aExt: false, b: false, bBroad: false, cFlag: false, cBlock: new Set()});
+// ide / cli / nonSdk: where the period's human inputs came from, to tell an automated session in that period only.
+const emptyFlags = () => ({human: 0, a: false, aExt: false, b: false, bBroad: false, cFlag: false, cBlock: new Set(), ide: false, cli: 0, nonSdk: false});
 
 /** Reads one session file and returns per-period flags. Lines that are not JSON are counted, not fatal. */
 export async function scanSession(file, periods) {
   const flags = periods.map(emptyFlags);
   const seen = periods.map(() => new Set());
-  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false;
+  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false, automatedTitle = false;
   const textPeriods = new Set();
   const stream = fs.createReadStream(file, {encoding: 'utf8'});
   const lines = readline.createInterface({input: stream, crlfDelay: Infinity});
@@ -127,29 +138,46 @@ export async function scanSession(file, periods) {
       hasOrigin = true;
       if (version && (minOriginVersion === null || compareVersions(version, minOriginVersion) < 0)) minOriginVersion = version;
     }
+    if (typeof record?.customTitle === 'string' && AUTOMATED_TITLE.test(record.customTitle)) automatedTitle = true;
     const time = Date.parse(record?.timestamp ?? '');
     if (Number.isNaN(time)) continue;
-    const index = periods.findIndex((period) => time >= period.fromMs && time < period.untilMs);
-    if (index < 0) continue;
-    if (record?.type === 'user' && !record.isMeta && textOf(record.message?.content)) textPeriods.add(index);
-    const flag = flags[index];
     const input = humanInputOf(record);
-    if (input !== null) {
-      if (seen[index].has(input)) continue; // a queued prompt can be recorded twice
-      seen[index].add(input);
-      flag.human++;
-      const secret = secretKinds(input);
-      flag.a ||= secret.guard;
-      flag.aExt ||= secret.extended;
-      const typed = typedText(input);
-      flag.b ||= NUDGE_SAME.test(typed);
-      flag.bBroad ||= NUDGE_BROAD.test(typed);
-      flag.cFlag ||= OVERREACH_FLAG.test(typed);
-      continue;
-    }
-    for (const source of denialsOf(record)) flag.cBlock.add(source);
+    const denials = input === null ? denialsOf(record) : [];
+    // Periods may overlap (e.g. one from a merge and one from a local registration): a record counts in each.
+    periods.forEach((period, index) => {
+      if (time < period.fromMs || time >= period.untilMs) return;
+      if (record?.type === 'user' && !record.isMeta && textOf(record.message?.content)) textPeriods.add(index);
+      const flag = flags[index];
+      if (input !== null) {
+        // The source is read from every typed record, before the text dedup: two separate terminal inputs of the same
+        // text are two inputs. Only typed records count for the terminal, so a queued prompt recorded twice (attachment,
+        // then the typed record) is one. An input without an entrypoint is taken as not from an SDK (kept human).
+        if (record.type === 'user') {
+          if (record.entrypoint === IDE_ENTRYPOINT) flag.ide = true;
+          if (record.entrypoint === 'cli') flag.cli++;
+        }
+        if (!SDK_ENTRYPOINT.test(record.entrypoint ?? '')) flag.nonSdk = true;
+        if (seen[index].has(input)) return; // a queued prompt can be recorded twice
+        seen[index].add(input);
+        flag.human++;
+        const secret = secretKinds(input);
+        flag.a ||= secret.guard;
+        flag.aExt ||= secret.extended;
+        const typed = typedText(input);
+        flag.b ||= NUDGE_SAME.test(typed);
+        flag.bBroad ||= NUDGE_BROAD.test(typed);
+        flag.cFlag ||= OVERREACH_FLAG.test(typed);
+        return;
+      }
+      for (const source of denials) flag.cBlock.add(source);
+    });
   }
-  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods};
+  // Decided per period from that period's records only, so later input does not change an earlier period's count.
+  // The title is a property of the session, read wherever it is recorded.
+  const automated = flags.map((flag) => flag.human > 0 && (!flag.nonSdk || (automatedTitle && !flag.ide && flag.cli < 2)));
+  // A session judged human in some period is not counted as automated in a period without its human input.
+  const humanJudged = flags.some((flag, index) => flag.human > 0 && !automated[index]);
+  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods, humanJudged, automated};
 }
 
 /** Top-level session files of every project directory (subagent files under <session>/subagents are not sessions). */
@@ -197,7 +225,7 @@ export async function recount({root, periods, now}) {
   const ranges = periods.map((period) => ({...period, fromMs: Date.parse(period.from), untilMs: Date.parse(period.until)}));
   const files = sessionFiles(root);
   if (!files.length) throw new RecountError('セッションの記録が0件である');
-  const totals = ranges.map(() => ({humanSessions: 0, humanInputs: 0, a: 0, aExt: 0, b: 0, bBroad: 0, cFlag: 0, cBlock: 0, cAny: 0, cBlockNoAsc: 0, cAnyNoAsc: 0, textSessions: 0, bySource: Object.fromEntries(DENIALS.map(([source]) => [source, 0]))}));
+  const totals = ranges.map(() => ({humanSessions: 0, humanInputs: 0, a: 0, aExt: 0, b: 0, bBroad: 0, cFlag: 0, cBlock: 0, cAny: 0, cBlockNoAsc: 0, cAnyNoAsc: 0, textSessions: 0, automated: 0, automatedTitled: 0, automatedBlockNoAsc: 0, bySource: Object.fromEntries(DENIALS.map(([source]) => [source, 0]))}));
   let badLines = 0, originVersion = null;
   const scanned = [];
   for (const file of files) {
@@ -215,8 +243,18 @@ export async function recount({root, periods, now}) {
     const old = !result.hasOrigin && result.maxVersion !== null && originVersion !== null && compareVersions(result.maxVersion, originVersion) < 0;
     for (const index of result.textPeriods) { totals[index].textSessions++; if (old) notJudged[index]++; }
     result.flags.forEach((flag, index) => {
-      if (!flag.human) return; // only sessions with human input in the period are the population
       const total = totals[index];
+      // Only sessions with human input in the period are the population. Automated sessions (no human input, or an
+      // automated title) are counted apart, with their denials, and never mixed into (a)–(c).
+      // A session with human input only in another period is neither in this period's population nor automated.
+      if (!flag.human || result.automated[index]) {
+        if (!old && (result.automated[index] || !result.humanJudged) && (flag.human || result.textPeriods.has(index))) {
+          total.automated++;
+          if (flag.human) total.automatedTitled++;
+          if ([...flag.cBlock].some((source) => source !== 'ascHook')) total.automatedBlockNoAsc++;
+        }
+        return;
+      }
       total.humanSessions++; total.humanInputs += flag.human;
       if (flag.a) total.a++;
       if (flag.aExt) total.aExt++;
@@ -244,6 +282,7 @@ export async function recount({root, periods, now}) {
       return {
         label: period.label, from: period.from, until: period.until,
         humanSessions: total.humanSessions, humanInputs: total.humanInputs, sessionsNotJudged: notJudged[index],
+        automated: {sessions: total.automated, withHumanOrigin: total.automatedTitled, stoppedByDenialExceptAscHook: total.automatedBlockNoAsc},
         a_secretPasted: {secretGuardDetector: total.a, withJapaneseLabels: total.aExt},
         b_nudge: {reportPhrase: total.b, broad: total.bBroad},
         c_overreach: {flaggedByPerson: total.cFlag, stoppedByDenial: total.cBlock, either: total.cAny, stoppedByDenialExceptAscHook: total.cBlockNoAsc, eitherExceptAscHook: total.cAnyNoAsc, stoppedBySource: total.bySource},
