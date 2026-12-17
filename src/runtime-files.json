@@ -68,6 +68,7 @@
   "src/bash-writes.mjs",
   "src/edit-context.mjs",
   "src/delete-guard.mjs",
+  "src/design-warnings.mjs",
   "src/external-change-guard.mjs",
   "src/notice-delivery.mjs",
   "src/notify.mjs",
