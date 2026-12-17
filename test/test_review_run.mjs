@@ -2103,6 +2103,16 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  // A host in the middle of a path is no repository; a long token is read once (no rescan from each character).
  assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/example.com/foo/bar の空欄を拒否する処理で、エラー文も出してほしい',{words:false}),[]);
  assertLinear(text=>reviewRunModule.detachedRepositories(text,{words:'paths'}),n=>`#42 ${'A'.repeat(n)}`,'a long token');
+ for(const ch of ['A','あ']){
+  assertLinear(text=>reviewRunModule.issueRefs(text),n=>ch.repeat(n),`issueRefs ${ch}`);
+  assertLinear(text=>reviewRunModule.detachedRepositories(text),n=>ch.repeat(n),`detachedRepositories ${ch}`);
+  assertLinear(text=>reviewRunModule.issueReference(text),n=>ch.repeat(n),`issueReference ${ch}`);
+ }
+ // A longer start that does not name #42 (a link to another repository's page) does not stop --issue 42.
+ assert.equal(reviewRunModule.foreignIssue('https://github.com/nodejs/node/blob/main/doc/api/fs.md の仕様に合わせて、入力フォームで空欄のまま送信したときにエラーを表示して保存しないようにしてください。','42',ownRepo,{detached:'located'}),null);
+ // A reference with user information is not shown in the reason.
+ const shownRef=String(reviewRunModule.foreignIssue('https://u:tok@github.com/acme/lib/issues/42 を実装して','42',ownRepo,{detached:true}));
+ assert.match(shownRef,/another repository/);assert(!shownRef.includes('tok'),shownRef);
  // A longer start (not one that only points) is matched on the repositories it locates, and not on its words.
  const longer='の #42 を実装してください。空欄の入力はエラーにして、エラー文も画面に出し、保存はしないようにしてください。';
  assert.match(String(reviewRunModule.foreignIssue(`github.com/acme/lib ${longer}`,'42',ownRepo,{detached:'located'})),/another repository/);

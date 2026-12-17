@@ -731,7 +731,7 @@ export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,for
 /** The Issue a start prompt points at when it says little else (the reference and fewer than REFERENCE_ONLY other
  * characters): its number, or null (no reference, several, or a prompt that carries a request of its own). */
 const REFERENCE_ONLY=60;
-const unreferenced=text=>norm(String(text).replace(/https?:\/\/\S+|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d{0,9}\b|(?:#|\/issues\/)[1-9]\d{0,9}\b|\bissue\b/gi,''));
+const unreferenced=text=>norm(String(text).replace(/https?:\/\/\S+|[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}#[1-9]\d{0,9}\b|(?:#|\/issues\/)[1-9]\d{0,9}\b|\bissue\b/gi,''));
 export function issueReference(start){
  const refs=[...String(start).matchAll(/(?:#|\/issues\/)([1-9]\d{0,9})\b/g)].map(m=>m[1]),numbers=[...new Set(refs)];
  if(numbers.length!==1)return null;
@@ -748,7 +748,9 @@ export const BODY_HEADING=number=>`## Issue #${number} の本文`;
  * false where a repository is named in a form not read here (a URL inside another, a path before #N, …/issues/N with
  * no host): such a reference is never taken for the worktree's.
  */
-const ISSUE_REF=/(\S*?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]+';
+// Every part has a bound (a name, a host, user information, what comes before #N): no run of characters with no space
+// is read again from each position (linear time).
+const ISSUE_REF=/(\S{0,256}?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]{1,100}';
 const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
 const namedRepository=(before,hash)=>{
  if(hash){if(!before.includes('/'))return null;const m=OWNER_REPO.exec(before);return m?{host:null,repo:`${m[1]}/${m[2]}`}:false;}
@@ -769,11 +771,11 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
 /** The repositories a text names apart from an Issue reference: a location host/owner/repo with or without a scheme,
  * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
  * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
-const REPO_AT=new RegExp(`(?<![A-Za-z0-9_.\\/@:-])(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+const REPO_AT=new RegExp(`(?<![A-Za-z0-9_.\\/@:-])(?:https?:\\/\\/)?(?:[^@\\s/:]{1,64}@)?([A-Za-z0-9][A-Za-z0-9-]{0,62}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 // Any character that cannot be in a name may come before the word (Japanese, brackets, ':'): the safe side.
 const REPO_WORD=new RegExp(`(?<![A-Za-z0-9_.\\/-])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
 // An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
-const REPO_SSH=new RegExp(`(?<![A-Za-z0-9_.\\/-])(?:ssh:\\/\\/)?[^@\\s/:]+@([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+const REPO_SSH=new RegExp(`(?<![A-Za-z0-9_.\\/-])(?:ssh:\\/\\/)?[^@\\s/:]{1,64}@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 export const detachedRepositories=(text,{words=true}={})=>{
  const t=String(text),ssh=[...t.matchAll(REPO_SSH)],noSsh=t.replace(REPO_SSH,' '),located=[...noSsh.matchAll(REPO_AT)];
  const rest=noSsh.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
@@ -782,15 +784,17 @@ export const detachedRepositories=(text,{words=true}={})=>{
  const found=[...rest.matchAll(REPO_WORD)].filter(m=>words===true||!m[2].includes('.'));
  return [...ssh.map(at),...located.map(at),...(words?found.map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
 };
+// The text of a reference as shown in a reason: one with an @ (user information) is not shown.
+const refShown=text=>/@/.test(String(text))?'（user情報を含み得るので省略）':oneLine(text,120);
 export function foreignIssue(start,number,repository,{detached=false}={}){
  // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
  const named=[...issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null),
-  // A longer start (detached 'located'): a repository it locates (a URL, scp, ssh) is matched too, not its words.
- ...(detached?detachedRepositories(start,{words:detached===true}).map(repository=>({text:String(start),number:String(number),repository})):[])];
+  // A longer start (detached 'located') that names #N: a repository it locates (a URL, scp, ssh) is matched too, not its words.
+ ...(detached&&(detached===true||issueRefs(start).some(r=>r.number===String(number)))?detachedRepositories(start,{words:detached===true}).map(repository=>({text:String(start),number:String(number),repository})):[])];
  if(!named.length)return null;
- let own;try{own=repository();}catch(error){return `「${oneLine(named[0].text,120)}」 names a repository, and ${oneLine(error?.message,200)}`;}
+ let own;try{own=repository();}catch(error){return `「${refShown(named[0].text)}」 names a repository, and ${oneLine(error?.message,200)}`;}
  const other=named.find(r=>!sameRepository(r.repository,own));
- return other?`「${oneLine(other.text,120)}」 is an Issue of another repository, not of the worktree's repository ${own.host}/${own.repo}; Issue #${number} of the worktree's repository is not read in its place`:null;
+ return other?`「${refShown(other.text)}」 is an Issue of another repository, not of the worktree's repository ${own.host}/${own.repo}; Issue #${number} of the worktree's repository is not read in its place`:null;
 }
 /** #2179: the one sentence for an Issue that was named and not read, where the request of the record carries the review. */
 export const issueUnreadNote=(number,reason)=>`Issue #${number} は読めなかった（${reason}）。会話の原文で依頼した。`;
