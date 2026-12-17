@@ -1,0 +1,176 @@
+/**
+ * #2348: the light static checks review-run --pre-commit gives as warnings (src/design-warnings.mjs): regular
+ * expressions whose time can grow with the square of the input or faster, and cycles of relative imports.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import * as dw from '../src/design-warnings.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
+import {hunkSpans} from '../src/review-context.mjs';
+
+const {scanScript,regexProblems,relativeImports,designWarnings}=dw;
+const kinds=(pattern,flags)=>regexProblems(pattern,flags).map(p=>p.startsWith('入れ子')?'nested':'leading');
+
+test('regular expressions: the leading quantifier an unanchored search reads again, and nested quantifiers without a separator',()=>{
+ for(const [pattern,flags,want] of [
+  // The kind of #2342: a run of non-space characters read again from every start position.
+  ['[\\w.-]+\\/[\\w.-]+','g',['leading']],['\\s+$','',['leading']],['(?:[a-z]+|x)@','',['leading']],['([A-Z]+)([A-Z][a-z])','',['leading']],
+  ['(\\w+\\s?)*$','',['nested','leading']],['^(a+)+$','',['nested']],['(?:.*,)+x','',['nested','leading']],
+  // Review M3: items that can match empty (min 0, a lookahead, \B) before the first unbounded run do not anchor it,
+  // also inside a group ((?:a?|b) can match empty).
+  ['-?\\d+\\.','',['leading']],['x?\\s+$','',['leading']],['(?=\\s)\\s+$','',['leading']],['(?:a?|b)\\s+$','',['leading']],
+  ['\\B\\s+$','',['leading']],['(?:-)?\\d+\\.','',['leading']],['(?:a+)?b','',['leading']],['x{0,3}\\s+$','',['leading']],
+  // Review 3 (the second counterexample, so the direction turned): a start that cannot be told is warned of: ^ with m,
+  // a lookbehind other than the negative one of the run's own class, \b before a run that is not \w, a run inside a
+  // lookahead.
+  ['^\\s*\\/\\/.*$','gm',['leading']],['^\\s*["\']?(?:push|release)\\s*:','m',['leading']],['(?<!x)\\s+$','',['leading']],
+  ['(?<=:)-?\\d+\\.','',['leading']],['\\b.+x','',['leading']],['(?=.*\\d).{8,}','',['leading']],['(?!.*x)y','',['leading']],
+  // Anchored (^ without m), sticky, \b before \w, behind (?<![c]) of the run's own class c, nothing after the run, or a
+  // separator in every repeat: no warning.
+  ['(?:^|\\/)[^/]*x','m',['leading']],['(?:^|a?)\\s+$','',['leading']],
+  ['^\\s*x','',[]],['\\b\\w+@','',[]],['(?:^)\\s+$','',[]],['(?:^|\\/)[^/]*x','',[]],['(?:^|\\/)[^/]*(?:Test|Spec)\\.','',[]],
+  ['^\\s+$','',[]],['\\s+$','y',[]],['(?<![\\w.-])[\\w.-]+\\/','',[]],['\\d+','g',[]],['\\d+x?','g',[]],
+  ['^(?:\\/[^/]+)*$','',[]],['^(?:[^,]*,)+$','',[]],['^(?:(?:then|else)\\s+)*x','',[]],['^(?:[^()]|\\([^()]*\\))*$','',[]],['a{2,3}b','',[]],['[+*]+?','',[]],
+  // The other side of M3: a fixed token, ^ (without m) or y before the run still fixes it.
+  ['^-?\\d+\\.','',[]],['-?\\d+\\.','y',[]],['x\\s+$','',[]],['(?:a|b)\\s+$','',[]],['-?^\\d+\\.','',[]],
+ ])assert.deepEqual(kinds(pattern,flags),want,`/${pattern}/${flags}`);
+ // The place is named: the quantified part, verbatim.
+ assert.match(regexProblems('[\\w.-]+\\/x','g')[0],/^先頭の`\[\\w\.-\]\+`を開始位置ごとに読み直し、入力長の二乗の時間になり得る/);
+ assert.match(regexProblems('-?\\d+\\.')[0],/^先頭の`\\d\+`を/);
+ assert.match(regexProblems('^(\\w+\\s?)*$')[0],/^入れ子の量指定子`\(\\w\+\\s\?\)\*`/);
+ // Unbalanced or odd patterns do not throw.
+ for(const p of ['(','[','\\','a{','(?<n>a','x)*','?','(?','*a+b'])assert.doesNotThrow(()=>regexProblems(p),p);
+});
+
+test('scanScript: regex literals and RegExp strings with their lines; not division, strings or comments',()=>{
+ const src=["const a = x / 2 / y;","// const b = /\\s+$/;","const c = '/\\s+$/';","const d = s.replace(/\\s+$/g, '');",
+  "/* /(a+)+/ */ if (ok) return /[/]+x/.test(s);","const e = new RegExp('\\\\s+$');","const t = `a/${b}/c`;"].join('\n');
+ const {regexes,code}=scanScript(src);
+ assert.deepEqual(regexes.map(r=>[r.line,r.pattern,r.flags]),[[4,'\\s+$','g'],[5,'[/]+x',''],[6,'\\s+$','']]);
+ assert(!code.includes('(a+)+')&&code.split('\n').length===7,'comments blanked, lines kept');
+});
+
+test('scanScript (review L1): a JSX closing tag is not a regular expression, and a template literal nested in ${} keeps the places after it',()=>{
+ const pat=src=>scanScript(src).regexes.map(r=>[r.line,r.pattern]);
+ assert.deepEqual(pat("const v = <b>x</b>{s.replace(/\\s+$/,'')};"),[[1,'\\s+$']]);
+ assert.deepEqual(pat("const v = `a${`b`}c ${s.replace(/\\s+$/,'')}`;\nconst w = /x+y/;"),[[1,'\\s+$'],[2,'x+y']]);
+ assert.deepEqual(pat("const v = `a${ {k:`/${1}/`}.k }b/c`;\nconst w = 1 / 2 / 3;\nconst x = /z+$/;"),[[3,'z+$']],'braces inside ${} and a template inside it');
+ assert.deepEqual(pat("const v = `x\n${a}\ny`;\nconst w = /q+r/;"),[[4,'q+r']],'lines counted through a template');
+ // The other side: a comparison before a regular expression with a space is still read; a/b is still division.
+ assert.deepEqual(pat("if (a < /x+y/.exec(s).length) f(a/b/c);"),[[1,'x+y']]);
+});
+
+test('scanScript and relativeImports take time linear in the input (review M2: an unclosed / is division, read once; line numbers counted as they go)',()=>{
+ assertLinear(s=>scanScript(s),n=>'(/['.repeat(n),'scanScript of (/[ repeated',4000);
+ assertLinear(s=>relativeImports(s),n=>"import a from './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
+ // The unclosed / of the repeat does not hide a closed one on the next line.
+ assert.deepEqual(scanScript('(/[(/[\nx=/a+b/;').regexes.map(r=>r.pattern),['a+b']);
+});
+
+test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{
+ assertLinear(p=>regexProblems(p),n=>'(a?)'.repeat(n)+'x','regexProblems of (a?) repeated',200);
+ assert.deepEqual(regexProblems('(a?)'.repeat(2000)+'x'),[`${dw.PATTERN_MAX}文字を超えるため検査していない`]);
+});
+
+test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
+ assert.deepEqual(relativeImports("import a from './a.mjs';\nexport {b} from \"../b.js\";\nimport './c.mjs';\nconst d = await import('./d.mjs');\nimport fs from 'node:fs';").map(x=>[x.spec,x.line]),
+  [['./a.mjs',1],['../b.js',2],['./c.mjs',3],['./d.mjs',4]]);
+ const root=tempDir('asc-design-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const w=(f,s)=>{fs.mkdirSync(path.dirname(path.join(root,f)),{recursive:true});fs.writeFileSync(path.join(root,f),s);};
+ w('src/a.mjs',"import {b} from './b.mjs';\n");w('src/b.mjs',"\n// import {a} from './a.mjs';\nimport {c} from './c';\n");w('src/c.mjs',"import {a} from './a.mjs';\n");w('src/d.mjs',"import {a} from './a.mjs';\n");
+ const abs=f=>path.join(root,f),rel=c=>c.path.map(x=>`${path.relative(root,x.file)}:${x.line}`);
+ const none=()=>false;
+ let r=dw.importCycles(root,[abs('src/a.mjs')],{added:none});
+ assert.deepEqual(r.cycles.map(rel),[['src/a.mjs:1','src/b.mjs:3','src/c.mjs:1']]);assert.equal(r.cycles[0].added,false);assert.equal(r.cut,null);
+ assert.deepEqual(dw.importCycles(root,[abs('src/d.mjs')],{added:none}).cycles,[],'it reaches a cycle but is not on it');
+ // L2: three changed files on one cycle: one report; an added import line on the cycle marks it as made by the change.
+ r=dw.importCycles(root,['src/a.mjs','src/b.mjs','src/c.mjs'].map(abs),{added:(f,line)=>f===abs('src/b.mjs')&&line===3});
+ assert.equal(r.cycles.length,1);assert.equal(r.cycles[0].added,true);
+ // M2: each file is read once, however many changed files there are (one graph, its strongly connected components).
+ const reads=new Map(),read=f=>{reads.set(f,(reads.get(f)??0)+1);try{return fs.readFileSync(f,'utf8');}catch{return null;}};
+ for(let k=0;k<200;k++)w(`chain/m${k}.mjs`,`import './m${k+1}.mjs';\n`);w('chain/m200.mjs',"import './m0.mjs';\n");
+ r=dw.importCycles(root,Array.from({length:201},(_,k)=>abs(`chain/m${k}.mjs`)),{added:none,read});
+ assert.equal(r.cycles.length,1);assert.equal(r.cycles[0].path.length,201);
+ assert(Math.max(...reads.values())===1&&reads.size===201,`each file read once: ${reads.size} files, at most ${Math.max(...reads.values())} reads`);
+ // A bound on the files: the check stops and says so.
+ r=dw.importCycles(root,[abs('chain/m0.mjs')],{added:none,limits:{files:50}});
+ assert.match(r.cut,/file/);
+ w('src/b.mjs',"export const b=1;\n");
+ assert.deepEqual(dw.importCycles(root,[abs('src/a.mjs')],{added:none}).cycles,[]);
+});
+
+const repoOf=t=>{
+ const root=tempDir('asc-design-git-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const g=(...a)=>spawnSync('git',['-C',root,...a],{encoding:'utf8'});
+ const git=(cwd,args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});return r.status===0?r.stdout.trim():null;};
+ g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');g('config','commit.gpgsign','false');
+ fs.mkdirSync(path.join(root,'src'));fs.mkdirSync(path.join(root,'test'));
+ return {root,g,git,w:(f,s)=>fs.writeFileSync(path.join(root,f),s)};
+};
+
+test('designWarnings: only added lines of changed code that is not a test; the question line with any changed code',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/old.mjs',"export const t=s=>s.replace(/\\s+$/,'');\n");g('add','.');g('commit','-qm','base');
+ assert.deepEqual(designWarnings(root,'main',git),[],'no change');
+ w('src/old.mjs',"export const t=s=>s.replace(/\\s+$/,'');\nexport const u=s=>/^(\\w+\\s?)*$/.test(s);\n");
+ w('test/a.test.mjs',"const x=/\\s+$/;\n");
+ const lines=designWarnings(root,'main',git);
+ assert.equal(lines.length,3,lines.join('\n'));
+ assert.match(lines[1],/^- src\/old\.mjs:2 正規表現 \/\^\(\\w\+\\s\?\)\*\$\/：入れ子の量指定子/,'the added line only; the old line 1 and the test are not named');
+ assert.match(lines[2],/設計の確認/);
+ w('src/old.mjs',"export const t=s=>s.replace(/\\s+$/,'');\nexport const u=1;\n");
+ assert.deepEqual(designWarnings(root,'main',git).length,1,'changed code without a warning: the question only');
+ // A git that fails or cannot give the diff: one line that says the check did not run, never a throw.
+ assert.match(designWarnings(root,'main',()=>{throw Error('x');}).join('\n'),/設計の警告の検査をしていない/);
+ assert.match(designWarnings(root,'main',(cwd,args)=>args.includes('diff')?null:git(cwd,args)).join('\n'),/設計の警告の検査をしていない/);
+});
+
+test('designWarnings (second review M2): a hunk that only removes lines adds no line, so the line before it is not named',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs',"import {b} from './b.mjs';\nexport const t=s=>s.replace(/\\s+$/,'');\nexport const x=1;\nexport const y=2;\n");
+ w('src/b.mjs',"import {t} from './a.mjs';\nexport const b=t;\n");g('add','.');g('commit','-qm','base');
+ w('src/a.mjs',"import {b} from './b.mjs';\nexport const t=s=>s.replace(/\\s+$/,'');\n");
+ const lines=designWarnings(root,'main',git);
+ assert.doesNotMatch(lines.join('\n'),/src\/a\.mjs:2 正規表現/,'the regex of line 2 was not added');
+ assert.match(lines.join('\n'),/import の既存の循環（この変更で足したimportは載らない）/);
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n@@ -9 +8 @@\n',{addedOnly:true})],[['a.mjs',[[8,8]]]]);
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n')],[['a.mjs',[[2,2]]]],'the other callers keep the line before a removal');
+ assert.deepEqual([...hunkSpans('+++ b/a.mjs\n@@ -3,2 +2,0 @@\n',{addedOnly:true})],[['a.mjs',[]]],'a file of removals only is still changed');
+});
+
+test('designWarnings (review M1): a quoted non-ASCII path and the user\'s diff prefix settings read the same lines',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const a=1;\n');w('src/日本語.mjs','export const j=1;\n');g('add','.');g('commit','-qm','base');
+ w('src/a.mjs','export const a=1;\nexport const b=2;\n');
+ w('src/日本語.mjs',"export const j=1;\nexport const k=s=>s.replace(/\\s+$/,'');\n");
+ w('src/新規.mjs',"export const n=s=>/x?\\s+$/.test(s);\n");
+ const want=lines=>{
+  const text=lines.join('\n');
+  assert.match(text,/^- src\/日本語\.mjs:2 正規表現 \/\\s\+\$\//m,text);
+  assert.match(text,/^- src\/新規\.mjs:1 正規表現 /m,text);
+  assert(!/src\/a\.mjs:2/.test(text),text);
+ };
+ want(designWarnings(root,'main',git));
+ for(const [k,v] of [['diff.mnemonicPrefix','true'],['diff.noprefix','true'],['core.quotePath','true']]){g('config',k,v);want(designWarnings(root,'main',git));}
+});
+
+test('designWarnings (review M2): a changed file that is not a regular file is not read; a bound on the time stops the check with one line',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const a=1;\n');g('add','.');g('commit','-qm','base');
+ // A link to a regular file that would warn: not read, so no warning names it. Not a link to a device such as /dev/zero:
+ // if the check ever read it, the test would take all the memory of the machine instead of failing.
+ const outside=tempDir('asc-design-link-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(outside,'u.mjs'),"export const u=s=>s.replace(/\\s+$/,'');\n");
+ fs.symlinkSync(path.join(outside,'u.mjs'),path.join(root,'src/z.mjs'));
+ w('src/a.mjs',"export const a=1;\nexport const t=s=>s.replace(/\\s+$/,'');\n");
+ const lines=designWarnings(root,'main',git);
+ assert.match(lines.join('\n'),/src\/a\.mjs:2/);
+ assert.doesNotMatch(lines.join('\n'),/src\/z\.mjs/,'a link is not read');
+ // A clock past the bound: the check stops, says so in one line, and the question line still comes.
+ let t0=0;const late=designWarnings(root,'main',git,{now:()=>(t0+=60_000)});
+ assert.match(late.join('\n'),/設計の警告の検査を.*打ち切った/);assert.match(late.at(-1),/設計の確認/);
+});

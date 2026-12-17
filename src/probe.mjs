@@ -242,6 +242,11 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false}){
  });
 }
 
+// The guards' judgement of a command probe starts (src/edit-context.mjs startedCommandDecision), imported when first
+// needed: edit-context imports this module.
+let guardOf=null;
+const startedGuard=async()=>guardOf??=(await import('./edit-context.mjs')).startedCommandDecision;
+const refusedLine=(argv,d)=>`the command ${JSON.stringify(argv)} is not run: the ASC guards would ${d.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(d.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside probe`;
 /** Run the selected test RUNS times; flaky when the runs differ. */
 export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEOUT_MS}={}){
  const runs=[];let kind=null;
@@ -250,6 +255,9 @@ export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEO
   try{
    const report=path.join(dir,'report'),inv=runnerInvocation(command.argv,test,report);
    if(inv.reason)return {unsupported:inv.reason};
+   // It runs here and not through the Bash tool: a deny or an ask stops before anything starts.
+   const guard=(await startedGuard())(inv.argv,worktree);
+   if(guard)return {unsupported:refusedLine(inv.argv,guard)};
    kind=inv.kind;
    const r=await runOnce(worktree,inv.argv,{binPath:command.binPath,timeoutMs});
    let outcome,detail;
@@ -268,7 +276,7 @@ export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEO
  return {kind,runs,outcome:set.length===1?set[0]:'flaky'};
 }
 
-function runnerVersion(worktree,kind,argv){
+function runnerVersion(worktree,kind,argv,decide){
  if(kind==='jest'||kind==='vitest'){
   for(let dir=worktree;;dir=path.dirname(dir)){
    try{return JSON.parse(fs.readFileSync(path.join(dir,'node_modules',kind,'package.json'),'utf8')).version??null;}catch{/* look higher */}
@@ -276,6 +284,7 @@ function runnerVersion(worktree,kind,argv){
   }
  }
  const m=argv.indexOf('-m'),v=kind==='pytest'&&m>0?[...argv.slice(0,m+2),'--version']:[argv[0],'--version'];
+ if(!decide||decide(v,worktree))return null;
  const p=spawnSync(v[0],v.slice(1),{cwd:worktree,encoding:'utf8',timeout:15000,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});
  return p.status===0?(String(p.stdout||p.stderr).trim().split('\n')[0]||null):null;
 }
@@ -457,7 +466,7 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs,notApplic
     const r=await runSelected(worktree,command,test,{timeoutMs});
     if(r.unsupported)entry.reason=r.unsupported;
     else{
-     entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv)};
+     entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv,await startedGuard())};
      entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fileBytesOf(fs.readFileSync(abs))),fileBytes:fileBytesOf(fs.readFileSync(abs)).length,addedHunks:hunks,runs:r.runs,outcome:r.outcome};
      entry.status=r.outcome==='assertion-failure'?'pre-recorded':'not-machine';
      if(r.outcome!=='assertion-failure')entry.reason=r.outcome==='pass'?'the test passes before the fix: it does not reproduce the finding':`pre outcome is ${r.outcome}, not an assertion failure`;

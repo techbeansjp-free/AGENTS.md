@@ -121,13 +121,14 @@ function diffPath(raw){
  }
  return Buffer.from(bytes).toString('utf8');
 }
-/** New-side line spans of each file's hunks in a unified diff. */
-export function hunkSpans(diffText){
+/** New-side line spans of each file's hunks in a unified diff; with addedOnly, a hunk that only removes lines (+N,0) adds
+ * no span (otherwise it names the line before the removal); its file is still listed. */
+export function hunkSpans(diffText,{addedOnly=false}={}){
  const out=new Map();let file=null;
  for(const line of diffText.split('\n')){
   if(line.startsWith('+++ ')){const name=diffPath(line.slice(4));file=name.startsWith('b/')?name.slice(2):null;continue;}
   const h=/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-  if(h&&file){const start=Number(h[1]),count=h[2]===undefined?1:Number(h[2]);(out.get(file)??out.set(file,[]).get(file)).push([start,start+Math.max(count,1)-1]);}
+  if(h&&file){const start=Number(h[1]),count=h[2]===undefined?1:Number(h[2]);if(addedOnly&&count===0){if(!out.has(file))out.set(file,[]);continue;}(out.get(file)??out.set(file,[]).get(file)).push([start,start+Math.max(count,1)-1]);}
  }
  return out;
 }

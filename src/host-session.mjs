@@ -711,16 +711,44 @@ const failureCauses=[
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら依頼file・差分を小さくし（差分は上限を超えればASCが組に分ける）、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
- {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直して再実行する（差分が上限を超えればASCが組に分ける）。'},
+ {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|^Codex RPC timeout:|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直して再実行する（差分が上限を超えればASCが組に分ける）。'},
+ // The provider's own error texts (Claude Code's `API Error: <status>`, Codex's `last status: <status>`), not any number.
+ {cause:'rate-limit',pattern:/^API Error: 429\b|\bstatus:? 429\b|429 Too Many Requests|"type":"rate_limit_error"|\brate_limit_error\b|usage limit reached|hit your usage limit/i,action:'HostのAPIの利用上限（rate limit・usage limit）に達した。上限が戻ってから（usage limitは表示された時刻の後に）再実行する。'},
+ {cause:'provider-unavailable',pattern:/^API Error: 5\d\d\b|\bstatus:? 5\d\d\b|\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|\boverloaded_error\b|Selected model is at capacity/i,action:'HostのAPIの提供元が一時的に応答できない（過負荷・5xx・modelの容量不足）。時間をおいて再実行する。続く場合は提供元の障害情報を確かめる。'},
+ {cause:'network',pattern:/\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b|\bConnection error\b|\bsocket hang up\b/i,action:'HostがAPIへ接続できなかった（接続の切断・名前解決の失敗等）。network・proxy・DNSの設定を確かめて再実行する。'},
+ {cause:'disk-full',pattern:/\b(?:ENOSPC|EDQUOT)\b|no space left on device|disk quota exceeded/i,action:'書込み先の容量が足りない。出力先（--output-dir・一時領域）とHostの設定directoryの空きを確保してから、新しい出力先で再実行する。'},
+ // Process-level outcomes, taken only from host-session's own error and only when no output above names a cause
+ // (an exit or a closed connection is how most of the causes above end, too).
+ {cause:'host-terminated',fallback:true,pattern:/^Claude exited null\b/,action:'Hostのprocessがsignalで終了した（errorにsignal名が出る。メモリ不足、利用者・他のprocessによる停止等）。終了させた原因を確かめて再実行する。'},
+ {cause:'host-closed',fallback:true,pattern:/^Codex app-server closed$|^ASC transport closed$/,action:'Codexのapp-serverとの接続が、応答の前に閉じた。stderr.txtでCodexが閉じた理由を確かめ（秘密情報を含みうるので、共有する前に確認する）、Codexの版・設定を直して再実行する。'},
+ {cause:'no-result',fallback:true,pattern:/^Claude did not return (?:a session result|the result of this session)|^Claude returned no review text|^Codex returned no response$|^Missing Codex thread ID$|^Codex RPC failed$|is not valid JSON|^Unexpected end of JSON input/,action:'Hostが結果を返さなかったか、結果を読めなかった（出力の欠落・形式の不一致）。stderr.txtとevents.jsonlを確かめ（秘密情報を含みうるので、共有する前に確認する）、Hostの版を確かめて再実行する。'},
+ {cause:'host-error-result',fallback:true,pattern:/^Claude exited \d+|^Claude reported an error result|^Codex turn (?:failed|interrupted)/,action:'Hostがエラーで終わった（0でない終了コードかerrorの結果）が、出力は既知の原因を示していない。stderr.txtとevents.jsonlのエラーを確かめ（秘密情報を含みうるので、共有する前に確認する）、直してから再実行する。'},
 ];
-const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
+// #2254: what a parent Codex sandbox brings about (no home, no keychain, no network): these become host-sandbox there.
+const SANDBOX_SYMPTOMS=new Set(['unknown','host-terminated','host-closed','no-result','host-error-result','network']);
+// An authorization header's value is hidden to the end of the line, whatever its scheme (Bearer, Basic, …) and length.
+const redact=line=>line.replace(/\b(?:proxy-)?authorization\b["']?\s*[=:].*|\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
 function readTail(file,bytes=16384){
  try{const fd=fs.openSync(file,'r');try{const size=fs.fstatSync(fd).size,length=Math.min(size,bytes),buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,size-length);return buffer.toString('utf8');}finally{fs.closeSync(fd);}}catch{return '';}
 }
-/** Claude's JSON result carries errors such as "Not logged in" in its result text; only an error result is used. */
+// The lines Claude Code itself writes into an error result. The result can also be a model's text (a review that ended
+// as an error), so any other line names no cause and the failure stays host-error-result.
+const CLAUDE_ERROR_LINE=/^(?:API Error\b|Not logged in\b|Please run \/login\b|Failed to authenticate\b|Invalid API key(?: ·|$)|OAuth token has expired\b|Claude(?: AI)? usage limit reached\b)/;
+/**
+ * The error texts of one Host output record: Claude Code's own lines of an error result (errors such as "Not logged in"
+ * are in its result text), and Codex's error response, final error notification and failed turn. A normal response and
+ * an error Codex retries (willRetry) are never used.
+ */
+function errorTexts(value){
+ if(!value||typeof value!=='object')return [];
+ if(value.is_error===true&&typeof value.result==='string')return value.result.split('\n').filter(line=>CLAUDE_ERROR_LINE.test(line.trim()));
+ const notice=value.method==='error'&&value.params?.willRetry!==true?value.params?.error?.message:undefined;
+ return [value.error?.message,notice,value.params?.turn?.error?.message].filter(text=>typeof text==='string').flatMap(text=>text.split('\n'));
+}
+/** events.jsonl as one JSON (Claude's result) or as JSON lines (Codex app-server); a cut first line is skipped. */
 function errorResultLines(text){
- try{const value=JSON.parse(text);if(value?.is_error===true&&typeof value.result==='string')return value.result.split('\n');}catch{/* JSON lines or partial output */}
- return [];
+ try{return errorTexts(JSON.parse(text));}catch{/* JSON lines or partial output */}
+ return text.split('\n').flatMap(line=>{try{return errorTexts(JSON.parse(line));}catch{return [];}});
 }
 export function diagnoseFailure({error,outputDir,environment=process.env}){
  const found=diagnoseFromOutput({error,outputDir});
@@ -730,17 +758,21 @@ export function diagnoseFailure({error,outputDir,environment=process.env}){
  // from an unwritable home or another parent's sandbox, where route 2 may still apply. Route 2 is not available to a Codex parent.
  // Claude Code may append '· Please run /login' to a rejected credential too, so such a line is never a missing login.
  const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line)&&!/Invalid API key|API Error: 401|OAuth token has expired|authentication_error/.test(line));
- if(environment.CODEX_SANDBOX&&(found.cause==='unknown'||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
+ if(environment.CODEX_SANDBOX&&(SANDBOX_SYMPTOMS.has(found.cause)||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
  return found;
 }
 function diagnoseFromOutput({error,outputDir}){
- const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
- for(const [source,lines] of sources)for(const rule of failureCauses){
-  if(rule.errorOnly&&source!=='error')continue;
+ // The final error first (host-session's own, then the Host's error result or failed turn), then stderr.txt, where a
+ // Host also logs the errors it retried.
+ const sources=[['error',[error??'']],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')]];
+ for(const fallback of [false,true])for(const [source,lines] of sources)for(const rule of failureCauses){
+  if(Boolean(rule.fallback)!==fallback||((rule.errorOnly||rule.fallback)&&source!=='error'))continue;
   const line=lines.find(item=>rule.pattern.test(item.trim()));
   if(line!==undefined)return {cause:rule.cause,action:rule.action,source,...(source==='error'?{}:{excerpt:redact(line.trim())})};
  }
- return {cause:'unknown',action:'原因を特定できなかった。出力先のstderr.txtとevents.jsonlを確かめる（秘密情報を含みうるので、共有する前に確認する）。',source:null};
+ // The error's first line, redacted and cut, so that an unclassified failure still says what happened.
+ const errorLine=redact(String(error??'').split('\n')[0].trim());
+ return {cause:'unknown',action:'原因を特定できなかった。出力先のstderr.txtとevents.jsonlを確かめる（秘密情報を含みうるので、共有する前に確認する）。',source:null,...(errorLine?{errorLine}:{})};
 }
 
 /**
@@ -844,6 +876,7 @@ export function hostSessionSummary(state){
  if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
+ if(typeof state.failure?.errorLine==='string')parts.push(`error=${JSON.stringify(state.failure.errorLine)}`);
  if(state.authorizationRemediation)parts.push(`authorization-rules=${state.schema===SPLIT_REVIEW_SCHEMA?SPLIT_INDEX_FILE:'status.json'}#authorizationRemediation`);
  // #2315: a review host-session split: its parts, and the index that --previous-review and merge-check take.
  if(state.schema===SPLIT_REVIEW_SCHEMA)parts.push(`parts=${state.parts.length}`,`status=${value(path.join(dir,SPLIT_INDEX_FILE))}`);
@@ -880,7 +913,15 @@ export function route2Rule(lead,packageRoot=defaultPackageRoot()){
 }
 const route2Failure=state=>typeof state.failure?.action==='string'&&state.failure.action.includes(ROUTE2);
 export const route2RecordLine=(state,packageRoot)=>state.host==='claude-subagent'&&state.status==='completed'&&state.agentId?`${route2Rule(ROUTE2_RECORD_LEAD,packageRoot)} この記録: agentId=${state.agentId} status=${state.status}（failure.causeは経路1の出力先のstatus.json）。`:'';
-export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
+/** #2315: the failure of a split review: the first part that did not complete, its cause and its error line. */
+export function splitReviewFailure(states,count){
+ const failedAt=states.findIndex(state=>state.status!=='completed');
+ if(failedAt<0)return null;
+ const failed=states[failedAt];
+ return {cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`,
+  ...(typeof failed.failure?.errorLine==='string'?{errorLine:failed.failure.errorLine}:{})};
+}
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
  const noted=state.review?.remediationNoteSha256;
@@ -1046,8 +1087,8 @@ export function withRemediationNote(text,state,cli=ascCli()){
 }
 /**
  * #2324: the last status.json of a review, after the branch's record of open findings (review-ledger.mjs) took it: its
- * own record when it left High or Medium open (the hash of this very text, with a copy of result.txt), minus the reviews
- * it continued or carried. The record is written before the status says completed, so no completed review is missing
+ * own record when it left High or Medium open (the hash of this very text, with a copy of result.txt).
+ * The record is written before the status says completed, so no completed review is missing
  * from it (a stop between the two leaves a record of a review that never completed: more owed, never less). A part of a
  * split review is recorded as its own review: a re-check names every part, and a new first review carries them all.
  * A record that cannot be written fails the review.
@@ -1057,9 +1098,8 @@ function finalStatusText(state){
  if(state.status!=='completed'||!verdict||!state.branch||!state.gitCommonDir)return text;
  try{
   const file=path.join(state.outputDir,'status.json');
-  // (review N1) A part adds its own record only: what the split review continued or carried is removed by runSplitReview
-  // once every part completed, so a part that failed leaves the earlier record in place.
-  recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:state.split?[]:supersededBy(state.review),review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
+  // Old records are removed only after the new status is durable enough to be read by the evidence checker.
+  recordReview({commonDir:state.gitCommonDir,branch:state.branch,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')]}});
   return text;
  }catch(error){
@@ -1067,6 +1107,19 @@ function finalStatusText(state){
   state.failure={cause:'review-ledger',action:state.error};
   return JSON.stringify(state,null,2)+'\n';
  }
+}
+function removeCompletedReviewPredecessors(state){
+ if(state.status!=='completed'||!state.review?.verdict)return;
+ try{removeSuperseded({commonDir:state.gitCommonDir,branch:state.branch,supersedes:supersededBy(state.review)});}
+ catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
+}
+function writeFinalReviewStatus(file,state){
+ fs.writeFileSync(file,finalStatusText(state),{mode:0o600});
+ if(!state.split)removeCompletedReviewPredecessors(state);
+}
+async function carriedFindings(target,previous){
+ const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
+ return previous?additionalBranchFindings(target,previous.items):openChain(target,{required:true});
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -1097,7 +1150,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);fs.writeFileSync(statusFile,finalStatusText(state),{mode:0o600});
+ state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);writeFinalReviewStatus(statusFile,state);
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1246,7 +1299,7 @@ export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. */
-export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform}){
+export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
@@ -1254,6 +1307,12 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
+ // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
+ // confirm inside this CLI) stops before anything starts.
+ // edit-context is imported here, when needed: a static import would close a cycle (edit-context → review-run → here).
+ const {startedCommandDecision}=await import('./edit-context.mjs');
+ const guard=startedCommandDecision(config.testCommand,root,decide);
+ if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
  const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true});
  if(run.error){
@@ -1406,7 +1465,7 @@ export async function runHostSession(options){
  // read once for all of them (splitPart.carried), so every part carries the same findings.
  // The review being made is not in the record yet (read before its output directory is made; a split review's parts
  // take what runSplitReview read before any part), so nothing of it is carried.
- const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
+ const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
@@ -1517,7 +1576,7 @@ export async function runHostSession(options){
    if(ending){Object.assign(state,claudeResultRecord(response));save();}
    // A Host error (timeout, spawn) keeps its own fixed text, which diagnoseFailure matches exactly.
    if(result.error)throw Error(result.error);
-   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(ending?` (${claudeEnding(response)})`:''));
+   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(result.signal?` (signal ${result.signal})`:'')+(ending?` (${claudeEnding(response)})`:''));
    const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
@@ -1571,7 +1630,7 @@ export async function runHostSession(options){
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);fs.writeFileSync(path.join(outputDir,'status.json'),finalStatusText(state),{mode:0o600});for(const fd of Object.values(files))fs.closeSync(fd);}
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);try{writeFinalReviewStatus(path.join(outputDir,'status.json'),state);}finally{for(const fd of Object.values(files))fs.closeSync(fd);}}
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1620,7 +1679,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
- const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
+ const carried=targetHead?await carriedFindings(targetDirectory,previous):null;
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
@@ -1645,9 +1704,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const completed=states.every(state=>state.status==='completed'),sum=key=>verdicts.reduce((total,v)=>total+v[key],0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low')}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
- const failedAt=states.findIndex(state=>state.status!=='completed');
- const failed=failedAt<0?null:states[failedAt];
- const failure=failed?{cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`}:null;
+ const failure=splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
@@ -1664,7 +1721,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
  // #2324 (review N1): every part completed, so the split review now replaces what it continued or carried. A failure here
  // leaves more owed, never less: the review stays usable and the stop is said.
- if(completed&&verdict){try{removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes:supersededBy(first.review)});}catch(error){process.stderr.write(`ASC: the records of the reviews this split review replaces were not removed (${error.code??error.message}); a new first review of this branch carries them again\n`);}}
  fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
+ if(completed&&verdict)removeCompletedReviewPredecessors(first);
  return state;
 }

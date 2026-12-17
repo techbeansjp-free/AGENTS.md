@@ -35,10 +35,18 @@ import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
 import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
-import {toolDecision as defaultToolDecision} from './edit-context.mjs';
+import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
+import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {readLedger,currentBranch} from './review-ledger.mjs';
+import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
+
+// An incomplete split attempt may have left findings beyond the explicitly linked previous review.
+export function additionalBranchFindings(worktree,previous){
+ const linked=new Set(previous.map(item=>item.statusSha256));
+ return joinOpen(readLedger(worktree,[currentBranch(worktree)]).filter(entry=>entry.statusSha256.some(hash=>!linked.has(hash))));
+}
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
@@ -81,6 +89,9 @@ export function reviewRunArgs(args){
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const git=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?r.stdout.trim():null;};
+// #2348 (review M1): the design checks read the whole -U0 diff of the change; past spawnSync's default 1 MB it would be null.
+const DESIGN_DIFF_BUFFER=256*1024*1024;
+const designGit=(cwd,args)=>{const r=gitRun(cwd,args,{maxBuffer:DESIGN_DIFF_BUFFER});return r.status===0?r.stdout.trim():null;};
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){const dir=git(worktree,['rev-parse','--absolute-git-dir']);return dir?path.join(dir,STATE_DIR):null;}
 
@@ -307,12 +318,30 @@ function newRunDir(stateDir,runs){
  throw Error(`review-run: レビューの状態のdirectory ${stateDir} に新しい番号のdirectoryを作れない（${from}から${RUN_TRIES}個が既にあるか、番号が上限）。不要なdirectoryを確かめてから同じ命令を実行する`);
 }
 
+/** The code of an error that says the Issue's repository is not the worktree's or cannot be told: running the same
+ * command again changes nothing, so what to check is said instead. */
+export const ISSUE_REPOSITORY='ASC_ISSUE_REPOSITORY';
+const repositoryError=message=>Object.assign(Error(message),{code:ISSUE_REPOSITORY});
+/** The GitHub repository of the worktree: host and owner/name of its origin as git reaches it (originRepository, as
+ * delegation-check reads it: insteadOf, ssh aliases), or throws a one-line reason. No other remote is guessed (a fork's
+ * upstream is not chosen for it). options: {sshHostname} (tests replace it). */
+export function worktreeRepository(worktree,options={}){
+ const found=originRepository(args=>git(worktree,args),options);
+ if(!found.repo)throw repositoryError(`the GitHub repository of the worktree is unknown (${found.reason}); the Issue is not read from another repository`);
+ return found;
+}
 /** The Issue as `gh issue view` gives it (title, url, body unchanged), or throws a one-line reason (the reason only:
- * what to do next depends on what else the call has, and is said by runReviewRun). */
-export function ghIssue(worktree,number){
- const r=spawnSync('gh',['issue','view',String(number),'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000});
- if(r.error||r.status!==0)throw Error(`gh issue view ${number} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
- const issue=JSON.parse(r.stdout);
+ * what to do next depends on what else the call has, and is said by runReviewRun). The Issue is read from the
+ * worktree's own repository (--repo, so GH_REPO, the current directory or gh's default repository of the caller do
+ * not choose it), and an answer whose url is not that repository's Issue `number` is not taken.
+ * options: {gh, env} (the gh executable and its environment; tests replace them). */
+export function ghIssue(worktree,number,{gh='gh',env=process.env,sshHostname}={}){
+ const {host,repo}=worktreeRepository(worktree,{env,...(sshHostname?{sshHostname}:{})});
+ const r=spawnSync(gh,['issue','view',String(number),'--repo',`${host}/${repo}`,'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000,env:Object.fromEntries(Object.entries(env).filter(([key])=>key!=='GH_REPO'))});
+ if(r.error||r.status!==0)throw Error(`gh issue view ${number} --repo ${host}/${repo} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
+ let issue;try{issue=JSON.parse(r.stdout);}catch{throw Error(`gh issue view ${number} --repo ${host}/${repo} returned no JSON`);}
+ const want=`https://${host}/${repo}/issues/${number}`.toLowerCase(),got=typeof issue?.url==='string'?issue.url.trim():'';
+ if(got.toLowerCase()!==want)throw repositoryError(`gh issue view ${number} returned ${got?`the Issue ${oneLine(got,200)}`:'no url'}, not ${want} of the worktree's repository; its body is not taken as the request`);
  if(typeof issue?.body!=='string'||!issue.body.trim())throw Error(`gh issue view ${number} returned no body`);
  return issue;
 }
@@ -548,9 +577,9 @@ export const noopTest=command=>String(command).split(/&&|\|\||;|\n/).map(x=>x.tr
  * ask is a refusal too. Returns the line of the stop, or null.
  */
 export function testCommandStop(command,worktree,decide=defaultToolDecision){
- let d;try{d=decide({tool_name:'Bash',cwd:worktree,tool_input:{command}});}catch{d={decision:'ask',reason:'guardの判定に失敗した'};}
+ const d=startedCommandDecision(command,worktree,decide);
  if(!d)return null;
- return `ASC review-run: この検証の命令は実行しない。Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${oneLine(d.reason,200)}）。検証の命令でmerge・外部への変更・削除等は行えない。Reviewerを起動していない。testだけを実行する命令を--test-commandに渡す（projectのtestは.agent-skill-chain/light-path.jsonのtestCommandに宣言できる）。`;
+ return `ASC review-run: この検証の命令は実行しない。Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${oneLine(d.reason,200)}）。ASCが起動する検証では利用者に確かめられないので、起動する前に止めた。検証の命令でmerge・外部への変更・削除等は行えない。Reviewerを起動していない。${Array.isArray(command)?'.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にする（外部への操作は、利用者がBashで確かめて実行する）。':'testだけを実行する命令を--test-commandに渡す（projectのtestは.agent-skill-chain/light-path.jsonのtestCommandに宣言できる）。'}`;
 }
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
@@ -565,7 +594,8 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
   return {ok:false,message:`ASC review-run: projectの必須の検証を命令の中で実行する（review.md：HEADで必須の検証を通してからレビューする）。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。Reviewerを起動していない。`};
  }
- if(!declared){const refused=givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
+ // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
+ {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
  const x=execTest({worktree,declared,command:o.testCommand,run,platform});
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
@@ -678,9 +708,10 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * not reach the tree; else the command without the commit is named. The shell's directory does not matter (#2326: the
  * chain's git names the worktree with -C; the hook refuses a git add or commit after --pre-commit that does not,
  * commitChainDecision of src/edit-context.mjs). A commit on the default or merge-target branch is refused first (commitBranchStop).
+ * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false}){
+export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=git(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -695,11 +726,14 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  }
  const tree=worktreeTree(worktree);
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
+ // #2348: the machine checks of the design (a regular expression of square time, a cycle of relative imports) and the
+ // line that asks for the answers to the design questions: warnings only, before the test, so a failed test shows them too.
+ try{lines.push(...(warn??designWarnings)(worktree,base,designGit));}catch{/* a warning never stops the chain */}
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
- if(plan.command!==undefined){const refused=givenTestStop(plan.command,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -728,7 +762,7 @@ export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,for
 /** The Issue a start prompt points at when it says little else (the reference and fewer than REFERENCE_ONLY other
  * characters): its number, or null (no reference, several, or a prompt that carries a request of its own). */
 const REFERENCE_ONLY=60;
-const unreferenced=text=>norm(String(text).replace(/https?:\/\/\S+|(?:#|\/issues\/)[1-9]\d{0,9}\b|\bissue\b/gi,''));
+const unreferenced=text=>norm(String(text).replace(/https?:\/\/\S+|[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}#[1-9]\d{0,9}\b|(?:#|\/issues\/)[1-9]\d{0,9}\b|\bissue\b/gi,''));
 export function issueReference(start){
  const refs=[...String(start).matchAll(/(?:#|\/issues\/)([1-9]\d{0,9})\b/g)].map(m=>m[1]),numbers=[...new Set(refs)];
  if(numbers.length!==1)return null;
@@ -737,15 +771,71 @@ export function issueReference(start){
 /** #2179 (CodeRabbit on #2313): a text that carries a request of its own beside a start that only points at an Issue: at
  * least MIN_TEXT characters once the references are taken out (「こんにちは」「はい、進めて」 do not). */
 export const ownRequest=text=>[...unreferenced(text)].length>=MIN_TEXT;
-/** Whether a text names Issue `number` (#N or …/issues/N). */
 /** (CodeRabbit 3rd on 970122229) The heading under which a parent without gh writes the Issue's body into the file. */
 export const BODY_HEADING=number=>`## Issue #${number} の本文`;
-export const mentionsIssue=(text,number)=>[...String(text).matchAll(/(?:#|\/issues\/)([1-9]\d{0,9})\b/g)].some(m=>m[1]===String(number));
+/**
+ * The Issue references of a text, in order: {text, number, repository}. repository is null for #N (no repository named:
+ * the worktree's), {host:null, repo} for owner/repo#N (the same host), {host, repo} for a URL …/owner/repo/issues/N, and
+ * false where a repository is named in a form not read here (a URL inside another, a path before #N, …/issues/N with
+ * no host): such a reference is never taken for the worktree's.
+ */
+// Every part has a bound (a name, a host, user information, what comes before #N): no run of characters with no space
+// is read again from each position (linear time).
+const ISSUE_REF=/(\S{0,256}?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]{1,100}';
+const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
+const namedRepository=(before,hash)=>{
+ if(hash){if(!before.includes('/'))return null;const m=OWNER_REPO.exec(before);return m?{host:null,repo:`${m[1]}/${m[2]}`}:false;}
+ const scheme=before.search(/https?:\/\//i),url=scheme>=0?before.slice(scheme):before.replace(/^[^A-Za-z0-9]+/,'');
+ // A URL with a port names a service the worktree's host and repository cannot be matched against (false).
+ const m=ISSUE_URL.exec(url);return m&&m[1].includes('.')&&!m[2]?{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4]}`}:false;
+};
+export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text:m[0],number:m[3],repository:namedRepository(m[1],Boolean(m[2]))}));
+const bareHost=host=>String(host).toLowerCase().replace(/^www\./,'');
+/** Whether a repository a reference names (issueRefs) is `own` ({host, repo} of the worktree); null names none (#N). */
+export const sameRepository=(named,own)=>named===null||Boolean(named&&own?.repo&&named.repo.toLowerCase()===String(own.repo).toLowerCase()&&(named.host===null||bareHost(named.host)===bareHost(own.host)));
+/** Whether a text names Issue `number` of the worktree's repository `own` (#N, or owner/repo#N or a URL of `own`; with no
+ * `own`, only #N): a reference to another repository's Issue of the same number is not this one. */
+export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.number===String(number)&&sameRepository(r.repository,own));
+/** Why a start that points at Issue `number` cannot be read as the worktree's Issue: a reference that names another
+ * repository, or a repository named where the worktree's cannot be told (repository() throws). null when every reference
+ * to `number` is the worktree's. */
+/** The repositories a text names apart from an Issue reference: a location host/owner/repo with or without a scheme,
+ * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
+ * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
+const REPO_AT=new RegExp(`(?<![A-Za-z0-9_.\\/@:-])(?:https?:\\/\\/)?(?:[^@\\s/]{1,256}@)?([A-Za-z0-9][A-Za-z0-9-]{0,62}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+// Any character that cannot be in a name may come before the word (Japanese, brackets, ':'): the safe side.
+const REPO_WORD=new RegExp(`(?<![A-Za-z0-9_.\\/-])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
+// An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
+const REPO_SSH=new RegExp(`(?<![A-Za-z0-9_.\\/-])(?:ssh:\\/\\/)?[^@\\s/]{1,256}@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
+export const detachedRepositories=(text,{words=true}={})=>{
+ const t=String(text),ssh=[...t.matchAll(REPO_SSH)],noSsh=t.replace(REPO_SSH,' '),located=[...noSsh.matchAll(REPO_AT)];
+ const rest=noSsh.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
+ const at=m=>m[2]||!m[1].includes('.')?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`};
+ // words 'paths': an owner/repo word that is no file path (no extension in its last part) still names a repository.
+ const found=[...rest.matchAll(REPO_WORD)].filter(m=>words===true||!m[2].includes('.'));
+ return [...ssh.map(at),...located.map(at),...(words?found.map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
+};
+// The text of a reference as shown in a reason: one with an @ (user information) is not shown.
+const refShown=text=>/@/.test(String(text))?'（user情報を含み得るので省略）':oneLine(text,120);
+export function foreignIssue(start,number,repository,{detached=false}={}){
+ // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
+ const named=[...issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null),
+  // A longer start (detached 'located') that names #N: a repository it locates (a URL, scp, ssh) is matched too, not its words.
+ ...(detached&&(detached===true||issueRefs(start).some(r=>r.number===String(number)))?detachedRepositories(start,{words:detached===true}).map(repository=>({text:String(start),number:String(number),repository})):[])];
+ if(!named.length)return null;
+ let own;try{own=repository();}catch(error){return `「${refShown(named[0].text)}」 names a repository, and ${oneLine(error?.message,200)}`;}
+ const other=named.find(r=>!sameRepository(r.repository,own));
+ return other?`「${refShown(other.text)}」 is an Issue of another repository, not of the worktree's repository ${own.host}/${own.repo}; Issue #${number} of the worktree's repository is not read in its place`:null;
+}
 /** #2179: the one sentence for an Issue that was named and not read, where the request of the record carries the review. */
 export const issueUnreadNote=(number,reason)=>`Issue #${number} は読めなかった（${reason}）。会話の原文で依頼した。`;
 const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
+/** #2348 (review M4): the design warnings of the change at HEAD (designWarnings; the same check --pre-commit printed),
+ * for the Reviewer to judge against the parent's answers (--uncertain '設計: …'). */
+export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
+const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
-export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain}){
+export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[]}){
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
  parts.push(...added);
@@ -756,6 +846,7 @@ export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,r
   '## risk-checkの判定（ASCの機械判定。独立レビューが要る理由。見る点の手掛かり）',bullets(reasons.map(r=>String(r).replace(/\s+/g,' ').slice(0,400)),'- （理由なし）'),'',
   '## 実行した検証（ASCがこの呼出しの中で実行した結果）',bullets(verified,'- （記載なし。検証の結果は未確認として扱う）'),'',
   '## 特に確かめてほしい不確実な点（親の記載：点・処置・根拠）',bullets(uncertain,'- （記載なし）'),'');
+ if(design.length)parts.push(DESIGN_HEADING,...design,'');
  return parts.join('\n');
 }
 
@@ -935,7 +1026,7 @@ const linesOf=file=>{try{return fs.readFileSync(file,'utf8').split('\n').map(l=>
 
 export async function runReviewRun(args,deps={}){
  const o=reviewRunArgs(args);
- const riskCheck=deps.riskCheck??defaultRiskCheck,runHostSession=deps.runHostSession??defaultRunHostSession,issueOf=deps.ghIssue??ghIssue,cli=deps.cli??ascCli(),env=deps.env??process.env;
+ const riskCheck=deps.riskCheck??defaultRiskCheck,runHostSession=deps.runHostSession??defaultRunHostSession,issueOf=deps.ghIssue??ghIssue,repositoryOf=deps.worktreeRepository??worktreeRepository,cli=deps.cli??ascCli(),env=deps.env??process.env;
  const worktree=path.resolve(o.worktree),stdout=[],stderr=[];
  const done=exitCode=>({stdout:stdout.filter(Boolean).join('\n'),stderr:stderr.filter(Boolean).join(''),exitCode});
  const stateDir=reviewStateDir(worktree);
@@ -1167,6 +1258,17 @@ export async function runReviewRun(args,deps={}){
   // a prompt before the start that names the Issue, this work's own after it, or the file's text beside the start, that carries a request
   // of its own (ownRequest). Prompts that may belong to another matter (the unsure ones) do not count.
   const pointed=identified.ok?issueReference(identified.start):null;
+  // A start that names the Issue's repository (a URL, owner/repo#N) is read only when that is the worktree's: the same
+  // number of the worktree's repository is another Issue (foreign: why not). The worktree's repository, once.
+  let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
+  // A longer start that names --issue's number in another repository is checked the same way (not only a start that only points).
+  const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
+  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository,{detached:pointed!==null?true:'located'}):null;
+  if(foreign!==null&&o.issue!==undefined){
+   stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
+    `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(named)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);
+   return done(2);
+  }
   // (CodeRabbit 3rd on 970122229) The start names the Issue that is the request: another --issue is not put in its place.
   if(pointed!==null&&o.issue!==undefined&&o.issue!==pointed){
    stdout.push(`ASC review-run: 不一致：作業開始の発話はIssue #${pointed} を指すが、--issueは #${o.issue}。参照先を黙って置き換えない。Reviewerを起動していない。開始の発話のIssueが要求なら、--issueを外して実行する（その本文を読む）: ${cmd('bare')}`,
@@ -1182,14 +1284,21 @@ export async function runReviewRun(args,deps={}){
   // (CodeRabbit 2nd on #2313) What stands in for the body is only text the Reviewer gets that is this work's: the file
   // beside the start, this work's own prompts after it (both in the request), and a prompt before the start that names
   // the same Issue (one that does not may be another matter). Such a prompt is put in the request when a file is given.
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed)):[];
+  // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
+  // cannot be told).
+  const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text,{words:'paths'}).every(r=>sameRepository(r,ownOrNull()))):[];
   const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
   if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));
    if(missing.length)added=[`### 作業開始より前の発話（Issue #${pointed} を挙げる。会話の記録からreview-runが取り込んだ原文。fileには無い。古い順）`,'',missing.join('\n\n---\n\n'),'',...added];
   }
-  const pointedStop=(number,reason)=>{
-   stdout.push(`ASC review-run: 作業開始の発話はIssue #${pointed} を指すだけで、${number===pointed?'その':`--issueのIssue #${number} の`}本文を読めない（${reason}）。会話にもfileにも、ほかに要求の文が無い。受入条件の無いままReviewerを起動しない。ghでIssueを読める状態にして同じ命令を実行する: ${cmd('retry')}`,
+  // A stop on the repository (the Issue is another repository's, or the worktree's repository cannot be told) is not
+  // changed by running the same command: what to check is said, and the file is the way when the Issue is elsewhere.
+  const pointedStop=(number,reason,repository=false)=>{
+   stdout.push(`ASC review-run: 作業開始の発話はIssue #${pointed} を指すだけで、${number===pointed?'その':`--issueのIssue #${number} の`}本文を読めない（${reason}）。会話にもfileにも、ほかに要求の文が無い。受入条件の無いままReviewerを起動しない。${repository
+     ?`同じ命令を繰り返しても変わらない。Issueが別のrepositoryにあるなら、次の行のとおりfileで渡す（--request-file）。worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と、IssueのあるrepositoryとをGitHubで確かめ、originが誤っていれば直して同じ命令を実行する: ${cmd('retry')}`
+     :`ghでIssueを読める状態にして同じ命令を実行する: ${cmd('retry')}`}`,
     // (CodeRabbit on #2313) The file is checked against the start, so it holds both: the Issue's body alone is a mismatch.
     // (CodeRabbit 2nd on #2313) A call that gave a file (it holds the start: it passed the check) appends the body to it.
     o.requestFile!==undefined
@@ -1202,10 +1311,10 @@ export async function runReviewRun(args,deps={}){
   // The body is read unless the given file itself carries the request beside the start.
   if(pointed&&o.issue===undefined&&(originalLabel===CAPTURED||!(givenBody||ownRequest(fileRest)))){
    issueNumber=pointed;
-   try{issue=issueOf(worktree,pointed);stdout.push(`ASC review-run: 作業開始の発話はIssue #${pointed} を指すだけなので、その本文を取り込んだ。`);}
+   try{if(foreign!==null)throw repositoryError(foreign);issue=issueOf(worktree,pointed);stdout.push(`ASC review-run: 作業開始の発話はIssue #${pointed} を指すだけなので、その本文を取り込んだ。`);}
    catch(error){
     const reason=oneLine(error?.message,300);
-    if(!elsewhere)return pointedStop(pointed,reason);
+    if(!elsewhere)return pointedStop(pointed,reason,error?.code===ISSUE_REPOSITORY);
     issueUnread=reason;stdout.push(`ASC review-run: ${issueUnreadNote(pointed,reason)}`);
    }
   }
@@ -1221,7 +1330,7 @@ export async function runReviewRun(args,deps={}){
    try{issue=issueOf(worktree,o.issue);}
    catch(error){
     const reason=oneLine(error?.message,300);
-    if(identified.ok){if(pointed&&!elsewhere)return pointedStop(o.issue,reason);issueUnread=reason;stdout.push(`ASC review-run: ${issueUnreadNote(o.issue,reason)}`);}
+    if(identified.ok){if(pointed&&!elsewhere)return pointedStop(o.issue,reason,error?.code===ISSUE_REPOSITORY);issueUnread=reason;stdout.push(`ASC review-run: ${issueUnreadNote(o.issue,reason)}`);}
     else if(original!==undefined){
      stdout.push(`ASC review-run: Issue #${o.issue} を読めない（${reason}）。--request-fileの内容は会話の記録と照合できていない（${identified.reason}）ので、Issueを黙って落とさない。Reviewerを起動していない。`,
       `ASC review-run: fileが元要求の全文（Issueの本文を含む）なら、--issueを外した同じ命令を実行する: ${cmd('bare')}`);
@@ -1281,18 +1390,22 @@ export async function runReviewRun(args,deps={}){
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
  // A re-check with the parent's notes (a finding it disputes with its basis) or the user's later prompts: a request of
  // this run, the previous request unchanged plus them, so the Reviewer of the re-check judges them.
- if(recheck&&(o.uncertain.length||additions.length||verification)){
+ // A re-check adds only the warnings its previous request does not hold already (not the same lines once per round).
+ const held=recheck?fs.readFileSync(promptFile,'utf8'):'';
+ const design=designLines(worktree,base,deps.designWarnings).filter(l=>!held.includes(l));
+ if(recheck&&(o.uncertain.length||additions.length||verification||design.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`
    +(additions.length?additionParts(additions,'### 初回のレビューの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。元要求への追記として扱う。古い順）').join('\n')+'\n':'')
    +(verification?`### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n${bullets(verification.request,'- （記載なし）')}\n`:'')
-   +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'');
+   +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
+   +(design.length?`${DESIGN_HEADING.replace(/^## /,'### ')}\n${design.join('\n')}\n`:'');
   const own=path.join(runDir,'request.md');fs.writeFileSync(own,fs.readFileSync(promptFile,'utf8')+notes,{flag:'wx',mode:0o600});promptFile=own;
   if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${additions.length}件を、追記として再確認の依頼に入れた。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain}),{flag:'wx',mode:0o600});
+  fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design}),{flag:'wx',mode:0o600});
  }
  if(o.authorizationRead&&shown)fs.writeFileSync(path.join(runDir,'authorization-read'),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});

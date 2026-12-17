@@ -28,8 +28,9 @@ const stop=(code,message)=>Object.assign(Error(message),{code});
 
 /** The branch the worktree has checked out, or null on a detached HEAD. A Git query that fails otherwise throws. */
 export function currentBranch(worktree){
- const r=gitRun(worktree,['symbolic-ref','-q','--short','HEAD']);
- if(r.status===0&&r.stdout.trim())return r.stdout.trim();
+ const r=gitRun(worktree,['symbolic-ref','-q','HEAD']);
+ const branch=/^refs\/heads\/(.+)$/.exec(r.stdout?.trim()??'')?.[1];
+ if(r.status===0&&branch)return branch;
  if(r.status===1)return null;
  throw stop('ASC_CHAIN_UNREADABLE',`the branch of ${worktree} cannot be read (git symbolic-ref: ${String(r.stderr??r.error?.message??'').trim().split('\n')[0]||`exit ${r.status}`}), so whether an earlier review of it left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
 }
