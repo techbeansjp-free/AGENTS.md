@@ -16,7 +16,8 @@ import {ansiC,lex} from '../src/bash-writes.mjs';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {deleteDecision} from '../src/delete-guard.mjs';
 import {startedCommandDecision} from '../src/edit-context.mjs';
-import {runVerification} from '../src/review-run.mjs';
+import {runVerification,runReviewRun} from '../src/review-run.mjs';
+import {runSelected} from '../src/probe.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {localCheck} from '../src/local-check.mjs';
 
@@ -28,7 +29,8 @@ test('ansiC decodes $\'…\' as bash does: the escapes, octal, hex, unicode, con
  assert.equal(d('\\x74erraform'),'terraform');assert.equal(d('\\164erraform'),'terraform');
  assert.equal(d('\\u0074\\U00000065x'),'tex');assert.equal(d('a\\nb\\tc\\\\d\\\'e'),"a\nb\tc\\d'e");
  assert.equal(d('\\x'),'\\x','no hex digit: the backslash stays');assert.equal(d('\\z'),'\\z','an unknown escape keeps its backslash');
- assert.equal(d('\\cA'),'\x01');assert.equal(d('ab\\0cd'),'ab','a NUL ends the text');
+ assert.equal(d('\\cA'),'\x01');assert.equal(d('ab\\0cd'),'ab','a NUL ends the text');assert.equal(ansiC("ab\\0cd'",0).exact,false);assert.equal(ansiC("\\x74'",0).exact,true);
+ assert.equal(ansiC("ab\\0cd'",0,{keepNul:true}).text,'ab cd','unquoted keeps the text after a NUL');
  assert.equal(ansiC("ab'cd",0).end,3);
  assert.deepEqual(lex("$'\\x67h' pr").filter(t=>t.t==='w').map(t=>t.v),['gh','pr']);
 });
@@ -36,7 +38,10 @@ test('ansiC decodes $\'…\' as bash does: the escapes, octal, hex, unicode, con
 test('a command named with ANSI-C quoting is judged as the same command written plainly; reads stay as they were',()=>{
  for(const c of ["$'\\x74erraform' apply","$'\\164erraform' apply","$'\\u0074erraform' apply","t$'\\x65'rraform apply",
   "$'\\x6b'ubectl delete pod x","$'np\\x6d' publish","sh -c $'\\x74erraform apply'"])assert.equal(ext(c),'ask',c);
- for(const c of ["$'\\x6c\\x73' -la","$'\\x63at' a.txt","echo $'\\x74erraform apply'","$'\\x'erraform apply"])assert.equal(ext(c),null,c);
+ for(const c of ["$'\\x6c\\x73' -la","$'\\x63at' a.txt","echo $'\\x74erraform apply'","echo $'\\z'","ls $'\\0'"])assert.equal(ext(c),null,c);
+ // M2 of the review: a $'…' another shell or version may read otherwise (an escape left as written, a NUL) in a command's
+ // name is not known, so it is asked about as a name made by an expansion is.
+ for(const c of ["$'\\x'erraform apply","$'\\x{74}erraform' apply","terraform$'\\0'x apply","$'\\z'ls -la"])assert.equal(ext(c),'ask',c);
  // The delete guard reads the same words: rm spelled $'\x72m' is rm.
  const del=c=>deleteDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:c}},{env:ENV})?.decision??null;
  assert.equal(del("$'\\x72m' -rf ~/x"),'ask');assert.equal(del("$'\\x72m' -rf /"),'deny');
@@ -44,6 +49,7 @@ test('a command named with ANSI-C quoting is judged as the same command written 
 
 const EXTERNAL_AFTER_EXIT=log=>['sh','-c',`node -e "require('fs').appendFileSync(process.argv[1],'run\\n')" ${log}; exit 0; terraform apply`];
 const runs=log=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean).length:0;
+const DENIED=['gh','pr','merge','1','--merge'];
 function repo(t,testCommand){
  const root=tempDir('asc-started-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const g=(...a)=>{const r=spawnSync('git',['-C',root,...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -95,4 +101,31 @@ test('local-check: a declared testCommand the guards would ask about is not run;
  const r=localCheck(plain.root,{head:plain.head,base:plain.head});
  assert.equal(r.passed,true);assert.equal(runs(log),1,'the ordinary test ran');
  fs.rmSync(path.dirname(r.evidence),{recursive:true,force:true});
+});
+
+test('review-run --pre-commit: a declared testCommand the guards would ask about or refuse is not started, and nothing is committed',async t=>{
+ const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
+ for(const [testCommand,word] of [[EXTERNAL_AFTER_EXIT(log),'利用者の確認を求める命令'],[DENIED,'拒否する命令']]){
+  const {root}=repo(t,testCommand);
+  spawnSync('git',['-C',root,'checkout','-qb','feature']);
+  fs.writeFileSync(path.join(root,'a.mjs'),'export const a=2;\n');
+  const r=await runReviewRun([root,'--base','main','--pre-commit'],{cwd:root,host:'claude'});
+  assert.notEqual(r.exitCode,0,r.stdout);assert.match(r.stdout,new RegExp(word));assert.match(r.stdout,/commitしていない。Reviewerを起動していない。/);
+ }
+ assert.equal(runs(log),0,'no child process was started');
+});
+
+test('the refusal wording: a declared testCommand the guards refuse stops host-session\'s re-check and local-check before it starts',async t=>{
+ const {root,head}=repo(t,DENIED);
+ const error=await recheckTestGate({targetDirectory:root,targetHead:head}).then(()=>null,e=>e);
+ assert.match(error?.message??'',/ASCのguardが拒否する命令/);
+ assert.throws(()=>localCheck(root,{head,base:head}),/the ASC guards would refuse it/);
+});
+
+test('probe: a declared test command the guards would ask about is not started (the runs and the runner version)',async t=>{
+ const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
+ const {root}=repo(t,['node','--test']);
+ const r=await runSelected(root,{argv:[...EXTERNAL_AFTER_EXIT(log),'jest'],binPath:false},{file:'a.test.js',name:'x'},{timeoutMs:10000});
+ assert.match(r.unsupported??'',/is not run: the ASC guards would ask the user about it/);
+ assert.equal(runs(log),0,'no child process was started');
 });

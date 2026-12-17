@@ -13,7 +13,7 @@
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,ansiC} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -1795,7 +1795,8 @@ function stdinCode(cmd,piped){
  return piped??null;
 }
 // Whether the text s of a word (as written) expands a parameter, a command or an arithmetic expression ($x, ${x}, $(…),
-// `…`, $((…))) outside single quotes; lex marks \$ in double quotes and $'…' as expanding too. tail: only an expansion
+// `…`, $((…))) outside single quotes, or a $'…' another shell may read otherwise; lex marks \$ in double quotes and $'…' as
+// expanding too. tail: only an expansion
 // after the last / outside the expansions (the name of a command run from a path: $(go env GOPATH)/bin/tool is not).
 // split: only one outside double quotes (its value may be split into words).
 function expands(s,{tail=false,split=false}={}){
@@ -1810,7 +1811,8 @@ function expands(s,{tail=false,split=false}={}){
   if(c==='`'){last=i;outside||=!dq;let j=i+1;for(;j<s.length&&s[j]!=='`';j++)if(s[j]==='\\')j++;i=j;continue;}
   if(c!=='$')continue;
   const d=s[i+1]??'';
-  if(d==="'"&&!dq){let j=i+2;for(;j<s.length&&s[j]!=="'";j++)if(s[j]==='\\')j++;i=j;continue;}
+  // $'…': fixed text, unless another shell may read it otherwise (ansiC exact false: an escape it keeps, a NUL)
+  if(d==="'"&&!dq){const a=ansiC(s,i+2);if(!a.exact){last=i;outside=true;}i=a.end-1;continue;}
   if(d==='('||d==='{'){last=i;outside||=!dq;i=close(i+1,d,d==='('?')':'}');continue;}
   if(/[\w@*#?$!-]/.test(d)){last=i;outside||=!dq;i++;if(/[A-Za-z_]/.test(d))while(/\w/.test(s[i+1]??''))i++;continue;}
  }
