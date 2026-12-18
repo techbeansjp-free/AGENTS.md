@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository} from '../src/review-ledger.mjs';
+import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER} from '../src/review-ledger.mjs';
 
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -163,12 +163,25 @@ test('retained split indexes cannot contradict the completed preceding or termin
  fs.rmSync(indexFile);assert.equal(contains(old),true,'a valid plan without the index remains consistent with the durable record');
  savePlan(detachedPlan);assert.equal(contains(detachedSource),true);
  savePlan({...detachedPlan,detachedBranches:['unrelated']});assert.equal(contains(detachedSource),false,'detached association validation also applies without the index');
+ recordReview({commonDir:f.common,branch:DETACHED_LEDGER,review:{...old,detachedBranches:['feature','other']}});
+ const detachedSuccessor=associations=>{
+  const entry=f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,branch:null,detachedBranches:associations,previous:entries.map(item=>({outputDir:path.dirname(item.file),statusSha256:item.statusSha256,targetHead:f.oldHead}))});
+  return {...inherited(entry),branch:null,detachedBranches:associations};
+ };
+ const correct=detachedSuccessor(['feature','other']),incorrect=detachedSuccessor(['unrelated']);
+ for(const hasIndex of [true,false]){
+  if(hasIndex)save(plannedIndex);else fs.rmSync(indexFile,{force:true});
+  savePlan(detachedPlan);assert.equal(contains(correct),true,'retained predecessor agrees with its own durable association');
+  savePlan({...detachedPlan,detachedBranches:['unrelated']});assert.equal(contains(incorrect),false,'predecessor plan must agree with the predecessor ledger even when the successor agrees with the plan');
+ }
  for(const broken of [{...persisted,gitDir:persisted.gitDir+'/missing/..'},foreignPlan,{...persisted,branch:'unrelated'},{...persisted,targetHead:f.other}]){
   savePlan(broken);assert.equal(contains(old),false,'a retained plan alone must agree with the durable review identity');
  }
  savePlan(persisted);assert.throws(()=>readRetainedSplitIndex(root,()=>{savePlan({...persisted,branch:'unrelated'});return null;}),/plan changed during validation/);
  savePlan(persisted);assert.equal(readRetainedSplitIndex(root,()=>null),null,'a stable plan alone is accepted as retained metadata');
  save(plannedIndex);assert.throws(()=>readRetainedSplitIndex(root,()=>{save({...plannedIndex,targetHead:f.other});return null;}),/index changed during validation/);
+ save(plannedIndex);const snapshots=new Map();readRetainedSplitIndex(root,()=>null,{snapshots});
+ savePlan({...persisted,branch:'unrelated'});assert.throws(()=>readRetainedSplitIndex(root,()=>null,{snapshots}),/plan changed during validation/);
  fs.unlinkSync(planFile);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
  save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');

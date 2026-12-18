@@ -80,9 +80,12 @@ export function expandReviewDirs(dirs){
  return dirs.flatMap(dir=>{
   if(fs.existsSync(path.join(dir,'status.json'))||!fs.existsSync(path.join(dir,SPLIT_INDEX_FILE)))return [dir];
   let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
-  if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(index.parts)||!index.parts.length||!index.parts.every(part=>PART_DIR.test(String(part?.dir))))throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not the index of a split review`);
-  return index.parts.map(part=>path.join(dir,part.dir));
+  return splitDirectories(dir,index);
  });
+}
+function splitDirectories(root,index){
+ if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(index.parts)||!index.parts.length||!index.parts.every(part=>typeof part?.dir==='string'&&PART_DIR.test(part.dir)))throw Error(`${path.join(root,SPLIT_INDEX_FILE)} is not the index of a split review`);
+ return index.parts.map(part=>path.join(root,part.dir));
 }
 // Git's --name-only -z output is sorted and deduplicated by the producer. Keep the names exactly as recorded
 // (spaces, newlines and Unicode are valid), and reject a NUL that could collide with the path-set delimiter.
@@ -1077,7 +1080,8 @@ const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /** All consumers validate the same persisted plan; genuine pre-plan evidence can have no plan or marker. */
 export function readSplitPlan(root,entries,{required=false,index=null}={}){
  root=resolveReviewLocation(absoluteReviewPath(root));
- return validateSplitPlan(root,entries,{required,index},splitPlanSnapshot(root));
+ const snapshot=splitPlanSnapshot(root),plan=validateSplitPlan(root,entries,{required,index},snapshot);
+ verifySplitPlanUnchanged(root,snapshot);return plan;
 }
 function splitPlanSnapshot(root){
  const file=path.join(root,SPLIT_PLAN_FILE),stat=fs.lstatSync(file,{throwIfNoEntry:false});
@@ -1089,6 +1093,20 @@ function splitPlanSnapshot(root){
 function verifySplitPlanUnchanged(root,snapshot){
  const current=splitPlanSnapshot(root);
  if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+}
+function splitIndexSnapshot(root){
+ const file=path.join(root,SPLIT_INDEX_FILE),location=resolveReviewLocation(file,{allowMissing:true});
+ if(location===null)return null;
+ if(!fs.lstatSync(file).isFile())throw Error(`${file}: the retained split index is not a regular file`);
+ const bytes=fs.readFileSync(location);
+ return {bytes,index:JSON.parse(bytes.toString('utf8'))};
+}
+function verifySplitIndexUnchanged(root,snapshot){
+ const current=splitIndexSnapshot(root);
+ if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+}
+export function verifyRetainedSplitSnapshots(snapshots){
+ for(const [root,{plan,index}] of snapshots){verifySplitPlanUnchanged(root,plan);verifySplitIndexUnchanged(root,index);}
 }
 function validateSplitPlan(root,entries,{required=false,index=null},snapshot){
  const label=path.join(root,SPLIT_PLAN_FILE),fail=message=>{throw Error(`${label}: ${message}`);};
@@ -1186,21 +1204,22 @@ function completedSplitProblem(root,index,entries,planSnapshot){
 }
 /** Read the same index contract for durable prior evidence. True missing statuses/results are allowed only by
  * its caller's durable record policy; every present row must agree, and a preceding group must be completed. */
-export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,validateIdentity=()=>{}}={}){
+export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,validateIdentity=()=>{},requiredEntries=[],snapshots}={}){
  root=resolveReviewLocation(root,{allowMissing:true});if(root===null)return null;
- const file=path.join(root,SPLIT_INDEX_FILE),location=resolveReviewLocation(file,{allowMissing:true});
- const planSnapshot=splitPlanSnapshot(root);
- if(location===null){
-  const plan=validateSplitPlan(root,[],{},planSnapshot);
+ let snapshot=snapshots?.get(root);
+ if(snapshot){verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);}
+ else{snapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};snapshots?.set(root,snapshot);}
+ const {plan:planSnapshot,index:indexSnapshot}=snapshot;
+ if(indexSnapshot===null){
+  const plan=validateSplitPlan(root,requiredEntries,{},planSnapshot);
   if(plan){
    const entries=plan.parts.map((_,offset)=>readPart(path.join(root,splitPartName(offset),'status.json'))).filter(Boolean);
-   validateSplitPlan(root,entries,{},planSnapshot);validateIdentity({plan,index:null});verifySplitPlanUnchanged(root,planSnapshot);
-   if(fs.lstatSync(file,{throwIfNoEntry:false}))throw Error(`${file}: the retained split index appeared during validation`);
+   validateSplitPlan(root,entries,{},planSnapshot);validateIdentity({plan,index:null});
   }
+  verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
   return null;
  }
- if(!fs.lstatSync(file).isFile())throw Error(`${file}: the retained split index is not a regular file`);
- const indexBytes=fs.readFileSync(location),index=JSON.parse(indexBytes.toString('utf8')),shape=splitIndexStructureProblem(root,index,{requireCompleted});if(shape)throw Error(shape);
+ const {index}=indexSnapshot,shape=splitIndexStructureProblem(root,index,{requireCompleted});if(shape)throw Error(shape);
  const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
  for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
  const present=entries.filter(Boolean),plan=validateSplitPlan(root,present,{index},planSnapshot);validateIdentity({plan,index});
@@ -1213,8 +1232,7 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,val
   if(entry.status.diff?.segment===undefined)continue;
   const {problem}=retainedSegmentPiece(entry,{allowMissing:true});if(problem)throw Error(problem);
  }
- verifySplitPlanUnchanged(root,planSnapshot);
- if(!fs.lstatSync(file,{throwIfNoEntry:false})?.isFile()||!indexBytes.equals(fs.readFileSync(file)))throw Error(`${file}: the retained split index changed during validation`);
+ verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
  return {index,entries};
 }
 
@@ -1226,23 +1244,25 @@ function readEntry(given){
 /** Every external evidence load checks the index, even if callers name a part individually. Incomplete inventory is
  * reserved for review-run recovery; it never establishes a completed review or a settlement proof. */
 export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
- const cache=new Map();
+ const cache=new Map(),snapshots=new Map();
  function splitAt(root){
   root=path.resolve(root);
   if(cache.has(root))return cache.get(root);
   const indexFile=path.join(root,SPLIT_INDEX_FILE);
   let result;try{
-   const index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
-   const dirs=expandReviewDirs([root]);
-   if(dirs.length===1&&dirs[0]===root)throw Error(`${indexFile} is not the index of a split review`);
+   const indexSnapshot=splitIndexSnapshot(root),planSnapshot=splitPlanSnapshot(root);
+   if(!indexSnapshot||fs.existsSync(path.join(root,'status.json')))throw Error(`${indexFile} is not the index of a split review`);
+   snapshots.set(root,{plan:planSnapshot,index:indexSnapshot});
+   const {index}=indexSnapshot,dirs=splitDirectories(root,index);
    const entries=dirs.map(readEntry);
-   if(allowIncompleteSplit)readSplitPlan(root,entries.filter(entry=>entry.status),{index});
-   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries);
+   if(allowIncompleteSplit)validateSplitPlan(root,entries.filter(entry=>entry.status),{index},planSnapshot);
+   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries,planSnapshot);
+   verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
    result=problem?[{file:indexFile,error:problem}]:entries;
   }catch(error){result=[{file:indexFile,error:error.message}];}
   cache.set(root,result);return result;
  }
- return paths.flatMap(requested=>{
+ const loaded=paths.flatMap(requested=>{
   let given,dir;
   try{
    const raw=absoluteReviewPath(requested),location=resolveReviewLocation(raw,{allowMissing:true});
@@ -1263,15 +1283,32 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   }catch(error){return [{file:requested,error:`Cannot read review status ${requested}: ${error.code??error.message}`}];}
   const namedIndex=path.basename(given)===SPLIT_INDEX_FILE,rootIndex=path.join(dir,SPLIT_INDEX_FILE);
   if(namedIndex||fs.existsSync(rootIndex))return splitAt(dir);
-  const entry=readEntry(given),root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
+  const root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
+  let recoverySnapshot;
+  if(allowIncompleteSplit&&PART_DIR.test(path.basename(dir))&&!fs.existsSync(parentIndex)){
+   try{recoverySnapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};}catch(error){return [{file:given,error:error.message}];}
+  }
+  const entry=readEntry(given);
   if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&(fs.existsSync(parentIndex)||fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
-   if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){try{readSplitPlan(root,[entry]);return [entry];}catch(error){return [{file:entry.file,error:error.message}];}}
+   if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){
+    try{
+     const snapshot=recoverySnapshot??{plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};
+     if(snapshot.index!==null)throw Error(`${parentIndex}: the split index changed during validation`);
+     validateSplitPlan(root,[entry],{},snapshot.plan);verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
+     const earlier=snapshots.get(root);
+     if(earlier){verifySplitPlanUnchanged(root,earlier.plan);verifySplitIndexUnchanged(root,earlier.index);}
+     else snapshots.set(root,snapshot);
+     return [entry];
+    }catch(error){return [{file:entry.file,error:error.message}];}
+   }
    const group=splitAt(root);
    if(group.length===1&&group[0].error)return group;
    return [group.find(item=>path.resolve(item.file)===path.resolve(path.join(dir,'status.json')))||{file:given,error:`${given}: the part is not listed in ${parentIndex}`}];
   }
   return [entry];
  });
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){return [{file:paths[0],error:error.message}];}
+ return loaded;
 }
 
 /** Resolve every previous link against its exact persisted output, then validate the complete review group. */
