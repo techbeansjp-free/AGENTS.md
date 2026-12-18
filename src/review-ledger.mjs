@@ -92,12 +92,13 @@ export function reviewChainAncestry(commonDir,chain){
  return base!==chain.initial.targetHead&&reviewAncestor(commonDir,base,chain.initial.targetHead)&&chain.groups.every((group,index)=>index===0||reviewAncestor(commonDir,chain.groups[index-1].targetHead,group.targetHead));
 }
 /** The same proof is required before publishing and while reading a retirement marker. */
-export function reviewRetirementChain(commonDir,entries,worktree=null,snapshots=new Map()){
+export function reviewRetirementChain(commonDir,entries,worktree=null,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();
  try{commonDir??=commonDirOf(entries[0]?.status.targetDirectory);}catch{return null;}
  if(!sameReviewRepository(commonDir,entries)||entries.some(({status})=>status.review?.worktree?.tracked!==0||status.review?.worktree?.untracked!==0))return null;
  const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(worktree??target,branches,snapshots),snapshots});
  if(!reviewChainAncestry(commonDir,chain))return null;
- try{verifyRetainedSplitSnapshots(snapshots);return chain;}catch{return null;}
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return chain;}catch{return null;}
 }
 /** Read an original status without requiring its result.txt to still exist. Only an absent file counts as lost;
  * an existing but altered, nonregular or unreadable status is contradictory evidence. */
@@ -316,11 +317,12 @@ function cleanReviewScope(commonDir,open,snapshots){
 }
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
  * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots=new Map()){
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
   const contains=reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
-  if(contains)verifyRetainedSplitSnapshots(snapshots);
+  if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
  }catch{return false;}
 }
@@ -405,7 +407,7 @@ export function ledgerResolved(worktree,hashes,source=null,snapshots=null){
  const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree,common,accepted);};
  const resolved=hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
  if(!resolved)return false;
- try{verifyRetainedSplitSnapshots(accepted);if(snapshots)for(const [root,snapshot] of accepted)snapshots.set(root,snapshot);return true;}catch{return false;}
+ try{verifyRetainedSplitSnapshots(accepted,{includeDeferred:!snapshots});if(snapshots)for(const [root,snapshot] of accepted)snapshots.set(root,snapshot);return true;}catch{return false;}
 }
 
 function ledgerReferenceProblem(entry){
@@ -581,7 +583,7 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
  if(snapshots)for(const [key,snapshot] of observed)snapshots.set(key,snapshot);
  // All accepted resolutions share their captures. The final evidence comparison follows the last inventory read;
  // an observed change invalidates the exclusions for this read, and an outer judgement can keep checking the captures.
- try{verifyRetainedSplitSnapshots(accepted);}catch{return out.map(({record})=>record);}
+ try{verifyRetainedSplitSnapshots(accepted,{includeDeferred:!snapshots});}catch{return out.map(({record})=>record);}
  if(snapshots)for(const [root,snapshot] of accepted)snapshots.set(root,snapshot);
  return out.filter(({resolved})=>!resolved).map(({record})=>record);
 }
@@ -703,13 +705,14 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
    if(!record.statusSha256.includes(hash)||!claimEvidence(common,record,accepted)||owner!==null&&record.branch!==owner)return null;
    owner=record.branch;
   }
-  verifyRetainedSplitSnapshots(accepted);
+  verifyRetainedSplitSnapshots(accepted,{includeDeferred:!snapshots});
   if(snapshots)for(const [key,value] of accepted)snapshots.set(key,value);
   return owner;
  }catch{return null;}
 }
 
-export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots=new Map()){
+export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots){
+ const standalone=!snapshots;snapshots??=new Map();
  const entries=readLedger(worktree,[DETACHED_LEDGER],{snapshots});
  if(!entries.length)return [];
  if(head===null){
@@ -718,7 +721,7 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
   head=gitPathOutput(current.stdout);
  }
  const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches,snapshots));
- verifyRetainedSplitSnapshots(snapshots);return relevant;
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return relevant;
 }
 
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */

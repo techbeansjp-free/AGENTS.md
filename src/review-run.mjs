@@ -176,7 +176,7 @@ const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-ses
 function splitReview(run,snapshots=new Map()){
  try{
   const result=splitReviewFromSnapshot(run,snapshots);
-  verifyRetainedSplitSnapshots(snapshots);
+  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
   return result;
  }catch(error){return {...run,state:'broken',problem:error.message};}
 }
@@ -505,7 +505,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
  }
  const result=joinOpen([...local,...ledger]);
- try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
  return result;
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
