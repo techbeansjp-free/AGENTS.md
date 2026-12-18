@@ -4,7 +4,7 @@ import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,writeEvidence} from '../src/merge-evidence.mjs';
-import {loadReviewStatus} from '../src/review-evidence.mjs';
+import {loadReviewStatus,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
 import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain,reviewQuestionsAtHead} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
@@ -285,10 +285,11 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result,reviewStatus;
+    let result,reviewStatus;const reviewSnapshots=new Map();
     try{
-      reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths):null;
-      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatus?{reviewStatus}:{})});
+      reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
+      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatus?{reviewStatus,reviewSnapshots}:{})});
+      verifyRetainedSplitSnapshots(reviewSnapshots);
     }
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);

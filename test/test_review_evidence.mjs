@@ -634,13 +634,15 @@ test('automatic split evidence requires the completed index even when individual
  const file=path.join(root,'split.json'),index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id:splitId,count:2,mergeBase:base,scope:{paths:2,sha256:scopeSha256}},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
  const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
  for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
- const read=fs.readFileSync,mutationStatusFile=path.join(dirs[0],'status.json');let changed=false;
- const mock=t.mock.method(fs,'readFileSync',(name,...args)=>{
-  if(!changed&&String(name)===mutationStatusFile){changed=true;write({...index,targetHead:'c'.repeat(40)});}
-  return read(name,...args);
- });
- try{assert.match(loadReviewStatus([root])[0].error,/index changed during validation/);assert.equal(changed,true);}
- finally{mock.mock.restore();write(index);}
+ const read=fs.readFileSync,mutationStatusFile=path.join(dirs[0],'status.json');
+ for(const given of [root,dirs[0],mutationStatusFile]){
+  let changed=false;const mock=t.mock.method(fs,'readFileSync',(name,...args)=>{
+   if(!changed&&String(name)===mutationStatusFile){changed=true;write({...index,name:'updated metadata'});}
+   return read(name,...args);
+  });
+  try{assert.match(loadReviewStatus([given])[0].error,/index changed during validation/);assert.equal(changed,true);}
+  finally{mock.mock.restore();write(index);}
+ }
  assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,true);
  assert.equal(previousReviews([root]).round,1);
  // The question count is optional for older parts, but when one part reports it the index must sum it exactly.
@@ -696,6 +698,13 @@ test('automatic split evidence requires the completed index even when individual
  assert(verifyEvidenceChain(loadReviewStatus([dirs[0]+'/../status.json'])).ok);
  assert(loadReviewStatus([root+'/missing/../status.json'])[0].error);
  const originalEntries=loadReviewStatus([root]),links=originalEntries.map(entry=>({outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:head}));
+ const stat=fs.statSync;let secondReads=0;const between=t.mock.method(fs,'statSync',(name,...args)=>{
+  if(String(name)===dirs[1]&&++secondReads===2)write({...index,name:'updated between links'});
+  return stat(name,...args);
+ });
+ try{assert.throws(()=>linkedReviewGroup(links),/index changed during validation/);assert(secondReads>=2);}
+ finally{between.mock.restore();write(index);}
+ assert.equal(linkedReviewGroup(links).length,2,'stable split links remain valid');
  fs.mkdirSync(path.join(dirs[0],'existing'));
  const alias=dirs[0]+'/existing/..',rootAlias=dirs[0]+'/..';
  for(const location of [alias,rootAlias]){

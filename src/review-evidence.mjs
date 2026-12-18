@@ -147,7 +147,7 @@ function segmentProblem(items,{verifyBytes=false,allowMissingBytes=false}={}){
  * once, and together the path set the split recorded (its count and hash). Items without diff.split are not checked
  * here. The reason if not, else null.
  */
-export function splitProblem(group,{planSnapshot}={}){
+export function splitProblem(group,{planSnapshot,snapshots}={}){
  const ids=new Map();
  for(const item of group){const split=item.status.diff?.split;if(!split)continue;if(!ids.has(split.id))ids.set(split.id,[]);ids.get(split.id).push(item);}
  for(const items of ids.values()){
@@ -161,10 +161,10 @@ export function splitProblem(group,{planSnapshot}={}){
   const covered=coveredUnion(items);
   if(covered.length!==first.scopePaths||pathSetHash(covered)!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
   const roots=[...new Set(items.map(item=>path.dirname(path.dirname(item.file))))];
-  if(planSnapshot!==undefined||items.some(item=>item.status.diff.split.planSchema!==undefined)||roots.some(root=>fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
+  if(planSnapshot!==undefined||items.some(item=>item.status.diff.split.planSchema!==undefined)||roots.some(root=>fs.existsSync(path.join(root,SPLIT_PLAN_FILE))||snapshots&&(snapshots.has(root)||fs.existsSync(path.join(root,SPLIT_INDEX_FILE))))){
    if(roots.length!==1)return `${files}: split parts name different persisted plan directories`;
    try{
-    if(planSnapshot===undefined)readSplitPlan(roots[0],items);
+    if(planSnapshot===undefined)readSplitPlan(roots[0],items,{snapshots});
     else validateSplitPlan(roots[0],items,{},planSnapshot);
    }catch(error){return error.message;}
   }
@@ -726,8 +726,8 @@ export function completeReviewRecord(record,resultText,diff=null){
  * baseCommit}; host-session reads it from Git). It is asked only when the previous review left no High or Medium; then
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
-export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
- const items=loadReviewStatus(dirs).map(entry=>{
+export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=new Map()}={}){
+ const items=loadReviewStatus(dirs,{snapshots}).map(entry=>{
   if(entry.error)throw Error(entry.error);
   const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
@@ -750,12 +750,13 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
- const problem=reviewGroupProblem(items.map(item=>({file:path.join(item.outputDir,'status.json'),status:item.status})));
+ const problem=reviewGroupProblem(items.map(item=>({file:path.join(item.outputDir,'status.json'),status:item.status})),{snapshots});
  if(problem)throw Error(problem);
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
  // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
  const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
+ verifyRetainedSplitSnapshots(snapshots);
  if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
  // A first review that left none still gets one re-check (a fixed Low); a re-check or a check of base merges does not.
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){
@@ -927,7 +928,7 @@ function linkNamesEntry(link,entry){
  }catch{return false;}
 }
 
-export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null}={}){
+export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null,snapshots=new Map()}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
  for(const entry of entries){const problem=entryProblem(entry,{deferQuestionResponse:true});if(problem)return fail(problem);}
@@ -941,7 +942,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
  }
  if(groups[0].kind!=='initial'||groups[0].round!==0)return fail(`${groups[0].items[0].file}: the chain must start with the first full review (kind initial); pass every review in order, first to last`);
  for(const [index,group] of groups.entries()){
-  const problem=reviewGroupProblem(group.items);if(problem)return fail(problem);
+  const problem=reviewGroupProblem(group.items,{snapshots});if(problem)return fail(problem);
   if(!index)continue;
   const before=groups[index-1],identity=adjacentIdentityProblem(before,group,relatedBranches);if(identity)return fail(identity);
   const want=new Map(before.items.map(item=>[item.statusSha256,item]));
@@ -1034,6 +1035,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   const dirs=last.items.map(item=>`--previous-review ${shellArg(path.dirname(item.file))}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){return fail(error.message);}
  return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions,lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
   ...(group.kind===MERGE_RESOLUTION_KIND?{file:group.items[0].file,merges:group.items[0].status.review.resolution?.merges??null}:{})}))};
 }
@@ -1298,7 +1300,7 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
   if(namedIndex||fs.existsSync(rootIndex))return splitAt(dir);
   const root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
   let recoverySnapshot;
-  if(allowIncompleteSplit&&PART_DIR.test(path.basename(dir))&&!fs.existsSync(parentIndex)){
+  if(PART_DIR.test(path.basename(dir))){
    try{recoverySnapshot=readReviewSplitSnapshot(root,snapshots);}catch(error){return [{file:given,error:error.message}];}
   }
   const entry=readEntry(given);
@@ -1322,26 +1324,27 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
 }
 
 /** Resolve every previous link against its exact persisted output, then validate the complete review group. */
-export function linkedReviewGroup(links){
+export function linkedReviewGroup(links,{snapshots=new Map()}={}){
  if(!Array.isArray(links)||!links.length||links.some(link=>typeof link?.outputDir!=='string'||!link.outputDir||!statusHash(link.statusSha256)||!fullGitSha(link.targetHead))||new Set(links.map(link=>link.statusSha256)).size!==links.length)throw Error('The preceding review has missing, malformed or duplicated links');
  const entries=links.map(link=>{
   const location=resolveReviewLocation(link.outputDir);
   if(!fs.statSync(location).isDirectory())throw Error(`The link to ${link.outputDir} is not a review output directory`);
-  const candidates=loadReviewStatus([location]);
+  const candidates=loadReviewStatus([location],{snapshots});
   for(const candidate of candidates){const problem=entryProblem(candidate);if(problem)throw Error(problem);}
   const matching=candidates.filter(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead);
   if(matching.length!==1||!linkNamesEntry(link,matching[0]))throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
   return matching[0];
  });
  if(new Set(entries.map(entry=>resolveReviewLocation(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
- const problem=reviewGroupProblem(entries);if(problem)throw Error(problem);
+ const problem=reviewGroupProblem(entries,{snapshots});if(problem)throw Error(problem);
+ verifyRetainedSplitSnapshots(snapshots);
  return entries;
 }
 
 /** Read the complete ordered generations of a review chain, including all parts of manual first reviews and automatic
  * splits. A changed, unreadable, missing, duplicated or cyclic link cannot be silently truncated into a valid chain. */
-export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
- let group=loadReviewStatus(dirs),groups=[],seen=new Set(),seenFiles=new Set();
+export function previousReviewChainFiles(dirs,{relatedBranches=null,snapshots=new Map()}={}){
+ let group=loadReviewStatus(dirs,{snapshots}),groups=[],seen=new Set(),seenFiles=new Set();
  for(;;){
   if(!group.length||groups.length>=64)throw Error('The review chain has no complete group or is beyond its supported length');
   for(const entry of group){
@@ -1350,15 +1353,15 @@ export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
    if(!statusHash(entry.statusSha256)||seen.has(entry.statusSha256)||seenFiles.has(file))throw Error('The review chain repeats a status.json (a duplicate or cycle)');
    seen.add(entry.statusSha256);seenFiles.add(file);
   }
-  const problem=reviewGroupProblem(group);if(problem)throw Error(problem);
+  const problem=reviewGroupProblem(group,{snapshots});if(problem)throw Error(problem);
   groups.unshift(group);
   if(group[0].status.review.kind==='initial')break;
-  const previous=linkedReviewGroup(group[0].status.review.previous),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
+  const previous=linkedReviewGroup(group[0].status.review.previous,{snapshots}),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
   const wanted=identity(previous);
-  for(const entry of group.slice(1))if(identity(linkedReviewGroup(entry.status.review.previous))!==wanted)throw Error(`${entry.file}: the preceding review links disagree with the other parts`);
+  for(const entry of group.slice(1))if(identity(linkedReviewGroup(entry.status.review.previous,{snapshots}))!==wanted)throw Error(`${entry.file}: the preceding review links disagree with the other parts`);
   group=previous;
  }
- const chain=verifyEvidenceChain(groups.flat(),{allowOpenLast:true,relatedBranches});
+ const chain=verifyEvidenceChain(groups.flat(),{allowOpenLast:true,relatedBranches,snapshots});
  if(!chain.ok)throw Error(chain.reason);
  const files=[];
  for(const entries of groups){
@@ -1368,5 +1371,5 @@ export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
    if(!files.includes(output))files.push(output);
   }
  }
- return files;
+ verifyRetainedSplitSnapshots(snapshots);return files;
 }

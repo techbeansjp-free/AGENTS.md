@@ -89,11 +89,12 @@ export function reviewChainAncestry(commonDir,chain){
  return base!==chain.initial.targetHead&&reviewAncestor(commonDir,base,chain.initial.targetHead)&&chain.groups.every((group,index)=>index===0||reviewAncestor(commonDir,chain.groups[index-1].targetHead,group.targetHead));
 }
 /** The same proof is required before publishing and while reading a retirement marker. */
-export function reviewRetirementChain(commonDir,entries,worktree=null){
+export function reviewRetirementChain(commonDir,entries,worktree=null,snapshots=new Map()){
  try{commonDir??=commonDirOf(entries[0]?.status.targetDirectory);}catch{return null;}
  if(!sameReviewRepository(commonDir,entries)||entries.some(({status})=>status.review?.worktree?.tracked!==0||status.review?.worktree?.untracked!==0))return null;
- const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(worktree??target,branches)});
- return reviewChainAncestry(commonDir,chain)?chain:null;
+ const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(worktree??target,branches),snapshots});
+ if(!reviewChainAncestry(commonDir,chain))return null;
+ try{verifyRetainedSplitSnapshots(snapshots);return chain;}catch{return null;}
 }
 /** Read an original status without requiring its result.txt to still exist. Only an absent file counts as lost;
  * an existing but altered, nonregular or unreadable status is contradictory evidence. */
@@ -289,9 +290,9 @@ function cleanReviewScope(commonDir,open,snapshots){
    // The old status hashes and all actual clean metadata are available; no torn chain can establish the missing fact.
    if(!terminal.every(({file})=>fs.lstatSync(path.join(path.dirname(file),'result.txt'),{throwIfNoEntry:false})?.isFile()))return false;
    if(terminal[0].status.review.kind==='initial')return true;
-   const prior=linkedReviewGroup(terminal[0].status.review.previous);
-   const prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches}));
-   const chain=reviewRetirementChain(commonDir,prefix);
+   const prior=linkedReviewGroup(terminal[0].status.review.previous,{snapshots});
+   const prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches,snapshots}),{snapshots});
+   const chain=reviewRetirementChain(commonDir,prefix,null,snapshots);
    if(!chain||chain.initial.items[0].status.diff?.mergeBase!==open.scopeBase)return false;
    const review=terminal[0].status.review,next=reviewTransitions({kind:chain.last.kind,round:chain.last.round,open:chain.counts.high+chain.counts.medium});
    const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
@@ -452,9 +453,9 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
    try{
     const marker=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
     if(!Array.isArray(marker.hashes)||!marker.hashes.length||!marker.hashes.every(hash=>typeof hash==='string'&&HEX.test(hash))||keyOf(marker.hashes)!==key||!Array.isArray(marker.evidence)||!marker.evidence.length)return false;
-    const entries=loadReviewStatus(marker.evidence.map(item=>item.file));
+    const snapshots=new Map(),entries=loadReviewStatus(marker.evidence.map(item=>item.file),{snapshots});
     if(entries.length!==marker.evidence.length||!entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256))return false;
-    const chain=reviewRetirementChain(commonDir,entries,worktree);
+    const chain=reviewRetirementChain(commonDir,entries,worktree,snapshots);
     if(!chain)return false;
     // A valid successor alone proves nothing about the earlier findings. Every part of its covering review
     // must explicitly name the exact hashes in the marker (either the previous review or carried findings).
@@ -710,7 +711,7 @@ const sameHashSet=(left,right)=>left.length===right.length&&new Set(left).size==
  * partially completed terminal split cannot be evidence for a completed review, but its valid parts owe findings. */
 function claimEvidence(common,record){
  if(!record||!validBranchName(record.branch)||!validHead(record.targetHead)||!Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HEX.test(hash))||new Set(record.statusSha256).size!==record.statusSha256.length||!Array.isArray(record.files)||record.files.length!==record.statusSha256.length)return null;
- const terminal=loadReviewStatus(record.files,{allowIncompleteSplit:true});
+ const snapshots=new Map(),terminal=loadReviewStatus(record.files,{allowIncompleteSplit:true,snapshots});
  if(terminal.length!==record.files.length||terminal.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]||reviewEntryProblem(entry)||entry.status.targetHead!==record.targetHead)||reviewGroupIdentityProblem(terminal))return null;
  const gitDir=resolveReviewLocation(gitPathOutput(gitRun(record.targetDirectory,['rev-parse','--absolute-git-dir']).stdout));
  const own=({status})=>status.branch===undefined&&typeof status.targetDirectory==='string'&&resolveReviewLocation(status.targetDirectory)===record.targetDirectory&&(status.gitDir===undefined||resolveReviewLocation(status.gitDir)===gitDir);
@@ -722,14 +723,14 @@ function claimEvidence(common,record){
  if(split){
   if(typeof split.id!=='string'||!HEX.test(split.id)||!Number.isSafeInteger(split.count)||split.count<2||!Number.isSafeInteger(split.scopePaths)||split.scopePaths<1||typeof split.scopeSha256!=='string'||!HEX.test(split.scopeSha256)||!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1)return null;
   const root=path.dirname(path.dirname(terminal[0].file));
-  readSplitPlan(root,terminal);
+  readSplitPlan(root,terminal,{snapshots});
   const partNames=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
   const files=partNames.map(name=>path.join(root,name,'status.json')).filter(file=>fs.existsSync(file));
   for(const name of partNames){
    const dir=path.join(root,name),result=fs.lstatSync(path.join(dir,'result.txt'),{throwIfNoEntry:false});
    if(!fs.existsSync(path.join(dir,'status.json'))&&result&&(!result.isFile()||result.size!==0))return null;
   }
-  const present=loadReviewStatus(files,{allowIncompleteSplit:true}),completed=present.filter(entry=>entry.status?.status==='completed');
+  const present=loadReviewStatus(files,{allowIncompleteSplit:true,snapshots}),completed=present.filter(entry=>entry.status?.status==='completed');
   if(completed.some(reviewEntryProblem)||!sameHashSet(completed.map(entry=>entry.statusSha256),record.statusSha256)||terminal.some(({file,status})=>{
    const part=status.diff?.split;return path.dirname(path.dirname(file))!==root||!part||part.id!==split.id||part.count!==split.count||part.scopePaths!==split.scopePaths||part.scopeSha256!==split.scopeSha256||part.maxBytes!==split.maxBytes||!Number.isSafeInteger(part.index)||part.index<1||part.index>split.count||path.basename(path.dirname(file))!==`part-${String(part.index).padStart(2,'0')}`;
   }))return null;
@@ -737,11 +738,11 @@ function claimEvidence(common,record){
 
  let prefix=[],prefixChain=null;
  if(terminal[0].status.review.kind!=='initial'){
-  const prior=linkedReviewGroup(terminal[0].status.review.previous),previousHead=prior[0].status.targetHead;
+  const prior=linkedReviewGroup(terminal[0].status.review.previous,{snapshots}),previousHead=prior[0].status.targetHead;
   const identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
-  if(terminal.some(({status})=>status.diff?.mergeBase!==previousHead||identity(linkedReviewGroup(status.review.previous))!==identity(prior)))return null;
-  prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file)));
-  prefixChain=verifyEvidenceChain(prefix,{allowOpenLast:true});
+  if(terminal.some(({status})=>status.diff?.mergeBase!==previousHead||identity(linkedReviewGroup(status.review.previous,{snapshots}))!==identity(prior)))return null;
+  prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file),{snapshots}),{snapshots});
+  prefixChain=verifyEvidenceChain(prefix,{allowOpenLast:true,snapshots});
   if(!prefixChain.ok||identity(prefixChain.last.items)!==identity(prior)||prefixChain.groups.some((group,index)=>index>0&&!reviewAncestor(common,prefixChain.groups[index-1].targetHead,group.targetHead))||!reviewAncestor(common,previousHead,terminal[0].status.targetHead))return null;
  }
  const all=[...prefix,...terminal],initial=all[0].status;
@@ -749,13 +750,13 @@ function claimEvidence(common,record){
  // A complete chain is checked normally. An incomplete terminal group has no full split coverage, so check the
  // complete prefix independently and require every retained terminal part to be a permitted linked successor.
  const incomplete=Boolean(split&&terminal.length<split.count);
- if(!incomplete){if(!verifyEvidenceChain(all,{allowOpenLast:true}).ok)return null;}
+ if(!incomplete){if(!verifyEvidenceChain(all,{allowOpenLast:true,snapshots}).ok)return null;}
  else if(prefixChain){
   const next=reviewTransitions({kind:prefixChain.last.kind,round:prefixChain.last.round,open:prefixChain.counts.high+prefixChain.counts.medium}),review=terminal[0].status.review;
   const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
   if(transition.refused||transition.kind!==review.kind||transition.round!==review.round)return null;
  }
- return terminal;
+ verifyRetainedSplitSnapshots(snapshots);return terminal;
 }
 /** A branchless local review acquires an owner only after an explicitly requested, exact evidence claim. */
 export function prepareLegacyReviewClaim(worktree,{branch,files,statusSha256,targetHead,scopeBase}){

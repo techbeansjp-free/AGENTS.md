@@ -20,7 +20,7 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
+import {loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewQuestionsAtHead} from './review-run.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 
@@ -130,8 +130,9 @@ export function reviewEvidence(stateDir){
  for(const run of runs){
   const dir=path.join(stateDir,run,'review');
   if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
-  const group=loadReviewStatus([dir]);
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
+  const snapshots=new Map(),group=loadReviewStatus([dir],{snapshots});
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))continue;
+  try{verifyRetainedSplitSnapshots(snapshots);}catch{continue;}
   out.push(...group.map(entry=>({...entry,run})));
  }
  return out;
