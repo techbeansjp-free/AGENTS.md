@@ -1679,7 +1679,7 @@ test('CLI: reviewed and light paths revoke a merge record when its retained spli
  const splitRoot=path.join(root,'split-evidence');fs.mkdirSync(splitRoot);
  const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),id=sha256(JSON.stringify({targetHead:head,mergeBase:baseSha,scope,parts:plan}));
  const dirs=names.map((name,index)=>{
-  const [entry]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,paths:plan[index].paths,covered:[name]}]);
+  const [entry]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,paths:plan[index].paths,covered:[name],changedHash:scope.sha256}]);
   const dir=path.join(splitRoot,`part-0${index+1}`);fs.mkdirSync(dir);
   entry.status.diff.split={id,index:index+1,count:2,scopePaths:2,scopeSha256:scope.sha256};entry.status.review.carried={statusSha256:source.statusSha256,high:0,medium:1};
   fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(entry.status));fs.writeFileSync(path.join(dir,'result.txt'),entry.result);return dir;
