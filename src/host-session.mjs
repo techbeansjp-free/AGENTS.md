@@ -1030,7 +1030,7 @@ export function remediationNote(state,cli=ascCli()){
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
  // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
  if(!state.split?.questionIds&&reviewQuestionProblem(state.resultText,{...review,verdict}))return `${REMEDIATION_NOTE_MARK}${QUESTION_RETRY_NOTE}`;
- const inherited=review.carriedQuestions??[];
+ const inherited=review.carriedQuestions??[],hasQuestions=Boolean(asked||inherited.length);
  if(found===0&&!lowOnly&&!asked&&!lastLow&&!inherited.length)return null;
  // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
  // has a High would say no re-check is needed. Only the joined result of the split review (runSplitReview, index 0)
@@ -1045,11 +1045,11 @@ export function remediationNote(state,cli=ascCli()){
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
  const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
- if(!found&&!lowOnly&&!asked&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
- const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&asked?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
+ if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
+ const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&hasQuestions?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow&&!asked)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
+ if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  // #2315: a part of a review host-session split names the whole review (its output directory, which --previous-review
  // takes as all its parts), so the command needs no other directory; probe takes one review's catalogue, so a split
@@ -1088,7 +1088,7 @@ export function remediationNote(state,cli=ascCli()){
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
  const rule=review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}、それ以外のLowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
- if(viaReviewRun&&!asked&&!reached){
+ if(viaReviewRun&&!hasQuestions&&!reached){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
   if(lowOnly)return `${head}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
@@ -1117,7 +1117,7 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
- if(!found&&!lowOnly&&asked)return `${head}${branchNote}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ if(!found&&!lowOnly&&hasQuestions)return `${head}${branchNote}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
  if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).

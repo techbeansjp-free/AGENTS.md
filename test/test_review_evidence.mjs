@@ -466,6 +466,14 @@ test('questionCountProblem checks the count and numbering of question labels out
  }
  const missing=`## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\nASC recovery question: the verdict reported 1 question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence.\n`;
  assert.equal(questionOccurrences(missing),1);
+ for(const body of ['Q1 Reach\n  Q1 確認箇所: src/example.mjs:10','### Q1 Reach\n\nChecked caller: src/example.mjs:7.','### Q1 Reach\n\n- Checked caller\n- Missing test']){
+  const text=`## ASC questions\n${body}\n${verdict}`;assert.equal(questionOccurrences(text),1,text);assert.equal(questionCountProblem(text,count),null,text);
+ }
+ for(const detail of ['  ## Checked callers','  Checked callers\n  ---------------','\n  Checked callers\n  ---------------']){
+  const text=`## ASC questions\n- Q1 Check the fallback\n${detail}\n  The call site uses the normal route.\n- Q2 Check the alternate route\n## ASC findings\nASC-REVIEW high=0 medium=0 low=0 question=2`;assert.equal(questionOccurrences(text),2,text);assert.equal(questionCountProblem(text,{...count,question:2}),null,text);
+ }
+ const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
+ assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};

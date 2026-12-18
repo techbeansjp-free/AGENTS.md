@@ -2069,6 +2069,8 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  }
  // Questions alone get the line too (merge-check stops on them): a first review with the re-check command for a question
  // found reachable; a re-check without High or Medium with no command, since host-session would refuse that re-check.
+ const inherited=[{source:'a'.repeat(64),count:1,result:'Q1 Reach'}];
+ for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),round===2,note);if(round===1)assert(note.includes('最後の再確認をする'),note);}
  const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
  assert(alone.startsWith(`${MARK}${questionNote(0,2)}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review ')&&!alone.includes('probe '),alone);
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with

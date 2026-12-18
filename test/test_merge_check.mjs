@@ -1073,6 +1073,10 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  // After a re-check without High or Medium, host-session runs no further re-check, so that is not the advice.
  assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it .*new first review/);
  assert.doesNotMatch(detail(late,'reviewedHead'),/needs one re-check/);
+ const questionAfter=evidenceWorld();questionAfter.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};
+ const reached=withEvidence(questionAfter,reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED}]));
+ assert.equal(reached.passed,false);assert.equal(status(reached,'reviewEvidence'),'pass');
+ assert.match(detail(reached,'reviewedHead'),/--in-scope-question <id>/);assert.doesNotMatch(detail(reached,'reviewedHead'),/runs no further re-check/);
  // #2310: the advice names the way a hand-resolved base merge is still checked; and a check of base merge resolutions
  // that left none is called that, not a re-check.
  assert.match(detail(late,'reviewedHead'),/of this HEAD\. Merges of main resolved by hand may follow it: host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone$/);

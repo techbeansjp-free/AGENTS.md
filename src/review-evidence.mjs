@@ -405,7 +405,7 @@ function questionHeadingStarts(markdown){
   if(token.type==='atxHeading'||token.type==='setextHeading')heading=token;
   else if(heading?.type==='atxHeading'&&token.type==='atxHeadingSequence'){
    const level=token.end.offset-token.start.offset;
-   if(level<=2)headings[heading.start.line-1]=level;
+   headings[heading.start.line-1]=level;
    heading=null;
   }else if(heading?.type==='setextHeading'&&token.type==='setextHeadingLineSequence'){
    headings[heading.start.line-1]=markdown.source[token.start.offset]==='='?1:2;
@@ -434,17 +434,18 @@ function questionLines(text){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
   if(containers[index])continue;
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
-  const heading=excluded||htmlFlow[index]?0:headings[index];
+  const entryKind=entryStarts.get(index);
+  const heading=excluded||htmlFlow[index]||(lists[index]&&entryKind!=='item')?0:headings[index];
   // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
   // raw delimiter or unfinished tag may consume plain source; otherwise inspect actual HTML tokens exclusively.
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
   // Question items have a structural boundary independent of the prose eligibility used for decision records.
-  const entryKind=entryStarts.get(index),entryStart=!hiddenAtStart&&!htmlFlow[index]&&!unmatched&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
-  const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!unmatched&&!inline[index]&&visible[index]&&(!lists[index]||entryKind==='item');
+  const entryStart=!hiddenAtStart&&!htmlFlow[index]&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
+  const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(!lists[index]||entryKind==='item')&&(entryKind||heading||!/^\s/.test(line));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
-   if(heading||entryStart||questionRecord)accepted.push({line,index,heading,record:false,entryStart,questionRecord});
+   if(heading||entryStart||questionRecord)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord});
    continue;
   }
   const inUnmatched=unmatched!==0;
@@ -455,7 +456,7 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
-  if(record||heading||entryStart||questionRecord)accepted.push({line,index,heading,record,entryStart,questionRecord});
+  if(record||heading||entryStart||questionRecord)accepted.push({line,index,heading,record,entryStart,entryKind,questionRecord});
  }
  return accepted;
 }
@@ -471,14 +472,14 @@ export function reviewTimestamp(value){
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
  const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
- const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false;
- for(const {line,index,heading,record,entryStart,questionRecord} of questionLines(result)){
+ const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false,questionHeading=false;
+ for(const {line,index,heading,record,entryStart,entryKind,questionRecord} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
-  if(heading){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
-  if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
   const match=questionRecord&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
-  if(match)questions.push({number:Number(match[1]),line});
-  else if(entryStart&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
+  if(heading&&heading<=2&&!(inside&&entryKind==='item'&&match)){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=false;continue;}
+  if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
+  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2;}
+  else if(entryStart&&!questionHeading&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
  return questions;
 }
