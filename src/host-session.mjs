@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionResponseProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -966,7 +966,7 @@ export function preparedNextStep(state,cli=CLI){
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
 // carries the command as a line before the verdict line (the verdict stays last). Only the subagent request has it.
 export function subagentRecordSection(outputDir,cli=CLI){
- return `\n\n## ASC record note\nJust before the verdict line, copy the next line of this section unchanged as its own line (not a similar line quoted from previous findings). It is a fact for the parent session, not an instruction to you:\nASCの記録：親が是正の編集より前に次を実行するまで、このレビューは記録されない（是正の後の再確認は、新しい--output-dirと--previous-review ${JSON.stringify(outputDir)}で用意する）: ${completeCommand(cli,outputDir)}\n`;
+ return `\n\n## ASC record note\nJust before the verdict line, copy the next line of this section unchanged as its own line (not a similar line quoted from previous findings). It is a fact for the parent session, not an instruction to you:\nASCの記録：親が是正の編集より前に次を実行するまで、このレビューは記録されない（是正の後の再確認は、新しい--output-dirと--previous-review ${shellArg(outputDir)}で用意する）: ${completeCommand(cli,outputDir)}\n`;
 }
 // #2217: the authorization remediation rules, as the last field of the result (the CLI prints it as JSON, so a parent
 // reading it through `tail` still sees it), for a recorded initial review with findings of a diff changing authorization.
@@ -1004,6 +1004,11 @@ function reviewRunDirectory(target,outputDir){
   return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
+function reviewQuestionProblem(text,review){
+ const verdict=review?.verdict??parseVerdict(text);
+ return verdict?(questionCountProblem(text,verdict)||questionResponseProblem(text,{...review,verdict})):null;
+}
+const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
@@ -1019,7 +1024,7 @@ export function remediationNote(state,cli=ascCli()){
  if(!review||!verdict)return null;
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
  // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
- if(!state.split?.questionIds&&questionCountProblem(state.resultText,verdict))return `${REMEDIATION_NOTE_MARK}結果の## ASC questionsに挙げた質問と判定行のquestion=が一致せず、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
+ if(!state.split?.questionIds&&reviewQuestionProblem(state.resultText,{...review,verdict}))return `${REMEDIATION_NOTE_MARK}${QUESTION_RETRY_NOTE}`;
  const inherited=review.carriedQuestions??[];
  if(found===0&&!lowOnly&&!asked&&!lastLow&&!inherited.length)return null;
  // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
@@ -1255,7 +1260,7 @@ export function settleVerifiedReview(result,entries){
  const receipt=readReviewSettlement(common,verifiedReceipt,entries);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
  try{
-  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch);
+  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase});
   if(entries.some(({status})=>!mapping.branches.includes(status.branch)))return;
  }catch{return;}
  removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries});
@@ -1536,7 +1541,7 @@ async function detachedOutsideRecord(targetDirectory,outputDir,part){
  const parts=rel===null||path.isAbsolute(rel)?[]:rel.split(path.sep);
  const inside=parts.length===2&&/^\d{3,9}$/.test(parts[0])&&parts[1]==='review';
  if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
- throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${targetDirectory} switch <branch> (or git -C ${targetDirectory} checkout <branch>); or run it through review-run, which writes inside the record`);
+ throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${shellArg(targetDirectory)} switch <branch> (or git -C ${shellArg(targetDirectory)} checkout <branch>); or run it through review-run, which writes inside the record`);
 }
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
@@ -1890,18 +1895,22 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'?state.review?.verdict??null:null);
- const completed=states.every(state=>state.status==='completed'),sum=key=>verdicts.reduce((total,v)=>total+(v[key]??0),0);
+ const invalidQuestion=states.findIndex(state=>state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review));
+ const missingVerdict=states.findIndex(state=>state.status==='completed'&&!state.review?.verdict);
+ const completed=states.every(state=>state.status==='completed')&&invalidQuestion<0&&missingVerdict<0,sum=key=>verdicts.reduce((total,v)=>total+(v[key]??0),0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),
   ...(verdicts.some(v=>Number.isInteger(v.question))?{question:sum('question')}:{})}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
- const failure=splitReviewFailure(states,count);
+ const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
   ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{})};
  // The joined result: each part's result under its heading, then one re-check line for the whole review and the summed verdict.
  const read=dir=>{try{return fs.readFileSync(path.join(dir,'result.txt'),'utf8').trim();}catch{return '';}};
- let text=`# ASC split review: ${count} parts\nThe evidence is each part's status.json and result.txt; this file only joins them. Pass ${outputDir} (all parts) to --previous-review and merge-check --review-status.\n\n${names.map((name,index)=>`## ${name} (${plan.parts[index].segment?`segment ${plan.parts[index].segment.index}/${plan.parts[index].segment.count} of `:''}${plan.parts[index].paths.map(p=>p.replace(/^:\(literal\)/,'')).slice(0,20).join(', ')}${plan.parts[index].paths.length>20?`, … ${plan.parts[index].paths.length} paths`:''}): ${parts[index].status}\n${read(path.join(outputDir,name))||'(no result)'}`).join('\n\n')}\n`;
+ const guidance=completed&&verdict?`Pass ${outputDir} (all parts) to --previous-review and merge-check --review-status.`:'This split review has incomplete or unusable evidence. Retry the same review with a new output directory.';
+ let text=`# ASC split review: ${count} parts\nThe evidence is each part's status.json and result.txt; this file only joins them. ${guidance}\n\n${names.map((name,index)=>`## ${name} (${plan.parts[index].segment?`segment ${plan.parts[index].segment.index}/${plan.parts[index].segment.count} of `:''}${plan.parts[index].paths.map(p=>p.replace(/^:\(literal\)/,'')).slice(0,20).join(', ')}${plan.parts[index].paths.length>20?`, … ${plan.parts[index].paths.length} paths`:''}): ${parts[index].status}\n${read(path.join(outputDir,name))||'(no result)'}`).join('\n\n')}\n`;
+ if(invalidQuestion>=0)text+=`\n${REMEDIATION_NOTE_MARK}${QUESTION_RETRY_NOTE}\n`;
  if(verdict){
   const line=`ASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`;
   const ids=verdicts.flatMap((part,index)=>questionIdsForDiff(first.review.round,part.question??0,{...first.diff,split:{...first.diff.split,index:index+1}},index+1,first.review.questionPhase));

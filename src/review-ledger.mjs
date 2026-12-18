@@ -106,39 +106,48 @@ export function hasReviewQuestions(worktree,heads){
   catch(error){if(error.code==='ENOENT')return false;throw error;}
  });
 }
-/** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
-export function questionRecordsInRange(worktree,head,base,branches=[]){
- const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR);
- const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
- const legacy=names(path.join(root,'question-heads')),modern=names(path.join(root,'question-evidence'));
- const records=[];
- const inside=target=>{
-  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');
-  if(target===head)return true;
-  const before=gitRun(worktree,['merge-base','--is-ancestor',target,head]);
-  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared');
-  if(before.status!==0)return false;
-  if(!base)return true;
-  const inBase=gitRun(worktree,['merge-base','--is-ancestor',target,base]);
-  if(inBase.status!==0&&inBase.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared with the base');
-  return inBase.status!==0;
- };
- for(const target of new Set([...legacy,...modern])){
-  if(legacy.includes(target)&&inside(target))records.push({head:target,source:null});
-  if(modern.includes(target))for(const name of names(path.join(root,'question-evidence',target))){
-   const file=path.join(root,'question-evidence',target,name),record=JSON.parse(fs.readFileSync(file,'utf8'));
-   record.raisedAt??=fs.statSync(file).mtime.toISOString();
-   if(record.head!==target||!HEX.test(record.source??'')||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch))||(record.detachedBranches!==undefined&&(!Array.isArray(record.detachedBranches)||!record.detachedBranches.every(validBranchName)))||(record.committedOnly!==undefined&&typeof record.committedOnly!=='boolean'))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
-   if(record.branch!==null&&branches.includes(record.branch)){
-    // A named branch retains its questions across rebases, except reviews already contained by the base.
-    if(record.committedOnly!==false&&base&&target!==head){const inBase=gitRun(worktree,['merge-base','--is-ancestor',target,base]);if(inBase.status===0)continue;}
-    records.push(record);
-   }else if(record.branch===null){
-    if(detachedReviewRelevant(worktree,{targetHead:target,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches))records.push(record);
-   }else if(!branches.length&&inside(target))records.push(record);
+function questionLedger(common){
+ const root=path.join(common,LEDGER_DIR),names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const legacy=names(path.join(root,'question-heads')),records=[];
+ for(const head of legacy){const file=questionFile(common,head);if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN','A legacy review question record is not a regular file');}
+ for(const target of names(path.join(root,'question-evidence'))){
+  for(const name of names(path.join(root,'question-evidence',target))){
+   const file=path.join(root,'question-evidence',target,name),stat=fs.lstatSync(file);
+   if(!stat.isFile())throw stop('ASC_CHAIN_BROKEN','A review question record is not a regular file');
+   const record=JSON.parse(fs.readFileSync(file,'utf8'));
+   record.raisedAt??=stat.mtime.toISOString();
+   if(!validHead(target)||record.head!==target||typeof record.source!=='string'||!HEX.test(record.source)||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch))||!validDetachedBranches(record.detachedBranches)||(record.committedOnly!==undefined&&typeof record.committedOnly!=='boolean'))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
+   records.push(record);
   }
  }
- return records;
+ return {legacy,records};
+}
+function questionAncestor(worktree,target,head){
+ if(!validHead(target)||!validHead(head))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');
+ if(target===head)return true;
+ const answer=gitRun(worktree,['merge-base','--is-ancestor',target,head]);
+ if(answer.status!==0&&answer.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared');
+ return answer.status===0;
+}
+function questionInBase(worktree,target,head,base,committedOnly=true){
+ // Keep a known owner's question whenever Git cannot establish that its committed scope is in the base.
+ return committedOnly&&validHead(base)&&target!==head&&gitRun(worktree,['merge-base','--is-ancestor',target,base]).status===0;
+}
+/** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
+export function questionRecordsInRange(worktree,head,base,branches=[]){
+ const {legacy,records}=questionLedger(commonDirOf(worktree));
+ const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
+ const selected=legacy.filter(target=>inside(target)).map(head=>({head,source:null}));
+ for(const record of records){
+  if(record.branch!==null&&branches.includes(record.branch)){
+   // A named branch retains its questions across rebases, except reviews already contained by the base.
+   if(questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
+   selected.push(record);
+  }else if(record.branch===null){
+   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches))selected.push(record);
+  }else if(!branches.length&&inside(record.head,record.committedOnly!==false))selected.push(record);
+ }
+ return selected;
 }
 
 export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
@@ -185,7 +194,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
      if(!group.every(item=>marker.hashes.every(hash=>previous.has(hash)||item.status.review.carried?.statusSha256.includes(hash))))return false;
      if(source.scopeBase==null&&!direct){
       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries);
-      if(group[0].status.review.kind!=='initial'||!receipt||!carriedScopeMatches(source,from,{verifiedBase:receipt.mergeBase})||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranches(target,receipt.headRepo,receipt.prBranch).branches.includes(owner))return false;
+      if(group[0].status.review.kind!=='initial'||!receipt||!carriedScopeMatches(source,from,{verifiedBase:receipt.mergeBase})||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranches(target,receipt.headRepo,receipt.prBranch,{head:receipt.head,base:receipt.mergeBase}).branches.includes(owner))return false;
      }
      if(branch===null)return group.every(({status})=>detachedReviewRelevant(target,source,status.targetHead,from,branches));
      return validBranchName(branch)&&branches.includes(branch);
@@ -249,7 +258,7 @@ export function relatedReviewBranches(worktree,branches){
 }
 
 /** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
-export function prReviewBranches(worktree,repo,prBranch){
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null}={}){
  const read=args=>{const r=gitRun(worktree,args);return r.status===0?gitPathOutput(r.stdout):null;};
  const remotes=read(['remote']);
  if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
@@ -285,6 +294,9 @@ export function prReviewBranches(worktree,repo,prBranch){
  const localBranches=branches.map(([ref])=>ref.slice(HEADS_PREFIX.length));
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const aliases=new Map();
+ const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name]));return aliases.get(name);};
+ const independentBranch=name=>{const refs=branches.filter(([ref])=>aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -297,9 +309,23 @@ export function prReviewBranches(worktree,repo,prBranch){
   }
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
-  const ref=branches.find(([ref])=>ref===`${HEADS_PREFIX}${name}`);
-  if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target))))continue;
+  if(independentBranch(name))continue;
   if(readLedger(worktree,[name]).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+ }
+ // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
+ // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
+ for(const record of questionLedger(common).records){
+  const owners=record.branch===null?record.detachedBranches??[]:[record.branch];
+  if(owners.some(name=>selected.includes(name)))continue;
+  const unknown=owners.filter(name=>!independentBranch(name));
+  if(!unknown.length)continue;
+  if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
+  const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
+   const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
+   if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review questions cannot be read');
+   return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
+  }));
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
  }
  return {branches:selected,localBranches,explicit:explicit.length>0};
 }

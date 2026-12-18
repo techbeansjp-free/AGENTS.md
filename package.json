@@ -133,7 +133,9 @@
     "skills/asc/references/review-request.md",
     "skills/asc/references/merge-grant.md",
     "skills/asc/references/project-rules.md",
-    "skills/project-foundation/references/ui-dependencies.md"
+    "skills/project-foundation/references/ui-dependencies.md",
+    "vendor/markdown-parser.mjs",
+    "vendor/markdown-parser-LICENSES.txt"
   ],
   "scripts": {
     "prepack": "node scripts/check-package-inventory.mjs",
@@ -150,7 +152,9 @@
     "@cucumber/cucumber": "^13.2.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
     "eslint": "^10.9.0",
+    "micromark": "4.0.3",
     "prettier": "^3.9.6",
     "tsx": "^4.23.12",
     "typescript": "^5.9.0",

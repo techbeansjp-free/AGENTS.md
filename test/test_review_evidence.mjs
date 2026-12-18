@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches} from '../src/review-evidence.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -149,6 +150,46 @@ test('question markers require real closing fences relative to every enclosing l
  assert.equal(listedQuestions(body),1);
  assert.equal(questionCountProblem(body,{high:0,medium:0,low:0,question:1}),null);
  assert(!questionRecordLines('> Example\n<div hidden>\n## heading\nasc-question-decision r0-Q1 対象外\n</div>').some(line=>line.startsWith('asc-question-decision')));
+});
+test('CommonMark token ranges preserve lazy quotes, declarations, inline code and valid revocations',()=>{
+ const markers=['asc-question r0-Q1 対象内','asc-question-decision r0-Q1 対象外','asc-question-source r0-Q1 '+'a'.repeat(64),'- r0-Q1: resolved','Q1 Reach'];
+ for(const marker of markers){
+  for(const hidden of [`> Example\n>     continued\n${marker.startsWith('- ')?'> '+marker:marker}`,`<!DOCTYPE html\n${marker}\n>`,`<!-- first --> <!-- second\n${marker}\n-->`,`\`${marker}\``])assert(!questionRecordLines(hidden).some(line=>line.includes(marker)),hidden);
+  assert(questionRecordLines(`<!DOCTYPE html\n${marker}\n>\n${marker}`).includes(marker));
+  assert(questionRecordLines(`> # quoted heading\n${marker}`).includes(marker));
+  assert(questionRecordLines(`> Example\n>     continued\n\n${marker}`).includes(marker));
+ }
+ const revoke='asc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00Z';
+ assert(unfencedLines('``` bad`\n'+revoke).includes(revoke),'an invalid fence must not hide a revocation');
+ assert(!unfencedLines('```text\n'+revoke+'\n```').includes(revoke));
+ assert(unfencedLines('> '+revoke).includes('> '+revoke),'quoted revocations remain visible to the conservative reader');
+});
+test('reached questions require exactly one visible and verdict-consistent answer',()=>{
+ const id='r0-Q1',statusSha256='a'.repeat(64),asked=[{id,statusSha256,question:1}],review={kind:'remediation',inScopeQuestions:asked,verdict:{high:0,medium:0,low:0}};
+ const resolved=`- ${id}: resolved`,unresolved=`- ${id}: unresolved (src/foo.mjs:12, the condition is still wrong)`;
+ assert.equal(questionResponseProblem(resolved,review),null);
+ for(const bad of ['',resolved+'\n'+resolved,'```text\n'+resolved+'\n```','> Example\n> '+resolved])assert.match(questionResponseProblem(bad,review),/exactly one visible answer/);
+ assert.match(questionResponseProblem(`- ${id}: unresolved`,review),/malformed answer/);
+ assert.match(questionResponseProblem(unresolved,review),/reports no High or Medium/);
+ assert.equal(questionResponseProblem(unresolved,{...review,verdict:{high:0,medium:1,low:0}}),null,'an honestly unresolved Medium can be rechecked');
+ assert.match(questionResponseProblem('',{...review,verdict:{high:1,medium:0,low:0}}),/exactly one visible answer/);
+ assert.equal(questionResponseProblem('',{...review,inScopeQuestions:[{...asked[0],statusSha256:42}]}),null,'malformed identity is not recoverable as a text response');
+ const result=unresolved+'\nASC-REVIEW high=0 medium=0 low=0\n',status={schema:'asc-host-session/v1',status:'completed',targetHead:'a'.repeat(40),review:{schema:'asc-review-evidence/v1',round:1,previous:[],worktree:{tracked:0},resultSha256:sha256(result),...review}};
+ assert.match(entryProblem({file:'/review/status.json',status,result}),/reports no High or Medium/);
+});
+test('the CommonMark bundle is reproducible and runs from an isolated packed installation',t=>{
+ execFileSync(process.execPath,['scripts/build-markdown-parser.mjs','--check'],{stdio:'pipe'});
+ const root=tempDir('asc-markdown-distributed-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const npm=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
+ const pack=JSON.parse(execFileSync(process.execPath,[npm,'pack','--ignore-scripts','--json','--pack-destination',root,'--cache',path.join(root,'npm-cache'),'--loglevel=silent'],{encoding:'utf8',timeout:120000}));
+ const archive=path.join(root,pack[0].filename),prefix=path.join(root,'install');
+ execFileSync(process.execPath,[npm,'install','--offline','--ignore-scripts','--no-audit','--cache',path.join(root,'npm-cache'),'--prefix',prefix,archive],{stdio:'pipe',timeout:120000});
+ const installed=path.join(prefix,'node_modules','agent-skill-chain');
+ assert(fs.existsSync(path.join(installed,'vendor','markdown-parser-LICENSES.txt')));
+ assert(!fs.existsSync(path.join(installed,'node_modules','micromark')));
+ const probe=`import {questionRecordLines,unfencedLines} from ${JSON.stringify(path.join(installed,'src','review-evidence.mjs'))};console.log(JSON.stringify([questionRecordLines(${JSON.stringify('> Example\n>     continued\nmarker')}),unfencedLines(${JSON.stringify('``` bad`\nrevoke')})]));`;
+ const output=execFileSync(process.execPath,['--input-type=module','-e',probe],{cwd:root,encoding:'utf8'});
+ assert.deepEqual(JSON.parse(output),[[],['``` bad`','revoke']]);
 });
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};

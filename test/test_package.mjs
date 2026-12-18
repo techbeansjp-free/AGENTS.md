@@ -374,7 +374,7 @@ test('repository root package installs only the v0.5 runtime through the canonic
  const npm=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),'../lib/node_modules/npm/bin/npm-cli.js');
  // Normal pack/install: lifecycle scripts must not build the legacy runtime.
  const packed=JSON.parse(execFileSync(process.execPath,[npm,'pack','--json',QUIET,'--pack-destination',root],{cwd:repository,encoding:'utf8'}))[0];
- assert(packed.files.every(f=>f.path==='package.json'||f.path==='README.md'||f.path==='LICENSE'||['v05/','src/','bin/','skills/'].some(prefix=>f.path.startsWith(prefix))||f.path==='migration_inspect.mjs'), 'legacy assets must not be distributed');
+ assert(packed.files.every(f=>f.path==='package.json'||f.path==='README.md'||f.path==='LICENSE'||['v05/','src/','bin/','skills/'].some(prefix=>f.path.startsWith(prefix))||f.path==='migration_inspect.mjs'||['vendor/markdown-parser.mjs','vendor/markdown-parser-LICENSES.txt'].includes(f.path)), 'legacy assets must not be distributed');
  assert(!packed.files.some(f=>/test_|\.agent-skill-chain\/|^dist\//.test(f.path)));
  const consumer=path.join(root,'consumer');fs.mkdirSync(consumer);
  execFileSync(process.execPath,[npm,'install','--prefix',consumer,'--offline','--no-audit','--no-fund',path.join(root,packed.filename)],{stdio:'pipe'});

@@ -9,6 +9,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {shellArg} from './guidance-section.mjs';
 import {validBranchName} from './source-limits.mjs';
+import {parse,preprocess,postprocess} from '../vendor/markdown-parser.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
 const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -194,34 +195,45 @@ export function partOrder(items,next){
  return [...items].sort((a,b)=>at(a)-at(b));
 }
 
-/**
- * The lines of a Markdown text outside fenced code blocks (``` or ~~~ up to three spaces in, closed by a fence line of the
- * same mark at least as long). One function for every line ASC reads out of free text (#2179 independent review L1).
- */
-export function unfencedLines(text){
- const lines=[];let fence=null;
- for(const line of String(text??'').split(/\r\n?|\n/)){
-  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}(?:`{3,}|~{3,})[ \t]*$/.test(line))fence=null;continue;}
-  if(open){fence=open[1];continue;}
-  lines.push(line);
- }
- return lines;
+/** CommonMark tokens retain their source locations; no HTML rendering or independent block parsing is required. */
+function markdownSource(text,{htmlPolicy=false}={}){
+ const original=String(text??'').replace(/^\uFEFF/,'').replace(/\r\n?|\n/g,'\n');
+ // HTML permits ASCII whitespace before a raw element's closing >; CommonMark's raw block terminator is narrower.
+ // Normalize only these equivalent closing tags for the question policy, preserving line numbers and original lines.
+ const source=htmlPolicy?original.replace(/<\/(pre|script|style|textarea)[ \t]+>/gi,'</$1>'):original;
+ const lines=original.split('\n'),starts=[];let offset=0;
+ for(const line of source.split('\n')){starts.push(offset);offset+=line.length+1;}
+ const tokens=postprocess(parse().document().write(preprocess()(source,undefined,true))).filter(([event])=>event==='enter').map(([,token])=>token);
+ return {source,lines,starts,tokens};
 }
-// These HTML elements can enclose rendered Markdown or raw text across empty lines. Placeholder names such as <id>
-// are ordinary review prose when inline. A tag starting a block or carrying attributes is treated as HTML.
+function tokenLastLine(token){return token.end.line-(token.end.column===1&&token.end.line>token.start.line?1:0);}
+/** Difference arrays keep nested block quotes from repeatedly scanning all their contained lines. */
+function coveredLines(markdown,types,startLine=token=>token.start.line){
+ const delta=new Int32Array(markdown.lines.length+2),selected=new Set(types);
+ for(const token of markdown.tokens){
+  if(!selected.has(token.type))continue;
+  const first=startLine(token),last=tokenLastLine(token);
+  if(first<=last){delta[first-1]++;delta[last]--;}
+ }
+ const covered=new Uint8Array(markdown.lines.length);let depth=0;
+ for(let i=0;i<covered.length;i++){depth+=delta[i];covered[i]=Number(depth>0);}
+ return covered;
+}
+/** Revocations are deliberately conservative: only real fenced code blocks suppress a possible revocation. */
+export function unfencedLines(text){
+ const markdown=markdownSource(text),fenced=coveredLines(markdown,['codeFenced']);
+ return markdown.lines.filter((_,index)=>!fenced[index]);
+}
+// Security policy on top of CommonMark: an explicit HTML container may hide rendered paragraphs even after the
+// parser's HTML flow token ends at a blank line. Track only actual HTML tokens, including quoted attributes.
+// Ordinary inline placeholders such as <id> do not start a container.
 const HTML_ELEMENTS=new Set('a abbr address article aside audio b bdi bdo blockquote body button canvas caption center cite code colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 head header hgroup html i iframe ins kbd label legend li main map mark menu meter nav noscript object ol optgroup option output p picture pre progress q rp rt ruby s samp script search section select small span strike strong style sub summary sup svg math table tbody td template textarea tfoot th thead time title tr tt u ul var video'.split(' '));
 const HTML_VOID=new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
 const HTML_RAW=new Set(['pre','code','samp','kbd','script','style','textarea','title','iframe','xmp','noembed','noframes','plaintext']);
-const HTML_TOKEN=/<!--|<!\[cdata\[|<\?|<\/?([a-z][\w:-]*)(?=[\s/>]|$)|`+/i;
-function escapedAt(text,index){
- let backslashes=0;
- for(let at=index-1;at>=0&&text[at]==='\\';at--)backslashes++;
- return backslashes%2!==0;
-}
-/** Track Markdown inline code and HTML, including a multiline tag's quoted attributes. */
-function scanRecordText(line,state){
- let remaining=line,excluded=Boolean(state.hidden||state.pending||state.html.length||state.ticks);
+const HTML_TOKEN=/<!--|<!\[cdata\[|<\?|<![a-z]+|<\/?([a-z][\w:-]*)(?=[\s/>]|$)/i;
+const insideHtml=state=>Boolean(state.hidden||state.pending||state.html.length);
+function scanRecordHtml(fragment,state,block){
+ let remaining=fragment,excluded=insideHtml(state);
  while(remaining.length){
   if(state.hidden){
    const end=state.hidden.exec(remaining);
@@ -246,124 +258,66 @@ function scanRecordText(line,state){
   }
   const token=HTML_TOKEN.exec(remaining);
   if(!token)break;
-  const literal=token[0],name=token[1]?.toLowerCase(),escaped=escapedAt(remaining,token.index);
-  const startsBlock=remaining===line&&!remaining.slice(0,token.index).trim();
+  const literal=token[0],name=token[1]?.toLowerCase();
+  const startsBlock=block&&remaining===fragment&&!remaining.slice(0,token.index).trim();
   remaining=remaining.slice(token.index+literal.length);
-  if(literal[0]==='`'){
-   if(state.html.length)continue;
-   if(state.ticks){if(state.ticks===literal.length)state.ticks=0;}
-   else state.ticks=literal.length-Number(escaped);
-   continue;
-  }
-  if(state.ticks||escaped&&!state.html.length)continue;
   if(name){
    if(!startsBlock&&!HTML_ELEMENTS.has(name)&&!HTML_VOID.has(name)&&!HTML_RAW.has(name)&&!name.includes('-')&&!state.html.includes(name)&&!/^\s+[\w:-]+/.test(remaining))continue;
-   excluded=true;state.pending={name,closing:literal.startsWith('</'),quote:null};
-   // Include the remaining attributes in the pending tag; a quoted > cannot close it.
-   continue;
+   excluded=true;state.pending={name,closing:literal.startsWith('</'),quote:null};continue;
   }
   excluded=true;
-  state.hidden=literal==='<!--'?/-->/i:literal.toLowerCase()==='<![cdata['?/\]\]>/:/\?>/;
+  state.hidden=literal==='<!--'?/-->/i:literal.toLowerCase()==='<![cdata['?/\]\]>/:literal.startsWith('<!')?/>/:/\?>/;
  }
  return excluded;
 }
-// Markdown uses ASCII spaces/tabs for block structure. Expand tabs to four-column stops only for block parsing.
-function markdownColumns(line){
- let column=0;
- return line.replace(/[^\t]*\t|[^\t]+/g,part=>{
-  if(!part.endsWith('\t')){column+=part.length;return part;}
-  const text=part.slice(0,-1);column+=text.length;
-  const width=4-column%4;column+=width;return text+' '.repeat(width);
- });
-}
-const blankBlock=line=>/^ *$/.test(line);
-const quoteMarker=/^ {0,3}> ?/;
-const listMarker=/^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/;
-const thematicBreak=/^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/;
-const headingBlock=/^ {0,3}#{1,6}(?: +|$)/;
-// These HTML block starts interrupt a Markdown paragraph, including a lazy quote continuation.
-const htmlBlockStart=/^ {0,3}<(?:(?:!--|\?|!\[CDATA\[|![A-Z])|\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(?=[ />]|$))/i;
-const fenceOpen=/^ {0,3}(`{3,}|~{3,})(.*)$/;
-const fenceClose=/^ {0,3}(`{3,}|~{3,}) *$/;
-/** Remove only the real continuation of each enclosing container. A new marker never closes an earlier fence. */
-function continueContainers(line,containers){
- let content=line,matched=0;
- for(const container of containers){
-  if(container.type==='quote'){
-   const quote=quoteMarker.exec(content);if(!quote)break;
-   content=content.slice(quote[0].length);
-  }else if(blankBlock(content))content='';
-  else{
-   if(!content.startsWith(' '.repeat(container.width)))break;
-   content=content.slice(container.width);
+function tokenFragments(markdown,types){
+ const fragments=new Map(),selected=new Set(types);
+ for(const token of markdown.tokens){
+  if(!selected.has(token.type))continue;
+  const text=markdown.source.slice(token.start.offset,token.end.offset);
+  for(const [offset,line] of text.split('\n').entries()){
+   const index=token.start.line-1+offset;
+   if(!fragments.has(index))fragments.set(index,[]);
+   fragments.get(index).push({line,type:token.type});
   }
-  matched++;
  }
- return {content,containers:containers.slice(0,matched),complete:matched===containers.length};
+ return fragments;
 }
-function openContainers(line,previous,paragraph){
- const active=continueContainers(line,previous);let {content}=active;
- const containers=active.containers;
- let interrupts=false;
- for(;;){
-  const quote=quoteMarker.exec(content);
-  if(quote){containers.push({type:'quote'});content=content.slice(quote[0].length);paragraph=false;interrupts=true;continue;}
-  const list=!thematicBreak.test(content)&&listMarker.exec(content);
-  if(!list)break;
-  // A list's content starts after the marker and its 1–4 spaces. Five or more spaces start indented code instead.
-  const width=list[1].length+list[2].length+(list[3].length>=1&&list[3].length<=4?list[3].length:1);
-  const interruptsParagraph=/^[-+*]$|^1[.)]$/.test(list[2])&&!blankBlock(content.slice(width));
-  if(paragraph&&!interruptsParagraph)break;
-  interrupts=true;paragraph=false;
-  containers.push({type:'list',width});content=content.slice(width);
- }
- return {content,containers,interrupts};
-}
-/** Records are read only from ordinary prose. Ambiguous Markdown containers are kept out of the record syntax. */
+/** Records must begin in ordinary prose. CommonMark handles all block/quote/list and inline code boundaries. */
 export function questionRecordLines(text){
  if(typeof text!=='string')return [];
- const lines=[],state={html:[],hidden:null,pending:null,ticks:0};let fence=null,containers=[],quoted=false,rawHtmlParagraph=false,paragraph=false;
- for(const line of text.split(/\r\n?|\n/)){
-  const columns=markdownColumns(line);
-  if(fence){
-   const continuation=continueContainers(columns,fence.containers);
-   if(continuation.complete){
-    const close=fenceClose.exec(continuation.content);
-    if(close&&close[1][0]===fence.mark[0]&&close[1].length>=fence.mark.length)fence=null;
-    continue;
-   }
-   // A fenced code block cannot lazily continue after its quote/list container ended.
-   containers=continuation.containers;fence=null;
+ const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts}=markdown;
+ const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']);
+ const htmlFlow=coveredLines(markdown,['htmlFlow']);
+ const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']);
+ const inline=coveredLines(markdown,['codeText'],token=>{
+  // A marker cannot begin inside inline code, including a code-wrapped first word after list/emphasis syntax.
+  // Code after ordinary prose on the same line remains an ordinary record (e.g. a question naming a function).
+  const prefix=source.slice(starts[token.start.line-1],token.start.offset);
+  return /^[ \t>*_+\-\d.)[\]#]*$/.test(prefix)?token.start.line:token.start.line+1;
+ });
+ const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
+ const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0;
+ for(const [index,line] of lines.entries()){
+  if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
+  if(containers[index])continue;
+  let excluded=insideHtml(state);
+  // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
+  // raw delimiter or unfinished tag may consume plain source; otherwise inspect actual HTML tokens exclusively.
+  const htmlFragments=html.get(index)??[];
+  const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
+  for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
+  if(excluded||insideHtml(state)||htmlFlow[index]||inline[index])continue;
+  const inUnmatched=unmatched!==0;
+  // Even when a list interrupts an unfinished inline span, ASC does not treat its subsequent apparent record as an
+  // authorization. Only literal backtick runs (not escapes or real code spans) can open this conservative guard.
+  for(const {line:part} of literal.get(index)??[])for(const run of part.matchAll(/`+/g)){
+   if(unmatched===run[0].length)unmatched=0;
+   else if(!unmatched)unmatched=run[0].length;
   }
-  const hadHtmlContainer=state.html.length>0,inHtml=Boolean(state.hidden||state.pending||hadHtmlContainer);
-  if(blankBlock(columns))rawHtmlParagraph=false;
-  const block=rawHtmlParagraph||state.hidden||state.pending?continueContainers(columns,containers):openContainers(columns,containers,paragraph);
-  const opening=fenceOpen.exec(block.content);
-  containers=block.containers;
-  // A real block fence interrupts an earlier paragraph. Four relative spaces make indented code, not a fence.
-  if(!state.hidden&&!state.pending&&!rawHtmlParagraph&&opening&&(opening[1][0]!=='`'||!opening[2].includes('`'))){
-   fence={mark:opening[1],containers};state.ticks=0;quoted=false;paragraph=false;continue;
-  }
-  const setext=paragraph&&/^ {0,3}(?:=+|-+) *$/.test(block.content);
-  const nonParagraph=blankBlock(block.content)||headingBlock.test(block.content)||thematicBreak.test(block.content)||htmlBlockStart.test(block.content)||setext;
-  if(!inHtml&&nonParagraph){quoted=false;state.ticks=0;paragraph=false;}
-  // A list boundary can end a lazy quote, but a still-open inline span remains ambiguous.
-  if(!inHtml&&block.interrupts){quoted=false;paragraph=false;}
-  // Only an actual paragraph inside a quote can continue lazily. A quoted heading, blank line, code or other
-  // block terminates that paragraph; a following unquoted line must be parsed in its own container.
-  if(!inHtml&&containers.some(container=>container.type==='quote')){
-   quoted=paragraph=!nonParagraph&&!/^ {4}/.test(block.content);continue;
-  }
-  if(!inHtml&&quoted){paragraph=true;continue;}
-  if(!inHtml&&!paragraph&&/^ {4}/.test(block.content))continue;
-  const excluded=scanRecordText(line,state);
-  if(!hadHtmlContainer&&state.html.length)rawHtmlParagraph=true;
-  if(!state.html.length)rawHtmlParagraph=false;
-  paragraph=!inHtml&&!state.html.length&&!state.hidden&&!state.pending&&!nonParagraph;
-  if(excluded||/^ {4}/.test(columns))continue;
-  lines.push(line);
+  if(!inUnmatched)accepted.push(line);
  }
- return lines;
+ return accepted;
 }
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
@@ -395,6 +349,44 @@ export function questionCountProblem(text,verdict){
  const ids=questionNumbers(text),counted=verdict.question??0;
  if(ids.length>counted)return `result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
  if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
+ return null;
+}
+
+/** Validate identity separately from the answer text: damaged identities cannot be repaired by retrying a response. */
+function questionIdentityProblem(review){
+ const asked=review?.inScopeQuestions;
+ if(asked===undefined)return null;
+ if(review.kind==='initial'||!Array.isArray(asked)||!asked.length)return 'review.inScopeQuestions is not a non-empty list in a re-check';
+ const keys=new Set(),ids=new Set();
+ for(const entry of asked){
+  if(!entry||typeof entry!=='object'||typeof entry.id!=='string'||!QUESTION_ID.test(entry.id)||!statusHash(entry.statusSha256)||!Number.isSafeInteger(entry.question)||entry.question<1||Number(entry.id.match(/-Q(\d+)$/)[1])!==entry.question)return 'an entry of review.inScopeQuestions is not {id, statusSha256, question}';
+  const key=`${entry.statusSha256}#${entry.question}`;
+  if(keys.has(key)||ids.has(entry.id))return `review.inScopeQuestions names ${entry.id} more than once`;
+  keys.add(key);ids.add(entry.id);
+ }
+ return null;
+}
+function questionReplies(result){
+ const replies=new Map();
+ for(const source of questionRecordLines(result)){
+  const line=source.trim(),match=/^- ([^:\s]+):/.exec(line);
+  if(!match)continue;
+  if(!replies.has(match[1]))replies.set(match[1],[]);replies.get(match[1]).push(line);
+ }
+ return replies;
+}
+/** A reached question requires one explicit visible answer. An honest unresolved finding is usable for the next re-check. */
+export function questionResponseProblem(result,review){
+ const asked=review?.inScopeQuestions,verdict=review?.verdict;
+ if(!Array.isArray(asked)||!asked.length||!verdict||questionIdentityProblem(review))return null;
+ const byId=questionReplies(result);
+ for(const {id} of asked){
+  const prefix=`- ${id}:`,replies=byId.get(id)??[];
+  if(replies.length!==1)return `the reached question ${id} needs exactly one visible answer line (${prefix} resolved or ${prefix} unresolved (<file:line>, <why>)); run that review again`;
+  if(replies[0]===`${prefix} resolved`)continue;
+  if(!/^ unresolved \(.+:\d+,\s*\S.*\)$/.test(replies[0].slice(prefix.length)))return `the reached question ${id} has a malformed answer line; run that review again`;
+  if(verdict.high+verdict.medium===0)return `the reached question ${id} is unresolved but the verdict reports no High or Medium; run that review again`;
+ }
  return null;
 }
 
@@ -715,8 +707,10 @@ export function entryProblem(entry){
  const verdict=parseVerdict(entry.result);
  if(!verdict)return `${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`;
  if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return `${file}: the verdict in status.json does not match result.txt`;
+ const identityProblem=questionIdentityProblem(review);if(identityProblem)return `${file}: ${identityProblem}`;
  const uncounted=questionCountProblem(entry.result,verdict);
  if(uncounted)return `${file}: ${uncounted}`;
+ const responseProblem=questionResponseProblem(entry.result,review);if(responseProblem)return `${file}: ${responseProblem}`;
  // A missing or malformed record is not taken as clean.
  if(!Number.isSafeInteger(review.worktree?.tracked))return `${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`;
  if(review.worktree.tracked>0)return `${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`;
@@ -826,16 +820,17 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
     askedByGroup.get(q).push(item);
    }
   }
-  const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0;
+  const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0,repliesByItem=new Map();
+  const repliesFor=(item,id)=>{if(!repliesByItem.has(item))repliesByItem.set(item,questionReplies(item.result));return repliesByItem.get(item).get(id)??[];};
   for(const q of questions.filter(q=>q.group<index&&!askedByGroup.has(q))){
-   if(group.items.some(item=>questionRecordLines(item.result).some(line=>line.trim().startsWith(`- ${q.id}: unresolved`))))q.askedBy.push({group:index,clean:false,endedAt:null});
+   if(group.items.some(item=>repliesFor(item,q.id).some(line=>line.startsWith(`- ${q.id}: unresolved`))))q.askedBy.push({group:index,clean:false,endedAt:null});
   }
   for(const [q,items] of askedByGroup){
    const ended=items.map(({status})=>reviewTimestamp(status.finishedAt??status.completedAt??''));
    const answered=items.every(item=>{
     const prefix=`- ${q.id}:`;
-    const replies=questionRecordLines(item.result).filter(line=>line.trim().startsWith(prefix));
-    return replies.length===1&&replies[0].trim()===`${prefix} resolved`;
+    const replies=repliesFor(item,q.id);
+    return replies.length===1&&replies[0]===`${prefix} resolved`;
    });
    q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length&&answered&&ended.every(Number.isFinite),
     endedAt:ended.every(Number.isFinite)?new Date(Math.max(...ended)).toISOString():null});

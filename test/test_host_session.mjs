@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,splitReviewFailure,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD,baseMergesSince} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,subagentRecordSection,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,splitReviewFailure,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD,baseMergesSince} from '../src/host-session.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
@@ -835,7 +835,7 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const command=`node ${shellArg(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${shellArg(result.outputDir)} --agent-id <Agentツールが返したagentId>`;
  const note=request.indexOf('\n\n## ASC record note\n'),noteLine=request.split('\n').find(line=>line.startsWith('ASCの記録：'));
  assert(note>request.indexOf(patch)&&note<request.indexOf('\n\n## ASC review result format\n')&&request.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),'The note comes after the diff and before the verdict format');
- assert(noteLine.endsWith(`: ${command}`)&&noteLine.includes('是正の編集より前に')&&noteLine.includes(`--previous-review ${JSON.stringify(result.outputDir)}`),noteLine);
+ assert(noteLine.endsWith(`: ${command}`)&&noteLine.includes('是正の編集より前に')&&noteLine.includes(`--previous-review ${shellArg(result.outputDir)}`),noteLine);
  assert(cli.stderr.includes(`: ${command.replace(result.outputDir,prepared.outputDir)}`)&&cli.stderr.includes('是正の編集より前に'),'The stderr step names the same command');
  assert.deepEqual(parseVerdict(`Findings.\n${noteLine}\nASC-REVIEW high=0 medium=1 low=0`),{high:0,medium:1,low:0});
 });
@@ -1280,6 +1280,25 @@ function recheckFixture(t,host='claude'){
  const commit=(file,text,message='fix')=>{fs.writeFileSync(path.join(linked.target,file),text);git(linked.target,'add',file);git(linked.target,'commit','-m',message);return git(linked.target,'rev-parse','HEAD');};
  return {...f,...linked,branch,review,commit};
 }
+test('review recovery guidance preserves special characters as one literal shell argument',{skip:process.platform==='win32'},async t=>{
+ const f=recheckFixture(t),special=`space 'quote' $ASC_M7_TEST \`printf expanded\``;
+ const output=path.join(f.root,special,'review');
+ const readArgs=words=>{
+  const parsed=spawnSync('/bin/sh',['-c',`set -- ${words}; printf '%s\\0' "$@"`],{encoding:'utf8',env:{...process.env,ASC_M7_TEST:'expanded'}});
+  assert.equal(parsed.status,0,parsed.stderr);return parsed.stdout.split('\0').slice(0,-1);
+ };
+ const note=subagentRecordSection(output,path.join(f.root,'asc cli.mjs'));
+ const prior=note.match(/--previous-review (.+?)で用意する/);assert(prior,note);
+ assert.deepEqual(readArgs(`--previous-review ${prior[1]}`),['--previous-review',output]);
+ const completion=note.match(/host-session claude-subagent --complete (.+?) --agent-id/);assert(completion,note);
+ assert.deepEqual(readArgs(`--complete ${completion[1]}`),['--complete',output]);
+ const detached=path.join(f.root,special);
+ git(f.primary,'worktree','add','--detach',detached,git(f.target,'rev-parse','HEAD'));
+ await assert.rejects(runHostSession({...f.options,cwd:detached,diffBase:f.branch,outputDir:path.join(f.root,'outside')}),error=>{
+  const guide=error.message.match(/git -C (.+?) switch <branch>/);assert(guide,error.message);
+  assert.deepEqual(readArgs(`git -C ${guide[1]} switch`),['git','-C',fs.realpathSync(detached),'switch']);return true;
+ });
+});
 test('claude: the first review asks for other places of the same kind and records the verdict line in status.json',async t=>{
  const f=recheckFixture(t);
  const first=await f.review('H1 canRead allows missing ids; same kind: canDelete.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch});
@@ -1855,7 +1874,7 @@ test('claude-subagent: a re-check is prepared with the previous findings and --c
  assert(request.includes('## ASC re-check after remediation')&&request.includes('H1 found.')&&request.includes('+FIXED'));
  // #2179 review: the previous record line is quoted as data; the note section names only this re-check's output directory.
  const note=request.slice(request.indexOf('\n\n## ASC record note\n'));
- assert(request.indexOf(oldLine)<request.indexOf('\n\n## ASC record note\n')&&note.includes(JSON.stringify(again.outputDir))&&!note.includes(JSON.stringify(prepared.outputDir)+' --agent-id')&&/not a similar line quoted from previous findings/.test(note),note);
+ assert(request.indexOf(oldLine)<request.indexOf('\n\n## ASC record note\n')&&note.includes(shellArg(again.outputDir))&&!note.includes(shellArg(prepared.outputDir)+' --agent-id')&&/not a similar line quoted from previous findings/.test(note),note);
 });
 // #2179 (PR #2242): a parent of --output-dir that did not exist stopped the run with ENOENT before launch. The parent is
 // created; the directory itself must still be new, so an existing one (even empty) is refused and nothing is launched.
@@ -2768,6 +2787,18 @@ test('CodeRabbit 5th (host-session:1222): a re-check whose test the gate could n
 const splitLines=(seed,n)=>Array.from({length:n},(_,i)=>`${seed} line ${i} ${'x'.repeat(40)}`).join('\n')+'\n';
 function bigChange(f,files){for(const [file,text] of Object.entries(files)){fs.writeFileSync(path.join(f.target,file),text);git(f.target,'add',file);}git(f.target,'commit','-m','big');return git(f.target,'rev-parse','HEAD');}
 const splitEntries=dir=>loadReviewStatus([dir]);
+test('M11: a split re-check missing a requested question response retains its parts and instructs a retry',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',{diffBase:f.branch});
+ bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,splitLines(file,70)])));
+ const invalid=await f.review('ASC-REVIEW high=0 medium=1 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1'],diffMaxBytes:12000});
+ assert.equal(invalid.result.status,'failed');assert.equal(invalid.result.failure.cause,'review-question-evidence');
+ assert(invalid.status.parts.length>1);assert(invalid.status.parts.every(part=>part.status==='completed'&&part.verdict.medium===1));
+ const text=fs.readFileSync(path.join(invalid.outputDir,'result.txt'),'utf8');
+ assert.match(text,/同じレビューをやり直す/);assert(!text.includes(`--previous-review ${shellArg(invalid.outputDir)}`));
+ assert.equal(verifyEvidenceChain(loadReviewStatus([first.outputDir,invalid.outputDir])).ok,false);
+ await assert.rejects(f.review('ok',{previousReviews:[invalid.outputDir]}),/split|review|part/i);
+});
 test('claude: an automatic split reports the question total and identifiers from each part',async t=>{
  const f=recheckFixture(t);
  bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,splitLines(file,60)])));

@@ -302,6 +302,8 @@ test('a recorded grant is checked against the search hits and the target PR, by 
  // The target PR is read directly even when the search misses it.
  const direct=world();direct.issues[7].comments=1;direct.comments[7]=[{id:2,body:line,created_at:'2026-11-29T00:00:00Z',updated_at:'2026-11-29T00:00:00Z'}];
  assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'fail');
+ direct.comments[7][0].body='``` bad`\n'+line;assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'fail');
+ direct.comments[7][0].body='``` good\n'+line+'\n```';assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'pass');
 });
 
 test('a revocation without a time, at the grant time or in a review edited after the grant counts',()=>{
@@ -743,7 +745,7 @@ function questions(body,entries=asking(2),change=()=>{},{bind=true}={}){
   const records=verifyEvidenceChain(entries).questions??[];
   const sourceLines=records.map(q=>`asc-question-source ${q.id} ${q.source}`).join('\n');
   w.pr.body+=`\n${sourceLines}\n`;
-  for(const entry of w.comments[7]??[])entry.body+=`\n${sourceLines}\n`;
+  for(const entry of w.comments[7]??[])if(typeof entry.body==='string')entry.body+=`\n${sourceLines}\n`;
  }
  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w,log),sleep:()=>{}});
  return {result,log,found:result.items.find(i=>i.name==='questions'),read:route=>log.some(args=>args[1].split('?')[0]===route)};
@@ -821,7 +823,7 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
- for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内','Example\n2. item\n   ```text\n    ```\nasc-question-decision r0-Q2 対象外\n```']){
+ for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内','Example\n2. item\n   ```text\n    ```\nasc-question-decision r0-Q2 対象外\n```','> Example\n>     continued\nasc-question-decision r0-Q2 対象外','<!DOCTYPE html\nasc-question-decision r0-Q2 対象外\n>']){
   assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
  }
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
@@ -849,6 +851,12 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
   assert.equal(r.result.passed,false,text);assert.deepEqual(r.found.undecided,['r0-Q2']);assert.match(r.found.ignored[0].why,why);
  }
  assert.equal(questions(BOTH,asking(2),withComments(comment(1,'```\nasc-question-decision r0-Q2 対象外\n```'))).result.passed,false);
+ // A malformed newer comment or a duplicated page must not leave an earlier decision in force.
+ const earlier=comment(41,'asc-question-decision r0-Q2 対象外','OWNER','2026-12-10T00:00:00Z');
+ const later=comment(42,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z');
+ assert.equal(questions(BOTH,both,withComments(earlier,later)).result.passed,false);
+ for(const body of [null,[],{}])assert.equal(questions(BOTH,both,withComments(earlier,{...later,body})).found.status,'unreadable');
+ assert.equal(questions(BOTH,both,withComments(earlier,{...later,id:earlier.id})).found.status,'unreadable');
  // Comments that cannot be read are not read as no decision made: unreadable, not a pass.
  const unreadable=questions(BOTH,asking(2),w=>{w.issues[7].comments=1;w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
  assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
@@ -961,7 +969,7 @@ test('questions: a re-check\'s record of the questions it was asked about is mat
   [[null],/not \{id, statusSha256, question\}/],[['r0-Q1'],/not \{id, statusSha256, question\}/],[[entry({id:undefined})],/not \{id, statusSha256, question\}/],
   [[entry({question:0})],/not \{id, statusSha256, question\}/],[[entry({question:'1'})],/not \{id, statusSha256, question\}/],[[entry({statusSha256:1})],/not \{id, statusSha256, question\}/],
   [[entry(),entry()],/names r0-Q1 more than once/],[[entry({statusSha256:'f'.repeat(64)})],/not a question of a review before it/],
-  [[entry({question:2,id:'r0-Q2'})],/not a question of a review before it/],[[entry({id:'r0-Q9'})],/records r0-Q9 for the question this chain numbers r0-Q1/]]){
+  [[entry({question:2,id:'r0-Q2'})],/not a question of a review before it/],[[entry({id:'r0-Q9'})],/not \{id, statusSha256, question\}/]]){
   const r=questions('asc-question r0-Q1 対象内',chain(raw));
   assert.equal(r.result.passed,false,JSON.stringify(raw));assert.match(detail(r.result,'reviewEvidence'),why,JSON.stringify(raw));
  }
@@ -989,7 +997,7 @@ test('questions: every part of a split re-check must have been asked',()=>{
 test('questions: a clean verdict alone does not confirm a question that was never answered',()=>{
  const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
  assert.equal(result.result.passed,false);
- assert.match(result.found.detail,/r0-Q1 is 対象内/);
+ assert.match(detail(result.result,'reviewEvidence'),/the reached question r0-Q1 needs exactly one visible answer line/);
 });
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{
@@ -1543,6 +1551,15 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const other=spawnSync('git',['-C',root,'worktree','add','-q','-b','other',path.join(root,'other-worktree'),head],{encoding:'utf8'});
  assert.equal(other.status,0,other.stderr);
  const prRef=spawnSync('git',['-C',root,'update-ref',`refs/heads/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(prRef.status,0,prRef.stderr);
+ const questionSource='a'.repeat(64),questionArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
+ rememberQuestionHead(path.join(root,'.git'),head,questionSource,'other',{count:1,result:'Q1 reached?',committedOnly:true});
+ for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'fail','an unmapped question-only branch cannot bypass the gate');
+ const independentQuestion=spawnSync('git',['-C',root,'update-ref','refs/remotes/origin/other',head],{encoding:'utf8'});assert.equal(independentQuestion.status,0,independentQuestion.stderr);
+ const questionUpstream=spawnSync('git',['-C',root,'branch','--set-upstream-to=origin/other','other'],{encoding:'utf8'});assert.equal(questionUpstream.status,0,questionUpstream.stderr);
+ for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'pass','an explicitly independent question stays out of this PR');
+ const forgetMapping=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(forgetMapping.status,0,forgetMapping.stderr);
+ const removeRemote=spawnSync('git',['-C',root,'update-ref','-d','refs/remotes/origin/other'],{encoding:'utf8'});assert.equal(removeRemote.status,0,removeRemote.stderr);
+ fs.rmSync(path.join(root,'.git','asc-review-open','question-evidence',head,`${questionSource}.json`));
  recordReview({commonDir:path.join(root,'.git'),branch:'other',review:{dir:'/reviews/other',targetHead:head,files:['/reviews/other/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  assert.equal(run(REPO,'7',...full).status,2,'a branch with unknown mapping cannot hide findings');

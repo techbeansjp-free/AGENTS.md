@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger,readDetachedLedger,hasReviewQuestions,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -265,7 +265,7 @@ export function openRecord(targets,statuses=[],notes=[],options={}){
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
  return openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase});
 }
-function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={}){
+function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null}={}){
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
  const stateDir=reviewStateDir(target);
  if(!stateDir)return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
@@ -291,7 +291,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const named=statuses.map(status=>status?.branch).filter(branchName);
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
-  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch):null;
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase}):null;
   const mapped=mapping?.branches??[];
   if(repo&&prBranch&&(named.some(branch=>!mapped.includes(branch))||statuses.some(status=>status?.branch===null&&Array.isArray(status.detachedBranches)&&!status.detachedBranches.some(branch=>mapped.includes(branch)))))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
@@ -303,7 +303,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={
 const failRecord=message=>{throw Error(message);};
 /** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
 const branchName=value=>validBranchName(value)?value:null;
-function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,reviewed){
+function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
  const failed=detail=>item('openFindings','fail',detail);
  if(!prBranch)return failed(UNKNOWN_BRANCH);
  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
@@ -318,18 +318,9 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,reviewed){
  });
  if(!matches||read(['cat-file','-t',head])?.trim()!=='commit')
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
- const targets=[head,reviewed];
- if(reviewed&&reviewed!==head){
-  const intervening=read(['rev-list','--first-parent',`--max-count=${MAX_BASE_MERGES+1}`,`${reviewed}..${head}`]);
-  if(intervening===null)return failed('ASC could not identify the intervening commits to check for recorded review questions');
-  const heads=intervening.trim().split('\n').filter(Boolean);
-  if(heads.length>MAX_BASE_MERGES)return failed('Too many intervening commits to confirm review questions; pass --review-status');
-  targets.push(...heads);
- }
- if(hasReviewQuestions(worktree,targets))return failed('This change has recorded review questions. Pass its review evidence with --review-status so ASC can verify their disposition');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch);}catch(error){return failed(error.message);}
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
  if(questionRecordsInRange(worktree,head,mergeBase,branches).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
@@ -377,7 +368,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(readOpen===openRecord){
   try{
    const worktree=chain.initial.items[0].status.targetDirectory;
-   const branches=prBranch?prReviewBranches(worktree,headRepo,prBranch).branches:[];
+   const branches=prBranch?prReviewBranches(worktree,headRepo,prBranch,{head,base:mergeBase}).branches:[];
    const records=questionRecordsInRange(worktree,head,mergeBase,branches);
    if(records.some(record=>!entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256))&&!(record.source&&entries.some(entry=>(entry.status.review.carriedQuestions??[]).some(q=>q.source===record.source&&q.count===(record.count??1)&&q.result===(record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.')&&q.raisedAt===(record.raisedAt??null)))&&chain.questions.filter(q=>q.source===record.source&&q.carried).length===(record.count??1))))
     return {evidence:item('reviewEvidence','fail','An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition'),reviewed:null};
@@ -462,7 +453,13 @@ function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastRevie
  if(expected.length&&prData.comments?.totalCount!==0){
   const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
   if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
-  for(const c of pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count)){
+  const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
+  const commentIds=new Set();
+  for(const c of comments){
+   if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
+   commentIds.add(c.id);
+  }
+  for(const c of comments){
    const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
    const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
    const login=c.user?.login;
@@ -833,7 +830,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
-   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,reviewed);
+   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase);
   }));
   let questionCheck=null;
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
