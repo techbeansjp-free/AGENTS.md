@@ -3,7 +3,7 @@ import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
-import {revokeEvidence,writeEvidence} from '../src/merge-evidence.mjs';
+import {revokeEvidence,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
 import {loadReviewStatus,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
 import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain,reviewQuestionsAtHead} from '../src/review-run.mjs';
@@ -294,9 +294,11 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
-    if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
-    if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus,reviewSnapshots);
-    try{verifyRetainedSplitSnapshots(reviewSnapshots);}catch(error){revokeEvidence(args);throw error;}
+    try{
+      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+      if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus,reviewSnapshots);
+      verifyRetainedSplitSnapshots(reviewSnapshots);
+    }catch(error){revokeEvidence(args);revokeReviewSettlement(result.mergeEvidence);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);

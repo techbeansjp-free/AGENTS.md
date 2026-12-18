@@ -17,6 +17,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {mergeCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
+import {readReviewEvidenceFile} from './review-evidence.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 export const EVIDENCE_DIR='asc-merge-check';
@@ -103,12 +104,18 @@ function writeReviewSettlement(common,result,entries,passedAt){
  return id;
 }
 /** Read a historical merge-check receipt and compare the exact ordered review evidence it checked. */
-export function readReviewSettlement(common,id,entries){
+export function readReviewSettlement(common,id,entries,snapshots){
  try{
   if(typeof id!=='string'||!HASH.test(id))return null;
-  const bytes=readSmall(settlementFile(common,id));if(digest(bytes)!==id)return null;
+  const file=settlementFile(common,id),st=fs.lstatSync(file);
+  if(!st.isFile()||st.size>FILE_LIMIT)return null;
+  const bytes=readReviewEvidenceFile(file,snapshots);if(digest(bytes)!==id)return null;
   const record=JSON.parse(bytes);return settlementProblem(record,entries)?null:record;
  }catch{return null;}
+}
+export function revokeReviewSettlement(evidence){
+ if(evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
+  fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
 }
 
 /** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */

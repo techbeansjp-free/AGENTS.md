@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
@@ -1456,10 +1456,10 @@ test('#2324: merge-check reads every outstanding record across worktrees and ext
  git(repo,'checkout','-q','--detach');git(repo,'worktree','add','-q',next,'feature');
  const gitDir=git(next,'rev-parse','--absolute-git-dir');
  const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
- const checked=hashes=>{
+ const checked=(hashes,afterRead)=>{
   const proof=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:next,gitDir,gitCommonDir:common}]);
   if(hashes.length)proof[0].status.review.carried={statusSha256:hashes,high:0,medium:hashes.length};
-  const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:proof},{runner:runner(w),sleep:()=>{}});
+  const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:proof},{runner:runner(w),sleep:()=>{},...(afterRead?{readOpen:(...args)=>{const open=openRecord(...args);afterRead();return open;}}:{})});
   return result;
  };
  const hashes=owed.flatMap(source=>source.statusSha256);
@@ -1467,6 +1467,9 @@ test('#2324: merge-check reads every outstanding record across worktrees and ext
   const denied=checked(hashes.filter(hash=>hash!==missing));assert.equal(denied.passed,false,detail(denied,'reviewEvidence'));assert.match(detail(denied,'reviewEvidence'),/neither continues that chain nor took those findings over/);
  }
  const passed=checked(hashes);assert.equal(passed.passed,true,detail(passed,'reviewEvidence'));
+ const late=reviewChain([{...spec,result:'late record\nASC-REVIEW high=0 medium=1 low=0\n'}]);
+ const changed=checked(hashes,()=>record(late));assert.equal(changed.passed,false);assert.match(detail(changed,'reviewEvidence'),/inventory changed during validation/);
+ assert.equal(checked([...hashes,late[0].statusSha256]).passed,true);
 });
 
 test('#2340: merge-check permits only a fully carried committed scope contained in the initial review',t=>{
@@ -1717,7 +1720,7 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const baseSha=commit('base'),oldHead=commit('old review'),head=commit('new review'),common=path.join(root,'.git');
  const [old]=reviewChain([{head:oldHead,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,medium:1}]);
  const source={dir:path.dirname(old.file),files:[old.file],statusSha256:[old.statusSha256],high:0,medium:1,results:[old.result],scopeBase:baseSha,targetHead:oldHead,branch:'feature',committedOnly:true};
- recordReview({commonDir:common,branch:'feature',review:source});
+ const ledgerFile=recordReview({commonDir:common,branch:'feature',review:source});
  const splitRoot=path.join(root,'split-evidence');fs.mkdirSync(splitRoot);
  const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),id=sha256(JSON.stringify({targetHead:head,mergeBase:baseSha,scope,parts:plan}));
  const dirs=names.map((name,index)=>{
@@ -1728,10 +1731,11 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  });
  const verdict={high:0,medium:0,low:0},index={schema:'asc-host-session-split/v1',status:'completed',targetDirectory:root,targetHead:head,split:{id,count:2,mergeBase:baseSha,scope},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict})),review:{kind:'initial',round:0,verdict}};
  const indexFile=path.join(splitRoot,'split.json');fs.writeFileSync(indexFile,JSON.stringify(index));
- const files=[indexFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
+ const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
+ const markerDir=path.join(common,'asc-review-open','resolved',sha256(source.statusSha256.join(' '))),markerFile=path.join(markerDir,fs.readdirSync(markerDir).find(name=>name.endsWith('.json')));
+ const files=[indexFile,ledgerFile,markerFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
  const original=new Map(files.map(file=>[file,fs.readFileSync(file)]));
  const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);};
- const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
  const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
@@ -1739,9 +1743,11 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
-  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove']]){
+  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove']]){
    save();fs.rmSync(flag,{force:true});const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
+   const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
+   assert.deepEqual(receipts(),before,'a failed publication cannot leave a historical settlement receipt');
   }
  }
 });

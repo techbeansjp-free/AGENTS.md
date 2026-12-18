@@ -1196,7 +1196,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const verified=completeReviewChain(group,snapshots);
   if(!verified)return;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
-  const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof):null;
+  const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
   if(verifiedReceipt&&!receipt)return;
   const previousParts=verified.groups.at(-2)?.parts??0;
   const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
@@ -1267,7 +1267,7 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  const chain=reviewRetirementChain(common,entries,target,snapshots);
  if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
- const receipt=readReviewSettlement(common,verifiedReceipt,entries);
+ const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
  try{
   const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});

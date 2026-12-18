@@ -2269,7 +2269,8 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
 // an output directory outside the worktree's review-run record, and as a split review; merge-check refuses evidence that
 // neither continues nor carried it. Another branch's findings are not mixed in, and a lost record is not "resolved". ----
 const CARRY_SECTION=/## ASC open findings of an earlier review of this work[\s\S]*M1 add ignores strings/;
-const hostReview=async(f,target,out,name='repo 初回')=>{const {sessionOptions}=await import('../src/host-session.mjs');return f.deps.runHostSession(sessionOptions(['claude',target,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--output-dir',out]));};
+const hostReview=async(f,target,out,name='repo 初回',extra=[],overrides={})=>{const {sessionOptions}=await import('../src/host-session.mjs');return f.deps.runHostSession({...sessionOptions(['claude',target,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--output-dir',out,...extra]),...overrides});};
+const claimArgs=hashes=>hashes.flatMap(hash=>['--claim-legacy-review',hash]);
 const withoutCarried=entries=>entries.map(entry=>({...entry,status:{...entry.status,review:{...entry.status.review,carried:undefined}}}));
 for(const [high,medium,text,marker] of [[0,1,INITIAL,'M1 add ignores strings'],[1,0,'## ASC findings\n- H1 required correction\nASC-REVIEW high=1 medium=0 low=0\n','H1 required correction']])test(`#2324: findings High ${high} Medium ${medium} carry from a different worktree and evidence without them is refused`,async t=>{
  const {openRecord}=await import('../src/merge-check.mjs');
@@ -2475,12 +2476,11 @@ test('#2340 H15: explicitly claimed legacy status retains its original bytes and
  fs.rmSync(ledger,{recursive:true});fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
  const hash=sha256(original);
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
- assert.throws(()=>openChain(f.repo,{legacyClaims:['a'.repeat(64)]}),error=>error.code==='ASC_CHAIN_UNREADABLE');
- assert.equal(openChain(f.repo,{legacyClaims:[hash]}).medium,1);
- assert.equal(fs.readFileSync(file,'utf8'),original);assert.equal(openChain(f.repo).medium,1);
- git(f.repo,'switch','-q','-c','other','main');assert.equal(openChain(f.repo),null);
- git(f.repo,'switch','-q','feature');f.review(CLEAN);
- assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');
+ const launches=f.launches().length;await assert.rejects(hostReview(f,f.repo,path.join(f.root,'invalid'),'repo 初回',claimArgs(['a'.repeat(64)])));assert.equal(f.launches().length,launches);
+ await assert.rejects(hostReview(f,f.repo,path.join(f.root,'malformed'),'repo 初回',claimArgs(['bad'])));assert.equal(f.launches().length,launches);
+ f.review(CLEAN);const replacement=path.join(f.root,'replacement');
+ assert.equal((await hostReview(f,f.repo,replacement,'repo 初回',claimArgs([hash]))).status,'completed');
+ assert.deepEqual(loadReviewStatus([replacement])[0].status.review.carried.statusSha256,[hash]);assert.match(f.launches().at(-1).input,CARRY_SECTION);
  assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(file,'utf8'),original);
 });
 test('#2340 H15: explicitly claiming a valid branchless recheck preserves the entire legacy chain',async t=>{
@@ -2498,9 +2498,9 @@ test('#2340 H15: explicitly claiming a valid branchless recheck preserves the en
  assert.throws(()=>openChain(f.repo,{legacyClaims:[firstHash,sha256(brokenBytes)]}),error=>error.code==='ASC_CHAIN_UNREADABLE');
  assert.equal(legacyReviewClaim(f.repo,firstHash),null,'a rejected group must not publish its valid first claim');assert.equal(fs.existsSync(ledgerBranchDir(common,'feature')),false);
  fs.writeFileSync(lastFile,bytes);
- assert.equal(openChain(f.repo,{legacyClaims:[sha256(bytes)]}).medium,1);
- assert.equal(openChain(f.repo).medium,1);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
- f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);
+ f.review(CLEAN);const replacement=path.join(f.root,'replacement');
+ assert.equal((await hostReview(f,f.repo,replacement,'repo 初回',claimArgs([sha256(bytes)]))).status,'completed');
+ assert.deepEqual(loadReviewStatus([replacement])[0].status.review.carried.statusSha256,[sha256(bytes)]);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);assert.equal(openChain(f.repo),null);
 });
 test('#2340 H15: a branchless recheck of manual initial parts can be assigned through all exact links',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
@@ -2520,8 +2520,9 @@ test('#2340 H15: a branchless recheck of manual initial parts can be assigned th
  assert.deepEqual(chainStatusFiles({outputDir:terminal}),[...firstFiles,lastFile].map(file=>fs.realpathSync(file)));
  assert.equal(verifyEvidenceChain(loadReviewStatus([...firstFiles,lastFile]),{allowOpenLast:true}).ok,true);
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
- const claimed=openChain(f.repo,{legacyClaims:[sha256(bytes)]});assert.equal(claimed.medium,1);assert.equal(claimed.entries[0].scopeBase,git(f.repo,'merge-base','main','HEAD'));
- f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
+ f.review(CLEAN);const replacement=path.join(f.root,'replacement');
+ assert.equal((await hostReview(f,f.repo,replacement,'repo 初回',claimArgs([sha256(bytes)]))).status,'completed');
+ assert.deepEqual(loadReviewStatus([replacement])[0].status.review.carried.statusSha256,[sha256(bytes)]);assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
 });
 test('#2340 H15: explicitly claimed partial legacy recheck keeps its valid predecessor and open part hashes',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
@@ -2537,8 +2538,10 @@ test('#2340 H15: explicitly claimed partial legacy recheck keeps its valid prede
  assert.throws(()=>openChain(f.repo,{legacyClaims:hashes}),error=>error.code==='ASC_CHAIN_BROKEN');
  fs.unlinkSync(path.join(root,'split-plan.json'));const indexFile=path.join(root,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));delete index.split.planSchema;fs.writeFileSync(indexFile,JSON.stringify(index)+'\n');
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
- const claimed=openChain(f.repo,{legacyClaims:hashes});assert.deepEqual(claimed.statusSha256.sort(),hashes.sort());assert.equal(claimed.medium,hashes.length);
- f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);
+ const launches=f.launches().length;await assert.rejects(hostReview(f,f.repo,path.join(f.root,'missing'),'repo 初回',claimArgs(hashes.slice(0,-1)),{diffMaxBytes:12000}));assert.equal(f.launches().length,launches);
+ f.review(CLEAN);const replacement=path.join(f.root,'replacement');
+ assert.equal((await hostReview(f,f.repo,replacement,'repo 初回',claimArgs([...hashes].reverse()),{diffMaxBytes:12000})).status,'completed');
+ const proof=loadReviewStatus([replacement]);assert(proof.length>1);for(const entry of proof)assert.deepEqual([...entry.status.review.carried.statusSha256].sort(),[...hashes].sort());assert.equal(openChain(f.repo),null);
 });
 test('#2340: legacy findings carried into a full review stay resolved when reopening the worktree record',async t=>{
  const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
