@@ -82,13 +82,16 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
 function invalidQuestionEvidence(entry){
  const mismatch=entry?.status?.review&&(questionCountProblem(entry.result,entry.status.review.verdict)||questionResponseProblem(entry.result,entry.status.review));
  if(!mismatch||entryProblem(entry)!==`${entry.file}: ${mismatch}`||entry.status.review.worktree?.tracked!==0||entry.status.review.worktree?.untracked!==0||!validDetachedBranches(entry.status.detachedBranches))return false;
- const {inScopeQuestions:asked,previous}=entry.status.review;
- if(!asked?.length)return true;
- // A response is retryable only for questions genuinely raised by the exact completed predecessor chain.
- // A malformed or fabricated source identity is a broken record even if its prose reply is also missing.
- if(!Array.isArray(previous)||!previous.length||typeof previous[0]?.outputDir!=='string')return false;
- const evidence=verifyEvidenceChain(loadReviewStatus(chainStatusFiles({outputDir:previous[0].outputDir})),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
- return evidence.ok&&evidence.last.items.length===previous.length&&new Set(previous.map(link=>link.statusSha256)).size===previous.length&&previous.every(link=>evidence.last.items.some(item=>item.statusSha256===link.statusSha256&&item.status.targetHead===link.targetHead))&&asked.every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
+ const {inScopeQuestions:asked,previous,kind}=entry.status.review;
+ if(kind==='initial')return !asked?.length&&!previous?.length;
+ // Resolve every actual preceding part before walking its full chain. An unreadable, altered or duplicated link
+ // is broken evidence, even when the result also lacks an explicit answer.
+ try{
+  const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(item=>item.file),{relatedBranches:relatedReviewBranches});
+  const evidence=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+  if(!evidence.ok||evidence.last.items.length!==prior.length||entry.status.diff?.mergeBase!==evidence.last.targetHead)return false;
+  return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
+ }catch{return false;}
 }
 function failedAttemptEntries(run){
  const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];

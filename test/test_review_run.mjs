@@ -301,6 +301,36 @@ test('#2301 M11: a clean verdict without an asked question response retries the 
  const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before);
  assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert(good.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(good.stdout,/次: 指摘なし/);
 });
+test('#2301 M11: an automatic split predecessor with an unanswered reached question safely retries all exact links',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const prior=loadReviewStatus([path.join(stateOf(f),'001','review')]);assert(prior.length>1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const args=['--in-scope-question','r0.1-Q1'],head=git(f.repo,'rev-parse','HEAD'),bad=await f.run(args);assert.equal(bad.exitCode,2,bad.stdout);
+ const file=statusFile(f,'002'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);assert.equal(last.review.previous.length,prior.length);assert.equal(reviewRuns(stateOf(f))[1].state,'failed');
+ const retry=bad.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,bad.stdout);
+ const count=f.launches().length;
+ for(const invalid of [last.review.previous.slice(0,1),[...last.review.previous.slice(0,-1),{...last.review.previous.at(-1),outputDir:path.join(f.root,'missing')}],[...last.review.previous.slice(0,-1),last.review.previous[0]]]){
+  fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,previous:invalid}}));assert.equal(reviewRuns(stateOf(f))[1].state,'broken');assert.equal((await runReviewRun(commandWords(retry),f.deps)).exitCode,2);assert.equal(f.launches().length,count);
+ }
+ fs.writeFileSync(file,original);f.review('## ASC findings\n- r0.1-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,count+1);
+ assert.match(good.stdout,/質問 r0.1-Q1: 対象内の再確認済み/);
+});
+test('#2301 M11: a manual split predecessor requires every actual link before treating a missing answer as retryable',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.commit('lib/extra.mjs','export const extra=1;\n');
+ const dirs=['lib/calc.mjs','lib/extra.mjs'].map((_,i)=>path.join(f.root,`manual-${i}`));
+ for(const [i,file] of ['lib/calc.mjs','lib/extra.mjs'].entries()){
+  f.review(i===0?'## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n':CLEAN);
+  assert.equal((await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--diff-path',file,'--output-dir',dirs[i]]))).status,'completed');
+ }
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const output=path.join(stateOf(f),'001','review'),args=['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',dirs[0],'--previous-review',dirs[1],'--in-scope-question','r0.1-Q1'];
+ await f.deps.runHostSession(sessionOptions([...args,'--output-dir',output]));
+ const file=path.join(output,'status.json'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);assert.equal(last.review.previous.length,2);assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,previous:[last.review.previous[0],{...last.review.previous[1],statusSha256:'f'.repeat(64)}]}}));assert.equal(reviewRuns(stateOf(f))[0].state,'broken');fs.writeFileSync(file,original);
+ f.review('## ASC findings\n- r0.1-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const final=await f.deps.runHostSession(sessionOptions([...args,'--output-dir',path.join(f.root,'retry')]));assert.equal(final.status,'completed',JSON.stringify(final.failure));assert.equal(verifyEvidenceChain(loadReviewStatus([...dirs,final.outputDir])).ok,true);
+});
 // (review L) A split review whose part has no readable catalogue points to that part's result.txt (the split review's
 // own directory has none).
 test('a split review: a part whose catalogue cannot be read sends the parent to that part\'s result.txt',()=>{

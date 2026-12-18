@@ -761,6 +761,39 @@ function questions(body,entries=asking(2),change=()=>{},{bind=true}={}){
 const comment=(id,body,author_association='OWNER',at='2026-12-09T00:00:00Z')=>({id,body,author_association,user:{id:41,login:'u'},created_at:at,updated_at:at});
 const withComments=(...list)=>w=>{w.comments[7]=list;w.issues[7].comments=list.length;};
 const BOTH='Relates to #1\n\n- asc-question r0-Q1 対象内\n- asc-question r0-Q2 未確認 探した場所: 要求の文、Issue #1、src/a.mjsの呼出し元\n';
+test('questions: only ordinary prose can declare a disposition, source, decision, question or answer',()=>{
+ const wraps=[
+  marker=>`[ref]: https://example.org "Example\n${marker}\nend"`,
+  marker=>`[text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`[text\n${marker}\nend](https://example.org)`,
+  marker=>`![text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`![text\n${marker}\nend](https://example.org)`,
+  marker=>`[text\n${marker}\nend][ref]\n\n[ref]: https://example.org`
+ ];
+ const entries=asking(2),sources=verifyEvidenceChain(entries).questions.map(q=>`asc-question-source ${q.id} ${q.source}`);
+ const body=BOTH+'\n'+sources.join('\n'),decision='asc-question-decision r0-Q2 対象外',explicit=decision+'\n'+sources[1];
+ const checked=(text,owner)=>questions(text,entries,withComments(comment(1,owner)),{bind:false});
+ assert.equal(checked(body,explicit).result.passed,true);
+ for(const wrap of wraps){
+  const hidden=wrap(decision),denied=checked(body,hidden+'\n\n'+sources[1]);assert.equal(denied.result.passed,false,hidden);assert.match(denied.found.detail,/without a decision/);
+  assert.equal(checked(body,hidden+'\n\n'+explicit).result.passed,true,hidden);
+ }
+ for(const wrap of wraps.slice(0,2)){
+  const disposition=checked('asc-question r0-Q1 対象内\n\n'+wrap('asc-question r0-Q2 未確認 探した場所: src/a.mjs')+'\n\n'+sources.join('\n'),explicit);
+  assert.equal(disposition.result.passed,false);assert.match(disposition.found.detail,/no record of r0-Q2/);
+  const source=checked(BOTH+'\n'+sources[0]+'\n\n'+wrap(sources[1]),explicit);
+  assert.equal(source.result.passed,false);assert.match(source.found.detail,/needs "asc-question-source r0-Q2/);
+  const ownerSource=checked(body,decision+'\n\n'+wrap(sources[1]));assert.equal(ownerSource.result.passed,false);assert.match(ownerSource.found.detail,/without a decision/);
+  const hiddenQuestion=reviewChain([{result:'## ASC questions\n\n'+wrap('Q1 reach')+'\n\nASC-REVIEW high=0 medium=0 low=0 question=1'}]);
+  assert.match(detail(questions('',hiddenQuestion).result,'reviewEvidence'),/must list Q1 through Q1/);
+  const hiddenAnswer=asking(1,0,{answers:false,result:wrap('    - r0-Q1: resolved')+'\n\nASC-REVIEW high=0 medium=0 low=0'});
+  assert.match(detail(questions('asc-question r0-Q1 対象内',hiddenAnswer).result,'reviewEvidence'),/exactly one visible answer/);
+  const actualAnswer=asking(1,0,{answers:false,result:wrap('    - r0-Q1: resolved')+'\n\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0'});
+  assert.equal(questions('asc-question r0-Q1 対象内',actualAnswer).result.passed,true);
+ }
+ const marked='Relates to #1\n\n- **asc-question r0-Q1 対象内**\n1. __asc-question r0-Q2 未確認 探した場所: src/a.mjs__\n\n'+sources.map(s=>`- **${s}**`).join('\n');
+ assert.equal(checked(marked,explicit).result.passed,true);
+});
 test('questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched',()=>{
  const none=questions('Relates to #1');
  assert.equal(none.result.passed,false);assert.equal(none.found.status,'fail');

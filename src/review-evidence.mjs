@@ -250,6 +250,11 @@ export function partOrder(items,next){
  return [...items].sort((a,b)=>at(a)-at(b));
 }
 
+// Only these CommonMark ancestors can contain a record in ordinary prose. A data token inside another grammar
+// (reference definitions, link labels/resources, inline code, HTML, etc.) has no authority to declare a record.
+const PROSE_WRAPPERS=new Set(['content','paragraph','listOrdered','listUnordered','atxHeading','atxHeadingText','setextHeading','setextHeadingText','strong','strongText','emphasis','emphasisText','data']);
+const PROSE_BLOCK=new Set(['paragraph','atxHeadingText','setextHeadingText']);
+const FIRST_RECORD_CHARACTER=/^[ \t>*_+\-\d.)[\]#`]*/;
 /** CommonMark tokens retain their source locations; no HTML rendering or independent block parsing is required. */
 function markdownSource(text,{htmlPolicy=false}={}){
  const original=String(text??'').replace(/^\uFEFF/,'').replace(/\r\n?|\n/g,'\n');
@@ -258,8 +263,17 @@ function markdownSource(text,{htmlPolicy=false}={}){
  const source=htmlPolicy?original.replace(/<\/(pre|script|style|textarea)[ \t]+>/gi,'</$1>'):original;
  const lines=original.split('\n'),starts=[];let offset=0;
  for(const line of source.split('\n')){starts.push(offset);offset+=line.length+1;}
- const tokens=postprocess(parse().document().write(preprocess()(source,undefined,true))).filter(([event])=>event==='enter').map(([,token])=>token);
- return {source,lines,starts,tokens};
+ const tokens=[],prose=[];let outside=0,block=0;
+ for(const [event,token] of postprocess(parse().document().write(preprocess()(source,undefined,true)))){
+  const change=event==='enter'?1:-1;
+  if(!PROSE_WRAPPERS.has(token.type))outside+=change;
+  if(PROSE_BLOCK.has(token.type))block+=change;
+  if(event==='enter'){
+   tokens.push(token);
+   if(token.type==='data'&&outside===0&&block>0)prose.push(token);
+  }
+ }
+ return {source,lines,starts,tokens,prose};
 }
 function tokenLastLine(token){return token.end.line-(token.end.column===1&&token.end.line>token.start.line?1:0);}
 /** Difference arrays keep nested block quotes from repeatedly scanning all their contained lines. */
@@ -325,9 +339,9 @@ function scanRecordHtml(fragment,state,block){
  }
  return excluded;
 }
-function tokenFragments(markdown,types){
+function tokenFragments(markdown,types,tokens=markdown.tokens){
  const fragments=new Map(),selected=new Set(types);
- for(const token of markdown.tokens){
+ for(const token of tokens){
   if(!selected.has(token.type))continue;
   const text=markdown.source.slice(token.start.offset,token.end.offset);
   for(const [offset,line] of text.split('\n').entries()){
@@ -337,6 +351,18 @@ function tokenFragments(markdown,types){
   }
  }
  return fragments;
+}
+/** The first substantive character after allowed list/heading/emphasis marks must be actual prose data. */
+function proseRecordStarts(markdown){
+ const {lines,starts,prose}=markdown,offsets=lines.map((line,index)=>starts[index]+FIRST_RECORD_CHARACTER.exec(line)[0].length);
+ const visible=new Uint8Array(lines.length);
+ for(const token of prose){
+  for(let index=token.start.line-1;index<tokenLastLine(token);index++){
+   if(offsets[index]>=token.start.offset&&offsets[index]<token.end.offset)visible[index]=1;
+  }
+ }
+ // Keep empty/punctuation-only lines for callers that track prose boundaries; they cannot name a record.
+ return lines.map((line,index)=>visible[index]===1||offsets[index]===starts[index]+line.length);
 }
 /** Records must begin in ordinary prose. CommonMark handles all block/quote/list and inline code boundaries. */
 export function questionRecordLines(text){
@@ -352,6 +378,7 @@ export function questionRecordLines(text){
   return /^[ \t>*_+\-\d.)[\]#]*$/.test(prefix)?token.start.line:token.start.line+1;
  });
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
+ const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
  const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0;
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
@@ -366,11 +393,11 @@ export function questionRecordLines(text){
   const inUnmatched=unmatched!==0;
   // Even when a list interrupts an unfinished inline span, ASC does not treat its subsequent apparent record as an
   // authorization. Only literal backtick runs (not escapes or real code spans) can open this conservative guard.
-  for(const {line:part} of literal.get(index)??[])for(const run of part.matchAll(/`+/g)){
+  for(const {line:part} of ordinary.get(index)??[])for(const run of part.matchAll(/`+/g)){
    if(unmatched===run[0].length)unmatched=0;
    else if(!unmatched)unmatched=run[0].length;
   }
-  if(!inUnmatched)accepted.push(line);
+  if(!inUnmatched&&visible[index])accepted.push(line);
  }
  return accepted;
 }

@@ -164,6 +164,39 @@ test('CommonMark token ranges preserve lazy quotes, declarations, inline code an
  assert(!unfencedLines('```text\n'+revoke+'\n```').includes(revoke));
  assert(unfencedLines('> '+revoke).includes('> '+revoke),'quoted revocations remain visible to the conservative reader');
 });
+test('CommonMark record markers must start in data belonging to ordinary prose',()=>{
+ const wrappers=[
+  marker=>`[ref]: https://example.org "Example\n${marker}\nend"`,
+  marker=>`[ref]: https://example.org 'Example\n${marker}\nend'`,
+  marker=>`[ref]: https://example.org (Example\n${marker}\nend)`,
+  marker=>`[ref\n${marker}\nend]: https://example.org`,
+  marker=>`[text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`![text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`[text\n${marker}\nend](https://example.org)`,
+  marker=>`![text\n${marker}\nend](https://example.org)`,
+  marker=>`[text\n${marker}\nend][ref]\n\n[ref]: https://example.org`,
+  marker=>`[text][ref\n${marker}\nend]\n\n[ref ${marker.trim()} end]: https://example.org`
+ ];
+ const id='r0-Q1',source='a'.repeat(64),review={kind:'remediation',inScopeQuestions:[{id,statusSha256:source,question:1}],verdict:{high:0,medium:0,low:0}};
+ const markers=[`asc-question ${id} 対象内`,`asc-question-source ${id} ${source}`,`asc-question-decision ${id} 対象外`,'Q1 check reach'];
+ for(const wrap of wrappers){
+  for(const marker of markers){
+   const hidden=wrap(marker);assert(!questionRecordLines(hidden).includes(marker),hidden);
+   assert(questionRecordLines(hidden+'\n\n'+marker).includes(marker),hidden);
+  }
+  const hiddenQuestion='## ASC questions\n\n'+wrap('Q1 check reach');assert.equal(listedQuestions(hiddenQuestion),0,hiddenQuestion);
+  assert.equal(listedQuestions(hiddenQuestion+'\n\nQ1 `reachable()`'),1);
+  // Four spaces prevents a list item from interrupting a multiline title/label; the parser still recognizes its data.
+  const hiddenAnswer=wrap(`    - ${id}: resolved`);assert.match(questionResponseProblem(hiddenAnswer,review),/exactly one visible answer/,hiddenAnswer);
+  assert.equal(questionResponseProblem(hiddenAnswer+`\n\n- ${id}: resolved`,review),null);
+ }
+ const plain=['## **ASC questions**','- **Q1** check `reachable()`','1. __Q2__ check [a caller](https://example.org)'];
+ assert.equal(listedQuestions(plain.join('\n')),2);
+ for(const marker of markers){
+  assert(questionRecordLines(`Example [link](https://example.org "literal \u0060 in a title")\n${marker}`).includes(marker));
+  assert(questionRecordLines(`- **${marker}**`).includes(`- **${marker}**`));
+ }
+});
 test('reached questions require exactly one visible and verdict-consistent answer',()=>{
  const id='r0-Q1',statusSha256='a'.repeat(64),asked=[{id,statusSha256,question:1}],review={kind:'remediation',inScopeQuestions:asked,verdict:{high:0,medium:0,low:0}};
  const resolved=`- ${id}: resolved`,unresolved=`- ${id}: unresolved (src/foo.mjs:12, the condition is still wrong)`;
