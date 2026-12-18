@@ -724,7 +724,7 @@ function claimEvidence(common,record){
  return terminal;
 }
 /** A branchless local review acquires an owner only after an explicitly requested, exact evidence claim. */
-export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead,scopeBase}){
+export function prepareLegacyReviewClaim(worktree,{branch,files,statusSha256,targetHead,scopeBase}){
  const common=commonDirOf(worktree),targetDirectory=resolveReviewLocation(worktree),gitDir=resolveReviewLocation(gitPathOutput(gitRun(worktree,['rev-parse','--absolute-git-dir']).stdout));
  const record={branch,files,statusSha256,targetHead,scopeBase,targetDirectory,gitDir};
  let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
@@ -734,7 +734,12 @@ export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead
  }
  const high=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.high,0),medium=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.medium,0);
  if(!high&&!medium)throw stop('ASC_CHAIN_UNREADABLE','The legacy review has no open findings to claim');
- recordReview({commonDir:common,branch,review:{dir:path.dirname(files[0]),targetHead,scopeBase,files,statusSha256,high,medium,results:entries.map(entry=>entry.result),committedOnly:entries.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),splitPart:entries.length>1||Boolean(entries[0].status.diff?.split),previous:(entries[0].status.review.previous??[]).map(link=>link.statusSha256)}});
+ const review={dir:path.dirname(files[0]),targetHead,scopeBase,files,statusSha256,high,medium,results:entries.map(entry=>entry.result),committedOnly:entries.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),splitPart:entries.length>1||Boolean(entries[0].status.diff?.split),previous:(entries[0].status.review.previous??[]).map(link=>link.statusSha256)};
+ return {common,worktree,record,review};
+}
+export function publishLegacyReviewClaim({common,worktree,record,review}){
+ const {branch,statusSha256}=record;
+ recordReview({commonDir:common,branch,review});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   try{fs.writeFileSync(file,JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});}

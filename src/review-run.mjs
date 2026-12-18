@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,prepareDetachedReviewQuestionClaim,publishDetachedReviewQuestionClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,prepareLegacyReviewClaim,publishLegacyReviewClaim,prepareDetachedReviewQuestionClaim,publishDetachedReviewQuestionClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -537,7 +537,8 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   }
  }
  if(legacyClaims.some(hash=>!claimed.has(hash)))throw chainStop('ASC_CHAIN_UNREADABLE','An explicit legacy claim does not identify an open review in this worktree');
- for(const record of pendingClaims)claimLegacyReview(worktree,record);
+ const preparedClaims=pendingClaims.map(record=>prepareLegacyReviewClaim(worktree,record));
+ for(const claim of preparedClaims)publishLegacyReviewClaim(claim);
  for(const claim of pendingQuestionClaims)publishDetachedReviewQuestionClaim(claim);
  // A named review saves its replacement before resolving detached findings, so read the detached records first.
  const ledger=[];
