@@ -465,11 +465,11 @@ const RESTART_MARK='restart';
 // (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
 /** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
-export function reviewQuestionsAtHead(worktree,head,base){
- const snapshots=new Map(),branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
+export function reviewQuestionsAtHead(worktree,head,base,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();const branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
  if(branch===null)retainReviewInventory(snapshots,`question detached branches:${worktree}:${head}`,()=>JSON.stringify([...detachedBranchesAt(worktree,head)].sort()),JSON.stringify([...associations].sort()),{deferred:true});
  const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
- verifyRetainedSplitSnapshots(snapshots);return records;
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return records;
 }
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
@@ -1603,8 +1603,8 @@ export async function runReviewRun(args,deps={}){
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
-  let open,questions;
-  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});questions=reviewQuestionsAtHead(worktree,r.head,r.mergeBase);}
+  let open,questions;const snapshots=new Map();
+  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase,snapshots});questions=reviewQuestionsAtHead(worktree,r.head,r.mergeBase,snapshots);}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
@@ -1613,7 +1613,8 @@ export async function runReviewRun(args,deps={}){
   if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
-  if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved}))stderr.push(LIGHT_UNRECORDED(stateDir));
+  try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   stdout.push(verdictLine(r,saved));stderr.push(actionRules('submit'));
   return done(0);
  }
@@ -1948,6 +1949,12 @@ export const LIGHT_FILE='light.json',FAILED_FILE='launch-failed.json';
 /** (CodeRabbit 5th on cddaf73c3) The light verdict holds; only the Stop hook's record of it was not written. */
 export const LIGHT_UNRECORDED=stateDir=>`ASC: 判定はlight（独立レビュー不要）のまま。ただし終了時のhookが読む記録（${stateDir?path.join(stateDir,LIGHT_FILE):'Gitの管理directoryを読めない'}）を書けなかったので、hookが応答を一度止めることがある。その場所に書けるようにしてから、同じ命令をもう一度実行する。\n`;
 /** The light verdict of a HEAD, for the Stop hook: bound to the merge base it was judged from (astra A-H3). */
-export function recordLight(stateDir,{head,base,mergeBase,result=null}){
- try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,LIGHT_FILE),JSON.stringify({head,base,mergeBase:mergeBase??null,result})+'\n',{mode:0o600});return true;}catch{return false;/* the Stop hook then asks once more */}
+export function recordLight(stateDir,{head,base,mergeBase,result=null},snapshots){
+ const file=stateDir&&path.join(stateDir,LIGHT_FILE),verify=()=>{
+  if(!snapshots)return;
+  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){if(file&&readJson(file)?.head===head)fs.rmSync(file,{force:true});throw error;}
+ };
+ verify();let written=false;
+ try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(file,JSON.stringify({head,base,mergeBase:mergeBase??null,result})+'\n',{mode:0o600});written=true;}catch{/* the Stop hook then asks once more */}
+ verify();return written;
 }

@@ -301,19 +301,23 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     }catch(error){revokeEvidence(args);revokeReviewSettlement(result.mergeEvidence);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
-    const result=riskCheck(args[0],args[2]);
+    const result=riskCheck(args[0],args[2]);let saved=null;
     // #2179 (astra A-H7): a light verdict is recorded where the Stop hook reads it (as review-run does), so the hook
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
-      const stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase});
-      const questions=reviewQuestionsAtHead(args[0],result.head,result.mergeBase);
+      const snapshots=new Map(),stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase,snapshots});
+      const questions=reviewQuestionsAtHead(args[0],result.head,result.mergeBase,snapshots);
       if(open||questions.length){
         result.path='normal';
         if(open)result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
         if(questions.length)result.reasons.push('先行レビューの質問がある。発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');
         result.review=reviewLaunch(args[0],args[2]);
-      }else if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));
+      }else{
+        result.rules=rulesNote('submit');saved=saveResult(result);
+        try{if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase,result:saved},snapshots))process.stderr.write(LIGHT_UNRECORDED(stateDir));}
+        catch(error){saved=null;result.path='normal';result.reasons.push(error.message);result.review=reviewLaunch(args[0],args[2]);}
+      }
     }
     // #2179: the rules that come next (stderr, first: a `2>&1 | head` keeps them): the submission (its record and the
     // closing keyword hold with and without a review). On normal the rules of the review launch are in the JSON's `review`.
@@ -325,7 +329,6 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179 (C4): on light the whole result goes to a file in a new temporary directory and the stdout is the verdict line, which
     // holds the head and the digest the PR line and later steps use; if the file cannot be written the JSON is printed as before.
     const shown={...result};delete shown.worktree;delete shown.mergeBase;if(result.path==='light')delete shown.files;
-    const saved=result.path==='light'?saveResult(result):null;
     console.log(verdictLine(result,saved));if(!saved)console.log(JSON.stringify(shown));if(result.path!=='light')process.exitCode=2;
   } else if(command==='probe'&&['pre','post'].includes(args[0])&&args.length>=2&&!args[1].startsWith('-')&&probeArgs(args[0],args.slice(2))){
     const options=probeArgs(args[0],args.slice(2));

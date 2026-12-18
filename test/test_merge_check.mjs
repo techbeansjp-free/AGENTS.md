@@ -937,6 +937,10 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  }
  const incomplete=questions(BOTH,asking(2),w=>{allow(on)(w);w.compare[`${MAIN}...${HEAD}`].files=Array.from({length:100},(_,i)=>({filename:`docs/guide-${i}.md`,status:'modified'}));});
  assert.equal(incomplete.result.passed,false);assert.match(incomplete.found.detail,/area is unknown/);
+ for(const change of [c=>{c.files=[{filename:'docs/guide.md',status:['renamed']}];},c=>{c.files=[{filename:'docs/guide.md',status:'renamed'}];},c=>{c.merge_base_commit.sha=[MAIN];}]){
+  const malformed=questions(BOTH,asking(2),w=>{allow(on)(w);change(w.compare[`${MAIN}...${HEAD}`]);});
+  assert.equal(malformed.result.passed,false);assert.match(malformed.found.detail,/area is unknown/);
+ }
  const unknown=asking(2);delete unknown[1].status.diff.coveredPathList;
  for(const entries of [unknown,asking(2,0,{covered:[]})])assert.match(questions(BOTH,entries,allow(on)).found.detail,/a review has no list of the paths it covered, so the area is unknown/);
  // The decision owner's own record passes in that area too: the choice is what the area limits, not the decision.
