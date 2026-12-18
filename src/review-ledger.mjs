@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -330,6 +330,8 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
  if(!proof?.length)return;
  const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
+ // A valid marker for the same proof is immutable; a subsequent merge-check must not replace its own accepted input.
+ if(fs.existsSync(file)&&resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return;
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
@@ -338,13 +340,13 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
   fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSnapshots=null){
+function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSnapshots=null,only=null){
  try{
-  return fs.readdirSync(dir).filter(name=>ENTRY_NAME.test(name)).some(name=>{
+  return (only?[only]:fs.readdirSync(dir).filter(name=>ENTRY_NAME.test(name))).some(name=>{
    try{
-    const marker=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
+    const snapshots=new Map(acceptedSnapshots??[]),marker=JSON.parse(readReviewEvidenceFile(path.join(dir,name),snapshots).toString('utf8'));
     if(!Array.isArray(marker.hashes)||!marker.hashes.length||!marker.hashes.every(hash=>typeof hash==='string'&&HEX.test(hash))||keyOf(marker.hashes)!==key||!Array.isArray(marker.evidence)||!marker.evidence.length)return false;
-    const snapshots=new Map(acceptedSnapshots??[]),entries=loadReviewStatus(marker.evidence.map(item=>item.file),{snapshots});
+    const entries=loadReviewStatus(marker.evidence.map(item=>item.file),{snapshots});
     if(entries.length!==marker.evidence.length||!entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256))return false;
     const chain=reviewRetirementChain(commonDir,entries,worktree,snapshots);
     if(!chain)return false;
@@ -376,7 +378,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots))return false;
      }
      if(source.scopeBase==null&&!direct){
-      const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries);
+      const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
       if(group[0].status.review.kind!=='initial'||!receipt||!carriedScopeMatches(source,from,{verifiedBase:receipt.mergeBase})||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch).selected.includes(owner))return false;
      }
      if(branch===null)return group.every(({status})=>detachedReviewRelevant(target,source,status.targetHead,from,branches));
@@ -496,12 +498,13 @@ function ledgerNames(directory){
 }
 function ledgerInventory(common,branches=null){
  const root=path.join(common,LEDGER_DIR),expected=path.join(common,'asc-review-expected');
- const keys=branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key)).sort();
+ const keys=(branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key))).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
 export function prReviewBranches(worktree,repo,prBranch,snapshots=new Map()){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=prReviewBranchMapping(worktree,repo,prBranch);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
+ retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
@@ -509,7 +512,7 @@ export function prReviewBranches(worktree,repo,prBranch,snapshots=new Map()){
   const files=names(path.join(root,key)).filter(name=>ENTRY_NAME.test(name));
   let name=known.get(key);
   if(!name&&files.length){
-   const entry=JSON.parse(fs.readFileSync(path.join(root,key,files[0]),'utf8'));
+   const entry=JSON.parse(readReviewEvidenceFile(path.join(root,key,files[0]),snapshots).toString('utf8'));
    if(!validBranchName(entry.branch)||path.basename(ledgerBranchDir(common,entry.branch))!==key)throw stop('ASC_CHAIN_BROKEN','An earlier review branch cannot be identified');
    name=entry.branch;
   }
@@ -533,8 +536,9 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
  const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
  if(!wanted.length)return [];
  if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
- const common=commonDir??commonDirOf(worktree),out=[],accepted=new Map(snapshots??[]);
+ const common=commonDir??commonDirOf(worktree),out=[],observed=new Map(snapshots??[]);
  const before=ledgerInventory(common,wanted);
+ retainReviewInventory(observed,`ledger records:${common}:${JSON.stringify([...wanted].sort())}`,()=>ledgerInventory(common,wanted),before);
  for(const branch of wanted){
   const dir=ledgerBranchDir(common,branch);let names,allNames,expected=[];
   try{expected=fs.readdirSync(expectedDir(common,branch)).filter(name=>ENTRY_NAME.test(name));}
@@ -547,18 +551,21 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
   }
   for(const name of names){
    const file=path.join(dir,name);let entry;
-   try{entry=JSON.parse(fs.readFileSync(file,'utf8'));}
+   try{entry=JSON.parse(readReviewEvidenceFile(file,observed).toString('utf8'));}
    catch(error){
     if(error.code==='ENOENT')throw stop('ASC_CHAIN_UNREADABLE',`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
     throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be read (${error.code??error.message}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   const resolved=resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree,common,accepted);
-   out.push({resolved,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
+   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
   }
  }
+ const accepted=new Map(observed);
+ for(const item of out)item.resolved=resolvedMarker(settlement(common,item.entry.statusSha256,'resolved'),keyOf(item.entry.statusSha256),item.entry,worktree,common,accepted);
  if(ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
+ verifyRetainedSplitSnapshots(observed);
+ if(snapshots)for(const [key,snapshot] of observed)snapshots.set(key,snapshot);
  // All accepted resolutions share their captures. The final evidence comparison follows the last inventory read;
  // an observed change invalidates the exclusions for this read, and an outer judgement can keep checking the captures.
  try{verifyRetainedSplitSnapshots(accepted);}catch{return out.map(({record})=>record);}

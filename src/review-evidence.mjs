@@ -657,8 +657,18 @@ export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
  }
  return bytes;
 }
+/** Retain a consistent view of a record inventory for the same acceptance decision. */
+export function retainReviewInventory(snapshots,key,readInventory,inventory){
+ const previous=snapshots.get(key);
+ if(previous&&previous.inventory!==inventory)throw Error(`${key}: the review inventory changed during validation`);
+ snapshots.set(key,{inventory,readInventory});
+}
 export function verifyRetainedSplitSnapshots(snapshots){
  for(const [location,snapshot] of snapshots){
+  if('readInventory' in snapshot){
+   if(snapshot.readInventory()!==snapshot.inventory)throw Error(`${location}: the review inventory changed during validation`);
+   continue;
+  }
   if('fileHash' in snapshot){
    const bytes=readReviewEvidenceFile(location,undefined,{allowMissing:true});
    if((bytes===null?null:sha256(bytes))!==snapshot.fileHash)throw Error(`${location}: the retained review evidence changed during validation`);

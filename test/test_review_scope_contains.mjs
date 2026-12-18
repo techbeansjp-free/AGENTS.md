@@ -259,7 +259,7 @@ test('resolution markers keep findings open when split evidence changes during s
   if(String(directory)===expected&&++visits===3)fs.unlinkSync(indexFile);
   return list(directory,...args);
  });
- try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index during the last ledger inventory remains open');assert.equal(visits,3);}
+ try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index during ledger inventory verification remains open');assert(visits>=3);}
  finally{atEnd.mock.restore();save(index);}
  assert(ledgerResolved(f.repo,source.statusSha256,source));assert.deepEqual(readLedger(f.repo,['feature']),[]);
  f.git('remote','add','origin','https://github.com/o/r.git');f.git('branch','pr-target');
