@@ -911,11 +911,15 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
  * The evidence passes only when it is that chain, or when its first review took those findings over (review.carried
  * names exactly that chain's reviews, on every part). Returns the reason it does not, or null.
  */
-export function carriedScopeMatches(open,chainBase,{verifiedBase=null}={}){
+export function carriedScopeMatches(open,chainBase,{verifiedBase=null,scopeContains=null,initialHead=null}={}){
  if(!fullGitSha(chainBase))return false;
- return open.scopeBase==null?verifiedBase===chainBase:fullGitSha(open.scopeBase)&&open.scopeBase===chainBase;
+ if(open.scopeBase==null)return verifiedBase===chainBase;
+ if(!fullGitSha(open.scopeBase))return false;
+ if(open.scopeBase===chainBase)return true;
+ // A wider initial review may cover an earlier scope only if the caller establishes the actual repository ancestry.
+ return typeof scopeContains==='function'&&fullGitSha(open.targetHead)&&fullGitSha(initialHead)&&scopeContains(open,chainBase,initialHead)===true;
 }
-export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase=null}={}){
+export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase=null,scopeContains=null}={}){
  if(!open)return null;
  // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is
  // either a review of the evidence or one every part of its first review carried.
@@ -927,10 +931,10 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
   offset+=group.parts;
   return items;
  })].map(items=>items.map(item=>new Set(item.status.review.carried?.statusSha256??[])));
- const chainBase=initialItems[0]?.status.diff?.mergeBase;
+ const chainBase=initialItems[0]?.status.diff?.mergeBase,initialHead=initialItems[0]?.status.targetHead;
  const left=(open.entries??[open]).filter(one=>{
   if(has(given,one))return one.scopeBase!=null&&!carriedScopeMatches(one,chainBase);
-  return !carriedScopeMatches(one,chainBase,{verifiedBase})||!carriedGroups.some((group,index)=>(one.scopeBase!=null||index===0)&&group.length&&group.every(set=>has(set,one)));
+  return !carriedGroups.some((group,index)=>(one.scopeBase!=null||index===0)&&group.length&&group.every(set=>has(set,one))&&carriedScopeMatches(one,chainBase,{verifiedBase,scopeContains:index===0?scopeContains:null,initialHead}));
  });
  if(!left.length)return null;
  const sum=key=>left.reduce((total,one)=>total+one[key],0);

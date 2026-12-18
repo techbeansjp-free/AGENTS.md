@@ -1325,6 +1325,30 @@ test('#2340 H13: merge-check accepts a carried review only within the verified i
  assert.equal(checked(recheck,entry).passed,true);assert.equal(checked(recheck,{...entry,scopeBase:undefined}).passed,false,'unknown scope must be verified on a full initial review');
 });
 
+test('#2340: merge-check permits only a fully carried committed scope contained in the initial review',t=>{
+ const repo=tempDir('asc-mc-contained-scope-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=name=>{git('commit','--allow-empty','-qm',name);return git('rev-parse','HEAD');};
+ const base=commit('base'),scope=commit('old scope'),oldHead=commit('old review'),head=commit('new review'),later=commit('later');
+ git('switch','-qc','other',scope);const diverged=commit('diverged');git('switch','-q','feature');
+ const common=path.join(repo,'.git'),owed='f'.repeat(64),old={dir:'/old',statusSha256:[owed],high:0,medium:1,branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ const checked=(open,{start=base,all=true,recheckOnly=false,withRecheck=false,dirtySuccessor=false}={})=>{
+  const specs=(recheckOnly||withRecheck)?[{head:oldHead,medium:1},{head,mergeBase:oldHead}]:[{head,paths:['a'],covered:['a']},{head,kind:'initial',round:0,previous:[],paths:['b'],covered:['b']}];
+  const entries=reviewChain(specs.map(spec=>({branch:'feature',target:repo,gitCommonDir:common,mergeBase:start,untracked:dirtySuccessor?1:0,...spec})));
+  if(recheckOnly)entries[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
+  else for(const entry of withRecheck?entries.slice(0,1):all?entries:entries.slice(0,1))entry.status.review.carried={statusSha256:[owed],high:0,medium:1};
+  const w=world();w.pr.headRefOid=head;w.pr.baseRefOid=start;w.commits=[{sha:head,commit:{message:'feat: x'}}];w.compare[`main...${recheckOnly||withRecheck?oldHead:head}`]={status:'ahead',files:[],merge_base_commit:{sha:start}};w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:start}};w.compare[`${oldHead}...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:oldHead}};
+  const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{},readOpen:()=>({...open,entries:[open]})});
+  return result.items.find(item=>item.name==='reviewEvidence');
+ };
+ const widened=checked(old);assert.equal(widened.status,'pass',widened.detail);
+ const rechecked=checked(old,{withRecheck:true});assert.equal(rechecked.status,'pass',rechecked.detail);
+ for(const [open,options] of [[old,{start:oldHead}],[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
+  const refused=checked(open,options);assert.equal(refused.status,'fail',refused.detail);assert.match(refused.detail,/recorded merge base/);
+ }
+});
+
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
 // (a first review on a detached HEAD); the open record it returns refuses, and none passes.
 test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{

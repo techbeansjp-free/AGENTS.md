@@ -2749,22 +2749,54 @@ test('#2340 H13: durable scope survives a missing local predecessor and rejects 
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
  fs.writeFileSync(entry.ledgerFile,old);assert.equal(openChain(f.repo)?.medium,1);
 });
-test('#2340: a replacement based on an earlier ancestor keeps the original review scope open',async t=>{
+test('#2340: a full replacement from an earlier ancestor may cover the exact carried review scope',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
+ const {reviewScopeContains}=await import('../src/review-ledger.mjs');
  for(const split of [false,true]){
   const f=setup(t);fs.writeFileSync(f.requestFile,'原文');git(f.repo,'branch','release',git(f.repo,'rev-parse','HEAD'));
   for(const name of ['a','b','c'])f.commit(`lib/${name}.mjs`,split?SPLIT_LINES(name,60):`export const ${name}=1;\n`);
   const review=(base,name)=>f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base',base,'--output-dir',path.join(f.root,name)]),...(split?{diffMaxBytes:12000}:{})});
   f.review(INITIAL);
   assert.equal((await review('release','first')).status,'completed');
-  const owed=openChain(f.repo).statusSha256.sort();
+  const owed=openChain(f.repo),base=git(f.repo,'merge-base','main','HEAD'),head=git(f.repo,'rev-parse','HEAD'),common=path.dirname(stateOf(f));
+  const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(common,record,chainBase,initialHead);
+  for(const record of owed.entries){
+   assert.equal(scopeContains(record,base,head),true,'earlier base, original scope, original HEAD and replacement HEAD are ancestors');
+   assert.equal(scopeContains(record,head,head),false,'a narrower base cannot cover the old scope');
+   assert.equal(scopeContains({...record,committedOnly:false},base,head),false,'an uncommitted old review is not identified by ancestry');
+  }
   f.review(CLEAN);
   assert.equal((await review('main','earlier')).status,'completed');
-  assert.deepEqual(openChain(f.repo).statusSha256.sort(),owed);
-  assert.equal((await review('release','correct')).status,'completed');
-  assert.equal(openChain(f.repo),null);
+  const entries=loadReviewStatus([path.join(f.root,'earlier')]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);
+  assert.equal(carriedProblem(chain.initial.items,entries,owed,chain.groups,{scopeContains}),null);
+  const partial=chain.initial.items.map((item,index)=>index===0?{...item,status:{...item.status,review:{...item.status.review,carried:undefined}}}:item);
+  assert(carriedProblem(partial,partial,owed,chain.groups,{scopeContains}),'one part omitting any carried hash cannot cover a wider scope');
+  const noCarry=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:undefined}}}));
+  const later=chain.initial.items[0];assert(carriedProblem(noCarry,[...noCarry,later],owed,[{parts:noCarry.length},{parts:1}],{scopeContains}),'a later re-check carrying those hashes cannot expand the initial scope');
+  assert.equal(openChain(f.repo),null,'only the fully carried and verified wider initial review may retire the earlier open findings');
  }
 });
+
+test('#2340: a later re-check settles a wider full review that was recorded before scope retirement was supported',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ const scope=git(f.repo,'rev-parse','HEAD');git(f.repo,'branch','release',scope);
+ for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60));
+ const review=(base,name)=>f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base',base,'--output-dir',path.join(f.root,name)]),diffMaxBytes:12000});
+ f.review(INITIAL);assert.equal((await review('release','old')).status,'completed');
+ const owed=openChain(f.repo).statusSha256;
+ const wider=await review('main','new');assert.equal(wider.status,'completed');
+ const first=loadReviewStatus([wider.outputDir]);assert(first.length>1);assert(first.every(({status})=>owed.every(hash=>status.review.carried.statusSha256.includes(hash))));
+ assert(openChain(f.repo).statusSha256.every(hash=>!owed.includes(hash)));
+ // Simulate a complete earlier initial review created before widening retirement was available.
+ const marker=path.join(path.dirname(reviewStateDir(f.repo)),'asc-review-open');
+ fs.rmSync(path.join(marker,'resolved'),{recursive:true,force:true});fs.rmSync(path.join(marker,'legacy-resolved-v2'),{recursive:true,force:true});
+ assert(owed.every(hash=>openChain(f.repo).statusSha256.includes(hash)));
+ f.commit('lib/next.mjs','export const next=1;\n');f.review(CLEAN);
+ const recheck=await f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',wider.outputDir,'--output-dir',path.join(f.root,'again')]),diffMaxBytes:12000});
+ assert.equal(recheck.status,'completed');assert.equal(openChain(f.repo),null,'the verified initial group has already carried every older hash and reviewed the whole range');
+});
+
 test('#2340 review 5 M1: a split review on a detached HEAD with its output outside the worktree record is refused before any part',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  git(f.repo,'checkout','-q','--detach');
