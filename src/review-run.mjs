@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,prepareLegacyReviewClaim,publishLegacyReviewClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -322,6 +322,7 @@ function relevantReviewRun(worktree,run,selected,head,base){
   const status=run.status;
   // Broken or unowned records cannot be excluded on the basis of untrusted identity or current history.
   if(run.state==='broken')return true;
+  if(run.state==='failed'&&validBranchName(run.retryIdentity?.branch))return selected?.includes(run.retryIdentity.branch)??true;
   if(validBranchName(status?.branch))return selected?.includes(status.branch)??true;
   if(!status||status.branch!==null)return true;
   if(!validDetachedBranches(status.detachedBranches))throw chainStop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
@@ -467,7 +468,8 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   }
  }
  if(legacyClaims.some(hash=>!claimed.has(hash)))throw chainStop('ASC_CHAIN_UNREADABLE','An explicit legacy claim does not identify an open review in this worktree');
- for(const record of pendingClaims)claimLegacyReview(worktree,record);
+ const preparedClaims=pendingClaims.map(record=>prepareLegacyReviewClaim(worktree,record));
+ for(const claim of preparedClaims)publishLegacyReviewClaim(claim);
  // A named review saves its replacement before resolving detached findings, so read the detached records first.
  const ledger=[];
  if(!legacyOnly){

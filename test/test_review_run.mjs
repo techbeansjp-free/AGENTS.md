@@ -2269,6 +2269,7 @@ test('#2340 H15: explicitly claimed legacy status retains its original bytes and
  assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(file,'utf8'),original);
 });
 test('#2340 H15: explicitly claiming a valid branchless recheck preserves the entire legacy chain',async t=>{
+ const {legacyReviewClaim,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+b;\n');assert.equal((await f.run([])).exitCode,0);
  const firstFile=statusFile(f,'001'),lastFile=statusFile(f,'002'),first=JSON.parse(fs.readFileSync(firstFile,'utf8')),last=JSON.parse(fs.readFileSync(lastFile,'utf8'));
@@ -2277,6 +2278,11 @@ test('#2340 H15: explicitly claiming a valid branchless recheck preserves the en
  const bytes=JSON.stringify(last)+'\n';fs.writeFileSync(lastFile,bytes);
  const common=path.dirname(stateOf(f));for(const name of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(common,name),{recursive:true,force:true});
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ const firstHash=sha256(fs.readFileSync(firstFile)),broken={...last,review:{...last.review,previous:[{...last.review.previous[0],outputDir:path.join(f.root,'lost-predecessor')}]}},brokenBytes=JSON.stringify(broken)+'\n';
+ fs.writeFileSync(lastFile,brokenBytes);
+ assert.throws(()=>openChain(f.repo,{legacyClaims:[firstHash,sha256(brokenBytes)]}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.equal(legacyReviewClaim(f.repo,firstHash),null,'a rejected group must not publish its valid first claim');assert.equal(fs.existsSync(ledgerBranchDir(common,'feature')),false);
+ fs.writeFileSync(lastFile,bytes);
  assert.equal(openChain(f.repo,{legacyClaims:[sha256(bytes)]}).medium,1);
  assert.equal(openChain(f.repo).medium,1);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);
@@ -2892,6 +2898,28 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
 });
 
+test('#2301 M2: a verified failed split on another branch does not block independent full or light review',async t=>{
+ for(const [interrupted,partial] of [[false,false],[true,false],[false,true],[true,true]]){
+  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(partial?INITIAL:CLEAN);
+  const executable=path.join(f.root,partial?'flaky':'missing-host');
+  if(partial){const source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');writeNodeExecutable(executable,source.replace(" fs.appendFileSync("," if(input.includes('export const b0=')){process.exit(1); }\n fs.appendFileSync("),0o700);}
+  const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable,diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+  const output=path.join(stateOf(f),'001','review'),planFile=path.join(output,'split-plan.json'),plan=fs.readFileSync(planFile,'utf8');if(interrupted)fs.unlinkSync(path.join(output,'split.json'));
+  const attempt=reviewRuns(stateOf(f))[0];assert.equal(attempt.retryIdentity.branch,'feature');assert.equal(attempt.completedParts.length>0,partial);
+  const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD'),owed=openChain(f.repo),hashes=owed?.statusSha256??[],launched=f.launches().length;
+  if(partial){assert(owed.medium>0);assert.deepEqual(hashes.sort(),attempt.completedParts.map(entry=>entry.statusSha256).sort());}else assert.equal(owed,null);
+  git(f.repo,'switch','-qc','independent','main');f.commit('docs/guide.md','Guide\n');
+  fs.writeFileSync(planFile,'{}');const broken=await f.run([]);assert.equal(broken.exitCode,2,broken.stdout);assert.equal(f.launches().length,launched);fs.writeFileSync(planFile,plan);
+  const light=await f.run([]);assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/path=light/);assert.equal(f.launches().length,launched);assert.equal(openChain(f.repo),null);
+  f.commit('lib/new.mjs','export const newWork=1;\n');fs.writeFileSync(f.requestFile,'独立した新しい依頼');f.review(CLEAN);const full=await f.run(['--request-file',f.requestFile]);assert.equal(full.exitCode,0,full.stdout);assert.equal(f.launches().length,launched+1);assert(!f.launches().at(-1).input.includes('ASC open findings of an earlier review'));
+  assert.equal(loadReviewStatus([statusFile(f,'002')])[0].status.branch,'independent');assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+  assert.deepEqual((openChain(f.repo,{head,base,branches:['feature']})?.statusSha256??[]).sort(),hashes.slice().sort(),'the independent work does not retire the original branch obligations');
+  git(f.repo,'switch','-q','feature');assert.deepEqual((openChain(f.repo)?.statusSha256??[]).sort(),hashes.slice().sort());
+  const verify=()=>assert.fail('the original branch remains bound to its earlier request');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);
+  fs.writeFileSync(f.requestFile,'原文');const resumed=await f.run(['--request-file',f.requestFile]);assert.equal(resumed.exitCode,0,resumed.stdout);assert.equal(openChain(f.repo),null);
+  if(partial)assert(f.launches().slice(launched+1).every(call=>call.input.includes('ASC open findings of an earlier review')));
+ }
+});
 test('#2340 H14: failed initial split retries carry findings at the same HEAD including before index publication',async t=>{
  for(const interrupted of [false,true]){
   const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2931,7 +2959,7 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  const launched=f.launches().length;const verify=()=>{assert.fail('mismatched retry must stop before verification');};
  fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/other.mjs','export const other=true;\n');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'reset','--hard',head);
- git(f.repo,'switch','-q','-c','other');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'switch','-q','feature');assert.equal(f.launches().length,launched);
+ assert.equal(f.launches().length,launched,'the same-branch request and HEAD mismatches never launch a reviewer');
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
 });
 test('#2340 H14: a persisted split with only terminal failed attempts can retry without any completed part',async t=>{

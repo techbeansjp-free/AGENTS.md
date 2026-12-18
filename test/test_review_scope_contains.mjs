@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA} from '../src/review-evidence.mjs';
 import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository} from '../src/review-ledger.mjs';
 
 function fixture(t){
@@ -132,6 +132,14 @@ test('retained split indexes cannot contradict the completed preceding or termin
  save(altered);assert.equal(contains(inherited(later)),false,'missing linked part cannot hide a contradictory parent index');
  save(index);fs.rmSync(dirs[0],{recursive:true});fs.rmSync(dirs[1],{recursive:true});
  assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');assert.equal(contains(mixed),true);
+ save({...index,targetDirectory:f.repo+'\0'});assert.equal(contains(old),false,'the retained index must name a valid location even without part statuses');
+ const persisted={schema:SPLIT_PLAN_SCHEMA,outputDir:fs.realpathSync(root),targetDirectory:f.repo,gitDir:f.common,gitCommonDir:f.common,branch:'feature',targetHead:f.oldHead,mergeBase:f.oldBase,base:'main',scope,parts:plan,maxBytes,id};
+ const planFile=path.join(root,'split-plan.json');save({...index,split:{...index.split,base:'main'}});
+ fs.writeFileSync(planFile,JSON.stringify(persisted));assert.equal(contains(old),true,'valid retained plan survives genuine loss of parts');
+ for(const field of ['targetDirectory','gitDir','gitCommonDir']){
+  fs.writeFileSync(planFile,JSON.stringify({...persisted,[field]:persisted[field]+'\0'}));assert.equal(contains(old),false,'the retained plan needs valid locations even without part statuses');
+ }
+ fs.unlinkSync(planFile);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
  save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');
 });
