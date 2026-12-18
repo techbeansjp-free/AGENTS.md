@@ -17,7 +17,7 @@ export function isolatedGitEnv(){
  return Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
 }
 /** A path Git printed on one line: strip only its line ending, since a path may end with a space (#1731). */
-export function gitPathOutput(output){return String(output).replace(/\r?\n$/,'');}
+export function gitPathOutput(output){return String(output).replace(process.platform==='win32'?/\r?\n$/:/\n$/,'');}
 
 /** Name why a Git child failed, so that a timeout under load can be told apart from an error reported by Git. */
 export function gitFailureReason(result,timeoutMilliseconds=LOCAL_GIT_TIMEOUT_MILLISECONDS){

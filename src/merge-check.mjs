@@ -8,6 +8,7 @@ import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
+import {gitPathOutput} from './source-limits.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -282,7 +283,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={
  const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
  const commonResult=spawnSync('git',['-C',target,'rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8',env:gitEnv,timeout:10000});
  if(commonResult.status!==0)return failRecord(`The Git common directory of ${target} could not be established`);
- const common=realOr(commonResult.stdout.replace(/\r?\n$/,''));
+ const common=realOr(gitPathOutput(commonResult.stdout));
  if(statuses.some(status=>status?.gitCommonDir!==undefined&&realOr(status.gitCommonDir)!==common))return failRecord(`The recorded Git repository of ${target} does not match its current common directory`);
  const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
  // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is

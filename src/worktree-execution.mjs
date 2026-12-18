@@ -10,7 +10,7 @@ import {editHookRegistered} from './project-assets.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
-import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
@@ -129,7 +129,7 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
 // repository, a common directory not named .git, any failure): then the hook is not taken as registered.
 function mainCheckout(repo){
  try{
-  const common=gitRaw(repo,['rev-parse','--path-format=absolute','--git-common-dir'],'utf8').trim();
+  const common=gitPathOutput(gitRaw(repo,['rev-parse','--path-format=absolute','--git-common-dir'],'utf8'));
   return path.basename(common)==='.git'?path.dirname(common):null;
  }catch{return null;}
 }

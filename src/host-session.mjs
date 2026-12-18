@@ -1101,20 +1101,23 @@ export function withRemediationNote(text,state,cli=ascCli()){
  */
 function finalStatusText(state){
  const verdict=state.review?.verdict;
- if(state.status!=='completed'||!verdict||!state.gitDir||!('branch' in state))return JSON.stringify(state,null,2)+'\n';
+ if(state.status!=='completed'||!verdict)return JSON.stringify(state,null,2)+'\n';
  try{
+  if(!state.gitDir||!state.gitCommonDir||!('branch' in state)||state.branch!==null&&!validBranchName(state.branch)||!sameReviewRepository(state.gitCommonDir,[{status:state}]))throw Error('The prepared Git review does not establish its repository, worktree and branch ownership; prepare a new review in the current version');
+  assertReviewBranch(state.targetDirectory,state.branch);
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completePreviousChain(state.review.previous)?.initial.items[0]?.status.diff?.mergeBase;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
-  recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
+  const recorded=recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
    ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:state.detachedBranches??detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
+  if(verdict.high+verdict.medium>0&&!recorded)throw Error('The outstanding review findings could not be recorded');
   return text;
  }catch(error){
-  state.status='failed';state.error=`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
+  delete state.reviewLedger;state.status='failed';state.error=`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
   state.failure={cause:'review-ledger',action:state.error};
   return JSON.stringify(state,null,2)+'\n';
  }
