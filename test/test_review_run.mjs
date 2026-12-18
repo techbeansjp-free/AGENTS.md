@@ -1710,6 +1710,38 @@ test('given a diff over the limit, when review-run runs, then host-session split
  const chain=verifyEvidenceChain(loadReviewStatus(files));assert(chain.ok,chain.reason);
  assert.equal(openChain(f.repo),null,'nothing open after the re-check');
 });
+test('#2340 M7: split judgment refuses changes to the retained index or plan during one read',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const root=path.join(stateOf(f),'001','review'),indexFile=path.join(root,'split.json'),planFile=path.join(root,'split-plan.json');
+ const index=fs.readFileSync(indexFile),plan=fs.readFileSync(planFile),read=fs.readFileSync;
+ function changedDuringRead(file,change){
+  let changed=false;
+  try{
+   fs.readFileSync=function(target,...args){const result=read.call(fs,target,...args);if(!changed&&target===file){changed=true;change();}return result;};
+   const [run]=reviewRuns(stateOf(f));assert(changed,'the evidence was read');assert.equal(run.state,'broken',run.problem);
+  }finally{fs.readFileSync=read;}
+ }
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+ changedDuringRead(indexFile,()=>fs.appendFileSync(indexFile,'\n'));
+ fs.writeFileSync(indexFile,index);
+ changedDuringRead(planFile,()=>fs.appendFileSync(planFile,'\n'));
+ fs.writeFileSync(planFile,plan);
+ changedDuringRead(indexFile,()=>fs.unlinkSync(indexFile));
+ fs.writeFileSync(indexFile,index);
+ changedDuringRead(planFile,()=>fs.unlinkSync(planFile));
+ fs.writeFileSync(planFile,plan);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+ fs.unlinkSync(indexFile);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ changedDuringRead(planFile,()=>fs.writeFileSync(indexFile,index));
+ fs.unlinkSync(indexFile);
+ changedDuringRead(planFile,()=>fs.appendFileSync(planFile,'\n'));
+ fs.writeFileSync(planFile,plan);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ fs.writeFileSync(indexFile,index);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+});
 test('given a split review whose part no longer matches its record, or whose part did not complete, then the run is broken or failed, never a pass',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
@@ -2577,7 +2609,7 @@ test('#2301 M2: review-run continues and replays a Git-verified renamed branch, 
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const first=loadReviewStatus([statusFile(f,'001')])[0];
  git(f.repo,'branch','-m','renamed');const replayOpen=await f.run([]);assert.equal(replayOpen.exitCode,0,replayOpen.stdout);assert.match(replayOpen.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);const fixed=await f.run([]);assert.equal(fixed.exitCode,0,fixed.stdout);assert.equal(f.launches().length,2);
- const last=loadReviewStatus([statusFile(f,'002')])[0].status;assert.equal(last.branch,'renamed');assert.equal(last.review.previous[0].statusSha256,first.statusSha256);
+ const last=loadReviewStatus([statusFile(f,'002')])[0].status;assert.equal(last.review.kind,'remediation');assert.equal(openChain(f.repo),null);assert.equal(last.branch,'renamed');assert.equal(last.review.previous[0].statusSha256,first.statusSha256);
  git(f.repo,'branch','-m','renamed-again');const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
  git(f.repo,'switch','-qc','unrelated');const other=await f.run([]);assert.equal(other.exitCode,2,other.stdout);assert.doesNotMatch(other.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);git(f.repo,'switch','-q','renamed-again');
  git(f.repo,'branch','feature');const reused=await f.run([]);assert.equal(reused.exitCode,2,reused.stdout);assert.match(reused.stdout,/previously renamed branch name has been reused/);assert.equal(f.launches().length,2);

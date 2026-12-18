@@ -123,6 +123,12 @@ test('retained split indexes cannot contradict the completed preceding or termin
  const mixedEntries=loadReviewStatus([mixedRoot]);assert.equal(mixedEntries.length,2);assert(mixedEntries.every(entry=>!entry.error));
  const mixed={...old,dir:mixedRoot,targetHead:f.initialHead,files:mixedEntries.map(entry=>entry.file),statusSha256:mixedEntries.map(entry=>entry.statusSha256),results:mixedEntries.map(entry=>entry.result)};
  for(const source of [old,inherited(later),inherited(alias),mixed])assert.equal(contains(source),true);
+ const read=fs.readFileSync;let changed=false;const mock=t.mock.method(fs,'readFileSync',(file,...args)=>{
+  if(!changed&&String(file)===entries[0].file){changed=true;save({...index,targetHead:f.other});}
+  return read(file,...args);
+ });
+ try{assert.equal(contains(old),false,'terminal evidence and its index must be sampled as one validation');assert.equal(changed,true);}
+ finally{mock.mock.restore();save(index);}
  const badVerdict={high:0,medium:2,low:0},altered={...index,parts:[{...index.parts[0],verdict:badVerdict},index.parts[1]],review:{...index.review,verdict:{high:0,medium:3,low:0}}};
  for(const invalid of [altered,{...index,review:{...index.review,verdict:{...badVerdict,medium:7}}},{...index,status:'failed',review:{...index.review,verdict:null}}]){
   save(invalid);assert.equal(contains(old),false);assert.equal(contains(inherited(later)),false);assert.equal(contains(inherited(alias)),false);
@@ -173,6 +179,8 @@ test('retained split indexes cannot contradict the completed preceding or termin
   if(hasIndex)save(plannedIndex);else fs.rmSync(indexFile,{force:true});
   savePlan(detachedPlan);assert.equal(contains(correct),true,'retained predecessor agrees with its own durable association');
   savePlan({...detachedPlan,detachedBranches:['unrelated']});assert.equal(contains(incorrect),false,'predecessor plan must agree with the predecessor ledger even when the successor agrees with the plan');
+  fs.rmSync(planFile,{force:true});assert.equal(contains(correct),true,'legacy predecessor without a plan retains the durable association');
+  assert.equal(contains(incorrect),false,'missing plan does not hide a contradictory predecessor association');
  }
  for(const broken of [{...persisted,gitDir:persisted.gitDir+'/missing/..'},foreignPlan,{...persisted,branch:'unrelated'},{...persisted,targetHead:f.other}]){
   savePlan(broken);assert.equal(contains(old),false,'a retained plan alone must agree with the durable review identity');
@@ -215,6 +223,18 @@ test('broader full initial carry is retired after a recheck and remains bound to
  fs.rmSync(old.file);
  assert.equal(legacyResolved(f.common,source.statusSha256,{branch:'feature',scopeBase:f.oldBase,targetHead:f.oldHead},f.repo),false);
  assert.deepEqual(readLedger(f.repo,['feature']).map(entry=>entry.statusSha256),[source.statusSha256],'missing historical clean evidence reopens the obligation');
+});
+test('missing predecessor output retains its durable detached association without split metadata',t=>{
+ const f=fixture(t),associations=['feature','other'],old=f.write(f.oldHead,f.oldBase,{branch:null,detachedBranches:associations});
+ const source={...f.source(old),branch:null,detachedBranches:associations,committedOnly:true};
+ recordReview({commonDir:f.common,branch:DETACHED_LEDGER,review:source});
+ const successor=detachedBranches=>{
+  const entry=f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,branch:null,detachedBranches,previous:[{outputDir:path.dirname(old.file),statusSha256:old.statusSha256,targetHead:f.oldHead}]});
+  return {...f.source(entry),branch:null,targetHead:f.initialHead,detachedBranches,committedOnly:true};
+ };
+ const correct=successor(['other','feature']),incorrect=successor(['unrelated']);fs.rmSync(path.dirname(old.file),{recursive:true});
+ assert.equal(reviewScopeContains(f.common,correct,f.broadBase,f.laterHead),true);
+ assert.equal(reviewScopeContains(f.common,incorrect,f.broadBase,f.laterHead),false);
 });
 
 test('a consistent ledger read refuses a publication that changes its inventory',t=>{

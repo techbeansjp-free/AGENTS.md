@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,verifyRetainedSplitSnapshots,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -133,12 +133,13 @@ function retainedResultEvidence(commonDir,branches,file,targetHead,statusSha256)
    if(entry.targetHead!==targetHead)continue;
    for(const [index,recordedFile] of entry.files.entries()){
     if(statusSha256!==undefined&&entry.statusSha256[index]!==statusSha256)continue;
-    const directory=path.dirname(recordedFile),parent=resolveReviewLocation(directory,{allowMissing:true});
-    const recorded=parent!==null?path.join(parent,path.basename(recordedFile)):retainedPartLocation(directory)?.file;
-    if(recorded===file){
-     const record={hash:entry.resultSha256[index],result:entry.results[index],association:associationSet(entry.detachedBranches)};
-     results.set(JSON.stringify([record.hash,record.association]),record);
+    if(file!==null){
+     const directory=path.dirname(recordedFile),parent=resolveReviewLocation(directory,{allowMissing:true});
+     const recorded=parent!==null?path.join(parent,path.basename(recordedFile)):retainedPartLocation(directory)?.file??recordedFile;
+     if(recorded!==file&&recordedFile!==file)continue;
     }
+    const record={hash:entry.resultSha256[index],result:entry.results[index],association:associationSet(entry.detachedBranches)};
+    results.set(JSON.stringify([record.hash,record.association]),record);
    }
   }
  }
@@ -159,6 +160,7 @@ function retainedPartLocation(directory){
 const associationSet=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
 function retainedSplitOptions(commonDir,branches,head,{requireCompleted=false,names=[],association,retainedAssociations=new Set(),snapshots,requiredEntries=[]}={}){
  return {requireCompleted,snapshots,requiredEntries,validateIdentity:({plan,index})=>{
+  if(association!==undefined&&[...retainedAssociations].some(value=>value!==association))throw Error('The retained predecessor disagrees with the recorded detached review associations');
   if(plan){
    const owner=plan.branch===null?DETACHED_LEDGER:plan.branch;
    const actualAssociation=associationSet(plan.detachedBranches);
@@ -177,9 +179,13 @@ function retainedLink(link,commonDir,branches,association,snapshots){
  const output=resolveReviewLocation(link.outputDir,{allowMissing:true});
  if(output!==null&&!fs.statSync(output).isDirectory())throw Error('The preceding review output is not a directory');
  const retainedAssociations=new Set();
+ if(association!==undefined){
+  const record=retainedResultEvidence(commonDir,branches,null,link.targetHead,link.statusSha256);
+  if(record){if(record.association!==association)throw Error('The retained predecessor disagrees with the recorded detached review associations');retainedAssociations.add(record.association);}
+ }
  const readPart=(file,expectedHash,part)=>{
   const statusExists=fs.lstatSync(file,{throwIfNoEntry:false}),record=statusExists?null:retainedResultEvidence(commonDir,branches,file,link.targetHead,expectedHash);
-  if(record)retainedAssociations.add(record.association);
+  if(record){if(association!==undefined&&record.association!==association)throw Error('The retained predecessor disagrees with the recorded detached review associations');retainedAssociations.add(record.association);}
   checkRetainedIndexResult(part,record?.result);
   return retainedStatus(file,expectedHash,record?.hash);
  };
@@ -226,15 +232,16 @@ function cleanReviewScope(commonDir,open,snapshots){
  if(open.committedOnly===false||!Array.isArray(open.files)||!Array.isArray(open.statusSha256)||!open.statusSha256.length||open.files.length!==open.statusSha256.length||new Set(open.statusSha256).size!==open.statusSha256.length||open.files.some(file=>typeof file!=='string'||path.basename(file)!=='status.json')||open.statusSha256.some(hash=>typeof hash!=='string'||!HEX.test(hash)))return false;
  if(open.results!==undefined&&(!Array.isArray(open.results)||open.results.length!==open.statusSha256.length||open.results.some(result=>typeof result!=='string')))return false;
  if(!validDetachedBranches(open.detachedBranches))return false;
- let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]))),missing=group.some(entry=>entry===null);
- if(group.some(entry=>entry&&(
-  !validDetachedBranches(entry.status.detachedBranches)||associationSet(entry.status.detachedBranches)!==associationSet(open.detachedBranches)
- )))return false;
  const branch=open.branch===DETACHED_LEDGER?null:open.branch,roots=new Map(),recorded=new Map();
  for(const [offset,file] of open.files.entries()){
   const part=retainedPartLocation(path.dirname(file));if(!part)continue;
   if(!roots.has(part.root))roots.set(part.root,[]);roots.get(part.root).push(part.name);recorded.set(part.file,offset);
  }
+ for(const root of roots.keys())readReviewSplitSnapshot(root,snapshots);
+ let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]))),missing=group.some(entry=>entry===null);
+ if(group.some(entry=>entry&&(
+  !validDetachedBranches(entry.status.detachedBranches)||associationSet(entry.status.detachedBranches)!==associationSet(open.detachedBranches)
+ )))return false;
  const sourceBranches=validBranchName(branch)?relatedReviewBranches(commonDir,[branch]):[DETACHED_LEDGER];
  for(const [root,names] of roots){
   const retainedAssociations=new Set();

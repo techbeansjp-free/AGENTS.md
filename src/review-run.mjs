@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionResponseProblem,questionCoverageProblem,parseVerdict} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -227,18 +227,28 @@ const presence=file=>{try{fs.statSync(file);return true;}catch(error){return err
 const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&((s.review.verdict==null&&parseVerdict(entry.result)===null)||invalidQuestionEvidence(entry))));};
 /** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
 function splitReview(run){
- const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
- if(there instanceof Error)return {...run,state:'broken',problem:`${indexFile}: cannot be read (${there.code??there.message})`};
- if(!there){
+ const snapshots=new Map();
+ try{
+  const result=splitReviewFromSnapshot(run,snapshots);
+  verifyRetainedSplitSnapshots(snapshots);
+  return result;
+ }catch(error){return {...run,state:'broken',problem:error.message};}
+}
+function splitReviewFromSnapshot(run,snapshots){
+ const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(run.outputDir);
+ if(there instanceof Error)throw there;
+ if(!there)return run;
+ const snapshot=readReviewSplitSnapshot(run.outputDir,snapshots);
+ if(!snapshot.index){
   let names;try{names=fs.readdirSync(run.outputDir);}catch(error){if(error.code==='ENOENT')return run;throw error;}
   const parts=names.filter(name=>PART_DIR.test(name)).sort().map(name=>path.join(run.outputDir,name));
   const retained=parts.filter(dir=>presence(path.join(dir,'result.txt'))||presence(path.join(dir,'status.json')));
-  if(presence(path.join(run.outputDir,'split-plan.json')))return interruptedSplit(run,parts,indexFile);
-  if(retained.length)return interruptedSplit(run,retained,indexFile);
+  if(snapshot.plan)return interruptedSplit(run,parts,indexFile,snapshot,snapshots);
+  if(retained.length)return interruptedSplit(run,retained,indexFile,snapshot,snapshots);
   if(presence(path.join(run.outputDir,'result.txt')))return {...run,state:'broken',problem:`${run.outputDir}: result.txt exists but status.json or split.json is missing`};
   return run;
  }
- const index=readJson(indexFile),entries=loadReviewStatus([run.outputDir],{allowIncompleteSplit:true});
+ const index=snapshot.index.index,entries=loadReviewStatus([run.outputDir],{allowIncompleteSplit:true,snapshots});
  if(entries.length===1&&entries[0].error)return {...run,state:'broken',problem:entries[0].error};
  const parts=entries.map(entry=>path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file);
  // Compare the index with the persisted directory inventory even on an unsuccessful split.
@@ -260,8 +270,8 @@ function splitReview(run){
  const present=entries.filter(entry=>entry.status);
  if(present.some(({status,file})=>{const split=status.diff?.split;return !split||status.targetHead!==index.targetHead||status.targetDirectory!==index.targetDirectory||status.diff.mergeBase!==index.split.mergeBase||split.id!==index.split.id||split.count!==index.split.count||split.scopePaths!==index.split.scope?.paths||split.scopeSha256!==index.split.scope?.sha256||path.basename(path.dirname(file))!==`part-${String(split.index).padStart(2,'0')}`;}))return {...run,parts,state:'broken',identityBroken:true,problem:`${indexFile}: retained parts disagree with the split index`};
  // The raw loader has already checked a present plan against the index and all retained statuses.
- const needsPlan=presence(path.join(run.outputDir,'split-plan.json'))||index.split?.planSchema!==undefined||present.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
- const plan=needsPlan&&!done?readInterruptedSplitPlan(run.outputDir,present,parts.filter((dir,i)=>!entries[i].status&&presence(dir))):null;
+ const needsPlan=Boolean(snapshot.plan)||index.split?.planSchema!==undefined||present.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
+ const plan=needsPlan&&!done?readInterruptedSplitPlan(run.outputDir,present,parts.filter((dir,i)=>!entries[i].status&&presence(dir)),snapshots):null;
  if(needsPlan&&!done&&!plan)return {...run,parts,state:'broken',problem:`${indexFile}: persisted split plan disagrees with retained parts`};
  const identityProblem=present.length?reviewGroupIdentityProblem(present):null;
  if(identityProblem)return {...run,parts,state:'broken',identityBroken:true,problem:identityProblem};
@@ -270,23 +280,23 @@ function splitReview(run){
  // A failed split is not a complete review. Individually verified completed parts still retain any open findings.
  const failed=entries.find(entry=>entryProblem(entry));
  if(index?.status!=='completed'||failed)return {...run,parts,completedParts:entries.filter(entry=>!entryProblem(entry)||invalidQuestionEvidence(entry)),retryIdentity:splitRetryIdentity(present,plan),state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
- const full=loadReviewStatus([run.outputDir]);
+ const full=loadReviewStatus([run.outputDir],{snapshots});
  if(full.some(entry=>entry.error))return {...run,parts,state:'broken',problem:full.map(entry=>entry.error).filter(Boolean).join('; ')};
- const problem=reviewGroupProblem(entries);
+ const problem=reviewGroupProblem(entries,{planSnapshot:snapshot.plan});
  if(problem)return {...run,parts,state:'broken',problem};
  const sum=k=>entries.reduce((total,entry)=>total+(entry.status.review.verdict[k]??0),0),verdict={high:sum('high'),medium:sum('medium'),low:sum('low'),...(entries.some(entry=>Number.isInteger(entry.status.review.verdict.question))?{question:sum('question')}:{})};
  if(JSON.stringify(verdict)!==JSON.stringify(index.review?.verdict))return {...run,parts,state:'broken',problem:`${indexFile}: its verdict does not match the parts' verdicts`};
  return {...run,parts,state:'ok',status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
 }
 /** The index is published last. Preserve only individually authentic parts of a single interrupted plan. */
-function interruptedSplit(run,parts,indexFile){
- const inventory=loadReviewStatus(parts,{allowIncompleteSplit:true}),broken=problem=>({...run,parts,state:'broken',problem:`${indexFile}: ${problem}`});
+function interruptedSplit(run,parts,indexFile,snapshot,snapshots){
+ const inventory=loadReviewStatus(parts,{allowIncompleteSplit:true,snapshots}),broken=problem=>({...run,parts,state:'broken',problem:`${indexFile}: ${problem}`});
  if(inventory.length!==parts.length)return broken('missing split evidence with retained part results');
  const entries=inventory.filter(entry=>entry.status),blankParts=parts.filter((_,i)=>!inventory[i].status);
  // A blank result published before a status is recoverable only when it belongs to a persisted, exact split plan.
  // A nonempty result or a malformed/unreadable status is never discarded as a failed launch.
- const needsPlan=blankParts.length||presence(path.join(run.outputDir,'split-plan.json'))||entries.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
- const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts):null;
+ const needsPlan=blankParts.length||Boolean(snapshot.plan)||entries.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
+ const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts,snapshots):null;
  if(needsPlan&&!plan)return broken('missing split evidence with retained part results');
  if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
  if(!entries.length)return {...run,parts,completedParts:[],retryIdentity:splitRetryIdentity([],plan),state:'failed',problem:`${indexFile}: interrupted split review before evidence`};

@@ -775,6 +775,12 @@ test('automatic segment evidence matches index, plan id and the reassembled orig
   try{assert.match(loadReviewStatus(incomplete?[dirs[0]]:[root],{allowIncompleteSplit:incomplete})[0].error,/plan changed during validation/);assert.equal(changed,true);}
   finally{mock.mock.restore();fs.writeFileSync(planFile,planBytes);fs.writeFileSync(indexFile,indexBytes);}
  }
+ fs.unlinkSync(indexFile);let published=false;const publish=t.mock.method(fs,'readFileSync',(file,...args)=>{
+  if(!published&&String(file)===path.join(dirs[0],'status.json')){published=true;fs.writeFileSync(indexFile,indexBytes);}
+  return read(file,...args);
+ });
+ try{assert.match(loadReviewStatus([dirs[0]],{allowIncompleteSplit:true})[0].error,/index changed during validation/);assert.equal(published,true);}
+ finally{publish.mock.restore();fs.writeFileSync(indexFile,indexBytes);}
  assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,true);
  fs.unlinkSync(path.join(root,'split-plan.json'));assert.match(verifyEvidenceChain(verifiedPlanEntries).reason,/required persisted split plan is missing/);
  const two=[{index:1,count:2,limit:64},{index:2,count:2,limit:64}],duplicate=[two[0],two[0]],missing=[{...two[0],count:3},{...two[1],count:3}];
