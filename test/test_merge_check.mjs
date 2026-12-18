@@ -705,7 +705,12 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  assert.equal(status(result,'reviewedHead'),'pass');
  // #2179 C3: a chain without questions (question=0, the old verdict form of an older Reviewer, or both mixed) gives the
  // same items, texts and gh calls as before the questions were checked: no item is added and nothing more is read.
- const calls=specs=>{const log=[],r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain(specs)},{runner:runner(evidenceWorld(),log),sleep:()=>{}});return {items:r.items,ghCalls:r.ghCalls,log};};
+ const calls=specs=>{
+  const log=[],entries=reviewChain(specs),r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(evidenceWorld(),log),sleep:()=>{}});
+  // Receipt identity must change with the actual status bytes, even if the optional zero question has no effect on the gate.
+  assert.deepEqual(r.items.find(item=>item.name==='reviewEvidence').statusSha256,entries.map(entry=>entry.statusSha256));
+  const items=r.items.map(({statusSha256,...item})=>item);return {items,ghCalls:r.ghCalls,log};
+ };
  const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
  assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  for(const [first,last] of [[' question=0',' question=0'],['',' question=0'],[' question=0','']]){
