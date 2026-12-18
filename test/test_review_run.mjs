@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {shellArg} from '../src/guidance-section.mjs';
 import {fileURLToPath} from 'node:url';
@@ -2695,6 +2695,33 @@ test('#2340 review 5 M1: a split review on a detached HEAD with its output outsi
  await assert.rejects(hostReview(f,f.repo,outside),/detached HEAD/);
  assert.equal(f.launches().length,0);assert.equal(fs.existsSync(outside),false);
 });
+test('#2324: independent processes publish High-only and Medium-only findings together and the next worktree must carry both',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ const common=path.join(f.repo,'.git'),targetHead=git(f.repo,'rev-parse','HEAD'),scopeBase=git(f.repo,'merge-base','main','HEAD');
+ const module=new URL('../src/review-ledger.mjs',import.meta.url).href;
+ const ready=[path.join(f.root,'publish-high'),path.join(f.root,'publish-medium')];
+ const reviews=[{high:1,medium:0},{high:0,medium:1}].map(({high,medium},index)=>{
+  const dir=path.join(f.root,`original-${index}`),result=`ASC-REVIEW high=${high} medium=${medium} low=0\n`;
+  return {dir,scopeBase,targetHead,committedOnly:true,files:[path.join(dir,'status.json')],statusSha256:[sha256(dir)],high,medium,results:[result]};
+ });
+ // Both independent processes stop at the real publication boundary, after writing their expected record and pending file.
+ const script=`import fs from 'node:fs';import {recordReview} from ${JSON.stringify(module)};
+const [record,own,other]=process.argv.slice(1),rename=fs.renameSync;
+fs.renameSync=(from,to)=>{fs.writeFileSync(own,'ready');const deadline=Date.now()+15000;while(!fs.existsSync(other)){if(Date.now()>deadline)throw Error('the other publisher did not reach the same boundary');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};
+recordReview(JSON.parse(record));`;
+ await Promise.all(reviews.map((review,index)=>new Promise((resolve,reject)=>{
+  const child=spawn(process.execPath,['--input-type=module','-e',script,JSON.stringify({commonDir:common,branch:'feature',review}),ready[index],ready[1-index]],{stdio:['ignore','ignore','pipe']});
+  let stderr='';child.stderr.setEncoding('utf8');child.stderr.on('data',chunk=>{stderr+=chunk;});child.once('error',reject);child.once('close',code=>code===0?resolve():reject(Error(stderr||`publisher exited ${code}`)));
+ })));
+ assert(ready.every(name=>fs.existsSync(name)));
+ const owed=openChain(f.repo);assert.equal(owed.high,1);assert.equal(owed.medium,1);assert.deepEqual([...owed.statusSha256].sort(),reviews.flatMap(review=>review.statusSha256).sort());
+ git(f.repo,'checkout','-q','--detach');const next=path.join(f.root,'next-worktree');git(f.repo,'worktree','add','-q',next,'feature');
+ f.review(CLEAN);const output=path.join(f.root,'complete-carry');assert.equal((await hostReview(f,next,output)).status,'completed');
+ const entries=loadReviewStatus([output]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);assert.equal(carriedProblem(chain.initial.items,entries,owed),null);
+ const partial=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:{...item.status.review.carried,statusSha256:reviews[1].statusSha256}}}}));
+ assert.match(carriedProblem(partial,entries,owed),/High 1 and Medium 0/);assert.equal(openChain(next),null);
+});
+
 test('#2324: reviews completing at once each keep their own record; a clean review with no proof resolves nothing; a missing record stops',async t=>{
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t),common=path.join(f.repo,'.git'),h=c=>c.repeat(64);

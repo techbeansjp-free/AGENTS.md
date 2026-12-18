@@ -187,11 +187,11 @@ import {recordOrigin,reviewStateDir,openChain,LIGHT_FILE,FAILED_FILE} from '../s
 import {recordLegacyResolution} from '../src/review-ledger.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 
-function reviewFixture(t){
+function reviewFixture(t,{separate=false}={}){
  const root=tempDir('asc-review-stop-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=fs.realpathSync(root)+'/repo';fs.mkdirSync(repo);
  const g=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
- g(repo,'init','-q','-b','main');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g(repo,'add','.');g(repo,'commit','-qm','base');
+ g(repo,'init','-q','-b','main',...(separate?['--separate-git-dir',path.join(root,'git admin ')]:[]));fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g(repo,'add','.');g(repo,'commit','-qm','base');
  const wt=path.join(repo,'.worktrees','w1');g(repo,'worktree','add','-q','-b','fix/1-x',wt,'main');
  const sid='0123abcd-session';
  recordOrigin(wt,{base:'main',issue:1,sessionId:sid,now:1000});
@@ -234,6 +234,11 @@ test('review stop: with many linked worktrees (others\' and other sessions\'), t
   fs.writeFileSync(path.join(d,'origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'ffff0000-other',createdAt:i,base:'main',issue:null}));}
  const d=reviewStopDecision(f.stopInput(),f.options);
  assert.equal(d?.decision,'block');assert(d.reason.includes(`（このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+});
+
+test('review stop: a separate Git common directory ending in whitespace identifies the actual worktree',{skip:process.platform==='win32'},t=>{
+ const f=reviewFixture(t,{separate:true});const head=f.commit();
+ const decision=reviewStopDecision(f.stopInput(),f.options);assert.equal(decision?.decision,'block');assert(decision.reason.includes(head.slice(0,12)));
 });
 
 test('review stop: a worktree whose admin gitdir is relative (worktree.useRelativePaths) is still found (CodeRabbit 2nd)',t=>{
@@ -414,6 +419,7 @@ test('review stop: the registered command starts Node only where an origin recor
  // (CodeRabbit on 16956f325) A project directory that is itself a linked worktree (.git is a file): the records are
  // under the common Git directory, which the shell reads from the gitdir line.
  assert.equal(shell(f.wt,f.stopInput()),true,'a linked worktree of a repository with an origin record');
+ const separate=reviewFixture(t,{separate:true});separate.commit();assert.equal(shell(separate.repo,separate.stopInput()),true,'a separate common Git directory ends in whitespace');
  const bare=path.join(f.root,'bare');fs.mkdirSync(bare);f.g(bare,'init','-q','-b','main');fs.writeFileSync(path.join(bare,'a'),'a');f.g(bare,'add','.');f.g(bare,'commit','-qm','a');
  const linked=path.join(f.root,'linked');f.g(bare,'worktree','add','-q','-b','x',linked,'main');
  assert.equal(shell(bare,f.stopInput()),false,'a main checkout whose worktrees have no origin record');
