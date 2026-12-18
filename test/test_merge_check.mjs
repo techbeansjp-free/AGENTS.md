@@ -709,7 +709,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
   const log=[],entries=reviewChain(specs),r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(evidenceWorld(),log),sleep:()=>{}});
   // Receipt identity must change with the actual status bytes, even if the optional zero question has no effect on the gate.
   assert.deepEqual(r.items.find(item=>item.name==='reviewEvidence').statusSha256,entries.map(entry=>entry.statusSha256));
-  const items=r.items.map(({statusSha256,...item})=>item);return {items,ghCalls:r.ghCalls,log};
+  const items=r.items.map(item=>{const copy={...item};delete copy.statusSha256;return copy;});return {items,ghCalls:r.ghCalls,log};
  };
  const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
  assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
