@@ -288,6 +288,24 @@ test('#2301 M12: earlier questions remain visible when a later review has zero n
  const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
  for(const result of [second,replay]){assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
 });
+test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
+ const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 First reach\nQ2 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('src/api/route.mjs','export const route=2;\n');f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');assert.equal((await f.run(['--in-scope-question','r0-Q1'])).exitCode,0);
+ f.commit('src/api/route.mjs','export const route=3;\n');const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;f.failTests(true);
+ const stopped=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(stopped.exitCode,0,stopped.stdout);assert.equal(f.launches().length,before);assert.doesNotMatch(stopped.stdout,/そのcommitを取り除く/);
+ const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
+ f.failTests(false);f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,before+1);assert.match(good.stdout,/質問 r0-Q2: 対象内の再確認済み/);
+ f.commit('src/api/route.mjs','export const route=4;\n');const closed=await f.run([]);assert.notEqual(closed.exitCode,0);assert.match(closed.stdout,/そのcommitを取り除く/);
+ const limit=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(limit.exitCode,0);assert.match(limit.stdout,/再確認の上限に達したため、対象内となった質問/);assert.equal(f.launches().length,before+1);
+});
+test('#2301 M1: adding a test to close a question retains its question ID in the recovery command',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile,'--no-test','testの無いproject'])).exitCode,0);
+ f.commit('test/calc.test.mjs','// a test\n','fix with test');const stopped=await runReviewRun([f.repo,'--in-scope-question','r0-Q1'],f.deps);assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1);
+ const line=stopped.stdout.split('\n').find(row=>row.includes('testの命令を付けて実行する:'));assert(line,stopped.stdout);const words=commandWords(line.replace("'<testの命令>'",shellArg(f.given)));assert(words.includes('r0-Q1'));assert(words.includes('--test-command'));
+ f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(words,f.deps);assert.equal(good.exitCode,0,good.stdout);assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);
+});
 test('#2301 M11: a clean verdict without an asked question response retries the same predecessor without a new commit',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
@@ -2544,6 +2562,15 @@ test('#2340: a renamed branch keeps the open findings of its former name',async 
  f.review(CLEAN);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'new-name'))).status,'completed');
  assert.equal(openChain(f.repo),null);
+});
+test('#2301 M2: review-run continues and replays a Git-verified renamed branch, never an ambiguous reused name',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const first=loadReviewStatus([statusFile(f,'001')])[0];
+ git(f.repo,'branch','-m','renamed');const replayOpen=await f.run([]);assert.equal(replayOpen.exitCode,0,replayOpen.stdout);assert.match(replayOpen.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);const fixed=await f.run([]);assert.equal(fixed.exitCode,0,fixed.stdout);assert.equal(f.launches().length,2);
+ const last=loadReviewStatus([statusFile(f,'002')])[0].status;assert.equal(last.branch,'renamed');assert.equal(last.review.previous[0].statusSha256,first.statusSha256);
+ git(f.repo,'branch','-m','renamed-again');const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
+ git(f.repo,'switch','-qc','unrelated');const other=await f.run([]);assert.equal(other.exitCode,2,other.stdout);assert.doesNotMatch(other.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);git(f.repo,'switch','-q','renamed-again');
+ git(f.repo,'branch','feature');const reused=await f.run([]);assert.equal(reused.exitCode,2,reused.stdout);assert.match(reused.stdout,/previously renamed branch name has been reused/);assert.equal(f.launches().length,2);
 });
 test('#2340: a finding published during verification stops an unapproved fresh review',async t=>{
  const {recordReview}=await import('../src/review-ledger.mjs');

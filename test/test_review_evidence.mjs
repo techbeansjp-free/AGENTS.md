@@ -373,11 +373,11 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  assert.deepEqual(back.earlier.map(item=>item.outputDir),[initial.dir],'the earlier review travels with its result');
  // The earlier review must be the one the re-check named: a changed status.json, or a link without a directory, stops.
  const forged=write('forged',status(second,{kind:'remediation',round:1,previous:[{...link,statusSha256:'f'.repeat(64)}]}),second);
- assert.throws(()=>previousReviews([forged.dir],{inScopeIds:['r0-Q1']}),/is not the one the later review named/);
+ assert.throws(()=>previousReviews([forged.dir],{inScopeIds:['r0-Q1']}),/does not name its status.json as it is now/);
  const malformed=write('malformed',status(second,{kind:'remediation',round:1,previous:[{statusSha256:initial.sha}]}),second);
  assert.throws(()=>previousReviews([malformed.dir],{inScopeIds:['r0-Q1']}),/links to the previous reviews.*malformed/);
  const lost=write('lost',status(second,{kind:'remediation',round:1,previous:[{statusSha256:initial.sha,targetHead:link.targetHead}]}),second);
- assert.throws(()=>previousReviews([lost.dir],{inScopeIds:['r0-Q1']}),/has no output directory/);
+ assert.throws(()=>previousReviews([lost.dir],{inScopeIds:['r0-Q1']}),/missing, malformed or duplicated links/);
  // The re-check request names them as previous Medium findings, with the earlier result as data; none: as before.
  const section=recheckSection({round:2,previous:back.items,inScope:back.inScope,earlier:back.earlier});
  assert.match(section,/A previous question is not a previous finding, except those listed below as reached: list each with the previous findings as "- <id>: resolved" or "- <id>: unresolved \(<file:line>, <why>\)", not under ## ASC questions\./);
@@ -444,7 +444,7 @@ test('questionCountProblem checks the count and numbering of question labels out
 });
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};
- for(const heading of ['## [Related details](https://example.org)','# `Related details`','## ![Related](image.png)','## **Related**','## <em>Related</em>','Related details\n---------------','Related details\n===============']){
+ for(const heading of ['## [Related details](https://example.org)','# `Related details`','## ![Related](image.png)','## **Related**','## <em>Related</em>','Related details\n---------------','Related details\n===============','- ## Related details\n','- Related details\n  ---------------\n','123. ## Related details\n','123. Related details\n     ---------------\n']){
   const text=`## ASC questions\nQ1 Check reach\n\n${heading}\nQ2 example outside the question section\n`;
   assert.equal(questionCountProblem(text,count),null,heading);
  }
@@ -627,6 +627,18 @@ test('automatic split evidence requires the completed index even when individual
  fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,verdict:questionVerdict,resultSha256:sha256(questionText)}}));fs.writeFileSync(firstResult,questionText);
  const questionIndex={...index,parts:[{...index.parts[0],verdict:questionVerdict},index.parts[1]],review:{...index.review,verdict:questionVerdict}};
  write(questionIndex);const validQuestions=verifyEvidenceChain(loadReviewStatus([root]));assert.equal(validQuestions.ok,true,validQuestions.reason);assert.equal(validQuestions.questions.length,1);
+ const questionEntries=loadReviewStatus([root]),questionLinks=questionEntries.map(entry=>({outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:head}));
+ const recheckDir=path.join(root,'recheck');fs.mkdirSync(recheckDir);
+ const recheckResult='ASC-REVIEW high=0 medium=0 low=0\n';fs.writeFileSync(path.join(recheckDir,'result.txt'),recheckResult);
+ const recheckStatus={...first,targetHead:head,diff:{mergeBase:head,paths:[],coveredPathList:[],changedPaths:0,changedPathsSha256:sha256('')},review:{...first.review,kind:'remediation',round:1,verdict:parseVerdict(recheckResult),resultSha256:sha256(recheckResult)}};
+ for(const outputDir of [dirs[0],root]){
+  const previous=[{...questionLinks[0],outputDir},questionLinks[1]];
+  fs.writeFileSync(path.join(recheckDir,'status.json'),JSON.stringify({...recheckStatus,review:{...recheckStatus.review,previous}}));
+  const chosen=previousReviews([recheckDir],{inScopeIds:['r0.1-Q1']});
+  assert.deepEqual(chosen.inScope.map(({id,statusSha256,outputDir})=>({id,statusSha256,outputDir})),[{id:'r0.1-Q1',statusSha256:questionEntries[0].statusSha256,outputDir:dirs[0]}]);
+  const chain=verifyEvidenceChain([...questionEntries,...loadReviewStatus([recheckDir])]);assert.equal(chain.ok,true,chain.reason);
+ }
+
  write({...questionIndex,review:{...questionIndex.review,verdict:{...questionVerdict,question:2}}});assert(loadReviewStatus([dirs[1]])[0].error,'incorrect aggregate question count invalidates any part');
  fs.writeFileSync(firstFile,original);fs.writeFileSync(firstResult,result);write(index);
  // The documented split root/status.json alias does not require a status.json at the root.

@@ -54,13 +54,13 @@ export function commonDirOf(worktree){
  * acceptable only if its evidence recorded that common directory while the worktree existed. */
 export function sameReviewRepository(commonDir,entries){
  try{
-  const common=fs.realpathSync(commonDir);
+  const common=resolveReviewLocation(commonDir);
   return entries.length>0&&entries.every(({status})=>{
    if(typeof status?.targetDirectory!=='string'||!status.targetDirectory)return false;
-   if(status.gitCommonDir!==undefined&&(typeof status.gitCommonDir!=='string'||fs.realpathSync(status.gitCommonDir)!==common))return false;
-   if(fs.existsSync(status.targetDirectory)){
-    if(fs.realpathSync(commonDirOf(status.targetDirectory))!==common)return false;
-    if(status.gitDir!==undefined){const git=gitRun(status.targetDirectory,['rev-parse','--absolute-git-dir']);if(git.status!==0||typeof status.gitDir!=='string'||fs.realpathSync(status.gitDir)!==fs.realpathSync(gitPathOutput(git.stdout)))return false;}
+   if(status.gitCommonDir!==undefined&&(typeof status.gitCommonDir!=='string'||resolveReviewLocation(status.gitCommonDir)!==common))return false;
+   if(resolveReviewLocation(status.targetDirectory,{allowMissing:true})!==null){
+    if(resolveReviewLocation(commonDirOf(status.targetDirectory))!==common)return false;
+    if(status.gitDir!==undefined){const git=gitRun(status.targetDirectory,['rev-parse','--absolute-git-dir']);if(git.status!==0||typeof status.gitDir!=='string'||resolveReviewLocation(status.gitDir)!==resolveReviewLocation(gitPathOutput(git.stdout)))return false;}
     return true;
    }
    return status.gitCommonDir!==undefined;
@@ -68,8 +68,10 @@ export function sameReviewRepository(commonDir,entries){
  }catch{return false;}
 }
 function commonOfGitDir(gitDir){
- try{return fs.realpathSync(path.resolve(gitDir,gitPathOutput(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))));}
- catch(error){if(error.code!=='ENOENT')throw error;return fs.realpathSync(gitDir);}
+ const directory=resolveReviewLocation(gitDir),file=path.join(directory,'commondir');
+ let common;try{common=gitPathOutput(fs.readFileSync(file,'utf8'));}
+ catch(error){if(error.code!=='ENOENT')throw error;return directory;}
+ return resolveReviewLocation(path.isAbsolute(common)?common:directory+path.sep+common);
 }
 /** Check ancestry inside the actual shared Git directory, even if a linked review worktree has been removed.
  * Full recorded hashes avoid ref lookup, and replacement objects cannot change the proof's ancestry. */
@@ -138,7 +140,7 @@ function retainedClaimOwner(commonDir,entry,branch){
  try{
   const claim=JSON.parse(fs.readFileSync(claimFile(commonDir,entry.statusSha256),'utf8')),index=claim.statusSha256.indexOf(entry.statusSha256);
   const gitDir=entry.status.gitDir??gitPathOutput(gitRun(entry.status.targetDirectory,['rev-parse','--absolute-git-dir']).stdout);
-  return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&fs.realpathSync(claim.files[index])===entry.file&&fs.realpathSync(claim.targetDirectory)===fs.realpathSync(entry.status.targetDirectory)&&typeof gitDir==='string'&&path.isAbsolute(gitDir)&&fs.realpathSync(claim.gitDir)===fs.realpathSync(gitDir);
+  return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&resolveReviewLocation(claim.files[index])===entry.file&&resolveReviewLocation(claim.targetDirectory)===resolveReviewLocation(entry.status.targetDirectory)&&typeof gitDir==='string'&&path.isAbsolute(gitDir)&&resolveReviewLocation(claim.gitDir)===resolveReviewLocation(gitDir);
  }catch{return false;}
 }
 /** Validate retained metadata even for known-clean durable records. Missing original outputs can be tolerated
@@ -528,10 +530,10 @@ function claimEvidence(common,record){
  if(!record||!validBranchName(record.branch)||!validHead(record.targetHead)||!Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HEX.test(hash))||new Set(record.statusSha256).size!==record.statusSha256.length||!Array.isArray(record.files)||record.files.length!==record.statusSha256.length)return null;
  const terminal=loadReviewStatus(record.files,{allowIncompleteSplit:true});
  if(terminal.length!==record.files.length||terminal.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]||reviewEntryProblem(entry)||entry.status.targetHead!==record.targetHead)||reviewGroupIdentityProblem(terminal))return null;
- const gitDir=fs.realpathSync(gitPathOutput(gitRun(record.targetDirectory,['rev-parse','--absolute-git-dir']).stdout));
- const own=({status})=>status.branch===undefined&&typeof status.targetDirectory==='string'&&fs.realpathSync(status.targetDirectory)===record.targetDirectory&&(status.gitDir===undefined||fs.realpathSync(status.gitDir)===gitDir);
+ const gitDir=resolveReviewLocation(gitPathOutput(gitRun(record.targetDirectory,['rev-parse','--absolute-git-dir']).stdout));
+ const own=({status})=>status.branch===undefined&&typeof status.targetDirectory==='string'&&resolveReviewLocation(status.targetDirectory)===record.targetDirectory&&(status.gitDir===undefined||resolveReviewLocation(status.gitDir)===gitDir);
  if(gitDir!==record.gitDir||terminal.some(entry=>{
-  const relative=path.relative(path.join(gitDir,'asc-review'),fs.realpathSync(entry.file));
+  const relative=path.relative(path.join(gitDir,'asc-review'),resolveReviewLocation(entry.file));
   return !/^\d{3,9}\/review\/(?:part-\d{2,3}\/)?status\.json$/.test(relative.split(path.sep).join('/'))||!own(entry);
  }))return null;
  const split=terminal[0].status.diff?.split;
@@ -554,7 +556,7 @@ function claimEvidence(common,record){
  let prefix=[],prefixChain=null;
  if(terminal[0].status.review.kind!=='initial'){
   const prior=linkedReviewGroup(terminal[0].status.review.previous),previousHead=prior[0].status.targetHead;
-  const identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,fs.realpathSync(entry.file)])).sort().join('\n');
+  const identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
   if(terminal.some(({status})=>status.diff?.mergeBase!==previousHead||identity(linkedReviewGroup(status.review.previous))!==identity(prior)))return null;
   prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file)));
   prefixChain=verifyEvidenceChain(prefix,{allowOpenLast:true});
@@ -575,7 +577,7 @@ function claimEvidence(common,record){
 }
 /** A branchless local review acquires an owner only after an explicitly requested, exact evidence claim. */
 export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead,scopeBase}){
- const common=commonDirOf(worktree),targetDirectory=fs.realpathSync(worktree),gitDir=fs.realpathSync(gitPathOutput(gitRun(worktree,['rev-parse','--absolute-git-dir']).stdout));
+ const common=commonDirOf(worktree),targetDirectory=resolveReviewLocation(worktree),gitDir=resolveReviewLocation(gitPathOutput(gitRun(worktree,['rev-parse','--absolute-git-dir']).stdout));
  const record={branch,files,statusSha256,targetHead,scopeBase,targetDirectory,gitDir};
  let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
  if(!entries||currentBranch(worktree)!==branch||!reviewAncestor(common,targetHead,gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout)))throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');

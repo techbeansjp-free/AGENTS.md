@@ -388,7 +388,8 @@ function activeReviewRuns(worktree,stateDir,allRuns,baseRef){
  const branch=currentBranch(worktree);
  const gitDir=path.dirname(stateDir);
  const head=git(worktree,['rev-parse','--verify','HEAD']),base=git(worktree,['merge-base',baseRef,'HEAD']);
- const runs=allRuns.filter(run=>relevantReviewRun(worktree,run,[branch],head,base));
+ const branches=relatedReviewBranches(worktree,[branch]);
+ const runs=allRuns.filter(run=>relevantReviewRun(worktree,run,branches,head,base));
  const settledRoots=settledTerminals(runs,gitDir,worktree);
  const current=runs.filter(run=>!settledRoots.has(run.outputDir));
  if(twinRechecks(current))return current;
@@ -1269,7 +1270,7 @@ export function reviewRunCommands({cli,worktree,args}){
  const hostArg=words.includes('--host')?' --host claude':'';
  const questionArgs=words.flatMap((word,index)=>word==='--in-scope-question'?[word,shellArg(words[index+1])]:[]).join(' ');
  const nextArgs=hostArg+(questionArgs?` ${questionArgs}`:'');
- const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${hostArg}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
+ const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${nextArgs}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
   // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
   // --restart kept), and this call with the one argument that gives a request (placeholders: the parent fills them in).
   // (CodeRabbit 2nd on #2313) A call that has --request-file gets the placeholder in its place for `file`, not a second flag.
@@ -1525,7 +1526,7 @@ export async function runReviewRun(args,deps={}){
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
   if(noOpenFindings(last.status)){
    try{
-    if(last.status.branch!==currentBranch(worktree)){
+    if(!relatedReviewBranches(worktree,[currentBranch(worktree)]).includes(last.status.branch)){
      stdout.push('ASC review-run: 前回の合格記録のbranchが今回の作業branchと一致しないため、再提示しない。判断者が許可した全体の独立レビューを実行する。');return stopped();
     }
     const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
@@ -1855,10 +1856,13 @@ export async function runReviewRun(args,deps={}){
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
-  const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0;
-  const lowLast=recheck&&last.status.review.kind==='remediation'&&open===0,limit=recheck&&!lowLast&&(last.status.review.round??0)>=MAX_RECHECKS;
+  const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
+  const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
+  const reached=Boolean(o.inScopeQuestions?.length),questionRetry=transition?.refused==='closed'&&reached&&round<MAX_RECHECKS;
+  const limit=transition?.refused==='limit'||transition?.refused==='closed'&&reached&&round>=MAX_RECHECKS;
+  const lowLast=transition?.refused==='closed'&&!questionRetry&&!limit&&last.status.review.kind==='remediation';
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
-  stdout.push(limit?`次: ${LIMIT_REPORT}`
+  stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${LIMIT_REPORT}`)
    :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit&&!lowLast)stdout.push(retryLine(cmd));

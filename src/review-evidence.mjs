@@ -161,11 +161,15 @@ export function partsProblem(group,kind){
  * to some paths must have all its parts (partsProblem); one plain review needs nothing more. The reason if not, else
  * null. Shared by review-run and the Stop hook, so both judge a run by what merge-check takes.
  */
+function sameReviewLocation(left,right){
+ if(left===right)return true;
+ try{return resolveReviewLocation(left)===resolveReviewLocation(right);}catch{return false;}
+}
 export function reviewGroupIdentityProblem(group){
  if(!group.length)return 'no review';
  for(const {status,file} of group){const problem=reviewIdentityProblem(status,file);if(problem)return problem;}
  const [first]=group,kind=first.status.review?.kind,files=group.map(item=>item.file).join(', '),associations=detachedSet(first.status.detachedBranches);
- if(group.some(item=>['targetDirectory','gitDir','gitCommonDir'].some(field=>item.status[field]!==first.status[field])))return `${files}: the review does not name one worktree/repository (targetDirectory, gitDir, gitCommonDir)`;
+ if(group.some(item=>['targetDirectory','gitDir','gitCommonDir'].some(field=>!sameReviewLocation(item.status[field],first.status[field]))))return `${files}: the review does not name one worktree/repository (targetDirectory, gitDir, gitCommonDir)`;
  if(group.some(item=>item.status.targetHead!==first.status.targetHead||item.status.review?.kind!==kind||item.status.review?.round!==first.status.review?.round))return `${files}: the parts are not one review at one HEAD`;
  if(group.some(item=>item.status.branch!==first.status.branch||detachedSet(item.status.detachedBranches)!==associations))return `${files}: the parts do not agree on the recorded branch or detached branch associations`;
  if(group.some(item=>item.status.diff?.mergeBase!==first.status.diff?.mergeBase))return `${files}: the parts do not agree on the diff merge base`;
@@ -367,15 +371,16 @@ function proseRecordStarts(markdown){
 // A visible level-one or level-two heading ends a question section even when its text contains inline markup.
 // Record eligibility is intentionally narrower: only ordinary prose can supply the explicit section label or a record.
 function questionHeadingStarts(markdown){
- const headings=new Uint8Array(markdown.lines.length);
+ const headings=new Uint8Array(markdown.lines.length);let heading=null;
  for(const token of markdown.tokens){
-  const index=token.start.line-1;
-  if(token.type==='atxHeading'){
-   const marks=/^ {0,3}(#{1,2})(?:[ \t]|$)/.exec(markdown.lines[index]);
-   if(marks)headings[index]=marks[1].length;
-  }else if(token.type==='setextHeading'){
-   const underline=/^ {0,3}([=-])\1*[ \t]*$/.exec(markdown.lines[tokenLastLine(token)-1]);
-   if(underline)headings[index]=underline[1]==='='?1:2;
+  if(token.type==='atxHeading'||token.type==='setextHeading')heading=token;
+  else if(heading?.type==='atxHeading'&&token.type==='atxHeadingSequence'){
+   const level=token.end.offset-token.start.offset;
+   if(level<=2)headings[heading.start.line-1]=level;
+   heading=null;
+  }else if(heading?.type==='setextHeading'&&token.type==='setextHeadingLineSequence'){
+   headings[heading.start.line-1]=markdown.source[token.start.offset]==='='?1:2;
+   heading=null;
   }
  }
  return headings;
@@ -750,16 +755,7 @@ function inScopeQuestions(items,ids){
   if(group[0].status.review.kind==='initial')break;
   const links=group[0].status.review.previous;
   if(!Array.isArray(links)||!links.length)throw Error(`${group[0].outputDir}: its review record names no previous review, so the questions before it cannot be found`);
-  group=links.map(link=>{
-   if(typeof link?.outputDir!=='string')throw Error(`${group[0].outputDir}: a previous review in its record has no output directory`);
-   const loaded=loadReviewStatus([link.outputDir]);
-   if(loaded.length!==1||loaded[0].error)throw Error(loaded[0]?.error??`${link.outputDir}: its link must identify one review part`);
-   const {status,statusSha256,result}=loaded[0];
-   if(statusSha256!==link.statusSha256||status.targetHead!==link.targetHead)throw Error(`${link.outputDir}: its status.json is not the one the later review named (hash or HEAD differs)`);
-   const problem=entryProblem(loaded[0]);if(problem)throw Error(problem);
-   return {outputDir:link.outputDir,status,statusSha256,result};
-  });
-  const problem=reviewGroupProblem(group.map(item=>({file:path.join(item.outputDir,'status.json'),status:item.status})));if(problem)throw Error(problem);
+  group=linkedReviewGroup(links).map(entry=>({...entry,outputDir:path.dirname(entry.file)}));
  }
  const chosen=[];
  for(const id of ids){
@@ -832,8 +828,8 @@ function adjacentIdentityProblem(before,after,relatedBranches){
  // Modern linked worktrees share the recorded common Git directory. Older evidence can establish continuity only
  // within the same recorded worktree (allow a newly introduced field if the old record had no such field).
  if(a.gitCommonDir!==undefined&&b.gitCommonDir!==undefined){
-  if(a.gitCommonDir!==b.gitCommonDir)return `${file}: the preceding and following reviews name different repositories`;
- }else if(a.targetDirectory!==b.targetDirectory||a.gitDir!==undefined&&b.gitDir!==undefined&&a.gitDir!==b.gitDir){
+  if(!sameReviewLocation(a.gitCommonDir,b.gitCommonDir))return `${file}: the preceding and following reviews name different repositories`;
+ }else if(!sameReviewLocation(a.targetDirectory,b.targetDirectory)||a.gitDir!==undefined&&b.gitDir!==undefined&&!sameReviewLocation(a.gitDir,b.gitDir)){
   return `${file}: the preceding and following reviews do not establish the same repository`;
  }
  if(a.branch===b.branch){

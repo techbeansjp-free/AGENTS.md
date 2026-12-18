@@ -8,7 +8,7 @@ import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain} from '../src/review-ledger.mjs';
+import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -1361,6 +1361,15 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
  const chain=(branch='feature',more={})=>reviewChain([{head:REVIEWED,medium:1,target:repo,gitDir:common,gitCommonDir:common,branch:'feature'},{branch,target:linked,gitDir:linkedGit,gitCommonDir:common,...more}]);
  const w=evidenceWorld();w.pr.headRefName='feature';
  const linkedResult=withEvidence(w,chain());assert.equal(linkedResult.passed,true,detail(linkedResult,'reviewEvidence'));
+ fs.mkdirSync(path.join(repo,'existing'));
+ const recorded=targetDirectory=>[{status:{targetDirectory,gitCommonDir:common}}];
+ assert.equal(sameReviewRepository(common,recorded(repo+'/existing/..')),true);
+ assert.equal(sameReviewRepository(common,recorded(repo+'/absent/..')),false);
+ assert.equal(sameReviewRepository(common,recorded(root+'/removed-worktree')),true,'a genuinely removed worktree can retain its recorded repository');
+ assert.equal(sameReviewRepository(common,[{status:{targetDirectory:repo,gitCommonDir:repo+'/absent/../.git'}}]),false);
+ assert.equal(withEvidence(w,chain('feature',{gitCommonDir:repo+'/existing/../.git'})).passed,true,'an actual alias names the same repository');
+ const invalid=withEvidence(w,chain('feature',{gitCommonDir:repo+'/absent/../.git'}));assert.equal(invalid.passed,false,'an untraversable alias does not establish repository identity');
+
  assert.match(detail(withEvidence(w,chain('other')),'reviewEvidence'),/different branches/);
  git(linked,'branch','-m','renamed');const renamed=evidenceWorld();renamed.pr.headRefName='renamed';
  const renamedResult=withEvidence(renamed,chain('renamed'));assert.equal(renamedResult.passed,true,detail(renamedResult,'reviewEvidence'));

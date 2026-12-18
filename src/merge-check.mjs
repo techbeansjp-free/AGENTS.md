@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -266,19 +266,21 @@ export function openRecord(targets,statuses=[],notes=[],options={}){
  return openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase});
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null}={}){
- if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+ const location=resolveReviewLocation(target,{allowMissing:true});
+ if(location===null)return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+ target=location;
  const stateDir=reviewStateDir(target);
  if(!stateDir)return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
  // (CodeRabbit 5th on cddaf73c3) The worktree at that path now is the one reviewed: its Git directory is the one the first
  // review recorded (status.gitDir), or the one its review-run record is under (an output directory in <git-dir>/asc-review/).
  // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
- const now=realOr(path.dirname(stateDir));
+ const now=resolveReviewLocation(path.dirname(stateDir));
  const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
  const commonResult=spawnSync('git',['-C',target,'rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8',env:gitEnv,timeout:10000});
  if(commonResult.status!==0)return failRecord(`The Git common directory of ${target} could not be established`);
- const common=realOr(commonResult.stdout.replace(/\r?\n$/,''));
- if(statuses.some(status=>status?.gitCommonDir!==undefined&&realOr(status.gitCommonDir)!==common))return failRecord(`The recorded Git repository of ${target} does not match its current common directory`);
- const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
+ const common=resolveReviewLocation(commonResult.stdout.replace(/\r?\n$/,''));
+ if(statuses.some(status=>status?.gitCommonDir!==undefined&&resolveReviewLocation(status.gitCommonDir)!==common))return failRecord(`The recorded Git repository of ${target} does not match its current common directory`);
+ const recorded=[...new Set(statuses.map(status=>status?.gitDir!==undefined?resolveReviewLocation(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
  // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is
  // checked as above and its record read, but whether it is the worktree reviewed is not; the evidence says so.
  if(!recorded.length)notes.push(OLD_RECORD_NOTE);
@@ -336,9 +338,14 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
 }
 const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
 export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
-const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 // The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
-const recordGitDir=outputDir=>{if(typeof outputDir!=='string')return null;const at=path.resolve(outputDir).split(path.sep),i=at.lastIndexOf('asc-review');if(i<1||!/^\d{3,9}$/.test(at[i+1]??''))return null;const dir=at.slice(0,i).join(path.sep)||path.sep;return fs.existsSync(path.join(dir,'HEAD'))?realOr(dir):null;};
+function recordGitDir(outputDir){
+ if(typeof outputDir!=='string')return null;
+ const location=resolveReviewLocation(outputDir,{allowMissing:true}),parts=(location??outputDir).split(path.sep),index=parts.lastIndexOf('asc-review');
+ if(index<1||!/^\d{3,9}$/.test(parts[index+1]??''))return null;
+ const dir=resolveReviewLocation(parts.slice(0,index).join(path.sep)||path.sep,{allowMissing:true});
+ return dir&&fs.existsSync(path.join(dir,'HEAD'))?dir:null;
+}
 
 /**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
