@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,prReviewBranches} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordLegacyResolution,relatedReviewBranches,prReviewBranches} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1106,6 +1106,7 @@ function finalStatusText(state){
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,
+   ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
   return text;
@@ -1169,7 +1170,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
-   if(legacy.some(entry=>entryProblem(entry)||(entry.status.branch&&entry.status.branch!==first.branch))||reviewGroupProblem(legacy))continue;
+   if(legacy.some(entry=>entryProblem(entry)||(entry.status.branch&&!relatedReviewBranches(first.targetDirectory,[first.branch]).includes(entry.status.branch)))||reviewGroupProblem(legacy))continue;
    if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)))continue;
    // A completed group may include clean parts, which have no open ledger entry.
    if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;

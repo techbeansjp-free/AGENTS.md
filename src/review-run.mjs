@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,currentBranch,legacyResolved,relatedReviewBranches} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedInBranchHistory,currentBranch,legacyResolved,relatedReviewBranches} from './review-ledger.mjs';
 import {gitPathOutput} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -53,7 +53,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
   const index=readJson(path.join(path.dirname(entry.dir),SPLIT_INDEX_FILE));
   if(index)return index.status!=='completed';
   // An interrupted split has part statuses but may never have published its index.
-  return entry.files.some(file=>{const status=readJson(file);return status?.diff?.split&&/^part-\d+$/.test(path.basename(path.dirname(file)));});
+  return entry.files.some(file=>{const status=readJson(file);return /^part-\d+$/.test(path.basename(path.dirname(file)))&&(!status||status.diff?.split);});
  }).filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
@@ -139,7 +139,11 @@ export function judgeRun(dir){
  // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
  const there=presence(path.join(outputDir,'status.json'));
  if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
- if(!there)return splitReview(run);
+ if(!there){
+  const result=presence(path.join(outputDir,'result.txt'));
+  if(result)return {...run,state:'broken',problem:`${outputDir}: result.txt exists but status.json is missing or unreadable`};
+  return splitReview(run);
+ }
  const [entry]=loadReviewStatus([outputDir]);
  run.status=entry.status??null;
  const problem=entryProblem(entry);
@@ -153,7 +157,11 @@ const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-ses
 function splitReview(run){
  const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
  if(there instanceof Error)return {...run,state:'broken',problem:`${indexFile}: cannot be read (${there.code??there.message})`};
- if(!there)return run;
+ if(!there){
+  let names;try{names=fs.readdirSync(run.outputDir);}catch(error){if(error.code==='ENOENT')return run;throw error;}
+  if(names.some(name=>PART_DIR.test(name)&&(presence(path.join(run.outputDir,name,'result.txt'))||presence(path.join(run.outputDir,name,'status.json')))))return {...run,state:'broken',problem:`${indexFile}: missing split evidence with retained part results`};
+  return run;
+ }
  const index=readJson(indexFile),entries=loadReviewStatus([run.outputDir]);
  if(entries.length===1&&entries[0].error)return {...run,state:'broken',problem:entries[0].error};
  const parts=entries.map(entry=>path.dirname(entry.file));
@@ -221,7 +229,7 @@ function relevantReviewRun(worktree,run,selected,head,base,legacyOnly=false){
   if(!head||!run.status?.targetHead)return true;
   const ancestor=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
   if(ancestor.status!==0&&ancestor.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with HEAD ${head}`);
-  if(ancestor.status===1)return false;
+  if(ancestor.status===1&&!detachedInBranchHistory(worktree,run.status.targetHead,selected??[]))return false;
   if(!base||!run.status.diff?.mergeBase||run.status.review?.worktree?.tracked!==0||run.status.review?.worktree?.untracked!==0)return true;
   const before=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,base]);
   if(before.status!==0&&before.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with its base`);
@@ -345,7 +353,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
    const legacy=openChain(other,{stateDir:otherState,required:true,branches:[],head:requestedHead,base,legacyOnly:true});
    if(legacy)ledger.push(...legacy.entries);
   }
-  ledger.push(...readDetachedLedger(worktree,head,base),...readLedger(worktree,selected));
+  ledger.push(...readDetachedLedger(worktree,head,base,selected),...readLedger(worktree,selected));
  }
  return joinOpen([...local,...ledger]);
 }

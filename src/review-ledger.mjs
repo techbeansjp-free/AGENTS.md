@@ -95,6 +95,7 @@ function entryProblem(entry,branch,name){
  if(!Array.isArray(resultSha256)||resultSha256.length!==results.length||results.some((r,i)=>sha256(r)!==resultSha256[i]))return 'its results do not match their hashes';
  if(!Number.isSafeInteger(entry.high)||!Number.isSafeInteger(entry.medium)||entry.high<0||entry.medium<0||entry.high+entry.medium===0)return 'its counts are malformed';
  if(typeof entry.dir!=='string'||!entry.dir)return 'its dir is malformed';
+ if(entry.detachedBranches!==undefined&&(!Array.isArray(entry.detachedBranches)||!entry.detachedBranches.every(validBranchName)))return 'its detached branch associations are malformed';
  if(entry.previous!==undefined&&(!Array.isArray(entry.previous)||!entry.previous.every(hash=>typeof hash==='string'&&HEX.test(hash))))return 'its previous status hashes are malformed';
  return null;
 }
@@ -124,7 +125,8 @@ export function prReviewBranches(worktree,repo,prBranch){
  if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
  const matching=new Set(remotes.split('\n').filter(Boolean).filter(remote=>{
   const origin=originRepository(args=>read(args)?.trim()??null,{remote});
-  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase();
+  const pushing=originRepository(args=>read(args[0]==='remote'&&args[1]==='get-url'?['remote','get-url','--push',remote]:args[0]==='config'&&args[2]===`remote.${remote}.url`?['config','--get',`remote.${remote}.pushurl`]:args)?.trim()??null,{remote});
+  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase()&&pushing.host==='github.com'&&pushing.repo.toLowerCase()===repo.toLowerCase();
  }));
  if(!matching.size)throw stop('ASC_CHAIN_UNREADABLE','The PR repository does not match a Git remote in this worktree');
  const refs=read(['for-each-ref','--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)%00%(push:remoteref)','refs/heads']);
@@ -133,10 +135,31 @@ export function prReviewBranches(worktree,repo,prBranch){
  const target=`refs/heads/${prBranch}`;
  const explicit=branches.filter(([,up,upRef,push,pushRef])=>(matching.has(up)&&upRef===target)||(matching.has(push)&&pushRef===target)).map(([ref])=>ref.slice(HEADS_PREFIX.length));
  const same=branches.find(([ref])=>ref===target);
- const destinations=row=>[[row[1],row[2]],[row[3],row[4]]].filter(([remote,ref])=>remote&&ref);
- if(!explicit.length&&same&&destinations(same).length&&!destinations(same).some(([remote,ref])=>matching.has(remote)&&ref===target))
+ const destinations=row=>[[row[1],row[2]],[row[3],row[4]||(row[3]===row[1]?row[2]:null)]].filter(([remote,ref])=>remote||ref);
+ if(same&&destinations(same).some(([remote,ref])=>!matching.has(remote)||ref!==target))
   throw stop('ASC_CHAIN_UNREADABLE','The same-named local branch is mapped to a different remote ref; establish its relationship to the PR branch');
- return {branches:relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]),localBranches:branches.map(([ref])=>ref.slice(HEADS_PREFIX.length)),explicit:explicit.length>0};
+ if(branches.some(row=>explicit.includes(row[0].slice(HEADS_PREFIX.length))&&destinations(row).some(([remote,ref])=>!matching.has(remote)||ref!==target)))throw stop('ASC_CHAIN_UNREADABLE','The local branch has conflicting remote destinations; establish its relationship to the PR branch');
+ const selected=relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]);
+ const localBranches=branches.map(([ref])=>ref.slice(HEADS_PREFIX.length));
+ const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR);
+ const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
+ for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
+  if(!/^[a-f0-9]{32}$/.test(key))continue;
+  const files=names(path.join(root,key)).filter(name=>ENTRY_NAME.test(name));
+  let name=known.get(key);
+  if(!name&&files.length){
+   const entry=JSON.parse(fs.readFileSync(path.join(root,key,files[0]),'utf8'));
+   if(!validBranchName(entry.branch)||path.basename(ledgerBranchDir(common,entry.branch))!==key)throw stop('ASC_CHAIN_BROKEN','An earlier review branch cannot be identified');
+   name=entry.branch;
+  }
+  if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
+  if(name===DETACHED_LEDGER||selected.includes(name))continue;
+  const ref=branches.find(([ref])=>ref===`${HEADS_PREFIX}${name}`);
+  if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(!matching.has(remote)||destination!==target)))continue;
+  if(readLedger(worktree,[name]).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+ }
+ return {branches:selected,localBranches,explicit:explicit.length>0};
 }
 
 /**
@@ -169,13 +192,27 @@ export function readLedger(worktree,branches,{commonDir}={}){
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
    if(resolved.has(keyOf(entry.statusSha256)))continue;
-   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead,committedOnly:entry.committedOnly===true});
+   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches});
   }
  }
  return out;
 }
 
-export function readDetachedLedger(worktree,head=null,base=null){
+export function detachedBranchesAt(worktree,target){
+ const refs=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','--points-at',target,'refs/heads']);
+ if(refs.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The branches of a detached review cannot be identified');
+ return refs.stdout.split('\n').filter(validBranchName);
+}
+
+export function detachedInBranchHistory(worktree,target,branches){
+ for(const branch of branches.filter(validBranchName)){
+  const history=gitRun(worktree,['reflog','show','--format=%H',`refs/heads/${branch}`]);
+  if(history.status===0&&history.stdout.split('\n').includes(target))return true;
+ }
+ return false;
+}
+
+export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)]){
  const entries=readLedger(worktree,[DETACHED_LEDGER]);
  if(!entries.length)return [];
  if(head===null){
@@ -187,7 +224,11 @@ export function readDetachedLedger(worktree,head=null,base=null){
   if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN',`the review record ${entry.ledgerFile} has no valid target HEAD`);
   const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
   if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with HEAD ${head}`);
-  if(r.status===1)return false;
+  if(r.status===1&&!detachedInBranchHistory(worktree,entry.targetHead,branches)){
+   const associated=entry.detachedBranches?.length?relatedReviewBranches(worktree,entry.detachedBranches):detachedBranchesAt(worktree,entry.targetHead);
+   if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
+   if(!associated.some(branch=>branches.includes(branch)))return false;
+  }
   if(!base||!entry.committedOnly)return true;
   const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
   if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with the review base ${base}`);
@@ -207,7 +248,7 @@ export function recordReview({commonDir,branch,review}){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
-   ...(review.scopeBase?{scopeBase:review.scopeBase}:{}),...(review.committedOnly===true?{committedOnly:true}:{}),
+   ...(review.detachedBranches?{detachedBranches:review.detachedBranches}:{}),...(review.scopeBase?{scopeBase:review.scopeBase}:{}),...(review.committedOnly===true?{committedOnly:true}:{}),
    results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),...(review.previous?.length?{previous:review.previous}:{})};
   const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});

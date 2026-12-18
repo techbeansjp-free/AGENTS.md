@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger,readDetachedLedger,validBranchName,relatedReviewBranches,prReviewBranches} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
@@ -284,7 +284,8 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=nu
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const named=statuses.map(status=>status?.branch).filter(branchName);
-  const mapped=repo&&prBranch?prReviewBranches(target,repo,prBranch).branches:[];
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch):null;
+  const mapped=mapping?.branches??[];
   if(repo&&prBranch&&named.length&&named.some(branch=>!mapped.includes(branch)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
@@ -312,24 +313,17 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- const mapping=prReviewBranches(worktree,repo,prBranch),branches=mapping.branches;
- const prBranchExists=mapping.explicit||mapping.localBranches.includes(prBranch);
- if(!prBranchExists){
-  for(const branch of mapping.localBranches.filter(name=>!branches.includes(name)))
-   if(readLedger(worktree,[branch]).length)return failed('A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping or pass full review evidence');
- }
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch);}catch(error){return failed(error.message);}
+ const branches=mapping.branches;
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const checkoutHead=details.find(value=>value.startsWith('HEAD '))?.slice('HEAD '.length);
-  if(branch&&!prBranchExists&&!branches.includes(branch)&&checkoutHead===head&&readLedger(worktree,relatedReviewBranches(worktree,[branch])).length)
-   return failed('A local branch at the PR HEAD has open findings and its relationship to the PR branch is unknown; establish the branch mapping or pass full review evidence');
   const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch)});
   if(owes)open.push(owes);
  }
- open.push(...readDetachedLedger(worktree,head,mergeBase),...readLedger(worktree,branches));
+ open.push(...readDetachedLedger(worktree,head,mergeBase,branches),...readLedger(worktree,branches));
  return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
 }
 const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
