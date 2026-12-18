@@ -475,6 +475,11 @@ test('questionCountProblem checks the count and numbering of question labels out
  const sameLevel=`## ASC questions\n### Q1 Reach\n\n#### Detail\n\nChecked caller.\n\n### Another reach\n\nChecked more.\n${verdict}`;
  assert.equal(questionOccurrences(sameLevel),2);assert.match(questionCountProblem(sameLevel,count),/without a Q<n> label/);
  assert.equal(questionCountProblem(sameLevel.replace('### Another','### Q2 Another').replace('question=1','question=2'),{...count,question:2}),null);
+ for(const body of ['- ### Q1 Reach\n- Another independent reach','### Another independent reach\n\n### Q1 Reach']){
+  const text=`## ASC questions\n${body}\n${verdict}`;assert.equal(questionOccurrences(text),2,text);assert.match(questionCountProblem(text,count),/without a Q<n> label/,text);
+ }
+ const nestedHeading=`## ASC questions\n### Q1 Reach\n\n#### Q1 確認箇所\n\nChecked caller.\n${verdict}`;
+ assert.equal(questionOccurrences(nestedHeading),1);assert.equal(questionCountProblem(nestedHeading,count),null);
  const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
  assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });

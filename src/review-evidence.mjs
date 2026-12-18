@@ -475,11 +475,11 @@ function questionEntries(text){
  const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false,questionHeading=0;
  for(const {line,index,heading,record,entryStart,entryKind,questionRecord} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
-  const match=questionRecord&&(!questionHeading||heading||entryKind==='item')&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+  const match=questionRecord&&(!questionHeading||(heading&&heading<=questionHeading)||entryKind==='item')&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(heading&&heading<=2&&!(inside&&entryKind==='item'&&match)){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=0;continue;}
   if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
-  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2?heading:0;}
-  else if(questionHeading&&heading>=3&&heading<=questionHeading){questions.push({number:null,line});questionHeading=heading;}
+  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&entryKind!=='item'?heading:0;}
+  else if(heading>=3&&entryKind!=='item'&&((questionHeading&&heading<=questionHeading)||!questions.length)){questions.push({number:null,line});questionHeading=heading;}
   else if(entryStart&&!questionHeading&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
  return questions;
