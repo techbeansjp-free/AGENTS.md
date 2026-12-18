@@ -731,9 +731,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
  assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
- // Invalid question counts: the single/split retry tests execute this additional output command.
+ // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
+ // question retry tests and the failed-launch rows below each execute their printed command.
  // M11: the retry snapshot's HEAD/branch race is covered by the restarted invalid-review test above.
- assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,8,'the retryLine sites');
+ assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,7,'the retryLine sites');
  const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
