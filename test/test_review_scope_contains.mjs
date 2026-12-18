@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
-import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved} from '../src/review-ledger.mjs';
+import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA} from '../src/review-evidence.mjs';
+import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository} from '../src/review-ledger.mjs';
 
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -26,6 +26,17 @@ function fixture(t){
  const source=entry=>({branch:'feature',targetHead:oldHead,scopeBase:oldBase,dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:0,medium:1,results:[entry.result]});
  return {root,repo,common,git,broadBase,oldBase,oldHead,initialHead,laterHead,future,other,write,source};
 }
+
+test('review repository identity accepts a removed worktree but refuses invalid or untraversable locations',t=>{
+ const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','--detach',linked,f.oldHead);
+ const directory=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'});assert.equal(directory.status,0,directory.stderr);
+ const status={reviewLedger:true,targetDirectory:linked,gitDir:directory.stdout.trim(),gitCommonDir:f.common};
+ const owns=fields=>sameReviewRepository(f.common,[{status:{...status,...fields}}]);
+ assert.equal(owns({}),true);
+ f.git('worktree','remove',linked);assert.equal(owns({}),true);
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])assert.equal(owns({[field]:status[field]+'\0'}),false);
+ for(const field of ['targetDirectory','gitDir'])assert.equal(owns({[field]:linked+'/missing/..'}),false);
+});
 
 test('a verified broader initial scope contains only committed ancestors in its actual repository',t=>{
  const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source=f.source(old);
@@ -129,6 +140,14 @@ test('retained split indexes cannot contradict the completed preceding or termin
  save(altered);assert.equal(contains(inherited(later)),false,'missing linked part cannot hide a contradictory parent index');
  save(index);fs.rmSync(dirs[0],{recursive:true});fs.rmSync(dirs[1],{recursive:true});
  assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');assert.equal(contains(mixed),true);
+ save({...index,targetDirectory:f.repo+'\0'});assert.equal(contains(old),false,'the retained index must name a valid location even without part statuses');
+ const persisted={schema:SPLIT_PLAN_SCHEMA,outputDir:fs.realpathSync(root),targetDirectory:f.repo,gitDir:f.common,gitCommonDir:f.common,branch:'feature',targetHead:f.oldHead,mergeBase:f.oldBase,base:'main',scope,parts:plan,maxBytes,id};
+ const planFile=path.join(root,'split-plan.json');save({...index,split:{...index.split,base:'main'}});
+ fs.writeFileSync(planFile,JSON.stringify(persisted));assert.equal(contains(old),true,'valid retained plan survives genuine loss of parts');
+ for(const field of ['targetDirectory','gitDir','gitCommonDir']){
+  fs.writeFileSync(planFile,JSON.stringify({...persisted,[field]:persisted[field]+'\0'}));assert.equal(contains(old),false,'the retained plan needs valid locations even without part statuses');
+ }
+ fs.unlinkSync(planFile);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
  save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');
 });

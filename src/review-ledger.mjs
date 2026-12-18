@@ -196,7 +196,7 @@ function retainedClaimOwner(commonDir,entry,branch){
  try{
   const claim=JSON.parse(fs.readFileSync(claimFile(commonDir,entry.statusSha256),'utf8')),index=claim.statusSha256.indexOf(entry.statusSha256);
   const gitDir=entry.status.gitDir??gitPathOutput(gitRun(entry.status.targetDirectory,['rev-parse','--absolute-git-dir']).stdout);
-  return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&resolveReviewLocation(claim.files[index])===entry.file&&resolveReviewLocation(claim.targetDirectory)===resolveReviewLocation(entry.status.targetDirectory)&&typeof gitDir==='string'&&path.isAbsolute(gitDir)&&resolveReviewLocation(claim.gitDir)===resolveReviewLocation(gitDir);
+  return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&resolveReviewLocation(claim.files[index])===entry.file&&resolveReviewLocation(claim.targetDirectory)===resolveReviewLocation(entry.status.targetDirectory)&&typeof gitDir==='string'&&resolveReviewLocation(claim.gitDir)===resolveReviewLocation(gitDir);
  }catch{return false;}
 }
 /** Validate retained metadata even for known-clean durable records. Missing original outputs can be tolerated

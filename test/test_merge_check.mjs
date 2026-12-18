@@ -1370,8 +1370,7 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
  assert.equal(sameReviewRepository(common,[{status:{targetDirectory:root+'/removed-worktree',gitCommonDir:common,gitDir:repo+'/absent/../.git'}}]),false,'absent worktree does not excuse an untraversable recorded Git directory');
  assert.equal(sameReviewRepository(common,[{status:{targetDirectory:repo,gitCommonDir:repo+'/absent/../.git'}}]),false);
  assert.equal(withEvidence(w,chain('feature',{gitCommonDir:repo+'/existing/../.git'})).passed,true,'an actual alias names the same repository');
- const invalid=withEvidence(w,chain('feature',{gitCommonDir:repo+'/absent/../.git'}));assert.equal(invalid.passed,false,'an untraversable alias does not establish repository identity');
-
+ for(const fields of [{gitCommonDir:repo+'/absent/../.git'},{gitDir:linkedGit+'/absent/..'},{target:linked+'/absent/..'}])assert.equal(withEvidence(w,chain('feature',fields)).passed,false,'an untraversable alias does not establish a review location');
  assert.match(detail(withEvidence(w,chain('other')),'reviewEvidence'),/different branches/);
  git(linked,'branch','-m','renamed');const renamed=evidenceWorld();renamed.pr.headRefName='renamed';
  const renamedResult=withEvidence(renamed,chain('renamed'));assert.equal(renamedResult.passed,true,detail(renamedResult,'reviewEvidence'));

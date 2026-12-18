@@ -579,7 +579,7 @@ test('review evidence rejects forged initial links and mismatched identities or 
  const withIdentity=(entry,fields)=>({...entry,status:{...entry.status,...fields}});
  const located=first.map(entry=>withIdentity(entry,{targetDirectory:'/one',gitDir:'/one/.git',gitCommonDir:'/common'}));
  const modern=located.map(entry=>withIdentity(entry,{reviewLedger:true}));
- for(const field of ['targetDirectory','gitDir','gitCommonDir'])for(const value of [undefined,null,'',42]){
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])for(const value of [undefined,null,'',42,path.resolve('invalid')+'\0']){
   const broken=withIdentity(modern[0],{[field]:value});assert.match(entryProblem(broken),new RegExp(`${field} is missing or invalid`));
   assert.equal(verifyEvidenceChain([broken,modern[1]],{allowOpenLast:true}).ok,false);
  }

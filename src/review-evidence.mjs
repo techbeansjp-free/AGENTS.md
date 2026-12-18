@@ -16,6 +16,7 @@ const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const fullGitSha=value=>typeof value==='string'&&SHA.test(value);
 const statusHash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const validCount=value=>Number.isSafeInteger(value)&&value>=0;
+const validReviewLocation=value=>typeof value==='string'&&path.isAbsolute(value)&&!value.includes('\0');
 /** Older reviews may omit the untracked count; every supplied count must be a nonnegative safe integer. */
 export const validReviewWorktreeCounts=worktree=>Boolean(worktree)&&typeof worktree==='object'&&!Array.isArray(worktree)&&validCount(worktree.tracked)&&(worktree.untracked===undefined||validCount(worktree.untracked));
 /** Missing associations are allowed for older records; any recorded association must be a valid branch name. */
@@ -35,7 +36,7 @@ function reviewIdentityProblem(status,file){
 }
 /** Current ledger-backed reviews must retain their exact repository and worktree identities. */
 export function reviewLocationProblem(status,file){
- for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&(typeof status?.[field]!=='string'||!path.isAbsolute(status[field])))return `${file}: its ${field} is missing or invalid`;
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&!validReviewLocation(status[field]))return `${file}: its ${field} is missing or invalid`;
  return null;
 }
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
@@ -722,7 +723,7 @@ export function completeReviewRecord(record,resultText,diff=null){
 export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
  const items=loadReviewStatus(dirs).map(entry=>{
   if(entry.error)throw Error(entry.error);
-  const real=fs.realpathSync(path.dirname(entry.file)),{status,statusSha256,result}=entry;
+  const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
   if(!fullGitSha(status.targetHead))throw Error(`The previous review ${real} has no Git target HEAD`);
   if(!status.review||status.review.schema!==REVIEW_EVIDENCE_SCHEMA)throw Error(`The previous review ${real} has no review record (an older ASC); run a full review without --previous-review`);
@@ -884,7 +885,7 @@ function absoluteReviewPath(value){
 /** Resolve the original path through the filesystem, without lexical normalization. Only a genuinely absent
  * ordinary suffix can be treated as missing by durable legacy callers. An untraversable alias is contradictory. */
 export function resolveReviewLocation(value,{allowMissing=false}={}){
- if(typeof value!=='string'||!path.isAbsolute(value)||value.includes('\0'))throw Error('Invalid review evidence path');
+ if(!validReviewLocation(value))throw Error('Invalid review evidence path');
  try{return fs.realpathSync.native(value);}catch(error){
   if(!allowMissing||error.code!=='ENOENT')throw error;
   const root=path.parse(value).root,components=value.slice(root.length).split(path.sep==='\\'?/[\\/]+/:/\/+/).filter(Boolean);
@@ -1063,7 +1064,7 @@ const literalPath=value=>typeof value==='string'&&value.startsWith(':(literal)')
 const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /** All consumers validate the same persisted plan; genuine pre-plan evidence can have no plan or marker. */
 export function readSplitPlan(root,entries,{required=false,index=null}={}){
- root=fs.realpathSync(root);
+ root=resolveReviewLocation(absoluteReviewPath(root));
  const label=path.join(root,SPLIT_PLAN_FILE),fail=message=>{throw Error(`${label}: ${message}`);};
  const markers=[...entries.map(({status})=>status?.diff?.split?.planSchema),...(index?[index.split?.planSchema]:[])];
  if(markers.some(value=>value!==undefined&&value!==SPLIT_PLAN_SCHEMA)||markers.some(value=>value!==undefined)&&markers.some(value=>value!==SPLIT_PLAN_SCHEMA))fail('inconsistent or unsupported split plan schema');
@@ -1073,7 +1074,7 @@ export function readSplitPlan(root,entries,{required=false,index=null}={}){
  const record=JSON.parse(fs.readFileSync(label,'utf8'));
  if(!record||typeof record!=='object'||Array.isArray(record))fail('invalid persisted split plan');
  const {targetDirectory,targetHead,branch,detachedBranches,gitDir,gitCommonDir,base,mergeBase,scope,parts,maxBytes,id}=record;
- if(record.schema!==SPLIT_PLAN_SCHEMA||record.outputDir!==root||!fullGitSha(targetHead)||!fullGitSha(mergeBase)||branch!==null&&!validBranchName(branch)||!validDetachedBranches(detachedBranches)||[targetDirectory,gitDir,gitCommonDir].some(value=>typeof value!=='string'||!path.isAbsolute(value))||typeof base!=='string'||!base||!scope||Object.keys(scope).length!==2||!Number.isSafeInteger(scope.paths)||scope.paths<1||!statusHash(scope.sha256)||!Array.isArray(parts)||parts.length<2||parts.length>999||!Number.isSafeInteger(maxBytes)||maxBytes<1||id!==sha256(JSON.stringify({targetHead,mergeBase,scope,parts})))fail('invalid persisted split plan identity');
+ if(record.schema!==SPLIT_PLAN_SCHEMA||record.outputDir!==root||!fullGitSha(targetHead)||!fullGitSha(mergeBase)||branch!==null&&!validBranchName(branch)||!validDetachedBranches(detachedBranches)||![targetDirectory,gitDir,gitCommonDir].every(validReviewLocation)||typeof base!=='string'||!base||!scope||Object.keys(scope).length!==2||!Number.isSafeInteger(scope.paths)||scope.paths<1||!statusHash(scope.sha256)||!Array.isArray(parts)||parts.length<2||parts.length>999||!Number.isSafeInteger(maxBytes)||maxBytes<1||id!==sha256(JSON.stringify({targetHead,mergeBase,scope,parts})))fail('invalid persisted split plan identity');
  const planned=new Map();
  for(const part of parts){
   if(!part||Object.keys(part).length!==(part.segment===undefined?1:2)||!Array.isArray(part.paths)||!part.paths.length||!validPathList(part.paths.map(literalPath)))fail('invalid literal paths in the persisted split plan');
@@ -1088,7 +1089,7 @@ export function readSplitPlan(root,entries,{required=false,index=null}={}){
  }
  const names=parts.map((_,offset)=>`part-${String(offset+1).padStart(2,'0')}`),selected=new Set();
  for(const {file,status} of entries){
-  const dir=fs.realpathSync(path.dirname(file)),name=path.basename(dir),offset=names.indexOf(name),part=parts[offset],split=status?.diff?.split,segment=status?.diff?.segment;
+  const dir=resolveReviewLocation(path.dirname(file)),name=path.basename(dir),offset=names.indexOf(name),part=parts[offset],split=status?.diff?.split,segment=status?.diff?.segment;
   if(offset<0||selected.has(name)||dir!==path.join(root,name)||status.targetDirectory!==targetDirectory||status.targetHead!==targetHead||status.gitDir!==gitDir||status.gitCommonDir!==gitCommonDir||status.branch!==branch||detachedSet(status.detachedBranches)!==detachedSet(detachedBranches)||status.diff?.base!==base||status.diff?.mergeBase!==mergeBase||!sameJson(status.diff?.paths,part.paths)||!literalCoverageMatches(status.diff)||split?.id!==id||split.index!==offset+1||split.count!==parts.length||split.scopePaths!==scope.paths||split.scopeSha256!==scope.sha256||split.maxBytes!==maxBytes||segment!==undefined&&(!validSegment(segment)||segment.path!==literalPath(part.paths[0]))||!sameJson(segment===undefined?undefined:segmentPlan(segment),part.segment))fail('the persisted split plan disagrees with the retained part records');
   selected.add(name);
  }
@@ -1116,7 +1117,7 @@ function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
  if(split.count!==parts.length)return `${label}: ${parts.length} of the ${split.count} parts of a split review are given`;
  const listed=new Set(parts.map(part=>part.dir));
  if(fs.readdirSync(root).some(name=>PART_DIR.test(name)&&!listed.has(name)))return `${label}: retained parts are missing from the index`;
- if(!statusHash(split.id)||!Number.isSafeInteger(split.scope?.paths)||split.scope.paths<1||!statusHash(split.scope.sha256)||!fullGitSha(index.targetHead)||!fullGitSha(split.mergeBase)||typeof index.targetDirectory!=='string'||!path.isAbsolute(index.targetDirectory)||split.maxBytes!==undefined&&(!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1))return `${label}: invalid split index identity or scope`;
+ if(!statusHash(split.id)||!Number.isSafeInteger(split.scope?.paths)||split.scope.paths<1||!statusHash(split.scope.sha256)||!fullGitSha(index.targetHead)||!fullGitSha(split.mergeBase)||!validReviewLocation(index.targetDirectory)||split.maxBytes!==undefined&&(!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1))return `${label}: invalid split index identity or scope`;
  if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&part.verdict!=null))return `${label}: invalid split part order, status or verdict`;
  const allCompleted=parts.every(part=>part.status==='completed'),allVerdicts=parts.every(part=>validIndexVerdict(part.verdict));
  if(requireCompleted&&(index.status!=='completed'||!allCompleted||!allVerdicts||!validIndexVerdict(index.review?.verdict)))return `${label}: the split index is not a completed review`;
