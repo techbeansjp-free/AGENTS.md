@@ -420,6 +420,8 @@ test('review stop: the registered command starts Node only where an origin recor
  // under the common Git directory, which the shell reads from the gitdir line.
  assert.equal(shell(f.wt,f.stopInput()),true,'a linked worktree of a repository with an origin record');
  const separate=reviewFixture(t,{separate:true});separate.commit();assert.equal(shell(separate.repo,separate.stopInput()),true,'a separate common Git directory ends in whitespace');
+ const separateReference=path.join(separate.repo,'.git');fs.writeFileSync(separateReference,fs.readFileSync(separateReference,'utf8').replace(/\r?\n$/,'\r\n'));
+ assert.equal(shell(separate.repo,separate.stopInput()),true,'the same separate reference with CRLF');
  const bare=path.join(f.root,'bare');fs.mkdirSync(bare);f.g(bare,'init','-q','-b','main');fs.writeFileSync(path.join(bare,'a'),'a');f.g(bare,'add','.');f.g(bare,'commit','-qm','a');
  const linked=path.join(f.root,'linked');f.g(bare,'worktree','add','-q','-b','x',linked,'main');
  assert.equal(shell(bare,f.stopInput()),false,'a main checkout whose worktrees have no origin record');

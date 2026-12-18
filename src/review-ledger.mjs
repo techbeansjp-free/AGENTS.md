@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput,validBranchName} from './source-limits.mjs';
+import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
 import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
@@ -73,7 +73,7 @@ export function sameReviewRepository(commonDir,entries){
 }
 function commonOfGitDir(gitDir){
  const directory=resolveReviewLocation(gitDir),file=path.join(directory,'commondir');
- let common;try{common=gitPathOutput(fs.readFileSync(file,'utf8'));}
+ let common;try{common=gitPathFile(fs.readFileSync(file,'utf8'));}
  catch(error){if(error.code!=='ENOENT')throw error;return directory;}
  return resolveReviewLocation(path.isAbsolute(common)?common:directory+path.sep+common);
 }

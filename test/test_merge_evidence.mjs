@@ -118,6 +118,8 @@ test('historical settlement and linked worktree preserve the Git common director
  const {root,git}=repo(t),admin=path.join(root,'git admin '),wt=path.join(root,'linked');
  git('init','-q','--separate-git-dir',admin);git('worktree','add','-q','-b','linked',wt);
  const common=fs.realpathSync(admin);assert.equal(commonGitDir(root),common);assert.equal(commonGitDir(wt),common);
+ for(const file of [path.join(root,'.git'),path.join(wt,'.git'),path.join(admin,'worktrees','linked','commondir')]){const line=fs.readFileSync(file,'utf8');fs.writeFileSync(file,line.replace(/\r?\n$/,'\r\n'));}
+ assert.equal(commonGitDir(root),common);assert.equal(commonGitDir(wt),common,'CRLF administrative reference files remain valid on POSIX');
  const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:wt}}];
  const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'linked',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
  const result=writeEvidence(passed({items:[review]}),{cwd:wt,now:T0,reviewStatus:entries});assert.equal(result.written,true);assert(result.reviewSettlement);
