@@ -501,15 +501,15 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
  }catch{return false;}
 }
 
-export function legacyResolved(gitDir,hashes,source=null,worktree=null){
- try{return hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes),source,worktree,commonOfGitDir(gitDir));}catch{return false;}
+export function legacyResolved(gitDir,hashes,source=null,worktree=null,snapshots=null){
+ try{return hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes),source,worktree,commonOfGitDir(gitDir),snapshots);}catch{return false;}
 }
-export function ledgerResolved(worktree,hashes,source=null){
- const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR,'resolved'),snapshots=new Map();
- const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree,common,snapshots);};
+export function ledgerResolved(worktree,hashes,source=null,snapshots=null){
+ const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR,'resolved'),accepted=new Map(snapshots??[]);
+ const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree,common,accepted);};
  const resolved=hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
  if(!resolved)return false;
- try{verifyRetainedSplitSnapshots(snapshots);return true;}catch{return false;}
+ try{verifyRetainedSplitSnapshots(accepted);if(snapshots)for(const [root,snapshot] of accepted)snapshots.set(root,snapshot);return true;}catch{return false;}
 }
 
 function ledgerReferenceProblem(entry){
@@ -655,11 +655,11 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null}={}
  * branch, ledgerFile}, in the order of their files. A directory or file that cannot be read, or a file that is not a
  * record, throws (fail closed); a branch with no directory has none.
  */
-export function readLedger(worktree,branches,{commonDir}={}){
+export function readLedger(worktree,branches,{commonDir,snapshots}={}){
  const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
  if(!wanted.length)return [];
  if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
- const common=commonDir??commonDirOf(worktree),out=[];
+ const common=commonDir??commonDirOf(worktree),out=[],accepted=new Map(snapshots??[]);
  const before=ledgerInventory(common,wanted);
  for(const branch of wanted){
   const dir=ledgerBranchDir(common,branch);let names,allNames,expected=[];
@@ -680,17 +680,16 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   const snapshots=new Map(),resolved=resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree,common,snapshots);
-   out.push({snapshots:resolved?snapshots:null,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
+   const resolved=resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree,common,accepted);
+   out.push({resolved,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
   }
  }
  if(ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
- const pending=out.filter(({snapshots})=>{
-  if(!snapshots)return true;
-  try{verifyRetainedSplitSnapshots(snapshots);return false;}catch{return true;}
- }).map(({record})=>record);
- if(out.some(({snapshots})=>snapshots)&&ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
- return pending;
+ // All accepted resolutions share their captures. The final evidence comparison follows the last inventory read;
+ // an observed change invalidates the exclusions for this read, and an outer judgement can keep checking the captures.
+ try{verifyRetainedSplitSnapshots(accepted);}catch{return out.map(({record})=>record);}
+ if(snapshots)for(const [root,snapshot] of accepted)snapshots.set(root,snapshot);
+ return out.filter(({resolved})=>!resolved).map(({record})=>record);
 }
 
 export function detachedBranchesAt(worktree,target){
@@ -808,15 +807,16 @@ export function legacyReviewClaim(worktree,hashes){
  }catch{return null;}
 }
 
-export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)]){
- const entries=readLedger(worktree,[DETACHED_LEDGER]);
+export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots=new Map()){
+ const entries=readLedger(worktree,[DETACHED_LEDGER],{snapshots});
  if(!entries.length)return [];
  if(head===null){
   const current=gitRun(worktree,['rev-parse','--verify','HEAD']);
   if(current.status!==0)throw stop('ASC_CHAIN_UNREADABLE',`the HEAD of ${worktree} cannot be checked for detached review findings`);
   head=gitPathOutput(current.stdout);
  }
- return entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches));
+ const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches));
+ verifyRetainedSplitSnapshots(snapshots);return relevant;
 }
 
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
