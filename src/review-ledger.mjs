@@ -357,15 +357,19 @@ function questionLedger(common,expected=null){
  return {legacy,records,identity};
 }
 /** An unassociated detached question can be assigned only by an explicit exact status claim in its original worktree. */
-export function claimDetachedReviewQuestion(worktree,entry,branch){
+export function prepareDetachedReviewQuestionClaim(worktree,entry,branch){
  const common=commonDirOf(worktree),status=entry?.status,source=entry?.statusSha256;
  const actualHead=gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout);
- if(!validBranchName(branch)||currentBranch(worktree)!==branch||status?.branch!==null||!status.gitDir||!status.gitCommonDir||status.detachedBranches?.length||!validDetachedBranches(status.detachedBranches)||reviewEntryProblem(entry)||!sameReviewRepository(common,[entry])||resolveReviewLocation(status.targetDirectory)!==resolveReviewLocation(worktree)||!reviewAncestor(common,status.targetHead,actualHead)||!(status.review.verdict?.question>0))return false;
+ if(!validBranchName(branch)||currentBranch(worktree)!==branch||status?.branch!==null||!status.gitDir||!status.gitCommonDir||status.detachedBranches?.length||!validDetachedBranches(status.detachedBranches)||reviewEntryProblem(entry)||!sameReviewRepository(common,[entry])||resolveReviewLocation(status.targetDirectory)!==resolveReviewLocation(worktree)||!reviewAncestor(common,status.targetHead,actualHead)||!(status.review.verdict?.question>0))return null;
  const original=path.join(common,LEDGER_DIR,'question-evidence',status.targetHead,`${source}.json`),record=questionLedger(common).records.find(record=>record.source===source&&record.head===status.targetHead);
- if(!record||record.branch!==null||record.detachedBranches?.length||record.count!==status.review.verdict.question||record.result!==entry.result||record.claimedBranch&&record.claimedBranch!==branch)return false;
+ if(!record||record.branch!==null||record.detachedBranches?.length||record.count!==status.review.verdict.question||record.result!==entry.result||record.claimedBranch&&record.claimedBranch!==branch)return null;
  const proof={head:record.head,source,branch,recordSha256:sha256(fs.readFileSync(original,'utf8'))},file=path.join(common,LEDGER_DIR,'question-claims',`${source}.json`);
+ return {common,file,proof,original};
+}
+export function publishDetachedReviewQuestionClaim({common,file,proof,original}){
+ if(sha256(fs.readFileSync(original,'utf8'))!==proof.recordSha256)throw stop('ASC_CHAIN_UNREADABLE','The original question record changed before its ownership could be published');
  publishQuestionRecord(common,file,JSON.stringify(proof)+'\n');
- return questionLedger(common).records.some(record=>record.source===source&&record.claimedBranch===branch);
+ if(!questionLedger(common).records.some(record=>record.source===proof.source&&record.claimedBranch===proof.branch))throw stop('ASC_CHAIN_UNREADABLE','The detached review question was already claimed by another branch');
 }
 function questionAncestor(worktree,target,head){
  if(!validHead(target)||!validHead(head))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');

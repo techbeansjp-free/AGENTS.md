@@ -33,13 +33,13 @@ import {createHash} from 'node:crypto';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
-import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan} from './host-session.mjs';
+import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
 import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionResponseProblem,questionCoverageProblem,parseVerdict} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,claimDetachedReviewQuestion,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,prepareDetachedReviewQuestionClaim,publishDetachedReviewQuestionClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -377,6 +377,7 @@ function relevantReviewRun(worktree,run,selected,head,base){
   const status=run.status;
   // Broken or unowned records cannot be excluded on the basis of untrusted identity or current history.
   if(run.state==='broken')return true;
+  if(run.state==='failed'&&validBranchName(run.retryIdentity?.branch))return selected?.includes(run.retryIdentity.branch)??true;
   if(validBranchName(status?.branch))return selected?.includes(status.branch)??true;
   if(!status||status.branch!==null)return true;
   if(!validDetachedBranches(status.detachedBranches))throw chainStop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
@@ -479,7 +480,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  // cannot hide both the older result and its successor.
  const local=[];
  const linked=verifiedLinks(runs,worktree);
- const claimed=new Set(),pendingClaims=[];
+ const claimed=new Set(),pendingClaims=[],pendingQuestionClaims=[];
  const branchForLegacy=(record,status)=>{
   if(status.branch!==undefined)return status.branch;
   const existing=legacyReviewClaim(worktree,record.statusSha256);
@@ -530,11 +531,14 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  if(legacyClaims.some(hash=>!claimed.has(hash))&&!legacyOnly){
   const branch=currentBranch(worktree);
   for(const run of allRuns.filter(usable))for(const entry of loadReviewStatus(run.parts??[run.outputDir])){
-   if(legacyClaims.includes(entry.statusSha256)&&!claimed.has(entry.statusSha256)&&claimDetachedReviewQuestion(worktree,entry,branch))claimed.add(entry.statusSha256);
+   if(!legacyClaims.includes(entry.statusSha256)||claimed.has(entry.statusSha256))continue;
+   const claim=prepareDetachedReviewQuestionClaim(worktree,entry,branch);
+   if(claim){pendingQuestionClaims.push(claim);claimed.add(entry.statusSha256);}
   }
  }
  if(legacyClaims.some(hash=>!claimed.has(hash)))throw chainStop('ASC_CHAIN_UNREADABLE','An explicit legacy claim does not identify an open review in this worktree');
  for(const record of pendingClaims)claimLegacyReview(worktree,record);
+ for(const claim of pendingQuestionClaims)publishDetachedReviewQuestionClaim(claim);
  // A named review saves its replacement before resolving detached findings, so read the detached records first.
  const ledger=[];
  if(!legacyOnly){
@@ -1318,7 +1322,7 @@ export function nextStep(status,questions=[]){
 }
 
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]}){
+export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli()}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -1334,6 +1338,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
  out.push(...findingLines(status,text));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
+ const reasons=probeNotApplicableGuidance(status,cli);if(reasons)out.push(reasons);
  out.push(nextStep(status,questions));
  out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${chainStatusFiles(run).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
@@ -1557,7 +1562,7 @@ export async function runReviewRun(args,deps={}){
   if(problem){stdout.push(`ASC review-run: ${problem}`);return stopped();}
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
-  stdout.push(...completedLines(last.status,{cmd:nextCmd,run:last,again:true,notes:runNotes(last),questions:evidence.questions}));
+  stdout.push(...completedLines(last.status,{cmd:nextCmd,run:last,again:true,notes:runNotes(last),questions:evidence.questions,cli}));
   if(submittable(last.status,evidence))stderr.push(actionRules('reviewed'));
   return done(0);
  }
@@ -1902,7 +1907,7 @@ export async function runReviewRun(args,deps={}){
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  const problem=noOpenFindings(run.status)&&submissionProblem(run);
  if(problem){stdout.push(`ASC review-run: ${problem}`);return done(2);}
- stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified),questions:evidence?.questions??[]}));
+ stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified),questions:evidence?.questions??[],cli}));
  if(submittable(state,evidence))stderr.push(actionRules('reviewed'));
  return done(state.review?.verdict?0:2);
 }

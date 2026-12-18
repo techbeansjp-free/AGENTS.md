@@ -1004,6 +1004,15 @@ function reviewRunDirectory(target,outputDir){
   return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
+/** Reasons-only probe records belong to the exact original review (each part has its own catalogue). */
+export function probeNotApplicableGuidance(status,cli=ascCli()){
+ const review=status.review,verdict=review?.verdict;
+ if(!verdict||!verdict.high&&!verdict.medium||review.round||review.kind===MERGE_RESOLUTION_KIND)return '';
+ let top;try{top=worktreeTop(status.targetDirectory);}catch{top='<worktreeのroot>';}
+ const sources=Array.isArray(status.parts)?status.parts.filter(part=>part.verdict?.high+part.verdict?.medium>0).map(part=>path.join(status.outputDir,part.dir)):[status.outputDir];
+ const commands=sources.map(source=>`「node ${shellArg(cli)} probe pre ${shellArg(top)} --review ${shellArg(source)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>」`);
+ return commands.length?`直さない同じ種類の箇所は、理由を${commands.join(' または ')}で記録する（${Array.isArray(status.parts)?'該当する指摘の発行元を指定する。':''}再確認の依頼に入る）。`:'';
+}
 const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
@@ -1084,7 +1093,7 @@ export function remediationNote(state,cli=ascCli()){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
   if(lowOnly)return `${head}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
-  return `${head}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
+  return `${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
  }
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const branchNote=state.branch===null?'同じworktreeでこの修正のブランチをチェックアウトしてから、':'';
@@ -1098,8 +1107,7 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 independent review M2: without a testCommand there are no probe steps, yet the reason for a place of the same
  // kind left unfixed must reach the re-check (recheckSection), or it is judged unresolved. probe pre records reasons alone
  // without running a test, so the line names that call.
- let top=null;if(!root&&!review.round&&found&&!mergeCheck&&!state.split){try{top=worktreeTop(state.targetDirectory);}catch{top='<worktreeのroot>';}}
- const reasons=top?`直さない同じ種類の箇所は、理由を「node ${q(cli)} probe pre ${q(top)} --review ${q(state.outputDir)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>」で記録する（再確認の依頼に入る）。`:'';
+ const reasons=!root?probeNotApplicableGuidance({...state,review:{...review,verdict}},cli):'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
@@ -1964,7 +1972,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  if(verdict){
   const line=`ASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`;
   const ids=verdicts.flatMap((part,index)=>questionIdsForDiff(first.review.round,part.question??0,{...first.diff,split:{...first.diff.split,index:index+1}},index+1,first.review.questionPhase));
-  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,diff:null,resultText:line,split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}});}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
+  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,parts,diff:null,resultText:line,split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}});}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
   if(note){text+=`\n${note}\n`;state.review.remediationNoteSha256=sha256(note);}
   text+=`\n${line}\n`;
  }

@@ -2735,6 +2735,9 @@ test('an explicitly claimed detached question carries to its named branch, not a
  git(f.repo,'switch','-c','claimed-topic');const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
  assert.throws(()=>questionRecordsInRange(f.repo,head,base,['claimed-topic']),error=>error.code==='ASC_CHAIN_UNREADABLE');
  f.review(CLEAN);const output=path.join(f.root,'named-carry');const options=name=>sessionOptions(['claude',f.repo,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--claim-legacy-review',source,'--output-dir',path.join(f.root,name)]);
+ const bad=sessionOptions(['claude',f.repo,'--name','invalid-claim','--prompt-file',f.requestFile,'--diff-base','main','--claim-legacy-review',source,'--claim-legacy-review','f'.repeat(64),'--output-dir',path.join(f.root,'invalid-claim')]);
+ await assert.rejects(f.deps.runHostSession(bad),/explicit legacy claim/);
+ assert.throws(()=>questionRecordsInRange(f.repo,head,base,['claimed-topic']),error=>error.code==='ASC_CHAIN_UNREADABLE','the refused combination did not assign the valid question');
  const done=await f.deps.runHostSession(options('named-carry'));assert.equal(done.status,'completed',done.error);
  const carried=loadReviewStatus([output])[0].status.review.carriedQuestions;assert.deepEqual(carried.map(question=>question.source),[source]);
  git(f.repo,'switch','-c','other-topic');assert.deepEqual(questionRecordsInRange(f.repo,head,base,['other-topic']),[]);
@@ -3165,6 +3168,36 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
 });
 
+test('#2301 M1: initial review-run and split review guidance records excluded same-kind reasons at their exact sources',async t=>{
+ const cli=path.join(import.meta.dirname,'..','bin','asc-v05.mjs');
+ for(const split of [false,true]){
+  const f=split?splitSetup(t):setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  const first=await f.run(['--request-file',f.requestFile],{cli});assert.equal(first.exitCode,0,first.stdout);
+  const output=path.join(stateOf(f),'001','review'),entries=loadReviewStatus([output]);assert.equal(entries.length>1,split);
+  const text=fs.readFileSync(path.join(output,'result.txt'),'utf8');
+  for(const [index,entry] of entries.entries()){
+   const source=path.dirname(entry.file),expected=`probe pre ${shellArg(fs.realpathSync(f.repo))} --review ${shellArg(source)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>`;
+   assert(first.stdout.includes(expected),first.stdout);assert(text.includes(expected),text);
+   const reason=`excluded-same-kind-source-${index+1}`,record=spawnSync(process.execPath,[cli,'probe','pre',f.repo,'--review',source,'--not-applicable','M1:lib/calc.mjs:1','--reason',reason],{encoding:'utf8'});assert.equal(record.status,0,record.stderr+record.stdout);
+  }
+  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);const next=await f.run([], {cli});assert.equal(next.exitCode,0,next.stdout);
+  const request=f.launches().at(-1).input;for(const [index,entry] of entries.entries()){assert(request.includes(`excluded-same-kind-source-${index+1}`));assert(request.includes(path.dirname(entry.file)));}
+ }
+});
+test('#2301 M2: a verified failed split on another branch does not block independent full or light review',async t=>{
+ for(const interrupted of [false,true]){
+  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+  const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+  const output=path.join(stateOf(f),'001','review'),planFile=path.join(output,'split-plan.json'),plan=fs.readFileSync(planFile,'utf8');if(interrupted)fs.unlinkSync(path.join(output,'split.json'));
+  assert.equal(reviewRuns(stateOf(f))[0].retryIdentity.branch,'feature');git(f.repo,'switch','-qc','independent','main');f.commit('docs/guide.md','Guide\n');
+  fs.writeFileSync(planFile,'{}');const broken=await f.run([]);assert.equal(broken.exitCode,2,broken.stdout);assert.equal(f.launches().length,0);fs.writeFileSync(planFile,plan);
+  const light=await f.run([]);assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/path=light/);assert.equal(f.launches().length,0);
+  f.commit('lib/new.mjs','export const newWork=1;\n');fs.writeFileSync(f.requestFile,'独立した新しい依頼');const full=await f.run(['--request-file',f.requestFile]);assert.equal(full.exitCode,0,full.stdout);assert.equal(f.launches().length,1);
+  assert.equal(loadReviewStatus([statusFile(f,'002')])[0].status.branch,'independent');assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+  git(f.repo,'switch','-q','feature');const verify=()=>assert.fail('the original branch remains bound to its earlier request');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);
+  fs.writeFileSync(f.requestFile,'原文');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ }
+});
 test('#2340 H14: failed initial split retries carry findings at the same HEAD including before index publication',async t=>{
  for(const interrupted of [false,true]){
   const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -3204,7 +3237,7 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  const launched=f.launches().length;const verify=()=>{assert.fail('mismatched retry must stop before verification');};
  fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/other.mjs','export const other=true;\n');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'reset','--hard',head);
- git(f.repo,'switch','-q','-c','other');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'switch','-q','feature');assert.equal(f.launches().length,launched);
+ assert.equal(f.launches().length,launched,'the same-branch request and HEAD mismatches never launch a reviewer');
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
 });
 test('#2340 H14: a persisted split with only terminal failed attempts can retry without any completed part',async t=>{
