@@ -2687,6 +2687,20 @@ test('#2301 M18: completion and replay stop on a concurrent question until its e
  f.review(CLEAN);const carried=await f.run([...args,'--restart']);assert.equal(carried.exitCode,0,carried.stdout);assert(carried.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(carried.stderr,'');assert.doesNotMatch(carried.stdout,/次: 指摘なし/);
  const after=f.launches().length,again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert(again.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(f.launches().length,after);
 });
+test('same-HEAD replay refuses a changed terminal review even if the chain itself remains valid',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const initial=await f.run(['--request-file',f.requestFile]);assert.equal(initial.exitCode,0,initial.stdout);
+ const file=statusFile(f,'001'),resultFile=path.join(path.dirname(file),'result.txt'),original=fs.readFileSync(file),result=fs.readFileSync(resultFile),launches=f.launches().length;
+ const alter=(evidence,verdict)=>({riskCheck:(worktree,base)=>{
+  const checked=riskCheck(worktree,base),status=JSON.parse(original);status.review.resultSha256=sha256(evidence);status.review.verdict=verdict;
+  fs.writeFileSync(file,JSON.stringify(status)+'\n');fs.writeFileSync(resultFile,evidence);return checked;
+ }});
+ for(const [evidence,verdict] of [[INITIAL,{high:0,medium:1,low:1}],[`changed\n${CLEAN}`,{high:0,medium:0,low:0}]]){
+  const denied=await f.run([],alter(evidence,verdict));assert.equal(denied.exitCode,2,denied.stdout);assert.match(denied.stdout,/合格記録の判定または証跡の一致/);assert.equal(f.launches().length,launches);
+  fs.writeFileSync(file,original);fs.writeFileSync(resultFile,result);
+ }
+ const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.equal(f.launches().length,launches);
+});
 test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'checkout','-q','--detach');

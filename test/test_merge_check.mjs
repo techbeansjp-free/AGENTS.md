@@ -1721,6 +1721,9 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const [old]=reviewChain([{head:oldHead,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,medium:1}]);
  const source={dir:path.dirname(old.file),files:[old.file],statusSha256:[old.statusSha256],high:0,medium:1,results:[old.result],scopeBase:baseSha,targetHead:oldHead,branch:'feature',committedOnly:true};
  const ledgerFile=recordReview({commonDir:common,branch:'feature',review:source});
+ git('branch','other',oldHead);git('update-ref','refs/remotes/origin/other',oldHead);git('branch','--set-upstream-to=origin/other','other');
+ const [other]=reviewChain([{head:oldHead,mergeBase:baseSha,branch:'other',target:root,gitDir:common,gitCommonDir:common,medium:1}]);
+ recordReview({commonDir:common,branch:'other',review:{...source,branch:'other',dir:path.dirname(other.file),files:[other.file],statusSha256:[other.statusSha256],results:[other.result]}});
  const splitRoot=path.join(root,'split-evidence');fs.mkdirSync(splitRoot);
  const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),id=sha256(JSON.stringify({targetHead:head,mergeBase:baseSha,scope,parts:plan}));
  const dirs=names.map((name,index)=>{
@@ -1733,17 +1736,17 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const indexFile=path.join(splitRoot,'split.json');fs.writeFileSync(indexFile,JSON.stringify(index));
  const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
  const markerDir=path.join(common,'asc-review-open','resolved',sha256(source.statusSha256.join(' '))),markerFile=path.join(markerDir,fs.readdirSync(markerDir).find(name=>name.endsWith('.json')));
- const files=[indexFile,ledgerFile,markerFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
+ const configFile=path.join(common,'config'),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
  const original=new Map(files.map(file=>[file,fs.readFileSync(file)]));
  const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);};
  const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
- fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(process.env.ASC_TEST_EVIDENCE,' ');else fs.unlinkSync(process.env.ASC_TEST_EVIDENCE);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
+ fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
-  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove']]){
+  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping']]){
    save();fs.rmSync(flag,{force:true});const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
    const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');

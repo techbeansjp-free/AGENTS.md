@@ -1177,7 +1177,7 @@ function finalStatusText(state){
 }
 function completeReviewChain(group,snapshots=new Map()){
  try{
-  const paths=previousReviewChainFiles(group.map(entry=>entry.file),{relatedBranches:relatedReviewBranches,snapshots});
+ const paths=previousReviewChainFiles(group.map(entry=>entry.file),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
   const combined=loadReviewStatus(paths,{snapshots}),chain=reviewRetirementChain(combined[0]?.status.gitCommonDir,combined,null,snapshots);
   if(!chain||chain.last.items.length!==group.length||group.some(entry=>!chain.last.items.some(current=>current.statusSha256===entry.statusSha256&&fs.realpathSync(current.file)===fs.realpathSync(entry.file))))return null;
   return {...chain,entries:combined};
@@ -1213,7 +1213,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };
   const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
   removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
   if(!first.gitDir)return;
   const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
@@ -1226,9 +1226,9 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
     roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
   }
-  const branches=relatedReviewBranches(first.targetDirectory,[first.branch]);
-  const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256):null);
-  const owns=entry=>entry.status.branch!==null?branches.includes(ownedBranch(entry)):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches);
+  const branches=relatedReviewBranches(first.targetDirectory,[first.branch],snapshots);
+  const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256,snapshots):null);
+  const owns=entry=>entry.status.branch!==null?branches.includes(ownedBranch(entry)):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches,snapshots);
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root],{allowIncompleteSplit:true,snapshots});
    const present=legacy.filter(entry=>entry.status);
@@ -1269,10 +1269,8 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
- try{
-  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});
-  if(entries.some(({status})=>!mapping.branches.includes(status.branch)))return;
- }catch{return;}
+ const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});
+ if(entries.some(({status})=>!mapping.branches.includes(status.branch)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
  removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
 }
 function writeFinalReviewStatus(file,state){
@@ -1605,11 +1603,11 @@ export async function runHostSession(options){
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
  if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
  if(previous&&previous.items[0].status.review.kind!=='initial'){
-  const prior=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:relatedReviewBranches,snapshots}),{snapshots});
-  const chain=verifyEvidenceChain(prior,{allowOpenLast:true,relatedBranches:relatedReviewBranches,snapshots});
+  const prior=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots}),{snapshots});
+  const chain=verifyEvidenceChain(prior,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
   if(!chain.ok||!sameReviewRepository(gitCommonDir,prior)||!reviewChainAncestry(gitCommonDir,chain))throw Error('The complete preceding review chain cannot be established in this Git repository. Nothing was launched');
  }
- if(previous?.items.some(item=>!relatedReviewBranches(targetDirectory,[branch]).includes(item.status.branch)))
+ if(previous?.items.some(item=>!relatedReviewBranches(targetDirectory,[branch],snapshots).includes(item.status.branch)))
   throw Error('A re-check must continue on the branch named by the previous review so its findings remain available to later worktrees. Nothing was launched');
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).

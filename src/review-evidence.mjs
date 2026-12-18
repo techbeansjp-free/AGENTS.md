@@ -754,7 +754,7 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=ne
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
  // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
  const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
- verifyRetainedSplitSnapshots(snapshots);
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
  if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
  // A first review that left none still gets one re-check (a fixed Low); a re-check or a check of base merges does not.
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){
@@ -1033,7 +1033,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   const dirs=last.items.map(item=>`--previous-review ${shellArg(path.dirname(item.file))}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
- try{verifyRetainedSplitSnapshots(snapshots);}catch(error){return fail(error.message);}
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return fail(error.message);}
  return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions,lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
   ...(group.kind===MERGE_RESOLUTION_KIND?{file:group.items[0].file,merges:group.items[0].status.review.resolution?.merges??null}:{})}))};
 }
@@ -1081,7 +1081,7 @@ const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function readSplitPlan(root,entries,{required=false,index=null,snapshots}={}){
  root=resolveReviewLocation(absoluteReviewPath(root));
  const snapshot=snapshots?readReviewSplitSnapshot(root,snapshots).plan:splitPlanSnapshot(root),plan=validateSplitPlan(root,entries,{required,index},snapshot);
- if(snapshots)verifyRetainedSplitSnapshots(snapshots);else verifySplitPlanUnchanged(root,snapshot);
+ if(snapshots)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});else verifySplitPlanUnchanged(root,snapshot);
  return plan;
 }
 function splitPlanSnapshot(root){
@@ -1122,14 +1122,16 @@ export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
  return bytes;
 }
 /** Retain a consistent view of a record inventory for the same acceptance decision. */
-export function retainReviewInventory(snapshots,key,readInventory,inventory){
+export function retainReviewInventory(snapshots,key,readInventory,inventory,{deferred=false}={}){
  const previous=snapshots.get(key);
  if(previous&&previous.inventory!==inventory)throw Error(`${key}: the review inventory changed during validation`);
- snapshots.set(key,{inventory,readInventory});
+ snapshots.set(key,{inventory,readInventory,deferred});
 }
-export function verifyRetainedSplitSnapshots(snapshots){
+export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}){
  for(const [location,snapshot] of snapshots){
   if('readInventory' in snapshot){
+   // Git relationship checks are repeated at the outer acceptance boundary, not for every evidence file read.
+   if(snapshot.deferred&&!includeDeferred)continue;
    if(snapshot.readInventory()!==snapshot.inventory)throw Error(`${location}: the review inventory changed during validation`);
    continue;
   }
@@ -1349,7 +1351,7 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
   }
   return [entry];
  });
- try{verifyRetainedSplitSnapshots(snapshots);}catch(error){return [{file:paths[0],error:error.message}];}
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return [{file:paths[0],error:error.message}];}
  return loaded;
 }
 
@@ -1367,7 +1369,7 @@ export function linkedReviewGroup(links,{snapshots=new Map()}={}){
  });
  if(new Set(entries.map(entry=>resolveReviewLocation(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
  const problem=reviewGroupProblem(entries,{snapshots});if(problem)throw Error(problem);
- verifyRetainedSplitSnapshots(snapshots);
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
  return entries;
 }
 
@@ -1401,5 +1403,5 @@ export function previousReviewChainFiles(dirs,{relatedBranches=null,snapshots=ne
    if(!files.includes(output))files.push(output);
   }
  }
- verifyRetainedSplitSnapshots(snapshots);return files;
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});return files;
 }
