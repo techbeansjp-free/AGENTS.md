@@ -2399,6 +2399,15 @@ test('#2340: a finding published during verification stops an unapproved fresh r
  assert.equal(result.exitCode,2,result.stdout);assert.equal(f.launches().length,0);
  assert.equal(openChain(f.repo)?.medium,1);
 });
+test('#2340 M2: completion and same-HEAD replay both refuse submission when another review records open findings',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const result=await f.run(['--request-file',f.requestFile],{runHostSession:async options=>{
+  const clean=await f.deps.runHostSession(options);assert.equal(clean.status,'completed');
+  f.review(INITIAL);const concurrent=await hostReview(f,f.repo,path.join(f.root,'concurrent'));assert.equal(concurrent.status,'completed');return clean;
+ }});
+ assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューに未解決の指摘/);assert(!result.stderr.includes('merge-check'));assert.equal(openChain(f.repo)?.medium,1);
+ const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューに未解決の指摘/);assert(!replay.stderr.includes('merge-check'));assert.equal(f.launches().length,launches);
+});
 test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'checkout','-q','--detach');
@@ -2872,6 +2881,20 @@ test('#2340 H14: a persisted split with only terminal failed attempts can retry 
  const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
+});
+test('#2340 M1: a zero-finding initial retry still checks branch and merge base immediately before launch',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);const args=['--request-file',f.requestFile];
+ const bad=await f.run(args,{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);assert.equal(openChain(f.repo),null);
+ const before=f.launches().length,main=git(f.repo,'rev-parse','main'),late=git(f.repo,'rev-parse','HEAD~5'),narrow=git(f.repo,'rev-parse','HEAD~1');git(f.repo,'branch','another');
+ const changes=[{change:()=>git(f.repo,'switch','-q','another'),restore:()=>git(f.repo,'switch','-q','feature')},{change:()=>git(f.repo,'branch','-f','main',late),restore:()=>git(f.repo,'branch','-f','main',main)}];
+ for(const {change,restore} of changes){
+  const result=await f.run(args,{runVerification:options=>{const checked=runVerification(options);change();return checked;}});assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/branchまたはmerge baseが検証後に変わった/);assert.equal(f.launches().length,before);restore();
+ }
+ // A change between review-run's final inspection and host-session must also stop, for both single and split diffs.
+ for(const {change,restore} of [...changes,{change:()=>git(f.repo,'branch','-f','main',narrow),restore:()=>git(f.repo,'branch','-f','main',main)}]){
+  const result=await f.run(args,{runHostSession:options=>{assert.deepEqual(options.retryInitialHashes,[]);change();return f.deps.runHostSession(options);}});assert.notEqual(result.exitCode,0,result.stdout);assert.match(result.stdout,/incomplete review changed/);assert.equal(f.launches().length,before);restore();
+ }
+ const good=await f.run(args);assert.equal(good.exitCode,0,good.stdout);assert(f.launches().length>before);
 });
 test('#2340 H14: an interrupted Issue review binds the actual title, URL and body before verification',async t=>{
  const f=splitSetup(t);f.review(CLEAN);

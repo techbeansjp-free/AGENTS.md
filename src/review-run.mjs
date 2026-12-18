@@ -1442,25 +1442,23 @@ export async function runReviewRun(args,deps={}){
  // earlier version) is said by the chain's setting, as before.
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
+ // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
+ const submissionProblem=run=>{
+  try{
+   if(run.status.branch!==currentBranch(worktree)||run.status.targetHead!==git(worktree,['rev-parse','HEAD']))return '合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。';
+   const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
+   const entries=loadReviewStatus(chainStatusFiles(run)),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+   const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree);
+   if(!evidence)return 'レビュー鎖のGit履歴と証跡の連結を確認できないため、提出案内を出さない。';
+   const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
+   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
+   return null;
+  }catch(error){return error.message;}
+ };
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
  if(last&&last.status.targetHead===r.head){
-  if(submittable(last.status)){
-   try{
-    if(last.status.branch!==currentBranch(worktree)){
-     stdout.push('ASC review-run: 前回の合格記録のbranchが今回の作業branchと一致しないため、再提示しない。判断者が許可した全体の独立レビューを実行する。');return stopped();
-    }
-    const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
-    const entries=loadReviewStatus(chainStatusFiles(last));
-    const common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
-    const commonDir=common.status===0?gitPathOutput(common.stdout):null;
-    const evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree);
-    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
-    if(!evidence){stdout.push('ASC review-run: 前回のレビュー鎖のGit履歴と証跡の連結を確認できないため、合格結果を再提示しない。');return stopped();}
-    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
-     stdout.push('ASC review-run: 先行レビューに未解決の指摘があるため、前回の合格結果を再提示しない。指摘を確認する。');return stopped();
-    }
-   }catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
-  }
+  const problem=submittable(last.status)&&submissionProblem(last);
+  if(problem){stdout.push(`ASC review-run: ${problem}`);return stopped();}
   stdout.push(...completedLines(last.status,{cmd,run:last,again:true,notes:runNotes(last)}));
   if(submittable(last.status))stderr.push(actionRules('reviewed'));
   return done(0);
@@ -1745,16 +1743,18 @@ export async function runReviewRun(args,deps={}){
   stdout.push(`ASC review-run: testの後、起動の直前までにworktreeに未commitの変更か未追跡のfileができた（${oneLine(launchStatus??'git statusを読めない',200)}）。検証していない内容をレビューしない。Reviewerを起動していない。`,retryLine(cmd));
   return done(2);
  }
- if(launchHead!==r.head){
+ let retryMoved=false;
+ if(initialRetry)try{retryMoved=currentBranch(worktree)!==initialRetry.branch||git(worktree,['merge-base',base,'HEAD'])!==initialRetry.base;}catch{retryMoved=true;}
+ if(launchHead!==r.head||retryMoved){
   try{fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
-  stdout.push(`ASC review-run: 検証したHEAD ${String(r.head).slice(0,12)}と起動直前のHEAD ${launchHead?launchHead.slice(0,12):'（読めない）'}が違う（risk-checkとtestの後にHEADが変わった）。検証していないHEADをレビューしない。Reviewerを起動していない。`,retryLine(cmd));
+  stdout.push(launchHead!==r.head?`ASC review-run: 検証したHEAD ${String(r.head).slice(0,12)}と起動直前のHEAD ${launchHead?launchHead.slice(0,12):'（読めない）'}が違う（risk-checkとtestの後にHEADが変わった）。検証していないHEADをレビューしない。Reviewerを起動していない。`:'ASC review-run: 未完了レビューのbranchまたはmerge baseが検証後に変わった。Reviewerを起動していない。',retryLine(cmd));
   return done(2);
  }
  let state;
  try{
   const options=sessionOptions(hsArgs);
   options.refuseCarriedInitial=true;
-  if(initialRetry){options.retryInitialHashes=initialRetry.hashes;options.retryInitialBranch=initialRetry.branch;}
+  if(initialRetry){options.retryInitialHashes=initialRetry.hashes;options.retryInitialBranch=initialRetry.branch;options.retryInitialBase=initialRetry.base;}
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
@@ -1795,6 +1795,8 @@ export async function runReviewRun(args,deps={}){
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ const problem=submittable(run.status)&&submissionProblem(run);
+ if(problem){stdout.push(`ASC review-run: ${problem}`);return done(2);}
  stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified)}));
  if(submittable(state))stderr.push(actionRules('reviewed'));
  return done(state.review?.verdict?0:2);
