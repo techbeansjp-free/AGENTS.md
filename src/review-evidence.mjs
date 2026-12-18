@@ -1123,7 +1123,18 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   let given,dir;
   try{
    const raw=absoluteReviewPath(requested),location=resolveReviewLocation(raw,{allowMissing:true});
-   if(location===null)return [{file:requested,error:`Cannot read review status ${requested}: ENOENT`}];
+   if(location===null){
+    // The documented <output-dir>/status.json spelling also names a split review, which publishes split.json
+    // instead. Only a physically existing parent and actual index qualify for this absent-status alias.
+    if(path.basename(raw)==='status.json'){
+     const parent=resolveReviewLocation(path.dirname(raw),{allowMissing:true});
+     if(parent&&fs.statSync(parent).isDirectory()){
+      const indexFile=path.join(parent,SPLIT_INDEX_FILE),index=resolveReviewLocation(indexFile,{allowMissing:true});
+      if(index&&fs.lstatSync(indexFile).isFile())return splitAt(parent);
+     }
+    }
+    return [{file:requested,error:`Cannot read review status ${requested}: ENOENT`}];
+   }
    const directory=fs.statSync(location).isDirectory();
    given=directory?location:path.join(resolveReviewLocation(path.dirname(raw)),path.basename(raw));dir=directory?given:path.dirname(given);
   }catch(error){return [{file:requested,error:`Cannot read review status ${requested}: ${error.code??error.message}`}];}
