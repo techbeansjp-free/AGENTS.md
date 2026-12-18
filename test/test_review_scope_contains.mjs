@@ -50,6 +50,14 @@ test('a verified broader initial scope contains only committed ancestors in its 
  const inherited={...f.source(later),targetHead:f.initialHead,committedOnly:true};
  assert.equal(reviewScopeContains(f.common,inherited,f.broadBase,f.laterHead),true,'retained recheck inherits the actual full initial scope');
  assert.equal(reviewScopeContains(f.common,{...inherited,scopeBase:f.oldHead},f.oldBase,f.laterHead),false,'retained recheck cannot claim its own diff base as initial scope');
+ const durable=f.write(f.oldHead,f.oldBase),durableSource={...f.source(durable),committedOnly:true};
+ recordReview({commonDir:f.common,branch:'feature',review:durableSource});
+ const durableNext=f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:[{outputDir:path.dirname(durable.file),statusSha256:durable.statusSha256,targetHead:f.oldHead}]});
+ const durableLater={...f.source(durableNext),targetHead:f.initialHead,committedOnly:true};
+ fs.rmSync(durable.file);
+ assert.equal(reviewScopeContains(f.common,durableLater,f.broadBase,f.laterHead),true,'matching earlier retained result is authenticated by the durable record');
+ fs.writeFileSync(path.join(path.dirname(durable.file),'result.txt'),'Changed retained result');
+ assert.equal(reviewScopeContains(f.common,durableLater,f.broadBase,f.laterHead),false,'earlier mismatched result cannot establish scope');
  const aliasBase=path.dirname(old.file);fs.mkdirSync(path.join(aliasBase,'existing'));
  const linkAlias=outputDir=>f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:[{...previous,outputDir}]});
  const aliasSource=entry=>({...f.source(entry),targetHead:f.initialHead,committedOnly:true});
@@ -72,6 +80,36 @@ test('a verified broader initial scope contains only committed ancestors in its 
  fs.writeFileSync(old.file,JSON.stringify({...old.status,branch:'other'}));
  assert.equal(reviewScopeContains(f.common,source,f.broadBase,f.initialHead),false,'modified old status cannot establish clean scope');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.broadBase,f.initialHead),false,'known clean does not bypass retained status hashes');
+});
+
+test('retained split indexes cannot contradict the completed preceding or terminal part evidence',t=>{
+ const f=fixture(t),root=path.join(f.root,'retained-split');fs.mkdirSync(root);
+ const paths=['a','b'],scope={paths:2,sha256:sha256(paths.join('\0'))},plan=paths.map(name=>({paths:[`:(literal)${name}`]}));
+ const id=sha256(JSON.stringify({targetHead:f.oldHead,mergeBase:f.oldBase,scope,parts:plan})),maxBytes=12000;
+ const dirs=paths.map((name,offset)=>{
+  const prior=f.write(f.oldHead,f.oldBase,{paths:plan[offset].paths,covered:[name],changedPaths:2,changedPathsSha256:scope.sha256}),dir=path.join(root,`part-0${offset+1}`);fs.mkdirSync(dir);
+  const status={...prior.status,outputDir:dir,diff:{...prior.status.diff,split:{id,index:offset+1,count:2,scopePaths:2,scopeSha256:scope.sha256,maxBytes}}};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),prior.result);return dir;
+ });
+ const verdict={high:0,medium:1,low:0},index={schema:'asc-host-session-split/v1',status:'completed',targetDirectory:f.repo,targetHead:f.oldHead,split:{id,count:2,maxBytes,mergeBase:f.oldBase,scope},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict})),review:{kind:'initial',round:0,verdict:{high:0,medium:2,low:0}}};
+ const indexFile=path.join(root,'split.json'),save=value=>fs.writeFileSync(indexFile,JSON.stringify(value));save(index);
+ const entries=loadReviewStatus([root]);assert.equal(entries.length,2);assert(entries.every(entry=>!entry.error));
+ const old={...f.source(entries[0]),dir:root,files:entries.map(entry=>entry.file),statusSha256:entries.map(entry=>entry.statusSha256),results:entries.map(entry=>entry.result),medium:2,committedOnly:true};
+ recordReview({commonDir:f.common,branch:'feature',review:old});
+ const next=(outputDir)=>f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:entries.map(entry=>({outputDir:outputDir??path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:f.oldHead}))});
+ const later=next(),alias=next(dirs[0]+'/..'),inherited=entry=>({...f.source(entry),targetHead:f.initialHead,committedOnly:true});
+ const contains=source=>reviewScopeContains(f.common,source,f.broadBase,f.laterHead);
+ for(const source of [old,inherited(later),inherited(alias)])assert.equal(contains(source),true);
+ const badVerdict={high:0,medium:2,low:0},altered={...index,parts:[{...index.parts[0],verdict:badVerdict},index.parts[1]],review:{...index.review,verdict:{high:0,medium:3,low:0}}};
+ for(const invalid of [altered,{...index,review:{...index.review,verdict:{...badVerdict,medium:7}}},{...index,status:'failed',review:{...index.review,verdict:null}}]){
+  save(invalid);assert.equal(contains(inherited(later)),false);assert.equal(contains(inherited(alias)),false);
+ }
+ save(index);fs.rmSync(entries[0].file);assert.equal(contains(inherited(later)),true,'genuinely missing status with authenticated result');
+ save(altered);assert.equal(contains(inherited(later)),false,'missing linked part cannot hide a contradictory parent index');
+ save(index);fs.rmSync(dirs[0],{recursive:true});fs.rmSync(dirs[1],{recursive:true});
+ assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');
+ save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
+ save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');
 });
 
 test('broader full initial carry is retired after a recheck and remains bound to the old status proof',t=>{
@@ -97,4 +135,22 @@ test('broader full initial carry is retired after a recheck and remains bound to
  fs.rmSync(old.file);
  assert.equal(legacyResolved(f.common,source.statusSha256,{branch:'feature',scopeBase:f.oldBase,targetHead:f.oldHead},f.repo),false);
  assert.deepEqual(readLedger(f.repo,['feature']).map(entry=>entry.statusSha256),[source.statusSha256],'missing historical clean evidence reopens the obligation');
+});
+
+test('a consistent ledger read refuses a publication that changes its inventory',t=>{
+ const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source=f.source(old);
+ const oldRecord=recordReview({commonDir:f.common,branch:'feature',review:source});
+ const next=f.write(f.initialHead,f.oldBase),nextSource={...f.source(next),targetHead:f.initialHead};
+ let published=false;
+ const read=fs.readFileSync;
+ t.mock.method(fs,'readFileSync',function(file,...args){
+  if(file===oldRecord&&!published){
+   published=true;
+   recordReview({commonDir:f.common,branch:'feature',review:nextSource});
+  }
+  return read.call(fs,file,...args);
+ });
+ assert.throws(()=>readLedger(f.repo,['feature']),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.equal(published,true);
+ assert.equal(readLedger(f.repo,['feature']).length,2);
 });

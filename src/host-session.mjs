@@ -1290,6 +1290,12 @@ function carriedQuestionRecords(target,head,base,branch,previous,detachedBranche
  if(Buffer.byteLength(JSON.stringify(carried))>262144)throw Error('Earlier question evidence exceeds the review request limit');
  return carried;
 }
+// A retry remains bound to the original HEAD, named branch and actual merge base, even with no retained findings.
+function assertInitialRetry(options,target,base){
+ if(options.retryInitialBase===undefined)return;
+ const head=git(target,['rev-parse','--verify','HEAD']).trim();
+ if(head!==options.expectHead||currentBranch(target)!==options.retryBranch||git(target,['merge-base',base,head]).trim()!==options.retryInitialBase)throw Error('The HEAD, branch or merge base of the incomplete review changed. Nothing was launched');
+}
 async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
  const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
@@ -1560,7 +1566,8 @@ export async function runHostSession(options){
  // output (a Git query that fails stops the launch here).
  const branch=targetHead?currentBranch(targetDirectory):null;
  if(options.allowedRetryHashes!==undefined&&(!Array.isArray(options.allowedRetryHashes)||options.allowedRetryHashes.some(hash=>typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))))throw Error('Invalid incomplete review retry evidence');
- if(options.allowedRetryHashes?.length&&(branch!==options.retryBranch||options.expectHead!==targetHead))throw Error('The HEAD or branch of the incomplete review changed. Nothing was launched');
+ if(options.retryInitialBase!==undefined&&(!Array.isArray(options.allowedRetryHashes)||!validBranchName(options.retryBranch)||typeof options.retryInitialBase!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(options.retryInitialBase)))throw Error('Invalid incomplete initial review retry binding');
+ if((options.allowedRetryHashes?.length||options.retryInitialBase!==undefined)&&(branch!==options.retryBranch||options.expectHead!==targetHead))throw Error('The HEAD or branch of the incomplete review changed. Nothing was launched');
  if(options.legacyClaims?.length&&(!targetHead||!branch||options.previousReviews?.length))throw Error('--claim-legacy-review requires a named Git branch and a new full review');
  const detachedBranches=targetHead&&branch===null?(part?.detachedBranches??detachedBranchesAt(targetDirectory,targetHead)):null;
  if(part&&(branch!==part.branch||targetHead!==part.targetHead))throw Error('Target branch or HEAD changed during split review');
@@ -1620,6 +1627,7 @@ export async function runHostSession(options){
  };
  const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote});
  let diff;try{diff=makeDiff();}catch(error){if(error.splitReview)return split(false);throw error;}
+ if(options.retryInitialBase!==undefined&&diff?.record.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  let worktree=targetHead?worktreeState(targetDirectory):null;
  const unclean=(state,when)=>Error(`The target worktree has ${state.tracked} uncommitted tracked and ${state.untracked} untracked file(s) ${when}, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
  if(options.expectClean&&(!worktree||worktree.tracked+worktree.untracked>0))throw unclean(worktree??{tracked:0,untracked:0},'when the diff was taken');
@@ -1701,6 +1709,7 @@ export async function runHostSession(options){
  // made since the diff was taken (after the re-check's test too) stops the launch before any output.
  if(options.expectClean){const now=worktreeState(targetDirectory);if(now.tracked+now.untracked>0||now.tracked!==worktree.tracked||now.untracked!==worktree.untracked||(diff&&makeDiff()?.record.sha256!==diff.record.sha256))throw unclean(now,'just before the launch (changed since the diff was taken)');}
  if(review)assertReviewBranch(targetDirectory,branch);
+ assertInitialRetry(options,targetDirectory,diffBase);
  const parent=path.dirname(path.resolve(options.outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(options.outputDir,error);}
@@ -1768,6 +1777,7 @@ export async function runHostSession(options){
    const reviewEnv={...parentEnv,CLAUDE_CODE_PROMPT_CACHE_TTL:promptCacheTtl};
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    if(review)assertReviewBranch(targetDirectory,branch);
+   assertInitialRetry(options,targetDirectory,diffBase);
    const result=await command(executable,args,{cwd,input:request,timeout,env:reviewEnv,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
    // The result is read before the exit status, so that a failed or cut run still records its models and reasons.
@@ -1809,6 +1819,7 @@ export async function runHostSession(options){
    if(active?.id!==state.permissionProfile||active.extends!=null)throw Error('Codex did not apply the review permission profile');
    if(!ephemeral){await rpc.call('thread/name/set',{threadId:state.sessionId,name:state.name});state.naming='started';save();}
    if(review)assertReviewBranch(targetDirectory,branch);
+   assertInitialRetry(options,targetDirectory,diffBase);
    const started=await rpc.call('turn/start',{threadId:state.sessionId,input:[{type:'text',text:request}],approvalPolicy:'never',permissions:state.permissionProfile});
    const completed=await rpc.wait(message=>message.method==='turn/completed'&&message.params?.threadId===state.sessionId&&message.params?.turn?.id===started.turn.id);
    if(completed.params.turn.status!=='completed')throw Error(`Codex turn ${completed.params.turn.status}`);
@@ -1908,6 +1919,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
+ if(options.retryInitialBase!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;
  const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous,detachedBranches??[]):[];
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
@@ -1917,6 +1929,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const id=sha256(JSON.stringify({targetHead,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts}));
  let outputDir=options.outputDir??path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review');
  assertReviewBranch(targetDirectory,branch);
+ assertInitialRetry(options,targetDirectory,diffBase);
  const parent=path.dirname(path.resolve(outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(outputDir,error);}

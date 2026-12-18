@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup} from '../src/review-evidence.mjs';
+import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -323,6 +323,13 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  const ok='M1\nASC-REVIEW high=0 medium=1 low=0\n';
  assert.throws(()=>previousReviews([write('dirty',status(ok,{worktree:{tracked:1,untracked:0}}),ok)]),/uncommitted changes to tracked files/);
  assert.throws(()=>previousReviews([write('no-tree',status(ok,{worktree:undefined}),ok)]),/has no record of its working tree/);
+ for(const [index,worktree] of [{tracked:-1},{tracked:null},{tracked:'0'},{tracked:0.5},{tracked:Number.MAX_SAFE_INTEGER+1},{tracked:0,untracked:-1},{tracked:0,untracked:'0'}].entries()){
+  const dir=write(`invalid-count-${index}`,status(ok,{worktree}),ok);
+  assert.match(entryProblem(readReviewOutput(dir)),/no working tree state/);assert.throws(()=>previousReviews([dir]),/no record of its working tree/);
+ }
+ for(const [index,worktree] of [{tracked:0},{tracked:0,untracked:0},{tracked:0,untracked:2}].entries()){
+  const dir=write(`valid-count-${index}`,status(ok,{worktree}),ok);assert.equal(entryProblem(readReviewOutput(dir)),null);assert.equal(previousReviews([dir]).round,1);
+ }
  // A verdict in status.json that differs from result.txt (the hash still matches) stops before the re-check runs.
  assert.throws(()=>previousReviews([write('edited-verdict',status('M0\nASC-REVIEW high=0 medium=0 low=0\n',{verdict:{high:0,medium:1,low:0}}),'M0\nASC-REVIEW high=0 medium=0 low=0\n')]),/edited-verdict.*does not match the last line of its result\.txt/);
  const part=status(ok);part.diff={...part.diff,paths:['a'],coveredPathList:['a']};
@@ -641,6 +648,22 @@ test('automatic split evidence requires the completed index even when individual
 
  write({...questionIndex,review:{...questionIndex.review,verdict:{...questionVerdict,question:2}}});assert(loadReviewStatus([dirs[1]])[0].error,'incorrect aggregate question count invalidates any part');
  fs.writeFileSync(firstFile,original);fs.writeFileSync(firstResult,result);write(index);
+ const retainedReader=file=>fs.existsSync(file)?readReviewOutput(path.dirname(file)):null;
+ assert.equal(readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}).entries.length,2);
+ const badVerdict={high:0,medium:1,low:0};
+ for(const inconsistent of [{...index,status:'failed',review:{...index.review,verdict:null}},{...index,review:{...index.review,verdict:badVerdict}},{...index,parts:[{...index.parts[0],verdict:badVerdict},index.parts[1]],review:{...index.review,verdict:badVerdict}}]){
+  write(inconsistent);assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}));
+ }
+ write(index);const lostStatus=path.join(dirs[1],'status.json'),lostBytes=fs.readFileSync(lostStatus);fs.unlinkSync(lostStatus);
+ assert.equal(readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}).entries[1],null,'a truly absent status only is a missing retained row');
+ write({...index,parts:[{...index.parts[0],verdict:badVerdict},index.parts[1]],review:{...index.review,verdict:badVerdict}});
+ assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}),/status, verdict or scope disagrees/);
+ const failed={...index,status:'failed',parts:[index.parts[0],{...index.parts[1],status:'failed',verdict:null}],review:{...index.review,verdict:null}};
+ write(failed);assert.equal(readRetainedSplitIndex(root,retainedReader).entries[1],null,'a failed terminal may retain a completed part');
+ assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}),/not a completed review/);
+ write({...failed,review:index.review});assert.throws(()=>readRetainedSplitIndex(root,retainedReader),/incomplete split index has a completed verdict/);
+ fs.writeFileSync(lostStatus,lostBytes);write(index);
+
  // The documented split root/status.json alias does not require a status.json at the root.
  assert(!fs.existsSync(path.join(root,'status.json')));
  assert(verifyEvidenceChain(loadReviewStatus([path.join(root,'status.json')])).ok);
