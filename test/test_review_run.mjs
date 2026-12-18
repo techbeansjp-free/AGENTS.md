@@ -2803,6 +2803,28 @@ test('#2324: reviews completing at once each keep their own record; a clean revi
  fs.writeFileSync(path.join(dir,name),'{');
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
 });
+test('#2340 M6: durable review paths accept real aliases and genuine absence, never malformed references',async t=>{
+ const {recordReview,readLedger}=await import('../src/review-ledger.mjs'),{entryProblem}=await import('../src/review-evidence.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);const output=path.join(f.root,'original');assert.equal((await hostReview(f,f.repo,output)).status,'completed');
+ const common=path.dirname(stateOf(f)),ledger=readLedger(f.repo,['feature'])[0],file=ledger.ledgerFile,original=fs.readFileSync(file,'utf8'),saved=JSON.parse(original),statusFile=ledger.files[0];
+ const absent=path.join(f.root,'missing','status.json'),broken=`${path.join(f.root,'missing')}${path.sep}..${path.sep}original${path.sep}status.json`;
+ const invalid=[{files:['relative/status.json']},{files:[`${statusFile}\0`]},{files:[broken]},{files:[output]},{dir:'relative'},{dir:`${output}\0`},{dir:broken},{dir:statusFile}];
+ for(const change of invalid){
+  const altered={...saved,...change};fs.writeFileSync(file,JSON.stringify(altered));assert.throws(()=>readLedger(f.repo,['feature']),error=>error.code==='ASC_CHAIN_BROKEN'&&/files|dir/.test(error.message));assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+  fs.writeFileSync(file,original);assert.throws(()=>recordReview({commonDir:common,branch:'feature',review:altered}),error=>error.code==='ASC_CHAIN_BROKEN');assert.equal(fs.readFileSync(file,'utf8'),original,'invalid writer input cannot replace the durable record');
+ }
+ const bytes=fs.readFileSync(statusFile);fs.unlinkSync(statusFile);assert.equal(readLedger(f.repo,['feature']).length,1,'genuinely absent original status remains durable');fs.writeFileSync(statusFile,bytes);
+ fs.writeFileSync(file,JSON.stringify({...saved,dir:path.dirname(absent),files:[absent]}));assert.equal(readLedger(f.repo,['feature']).length,1,'an ordinary absent suffix is permitted');fs.writeFileSync(file,original);
+ if(process.platform!=='win32'){
+  const alias=path.join(f.root,'alias');fs.symlinkSync(output,alias,'dir');const referred={...saved,dir:alias,files:[path.join(alias,'status.json')]};recordReview({commonDir:common,branch:'feature',review:referred});assert.equal(readLedger(f.repo,['feature'])[0].files[0],referred.files[0]);fs.writeFileSync(file,original);
+  const dangling=path.join(f.root,'dangling');fs.symlinkSync(path.join(f.root,'missing'),dangling);assert.throws(()=>recordReview({commonDir:common,branch:'feature',review:{...saved,files:[path.join(dangling,'status.json')]}}),error=>error.code==='ASC_CHAIN_BROKEN');
+ }
+ f.review(CLEAN);const successor=path.join(f.root,'successor');assert.equal((await hostReview(f,f.repo,successor)).status,'completed');
+ const entry=loadReviewStatus([successor])[0],carried=entry.status.review.carried;assert.deepEqual(carried.files,[statusFile]);assert.equal(entryProblem(entry),null);
+ const withFiles=files=>({...entry,status:{...entry.status,review:{...entry.status.review,carried:{...carried,files}}}});
+ for(const paths of [['relative/status.json'],[`${statusFile}\0`],[broken],[output],[]])assert.match(entryProblem(withFiles(paths)),/carried review evidence paths/);
+ assert.equal(entryProblem(withFiles([absent])),null);assert.equal(entryProblem(withFiles(undefined)),null,'legacy evidence did not always retain carried files');
+});
 test('#2324: branch and common Git directory preserve significant trailing whitespace',{skip:process.platform==='win32'},async t=>{
  const {currentBranch,recordReview,readLedger,validBranchName}=await import('../src/review-ledger.mjs');
  const root=tempDir('asc-ledger-identity-');

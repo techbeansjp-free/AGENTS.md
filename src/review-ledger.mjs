@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -152,6 +152,19 @@ function retainedPartLocation(directory){
  const root=resolveReviewLocation(path.dirname(given),{allowMissing:true});
  return root===null?null:{root,name,file:path.join(root,name,'status.json')};
 }
+/** Even without part statuses, retained split metadata must belong to the recorded repository, branch and HEAD. */
+function retainedSplitOptions(commonDir,branches,head,{requireCompleted=false,names=[]}={}){
+ return {requireCompleted,validateIdentity:({plan,index})=>{
+  if(plan){
+   const owner=plan.branch===null?DETACHED_LEDGER:plan.branch;
+   if(plan.targetHead!==head||!branches.includes(owner)||!sameReviewRepository(commonDir,[{status:plan}])||names.some(name=>!plan.parts.some((_,offset)=>name===`part-${String(offset+1).padStart(2,'0')}`)))throw Error('The retained split plan disagrees with the recorded review identity');
+  }
+  if(index){
+   const target=resolveReviewLocation(index.targetDirectory,{allowMissing:true});
+   if(index.targetHead!==head||target!==null&&resolveReviewLocation(commonDirOf(target))!==resolveReviewLocation(commonDir)||names.some(name=>!index.parts.some(part=>part.dir===name)))throw Error('The retained split index disagrees with the recorded review identity');
+  }
+ }};
+}
 function retainedLink(link,commonDir,branches){
  if(!link||typeof link.outputDir!=='string'||!link.outputDir||typeof link.statusSha256!=='string'||!HEX.test(link.statusSha256)||!validHead(link.targetHead))throw Error('Malformed preceding review link');
  const unresolved={entry:null,identity:link.outputDir};
@@ -165,7 +178,7 @@ function retainedLink(link,commonDir,branches){
  };
  const part=retainedPartLocation(link.outputDir);
  if(part){
-  const split=readRetainedSplitIndex(part.root,(file,row)=>readPart(file,file===part.file?link.statusSha256:undefined,row),{requireCompleted:true});
+  const split=readRetainedSplitIndex(part.root,(file,row)=>readPart(file,file===part.file?link.statusSha256:undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true,names:[part.name]}));
   if(split){
    const offset=split.index.parts.findIndex(item=>item.dir===part.name);
    if(offset<0||split.index.targetHead!==link.targetHead)throw Error('The preceding review part is not identified by its retained split index');
@@ -179,7 +192,7 @@ function retainedLink(link,commonDir,branches){
   if(!direct||direct.status.targetHead!==link.targetHead)throw Error('The preceding review link has a different HEAD');
   return identified(direct,statusFile);
  }
- const split=readRetainedSplitIndex(output,(file,row)=>readPart(file,undefined,row),{requireCompleted:true});
+ const split=readRetainedSplitIndex(output,(file,row)=>readPart(file,undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true}));
  if(!split)return identified(readPart(statusFile,link.statusSha256),statusFile);
  if(split.index.targetHead!==link.targetHead)throw Error('The preceding split link has a different HEAD');
  const candidates=split.entries.map((entry,index)=>{
@@ -218,14 +231,13 @@ function cleanReviewScope(commonDir,open){
  }
  const sourceBranches=validBranchName(branch)?relatedReviewBranches(commonDir,[branch]):[DETACHED_LEDGER];
  for(const [root,names] of roots){
-  const split=readRetainedSplitIndex(root,(file,part)=>{
+  readRetainedSplitIndex(root,(file,part)=>{
    const offset=recorded.get(file);
    if(offset!==undefined){checkRetainedIndexResult(part,open.results?.[offset]);return group[offset];}
-   const result=part.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
+   const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
    checkRetainedIndexResult(part,result?.result);
-   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part.status!=='completed'});
-  });
-  if(split&&(split.index.targetHead!==open.targetHead||names.some(name=>!split.index.parts.some(part=>part.dir===name))))return false;
+   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed'});
+  },retainedSplitOptions(commonDir,sourceBranches,open.targetHead,{names}));
  }
  group=group.filter(Boolean);
  if(!group.length)return knownClean;
@@ -250,7 +262,7 @@ function cleanReviewScope(commonDir,open){
     const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
     checkRetainedIndexResult(part,result?.result);
     return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed'});
-   });
+   },retainedSplitOptions(commonDir,sourceBranches,first.targetHead));
    readSplitPlan(root,group);
   }
   if(group.some(entry=>!names.includes(entry.status.branch)&&!(entry.status.branch===undefined&&terminal.every(item=>item.status.branch===undefined))))return false;
@@ -367,19 +379,23 @@ export function ledgerResolved(worktree,hashes,source=null){
  return hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
 }
 
+function ledgerReferenceProblem(entry){
+ if(!Array.isArray(entry.files)||entry.files.length!==entry.statusSha256?.length||!entry.files.every(file=>validRetainedReviewReference(file,'file')))return 'its files are malformed or cannot be resolved';
+ if(!validRetainedReviewReference(entry.dir,'directory'))return 'its dir is malformed or cannot be resolved';
+ return null;
+}
 function entryProblem(entry,branch,name){
  if(entry?.schema!==LEDGER_SCHEMA)return 'not an asc-review-open/v1 record';
  if(entry.branch!==branch)return `it is of the branch ${JSON.stringify(entry.branch)}, not ${JSON.stringify(branch)}`;
- const {statusSha256:hashes,files,results,resultSha256}=entry;
+ const {statusSha256:hashes,results,resultSha256}=entry;
  if(!validHead(entry.targetHead))return 'its target HEAD is malformed';
  if(entry.scopeBase!=null&&!validHead(entry.scopeBase))return 'its scope base is malformed';
  if(!Array.isArray(hashes)||!hashes.length||!hashes.every(h=>typeof h==='string'&&HEX.test(h)))return 'its statusSha256 is malformed';
  if(`${keyOf(hashes)}.json`!==name)return 'its name is not the key of its statusSha256';
- if(!Array.isArray(files)||files.length!==hashes.length||!files.every(f=>typeof f==='string'&&f))return 'its files are malformed';
+ const references=ledgerReferenceProblem(entry);if(references)return references;
  if(!Array.isArray(results)||results.length!==hashes.length||!results.every(r=>typeof r==='string'))return 'its results are malformed';
  if(!Array.isArray(resultSha256)||resultSha256.length!==results.length||results.some((r,i)=>sha256(r)!==resultSha256[i]))return 'its results do not match their hashes';
  if(!Number.isSafeInteger(entry.high)||!Number.isSafeInteger(entry.medium)||entry.high<0||entry.medium<0||entry.high+entry.medium===0)return 'its counts are malformed';
- if(typeof entry.dir!=='string'||!entry.dir)return 'its dir is malformed';
  if(!validDetachedBranches(entry.detachedBranches))return 'its detached branch associations are malformed';
  if(entry.splitPart!==undefined&&typeof entry.splitPart!=='boolean')return 'its split part identifier is malformed';
  if(entry.previous!==undefined&&(!Array.isArray(entry.previous)||!entry.previous.every(hash=>typeof hash==='string'&&HEX.test(hash))))return 'its previous status hashes are malformed';
@@ -681,6 +697,7 @@ export function recordReview({commonDir,branch,review}){
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
  let file=null;
  if(review.high+review.medium>0){
+  const references=ledgerReferenceProblem(review);if(references)throw stop('ASC_CHAIN_BROKEN',`A review record cannot be published: ${references}`);
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,

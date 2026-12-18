@@ -134,10 +134,23 @@ test('retained split indexes cannot contradict the completed preceding or termin
  assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');assert.equal(contains(mixed),true);
  save({...index,targetDirectory:f.repo+'\0'});assert.equal(contains(old),false,'the retained index must name a valid location even without part statuses');
  const persisted={schema:SPLIT_PLAN_SCHEMA,outputDir:fs.realpathSync(root),targetDirectory:f.repo,gitDir:f.common,gitCommonDir:f.common,branch:'feature',targetHead:f.oldHead,mergeBase:f.oldBase,base:'main',scope,parts:plan,maxBytes,id};
- const planFile=path.join(root,'split-plan.json');save({...index,split:{...index.split,base:'main'}});
- fs.writeFileSync(planFile,JSON.stringify(persisted));assert.equal(contains(old),true,'valid retained plan survives genuine loss of parts');
+ const planFile=path.join(root,'split-plan.json'),plannedIndex={...index,split:{...index.split,base:'main'}},savePlan=value=>fs.writeFileSync(planFile,JSON.stringify(value));save(plannedIndex);
+ savePlan(persisted);assert.equal(contains(old),true,'valid retained plan survives genuine loss of parts');
  for(const field of ['targetDirectory','gitDir','gitCommonDir']){
-  fs.writeFileSync(planFile,JSON.stringify({...persisted,[field]:persisted[field]+'\0'}));assert.equal(contains(old),false,'the retained plan needs valid locations even without part statuses');
+  for(const value of [persisted[field]+'\0',persisted[field]+'/missing/..']){
+   savePlan({...persisted,[field]:value});assert.equal(contains(old),false,'the retained plan needs valid and traversable locations even without part statuses');
+  }
+ }
+ savePlan(persisted);save({...plannedIndex,targetDirectory:f.repo+'/missing/..'});assert.equal(contains(old),false);
+ fs.mkdirSync(path.join(f.repo,'existing'));save({...plannedIndex,targetDirectory:f.repo+'/existing/..'});assert.equal(contains(old),true,'a genuinely traversable alias names the same worktree');
+ const foreign=path.join(f.root,'foreign-split');f.git('clone','-q','--no-hardlinks',f.repo,foreign);
+ const foreignPlan={...persisted,targetDirectory:foreign,gitDir:path.join(foreign,'.git'),gitCommonDir:path.join(foreign,'.git')};
+ save({...plannedIndex,targetDirectory:foreign});savePlan(foreignPlan);assert.equal(contains(old),false,'retained split metadata cannot name another repository');
+ const linked=path.join(f.root,'removed-linked');f.git('worktree','add','-q','--detach',linked,f.oldHead);const linkedGit=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();f.git('worktree','remove',linked);
+ save({...plannedIndex,targetDirectory:linked});savePlan({...persisted,targetDirectory:linked,gitDir:linkedGit});assert.equal(contains(old),true,'genuinely removed linked worktree retains repository identity');
+ fs.rmSync(indexFile);assert.equal(contains(old),true,'a valid plan without the index remains consistent with the durable record');
+ for(const broken of [{...persisted,gitDir:persisted.gitDir+'/missing/..'},foreignPlan,{...persisted,branch:'unrelated'},{...persisted,targetHead:f.other}]){
+  savePlan(broken);assert.equal(contains(old),false,'a retained plan alone must agree with the durable review identity');
  }
  fs.unlinkSync(planFile);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
