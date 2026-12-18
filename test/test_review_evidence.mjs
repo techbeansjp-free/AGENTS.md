@@ -256,6 +256,14 @@ test('automatic split evidence requires the completed index even when individual
  const file=path.join(root,'split.json'),index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id:splitId,count:2,mergeBase:base,scope:{paths:2,sha256:scopeSha256}},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
  const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
  for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
+ const read=fs.readFileSync,firstFile=path.join(dirs[0],'status.json');let changed=false;
+ const mock=t.mock.method(fs,'readFileSync',(name,...args)=>{
+  if(!changed&&String(name)===firstFile){changed=true;write({...index,targetHead:'c'.repeat(40)});}
+  return read(name,...args);
+ });
+ try{assert.match(loadReviewStatus([root])[0].error,/index changed during validation/);assert.equal(changed,true);}
+ finally{mock.mock.restore();write(index);}
+ assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,true);
  assert.equal(previousReviews([root]).round,1);
  const retainedReader=file=>fs.existsSync(file)?readReviewOutput(path.dirname(file)):null;
  assert.equal(readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}).entries.length,2);
@@ -348,6 +356,17 @@ test('automatic segment evidence matches index, plan id and the reassembled orig
  };
  create();for(const paths of [[root],dirs]){const verified=verifyEvidenceChain(loadReviewStatus(paths));assert.equal(verified.ok,true,verified.reason);}
  create({persistedPlan:true});const verifiedPlanEntries=loadReviewStatus([root]);assert.equal(verifyEvidenceChain(verifiedPlanEntries).ok,true,'persisted and completed plans agree');
+ const planFile=path.join(root,'split-plan.json'),indexFile=path.join(root,'split.json'),planBytes=fs.readFileSync(planFile),indexBytes=fs.readFileSync(indexFile),read=fs.readFileSync;
+ for(const incomplete of [false,true]){
+  if(incomplete)fs.unlinkSync(indexFile);
+  let changed=false;const mock=t.mock.method(fs,'readFileSync',(file,...args)=>{
+   if(!changed&&String(file)===path.join(dirs[0],'status.json')){changed=true;fs.writeFileSync(planFile,JSON.stringify({...JSON.parse(planBytes.toString('utf8')),branch:'other'}));}
+   return read(file,...args);
+  });
+  try{assert.match(loadReviewStatus(incomplete?[dirs[0]]:[root],{allowIncompleteSplit:incomplete})[0].error,/plan changed during validation/);assert.equal(changed,true);}
+  finally{mock.mock.restore();fs.writeFileSync(planFile,planBytes);fs.writeFileSync(indexFile,indexBytes);}
+ }
+ assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,true);
  fs.unlinkSync(path.join(root,'split-plan.json'));assert.match(verifyEvidenceChain(verifiedPlanEntries).reason,/required persisted split plan is missing/);
  const two=[{index:1,count:2,limit:64},{index:2,count:2,limit:64}],duplicate=[two[0],two[0]],missing=[{...two[0],count:3},{...two[1],count:3}];
  for(const [options,why] of [
