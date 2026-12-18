@@ -295,7 +295,8 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
-    if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus);
+    if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus,reviewSnapshots);
+    try{verifyRetainedSplitSnapshots(reviewSnapshots);}catch(error){revokeEvidence(args);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);

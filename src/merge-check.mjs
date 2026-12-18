@@ -266,13 +266,15 @@ function baseMergesOnly(gh,repo,group,before,base){
 export function openRecord(targets,statuses=[],notes=[],options={}){
  const distinct=[...new Set(targets)];
  if(!distinct.length||distinct.some(target=>typeof target!=='string'||!target)||distinct.length>1&&statuses.length!==targets.length)return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify(distinct)}), so its record of earlier reviews cannot be checked`);
- const locations=distinct.map(target=>checkedReviewLocation(target,distinct.length===1?statuses:statuses.filter((_,index)=>targets[index]===target),notes,options));
+ const snapshots=options.snapshots??new Map();
+ const locations=distinct.map(target=>checkedReviewLocation(target,distinct.length===1?statuses:statuses.filter((_,index)=>targets[index]===target),notes,{...options,snapshots}));
  if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
- return openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots:options.snapshots});
+ const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
+ verifyRetainedSplitSnapshots(snapshots);return open;
 }
-function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={}){
+function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,snapshots=new Map()}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
  if(location===null)return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
  target=location;
@@ -301,7 +303,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const named=statuses.map(status=>status?.branch).filter(branchName);
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
-  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch):null;
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,snapshots):null;
   const mapped=mapping?.branches??[];
   if(repo&&prBranch&&(named.some(branch=>!mapped.includes(branch))||statuses.some(status=>status?.branch===null&&Array.isArray(status.detachedBranches)&&!status.detachedBranches.some(branch=>mapped.includes(branch)))))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
@@ -330,7 +332,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots)
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch);}catch(error){return failed(error.message);}
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,snapshots);}catch(error){return failed(error.message);}
  const branches=mapping.branches;
  const open=[];
  for(const record of list.split('\0\0')){

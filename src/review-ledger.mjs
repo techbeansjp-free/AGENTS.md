@@ -501,7 +501,7 @@ function ledgerInventory(common,branches=null){
  const keys=branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key)).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
-export function prReviewBranches(worktree,repo,prBranch){
+export function prReviewBranches(worktree,repo,prBranch,snapshots=new Map()){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=prReviewBranchMapping(worktree,repo,prBranch);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
@@ -519,9 +519,10 @@ export function prReviewBranches(worktree,repo,prBranch){
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   const ref=branches.find(([ref])=>ref===`${HEADS_PREFIX}${name}`);
   if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target))))continue;
-  if(readLedger(worktree,[name]).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+  if(readLedger(worktree,[name],{snapshots}).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
  }
  if(ledgerInventory(common)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0};
 }
 
