@@ -153,11 +153,12 @@ function retainedPartLocation(directory){
  return root===null?null:{root,name,file:path.join(root,name,'status.json')};
 }
 /** Even without part statuses, retained split metadata must belong to the recorded repository, branch and HEAD. */
-function retainedSplitOptions(commonDir,branches,head,{requireCompleted=false,names=[]}={}){
+const associationSet=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
+function retainedSplitOptions(commonDir,branches,head,{requireCompleted=false,names=[],association}={}){
  return {requireCompleted,validateIdentity:({plan,index})=>{
   if(plan){
    const owner=plan.branch===null?DETACHED_LEDGER:plan.branch;
-   if(plan.targetHead!==head||!branches.includes(owner)||!sameReviewRepository(commonDir,[{status:plan}])||names.some(name=>!plan.parts.some((_,offset)=>name===`part-${String(offset+1).padStart(2,'0')}`)))throw Error('The retained split plan disagrees with the recorded review identity');
+   if(plan.targetHead!==head||!branches.includes(owner)||association!==undefined&&associationSet(plan.detachedBranches)!==association||!sameReviewRepository(commonDir,[{status:plan}])||names.some(name=>!plan.parts.some((_,offset)=>name===`part-${String(offset+1).padStart(2,'0')}`)))throw Error('The retained split plan disagrees with the recorded review identity');
   }
   if(index){
    const target=resolveReviewLocation(index.targetDirectory,{allowMissing:true});
@@ -165,7 +166,7 @@ function retainedSplitOptions(commonDir,branches,head,{requireCompleted=false,na
   }
  }};
 }
-function retainedLink(link,commonDir,branches){
+function retainedLink(link,commonDir,branches,association){
  if(!link||typeof link.outputDir!=='string'||!link.outputDir||typeof link.statusSha256!=='string'||!HEX.test(link.statusSha256)||!validHead(link.targetHead))throw Error('Malformed preceding review link');
  const unresolved={entry:null,identity:link.outputDir};
  const identified=(entry,file)=>({entry,identity:entry?.file??file});
@@ -178,7 +179,7 @@ function retainedLink(link,commonDir,branches){
  };
  const part=retainedPartLocation(link.outputDir);
  if(part){
-  const split=readRetainedSplitIndex(part.root,(file,row)=>readPart(file,file===part.file?link.statusSha256:undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true,names:[part.name]}));
+  const split=readRetainedSplitIndex(part.root,(file,row)=>readPart(file,file===part.file?link.statusSha256:undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true,names:[part.name],association}));
   if(split){
    const offset=split.index.parts.findIndex(item=>item.dir===part.name);
    if(offset<0||split.index.targetHead!==link.targetHead)throw Error('The preceding review part is not identified by its retained split index');
@@ -192,7 +193,7 @@ function retainedLink(link,commonDir,branches){
   if(!direct||direct.status.targetHead!==link.targetHead)throw Error('The preceding review link has a different HEAD');
   return identified(direct,statusFile);
  }
- const split=readRetainedSplitIndex(output,(file,row)=>readPart(file,undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true}));
+ const split=readRetainedSplitIndex(output,(file,row)=>readPart(file,undefined,row),retainedSplitOptions(commonDir,branches,link.targetHead,{requireCompleted:true,association}));
  if(!split)return identified(readPart(statusFile,link.statusSha256),statusFile);
  if(split.index.targetHead!==link.targetHead)throw Error('The preceding split link has a different HEAD');
  const candidates=split.entries.map((entry,index)=>{
@@ -218,11 +219,10 @@ function cleanReviewScope(commonDir,open){
  const knownClean=open.committedOnly===true;
  if(open.committedOnly===false||!Array.isArray(open.files)||!Array.isArray(open.statusSha256)||!open.statusSha256.length||open.files.length!==open.statusSha256.length||new Set(open.statusSha256).size!==open.statusSha256.length||open.files.some(file=>typeof file!=='string'||path.basename(file)!=='status.json')||open.statusSha256.some(hash=>typeof hash!=='string'||!HEX.test(hash)))return false;
  if(open.results!==undefined&&(!Array.isArray(open.results)||open.results.length!==open.statusSha256.length||open.results.some(result=>typeof result!=='string')))return false;
- const associations=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
  if(!validDetachedBranches(open.detachedBranches))return false;
  let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]))),missing=group.some(entry=>entry===null);
  if(group.some(entry=>entry&&(
-  !validDetachedBranches(entry.status.detachedBranches)||associations(entry.status.detachedBranches)!==associations(open.detachedBranches)
+  !validDetachedBranches(entry.status.detachedBranches)||associationSet(entry.status.detachedBranches)!==associationSet(open.detachedBranches)
  )))return false;
  const branch=open.branch===DETACHED_LEDGER?null:open.branch,roots=new Map(),recorded=new Map();
  for(const [offset,file] of open.files.entries()){
@@ -237,7 +237,7 @@ function cleanReviewScope(commonDir,open){
    const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
    checkRetainedIndexResult(part,result?.result);
    return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed'});
-  },retainedSplitOptions(commonDir,sourceBranches,open.targetHead,{names}));
+  },retainedSplitOptions(commonDir,sourceBranches,open.targetHead,{names,association:associationSet(open.detachedBranches)}));
  }
  group=group.filter(Boolean);
  if(!group.length)return knownClean;
@@ -262,7 +262,7 @@ function cleanReviewScope(commonDir,open){
     const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
     checkRetainedIndexResult(part,result?.result);
     return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed'});
-   },retainedSplitOptions(commonDir,sourceBranches,first.targetHead));
+   },retainedSplitOptions(commonDir,sourceBranches,first.targetHead,{association:associationSet(first.detachedBranches)}));
    readSplitPlan(root,group);
   }
   if(group.some(entry=>!names.includes(entry.status.branch)&&!(entry.status.branch===undefined&&terminal.every(item=>item.status.branch===undefined))))return false;
@@ -285,7 +285,7 @@ function cleanReviewScope(commonDir,open){
   const links=first.review.previous;
   if(!Array.isArray(links)||!links.length||new Set(links.map(link=>link.statusSha256)).size!==links.length)return false;
   const sourceBranches=validBranchName(branch)?relatedReviewBranches(commonDir,[branch]):[DETACHED_LEDGER];
-  const resolveLinks=items=>items.map(link=>({link,...retainedLink(link,commonDir,sourceBranches)}));
+  const resolveLinks=items=>items.map(link=>({link,...retainedLink(link,commonDir,sourceBranches,branch===null?associationSet(first.detachedBranches):undefined)}));
   const identity=items=>items.map(({link,identity})=>JSON.stringify([link.statusSha256,link.targetHead,identity])).sort().join('\n');
   const resolved=resolveLinks(links),expectedIdentity=identity(resolved);
   if(group.slice(1).some(({status})=>!Array.isArray(status.review.previous)||identity(resolveLinks(status.review.previous))!==expectedIdentity))return false;

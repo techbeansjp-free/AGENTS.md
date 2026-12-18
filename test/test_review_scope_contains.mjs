@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex} from '../src/review-evidence.mjs';
 import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository} from '../src/review-ledger.mjs';
 
 function fixture(t){
@@ -148,10 +148,19 @@ test('retained split indexes cannot contradict the completed preceding or termin
  save({...plannedIndex,targetDirectory:foreign});savePlan(foreignPlan);assert.equal(contains(old),false,'retained split metadata cannot name another repository');
  const linked=path.join(f.root,'removed-linked');f.git('worktree','add','-q','--detach',linked,f.oldHead);const linkedGit=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();f.git('worktree','remove',linked);
  save({...plannedIndex,targetDirectory:linked});savePlan({...persisted,targetDirectory:linked,gitDir:linkedGit});assert.equal(contains(old),true,'genuinely removed linked worktree retains repository identity');
+ const detachedSource={...old,branch:null,detachedBranches:['feature','other']},detachedPlan={...persisted,branch:null,detachedBranches:['other','feature']};
+ save(plannedIndex);savePlan(detachedPlan);assert.equal(contains(detachedSource),true,'detached associations agree independent of order');
+ savePlan({...detachedPlan,detachedBranches:['unrelated']});assert.equal(contains(detachedSource),false,'a retained plan cannot contradict the durable detached associations');
+ savePlan({...persisted,targetDirectory:linked,gitDir:linkedGit});save({...plannedIndex,targetDirectory:linked});
  fs.rmSync(indexFile);assert.equal(contains(old),true,'a valid plan without the index remains consistent with the durable record');
+ savePlan(detachedPlan);assert.equal(contains(detachedSource),true);
+ savePlan({...detachedPlan,detachedBranches:['unrelated']});assert.equal(contains(detachedSource),false,'detached association validation also applies without the index');
  for(const broken of [{...persisted,gitDir:persisted.gitDir+'/missing/..'},foreignPlan,{...persisted,branch:'unrelated'},{...persisted,targetHead:f.other}]){
   savePlan(broken);assert.equal(contains(old),false,'a retained plan alone must agree with the durable review identity');
  }
+ savePlan(persisted);assert.throws(()=>readRetainedSplitIndex(root,()=>{savePlan({...persisted,branch:'unrelated'});return null;}),/plan changed during validation/);
+ savePlan(persisted);assert.equal(readRetainedSplitIndex(root,()=>null),null,'a stable plan alone is accepted as retained metadata');
+ save(plannedIndex);assert.throws(()=>readRetainedSplitIndex(root,()=>{save({...plannedIndex,targetHead:f.other});return null;}),/index changed during validation/);
  fs.unlinkSync(planFile);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
  save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');
