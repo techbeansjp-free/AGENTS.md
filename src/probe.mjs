@@ -14,7 +14,7 @@ import path from 'node:path';
 import {setTimeout as later,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
 import {localConfig} from './risk-check.mjs';
-import {GIT_NULL_DEVICE} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 
 export const CLOSURES_FILE='closures.json';
 const SCHEMA='asc-probe-closures/v1',RUNS=2,DEFAULT_TIMEOUT_MS=120000,MAX_PATCH=64*1024;
@@ -345,7 +345,7 @@ function changedPaths(status){
 /** The output directory: --review / --output-dir, else the worktree's own Git directory (never committed, removed with it). */
 export function outputDir(worktree,{review,output}){
  let dir=review??output;
- if(!dir)dir=path.join(must(worktree,['rev-parse','--absolute-git-dir']).trim(),'asc-probe');
+ if(!dir)dir=path.join(gitPathOutput(must(worktree,['rev-parse','--absolute-git-dir'])),'asc-probe');
  dir=path.resolve(dir);
  if(!review)fs.mkdirSync(dir,{recursive:true});
  if(!fs.statSync(dir).isDirectory())throw Error(`not a directory: ${dir}`);

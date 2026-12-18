@@ -2239,20 +2239,23 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
 const CARRY_SECTION=/## ASC open findings of an earlier review of this work[\s\S]*M1 add ignores strings/;
 const hostReview=async(f,target,out,name='repo 初回')=>{const {sessionOptions}=await import('../src/host-session.mjs');return f.deps.runHostSession(sessionOptions(['claude',target,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--output-dir',out]));};
 const withoutCarried=entries=>entries.map(entry=>({...entry,status:{...entry.status,review:{...entry.status.review,carried:undefined}}}));
-test('#2324: given a Medium left open in one worktree, when the branch is reviewed again in another worktree, then the new first review carries it and merge-check refuses one that did not',async t=>{
+for(const [high,medium,text,marker] of [[0,1,INITIAL,'M1 add ignores strings'],[1,0,'## ASC findings\n- H1 required correction\nASC-REVIEW high=1 medium=0 low=0\n','H1 required correction']])test(`#2324: findings High ${high} Medium ${medium} carry from a different worktree and evidence without them is refused`,async t=>{
  const {openRecord}=await import('../src/merge-check.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
- assert.equal((await hostReview(f,f.repo,path.join(f.root,'w1-review'))).status,'completed');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(text);
+ const first=path.join(f.root,'w1-review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const original=loadReviewStatus([first]);
  // The first worktree leaves the branch; another worktree takes it (one branch is checked out in one worktree at a time).
  git(f.repo,'checkout','-q','--detach');const w2=path.join(f.root,'w2');git(f.repo,'worktree','add','-q',w2,'feature');
  const open=openRecord([w2],[{}],[]);
- assert(open,'the other worktree owes the Medium');assert.equal(open.medium,1);
+ assert(open,'the other worktree owes the findings');assert.equal(open.high,high);assert.equal(open.medium,medium);
+ assert.deepEqual(open.statusSha256,original.map(entry=>entry.statusSha256));
  f.review(CLEAN);const out=path.join(f.root,'w2-review');
  assert.equal((await hostReview(f,w2,out)).status,'completed');
- assert.match(f.launches().at(-1).input,CARRY_SECTION);
+ assert(f.launches().at(-1).input.includes('## ASC open findings of an earlier review of this work')&&f.launches().at(-1).input.includes(marker));
  const entries=loadReviewStatus([out]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);
  assert.equal(carriedProblem(chain.initial.items,entries,open),null,'it took them over');
- assert.match(carriedProblem(withoutCarried(entries),entries,open),/left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
+ assert.deepEqual(entries[0].status.review.carried.statusSha256,open.statusSha256);
+ assert.match(carriedProblem(withoutCarried(entries),entries,open),new RegExp(`left High ${high} and Medium ${medium} open, and the evidence neither continues that chain nor took those findings over`));
  assert.equal(openRecord([w2],entries.map(entry=>entry.status),[]),null,'the clean review that carried it resolved it');
 });
 test('#2340: surviving worktree review remains owed when the shared ledger is lost',async t=>{
@@ -2968,6 +2971,17 @@ test('#2340 review 5 M1: a split review on a detached HEAD with its output outsi
  await assert.rejects(hostReview(f,f.repo,outside),/detached HEAD/);
  assert.equal(f.launches().length,0);assert.equal(fs.existsSync(outside),false);
 });
+test('Git common directory ending in CR is preserved through review state and ledger publication',{skip:process.platform==='win32'},async t=>{
+ const {commonDirOf}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ git(f.repo,'checkout','-q','--detach');const linked=path.join(f.root,'linked-cr');git(f.repo,'worktree','add','-q',linked,'feature');
+ const common=path.join(f.root,'git admin\r'),old=path.join(f.repo,'.git');fs.renameSync(old,common);
+ const checkout=path.join(linked,'.git'),line=fs.readFileSync(checkout,'utf8');assert(line.includes(old));fs.writeFileSync(checkout,line.replace(old,common));
+ assert.equal(commonDirOf(linked),common);assert(reviewStateDir(linked).startsWith(common+path.sep));
+ const result=await hostReview(f,linked,path.join(f.root,'review-cr'));assert.equal(result.status,'completed',result.error);
+ assert.equal(result.gitCommonDir,common);assert.equal(openChain(linked).medium,1);
+});
+
 test('#2324: independent processes publish High-only and Medium-only findings together and the next worktree must carry both',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  const common=path.join(f.repo,'.git'),targetHead=git(f.repo,'rev-parse','HEAD'),scopeBase=git(f.repo,'merge-base','main','HEAD');
@@ -2991,8 +3005,11 @@ recordReview(JSON.parse(record));`;
  git(f.repo,'checkout','-q','--detach');const next=path.join(f.root,'next-worktree');git(f.repo,'worktree','add','-q',next,'feature');
  f.review(CLEAN);const output=path.join(f.root,'complete-carry');assert.equal((await hostReview(f,next,output)).status,'completed');
  const entries=loadReviewStatus([output]),chain=verifyEvidenceChain(entries);assert(chain.ok,chain.reason);assert.equal(carriedProblem(chain.initial.items,entries,owed),null);
- const partial=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:{...item.status.review.carried,statusSha256:reviews[1].statusSha256}}}}));
- assert.match(carriedProblem(partial,entries,owed),/High 1 and Medium 0/);assert.equal(openChain(next),null);
+ for(const [index,pattern] of [[1,/High 1 and Medium 0/],[0,/High 0 and Medium 1/]]){
+  const partial=chain.initial.items.map(item=>({...item,status:{...item.status,review:{...item.status.review,carried:{...item.status.review.carried,statusSha256:reviews[index].statusSha256}}}}));
+  assert.match(carriedProblem(partial,entries,owed),pattern);
+ }
+ assert.equal(openChain(next),null);
 });
 
 test('#2324: reviews completing at once each keep their own record; a clean review with no proof resolves nothing; a missing record stops',async t=>{
