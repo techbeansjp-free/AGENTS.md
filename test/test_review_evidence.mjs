@@ -243,6 +243,11 @@ test('automatic split evidence requires the completed index even when individual
  const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
  for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
  assert.equal(previousReviews([root]).round,1);
+ // The documented split root/status.json alias does not require a status.json at the root.
+ assert(!fs.existsSync(path.join(root,'status.json')));
+ assert(verifyEvidenceChain(loadReviewStatus([path.join(root,'status.json')])).ok);
+ assert(verifyEvidenceChain(loadReviewStatus([dirs[0]+'/../status.json'])).ok);
+ assert(loadReviewStatus([root+'/missing/../status.json'])[0].error);
  const original=loadReviewStatus([root]),links=original.map(entry=>({outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:head}));
  fs.mkdirSync(path.join(dirs[0],'existing'));
  const alias=dirs[0]+'/existing/..',rootAlias=dirs[0]+'/..';
@@ -256,11 +261,12 @@ test('automatic split evidence requires the completed index even when individual
  }
 
  for(const changed of [{...index,status:'failed'},{...index,parts:[index.parts[0]]},{...index,parts:[index.parts[0],{...index.parts[1],verdict:{high:0,medium:1,low:0}}]},{...index,split:{...index.split,scope:{...index.split.scope,paths:3}}}]){
-  write(changed);for(const paths of [[root],dirs,[dirs[0]]])assert(loadReviewStatus(paths).some(entry=>entry.error),JSON.stringify(changed));
+  write(changed);for(const paths of [[root],dirs,[dirs[0]],[path.join(root,'status.json')]])assert(loadReviewStatus(paths).some(entry=>entry.error),JSON.stringify(changed));
  }
  write(index);const second=path.join(dirs[1],'status.json'),kept=fs.readFileSync(second,'utf8');fs.unlinkSync(second);
  assert(loadReviewStatus([dirs[0]])[0].error,'individual part cannot bypass missing sibling');
  fs.writeFileSync(second,kept);fs.unlinkSync(file);
+ assert(loadReviewStatus([path.join(root,'status.json')])[0].error,'absent status alias requires the actual index');
  assert(loadReviewStatus([dirs[0]])[0].error,'automatic split metadata requires an index');
  assert.equal(loadReviewStatus([dirs[0]],{allowIncompleteSplit:true})[0].status.status,'completed','local recovery may read the durable part');
 });
