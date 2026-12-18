@@ -52,3 +52,11 @@ export function withStdinFile(input,run){
   try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});}catch{ /* Leave the private directory for later cleanup. */ }
  }
 }
+
+/** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
+ * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
+export function validBranchName(value){
+ return typeof value==='string'&&value.length>0&&!value.endsWith('.')&&
+  !/[\x00-\x20\x7f~^:?*\\]/.test(value)&&!value.includes('[')&&!value.includes('..')&&!value.includes('@{')&&
+  value.split('/').every(part=>part&&!part.startsWith('.')&&!part.endsWith('.lock'));
+}

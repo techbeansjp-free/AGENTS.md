@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {validBranchName} from './source-limits.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
@@ -318,6 +319,7 @@ export function entryProblem(entry){
  if(entry.error)return entry.error;
  const {status,file}=entry,review=status?.review;
  if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
+ if(status.reviewLedger===true&&status.branch!==null&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
  if(status.status!=='completed')return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
  if(!SHA.test(status.targetHead??''))return `${file}: the review has no Git target HEAD`;
  if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;

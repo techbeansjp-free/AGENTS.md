@@ -661,7 +661,7 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // the last re-check. Entries are built as host-session writes them; each re-check names the previous status.json by hash.
 // (CodeRabbit 4th on 4098d42f9) The worktree the reviews ran in: merge-check reads its record of earlier reviews and fails
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
-const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
+const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 function reviewChain(specs){
  const entries=[];
  for(const [index,spec] of specs.entries()){
@@ -915,6 +915,11 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
   assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
   assert.deepEqual(missing.seen,[],label);
  }
+ for(const branch of [undefined,'',123,{},'feature name']){
+  const entries=reviewChain([{branch}]);entries[0].status.reviewLedger=true;
+  const result=withEvidence(evidenceWorld(),entries);
+  assert.equal(status(result,'reviewEvidence'),'fail');assert.match(detail(result,'reviewEvidence'),/branch identifier is missing or invalid/);
+ }
  // A branch the evidence names is enough without headRefName: the record is read (readOpen takes it from the statuses).
  const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[null]);
  assert.equal(status(named.result,'reviewEvidence'),'pass',detail(named.result,'reviewEvidence'));
@@ -1138,6 +1143,11 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(run(REPO,'7',...full).status,0,'findings on another named branch at the same commit are independent');
  const lightArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ // Explicit tracking of the PR ref makes the differently named local branch relevant.
+ const tracking=spawnSync('git',['-C',root,'update-ref',`refs/remotes/origin/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(tracking.status,0,tracking.stderr);
+ const upstream=spawnSync('git',['-C',root,'branch',`--set-upstream-to=origin/${w.pr.headRefName}`,'other'],{encoding:'utf8'});assert.equal(upstream.status,0,upstream.stderr);
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail');
+ const clear=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(clear.status,0,clear.stderr);
  recordReview({commonDir:path.join(root,'.git'),branch:w.pr.headRefName,review:{dir:'/reviews/first',targetHead:head,files:['/reviews/first/status.json'],
   statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  const outstanding=run(REPO,'7',...full);

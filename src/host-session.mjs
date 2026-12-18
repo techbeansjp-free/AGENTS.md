@@ -20,8 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {originRepository} from './delegation-check.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,prReviewBranches} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1189,15 +1188,11 @@ export function settleVerifiedReview(result,entries){
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
  const chain=verifyEvidenceChain(entries);
- if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase||status.branch!==evidence.prBranch))return;
+ if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
  const target=chain.initial.items[0].status.targetDirectory;
  try{
-  const read=args=>{try{return git(target,args).trim();}catch{return null;}};
-  const matches=gitPathOutput(git(target,['remote'])).split('\n').filter(Boolean).some(remote=>{
-   const origin=originRepository(read,{remote});
-   return origin.host==='github.com'&&origin.repo.toLowerCase()===evidence.repo.toLowerCase();
-  });
-  if(!matches)return;
+  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch);
+  if(chain.initial.items.some(({status})=>!mapping.branches.includes(status.branch)))return;
  }catch{return;}
  removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedBase:evidence.mergeBase});
 }

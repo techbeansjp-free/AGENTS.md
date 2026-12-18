@@ -49,7 +49,10 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
  const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,relatedReviewBranches(worktree,[branch]))];
- return joinOpen(ledger.filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
+ return joinOpen(ledger.filter(entry=>{
+  const index=readJson(path.join(path.dirname(entry.dir),SPLIT_INDEX_FILE));
+  return index&&index.status!=='completed';
+ }).filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
@@ -209,10 +212,24 @@ function settledTerminals(runs,gitDir){
   return !hashes.some(hash=>linked.has(hash))&&legacyResolved(gitDir,hashes);
  }).map(run=>run.outputDir));
 }
-function activeReviewRuns(worktree,stateDir,allRuns){
+function relevantReviewRun(worktree,run,selected,head,base,legacyOnly=false){
+  if(legacyOnly&&(run.status?.branch||run.status?.reviewLedger===true))return false;
+  if(selected&&run.status?.branch)return selected.includes(run.status.branch);
+  if(!run.status?.reviewLedger&&run.status?.branch===undefined)return true;
+  if(!head||!run.status?.targetHead)return true;
+  const ancestor=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
+  if(ancestor.status!==0&&ancestor.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with HEAD ${head}`);
+  if(ancestor.status===1)return false;
+  if(!base||!run.status.diff?.mergeBase||run.status.review?.worktree?.tracked!==0||run.status.review?.worktree?.untracked!==0)return true;
+  const before=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,base]);
+  if(before.status!==0&&before.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with its base`);
+  return before.status===1;
+}
+function activeReviewRuns(worktree,stateDir,allRuns,baseRef){
  const branch=currentBranch(worktree);
  const gitDir=path.dirname(stateDir);
- const runs=allRuns.filter(run=>!run.status?.branch||run.status.branch===branch);
+ const head=git(worktree,['rev-parse','--verify','HEAD']),base=git(worktree,['merge-base',baseRef,'HEAD']);
+ const runs=allRuns.filter(run=>relevantReviewRun(worktree,run,[branch],head,base));
  const settledRoots=settledTerminals(runs,gitDir);
  const current=runs.filter(run=>!settledRoots.has(run.outputDir));
  if(twinRechecks(current))return current;
@@ -286,21 +303,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree)];selected=relatedReviewBranches(worktree,selected);}catch(error){branchError=error;}
- const relevant=run=>{
-  if(legacyOnly&&(run.status?.branch||run.status?.reviewLedger===true))return false;
-  if(selected&&run.status?.branch)return selected.includes(run.status.branch);
-  if(!run.status?.reviewLedger&&run.status?.branch===undefined)return true;
-  if(!head||!run.status?.targetHead)return true;
-  const ancestor=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
-  if(ancestor.status!==0&&ancestor.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with HEAD ${head}`);
-  if(ancestor.status===1)return false;
-  if(!base||!run.status.diff?.mergeBase||run.status.review?.worktree?.tracked!==0||run.status.review?.worktree?.untracked!==0)return true;
-  const before=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,base]);
-  if(before.status!==0&&before.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with its base`);
-  return before.status===1;
- };
- const runs=reviewRuns(stateDir).filter(relevant);
- const owed=owedRun(runs);
+ const runs=reviewRuns(stateDir).filter(run=>relevantReviewRun(worktree,run,selected,head,base,legacyOnly));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir));
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
@@ -312,9 +315,16 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  // open in another worktree, in an output directory outside this record, or as a split review: those are owed too.
  // A replacement is saved before the settlement marker. Read that marker before the ledger so a concurrent replacement
  // cannot hide both the older result and its successor.
- const priorFiles=owed&&openOf(owed)?(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')):[];
- const priorHashes=priorFiles.map(file=>sha256Of(fs.readFileSync(file)));
- const settled=legacyResolved(path.dirname(stateDir),priorHashes);
+ const local=[];
+ const linked=new Set(runs.filter(run=>usable(run)&&run.status.review.kind!=='initial'&&!linkProblem(run)).flatMap(run=>(run.status.review.previous??[]).map(link=>link.statusSha256)));
+ for(const run of runs.filter(run=>usable(run)&&openOf(run)>0)){
+  const files=(run.parts??[run.outputDir]).map(dir=>path.join(dir,'status.json'));
+  const hashes=files.map(file=>sha256Of(fs.readFileSync(file)));
+  if(legacyResolved(path.dirname(stateDir),hashes)||hashes.every(hash=>linked.has(hash)))continue;
+  const v=run.status.review.verdict;
+  local.push({dir:run.outputDir,files,statusSha256:hashes,high:v.high,medium:v.medium,
+   results:files.map(file=>fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8'))});
+ }
  // A named review saves its replacement before resolving detached findings, so read the detached records first.
  const ledger=[];
  if(!legacyOnly){
@@ -332,19 +342,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   }
   ledger.push(...readDetachedLedger(worktree,head,base),...readLedger(worktree,selected));
  }
- if(!owed||openOf(owed)===0)return joinOpen(ledger);
- if(owed.status.reviewLedger===true&&priorHashes.every(hash=>ledger.some(entry=>entry.statusSha256.includes(hash)))){
-  const partDirectories=new Set(owed.parts??[]);
-  const open=joinOpen(ledger);
-  if(open&&partDirectories.size&&open.files.every(file=>partDirectories.has(path.dirname(file))))open.dir=owed.outputDir;
-  return open;
- }
- const files=priorFiles,v=owed.status.review.verdict;
- const hashes=priorHashes;
- if(settled)return joinOpen(ledger);
- // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
- return joinOpen([{dir:owed.outputDir,files,statusSha256:hashes,high:v.high,medium:v.medium,
-  results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})},...ledger]);
+ return joinOpen([...local,...ledger]);
 }
 /** #2324: the open reviews as one carried record (each review once); `entries` keeps each review,
  * which merge-check judges one by one (carriedProblem). */
@@ -769,18 +767,21 @@ export function commitBranchStop(worktree,base){
  const remotes=gitPathOutput(remoteResult.stdout).split('\n').filter(Boolean).sort((a,b)=>b.length-a.length);
  const local=ref=>{
   const full=String(ref??'');
-  if(full.startsWith('refs/heads/'))return full.slice('refs/heads/'.length);
+  if(full.startsWith('refs/heads/'))return [full.slice('refs/heads/'.length)];
   const remoteRef=full.replace(/^refs\/remotes\//,'');
-  const remote=remotes.find(name=>remoteRef.startsWith(`${name}/`));
-  return remote?remoteRef.slice(remote.length+1):remoteRef;
+  const matches=remotes.filter(name=>remoteRef.startsWith(`${name}/`));
+  return matches.length?matches.map(remote=>remoteRef.slice(remote.length+1)):[remoteRef];
  };
  const resolved=gitRun(worktree,['rev-parse','--symbolic-full-name','--verify',base]);
  const resolvedRef=resolved.status===0?gitPathOutput(resolved.stdout):'';
- const named=new Set(['main','master',local(resolvedRef||base)]);
+ const named=new Set(['main','master',...local(resolvedRef||base)]);
  if(!resolvedRef&&!String(base).startsWith('refs/'))named.add(base);
  for(const m of remotes){
   const result=gitRun(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);
-  if(result.status===0)named.add(local(gitPathOutput(result.stdout)));
+  if(result.status===0){const full=gitPathOutput(result.stdout),prefix=`refs/remotes/${m}/`;
+   if(full.startsWith(prefix))named.add(full.slice(prefix.length));
+   for(const candidate of local(full))named.add(candidate);
+  }
   else if(result.status!==1&&result.status!==128)return 'ASC review-run: リモートの既定branchを確認できないためcommitしない。';
  }
  if(!named.has(branch))return null;
@@ -1135,7 +1136,7 @@ export async function runReviewRun(args,deps={}){
  }
  const history=reviewRuns(stateDir);
  let runs;
- try{runs=activeReviewRuns(worktree,stateDir,history);}
+ try{runs=activeReviewRuns(worktree,stateDir,history,o.base??originBase??REVIEW_RUN_DEFAULT_BASE);}
  catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
@@ -1254,6 +1255,11 @@ export async function runReviewRun(args,deps={}){
  if(r.uncommitted){
   stdout.push(`ASC risk-check: uncommitted changes (${r.uncommitted.count}: ${r.uncommitted.listed.join(', ')}${r.uncommitted.count>r.uncommitted.listed.length?' ほか':''}) — Reviewerを起動していない。${r.uncommitted.next.replace('変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。',`変更に含めるfileは、次の命令でtestの後にcommitしてからレビューする: ${cmd('commit')}。`).replace('もう一度risk-checkを実行する','この命令をもう一度実行する')}`);
   return stopped();
+ }
+ if(!recheck){
+  try{if(openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase})){
+   stdout.push('ASC review-run: 先行レビューに未解決の指摘がある。記録のある鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行して全指摘を引き継ぐ。Reviewerを起動していない。');return stopped();
+  }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
  }
  const verify=deps.runVerification??runVerification,decide=deps.toolDecision;
  // (CodeRabbit 2nd on #2313) How each run was verified is kept in its own directory (the binding keeps the chain's first

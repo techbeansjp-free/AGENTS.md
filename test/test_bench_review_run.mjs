@@ -103,7 +103,13 @@ test('host-session and review-run in one trial: both are read, in start order, a
  const before=reviewsOf({task:'R1',run:2},x.root);
  assert.deepEqual(before.reviews.map(r=>[r.kind,r.targetHead]),[['initial',hsHead]],'host-session alone: the same review as before');
  const fixed=x.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');x.review(RESOLVED);
- await x.traced(['--request-file',path.join(x.root,'request.txt')]);x.writeTrace();
+ const stopped=await x.traced(['--request-file',path.join(x.root,'request.txt')],true);
+ assert.equal(stopped.exitCode,2);
+ const replacement=path.join(x.trialDir,'out','r2');
+ const state=await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1 新しい初回','--prompt-file',prompt,'--output-dir',replacement,'--diff-base','main']),executable:x.executable});
+ assert.equal(state.status,'completed');
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --output-dir <root>/${x.id}/out/r2 --diff-base main`,result:`ASC host-session: completed status=<root>/${x.id}/out/r2/status.json`});
+ x.writeTrace();
  const found=reviewsOf({task:'R1',run:2},x.root);
  assert.deepEqual(found.reviews.map(r=>[r.kind,r.targetHead,r.verdict.medium]),[['initial',hsHead,1],['initial',fixed,0]]);
  const counts=reviewCounts(found.reviews);assert.deepEqual([counts.initialReviews,counts.restarts],[2,1]);
@@ -111,7 +117,7 @@ test('host-session and review-run in one trial: both are read, in start order, a
  assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',hsHead],['initial','status',fixed]]);
  // (#2324) host-session records its open Medium in the branch's record, so review-run's new first review carries it
  // (review.carried): not a restart that dropped the re-check, and the procedure is completed.
- assert.deepEqual(found.reviews[1].carried,[found.reviews[0].statusSha256],'review-run carries the host-session review');
+ assert.deepEqual(found.reviews[1].carried,[found.reviews[0].statusSha256],'the approved full review carries the earlier host-session review');
  const p=procedureOf(inputs,x.repo);
  assert.doesNotMatch(p.reasons.join('／'),/別の初回のレビューでやり直した/);
  assert.deepEqual([p.completed,p.unreviewedCommits],[true,0]);
