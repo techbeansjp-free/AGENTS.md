@@ -228,6 +228,41 @@ test('missing predecessor output retains its durable detached association withou
  assert.equal(reviewScopeContains(f.common,correct,f.broadBase,f.laterHead),true);
  assert.equal(reviewScopeContains(f.common,incorrect,f.broadBase,f.laterHead),false);
 });
+test('resolution markers keep findings open when split evidence changes during scope verification',t=>{
+ const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source={...f.source(old),committedOnly:true};
+ recordReview({commonDir:f.common,branch:'feature',review:source});
+ const root=path.join(f.root,'covering-split');fs.mkdirSync(root);
+ const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),maxBytes=12000;
+ const id=sha256(JSON.stringify({targetHead:f.initialHead,mergeBase:f.broadBase,scope,parts:plan})),carried={statusSha256:source.statusSha256,high:0,medium:1};
+ const dirs=names.map((name,index)=>{
+  const entry=f.write(f.initialHead,f.broadBase,{carried,paths:plan[index].paths,covered:[name],changedPaths:2,changedPathsSha256:scope.sha256,medium:0});
+  const dir=path.join(root,`part-0${index+1}`);fs.mkdirSync(dir);
+  const status={...entry.status,outputDir:dir,diff:{...entry.status.diff,split:{id,index:index+1,count:2,scopePaths:2,scopeSha256:scope.sha256,maxBytes}}};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),entry.result);return dir;
+ });
+ const verdict={high:0,medium:0,low:0},index={schema:'asc-host-session-split/v1',status:'completed',targetDirectory:f.repo,targetHead:f.initialHead,split:{id,count:2,maxBytes,mergeBase:f.broadBase,scope},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict})),review:{kind:'initial',round:0,verdict}};
+ const indexFile=path.join(root,'split.json'),save=value=>fs.writeFileSync(indexFile,JSON.stringify(value));save(index);
+ const proof=loadReviewStatus([root]);assert(proof.every(entry=>!entry.error));
+ recordLegacyResolution(f.common,source.statusSha256,proof,'resolved',source);
+ assert.equal(readLedger(f.repo,['feature']).length,0,'a stable covering split resolves the earlier record');
+ const read=fs.readFileSync;
+ for(const change of [()=>fs.unlinkSync(indexFile),()=>save({...index,name:'metadata changed'})]){
+  let changed=false;const mock=t.mock.method(fs,'readFileSync',(file,...args)=>{
+   if(!changed&&String(file)===old.file){changed=true;change();}
+   return read(file,...args);
+  });
+  try{const open=readLedger(f.repo,['feature']);assert(changed);assert.equal(open.length,1);assert.deepEqual(open[0].statusSha256,source.statusSha256);}
+  finally{mock.mock.restore();save(index);}
+ }
+ const expectedRoot=path.join(f.common,'asc-review-expected'),expected=path.join(expectedRoot,fs.readdirSync(expectedRoot)[0]),list=fs.readdirSync;let visits=0;
+ const atEnd=t.mock.method(fs,'readdirSync',(directory,...args)=>{
+  if(String(directory)===expected&&++visits===3)fs.unlinkSync(indexFile);
+  return list(directory,...args);
+ });
+ try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index before the ledger read finishes remains open');assert(visits>=3);}
+ finally{atEnd.mock.restore();save(index);}
+ assert(ledgerResolved(f.repo,source.statusSha256,source));assert.deepEqual(readLedger(f.repo,['feature']),[]);
+});
 
 test('a consistent ledger read refuses a publication that changes its inventory',t=>{
  const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source=f.source(old);

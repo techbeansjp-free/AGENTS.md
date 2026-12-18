@@ -315,10 +315,10 @@ function cleanReviewScope(commonDir,open,snapshots){
 }
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
  * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead){
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots=new Map()){
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
-  const snapshots=new Map(),contains=reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
+  const contains=reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots);
   return contains;
  }catch{return false;}
@@ -340,13 +340,13 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
   fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
+function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSnapshots=null){
  try{
   return fs.readdirSync(dir).filter(name=>ENTRY_NAME.test(name)).some(name=>{
    try{
     const marker=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
     if(!Array.isArray(marker.hashes)||!marker.hashes.length||!marker.hashes.every(hash=>typeof hash==='string'&&HEX.test(hash))||keyOf(marker.hashes)!==key||!Array.isArray(marker.evidence)||!marker.evidence.length)return false;
-    const snapshots=new Map(),entries=loadReviewStatus(marker.evidence.map(item=>item.file),{snapshots});
+    const snapshots=new Map(acceptedSnapshots??[]),entries=loadReviewStatus(marker.evidence.map(item=>item.file),{snapshots});
     if(entries.length!==marker.evidence.length||!entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256))return false;
     const chain=reviewRetirementChain(commonDir,entries,worktree,snapshots);
     if(!chain)return false;
@@ -364,7 +364,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
     const target=worktree??entries.at(-1).status.targetDirectory;
     const branches=branch===owner&&entries.every(({status})=>status.branch===owner)?[owner]:relatedReviewBranches(target,[owner]);
     if(entries.some(({status})=>!branches.includes(status.branch)))return false;
-    return groups.some((group,index)=>{
+    const resolved=groups.some((group,index)=>{
      const previous=new Set((groups[index-1]??[]).map(item=>item.statusSha256));
      const direct=marker.hashes.every(hash=>previous.has(hash));
      // Only an actual adjacent group of the verified chain supplies direct predecessor hashes.
@@ -375,7 +375,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
       const original=Array.isArray(source.files)&&Array.isArray(source.statusSha256)?source:marker.source;
       if(!original||!Array.isArray(original.statusSha256)||!sameHashSet(original.statusSha256,marker.hashes))return false;
       const coverageSource={...source,files:original.files,statusSha256:original.statusSha256,results:original.results,...(!expected?{committedOnly:undefined}:{})};
-      if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead))return false;
+      if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots))return false;
      }
      if(source.scopeBase==null&&!direct){
       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries);
@@ -384,6 +384,11 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
      if(branch===null)return group.every(({status})=>detachedReviewRelevant(target,source,status.targetHead,from,branches));
      return validBranchName(branch)&&branches.includes(branch);
     });
+    if(resolved){
+     verifyRetainedSplitSnapshots(snapshots);
+     if(acceptedSnapshots)for(const [root,snapshot] of snapshots)acceptedSnapshots.set(root,snapshot);
+    }
+    return resolved;
    }catch{return false;}
   });
  }catch{return false;}
@@ -393,9 +398,11 @@ export function legacyResolved(gitDir,hashes,source=null,worktree=null){
  try{return hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes),source,worktree,commonOfGitDir(gitDir));}catch{return false;}
 }
 export function ledgerResolved(worktree,hashes,source=null){
- const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR,'resolved');
- const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree,common);};
- return hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
+ const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR,'resolved'),snapshots=new Map();
+ const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree,common,snapshots);};
+ const resolved=hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
+ if(!resolved)return false;
+ try{verifyRetainedSplitSnapshots(snapshots);return true;}catch{return false;}
 }
 
 function ledgerReferenceProblem(entry){
@@ -548,12 +555,17 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   if(resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree,common))continue;
-   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart});
+   const snapshots=new Map(),resolved=resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree,common,snapshots);
+   out.push({snapshots:resolved?snapshots:null,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
   }
  }
  if(ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
- return out;
+ const pending=out.filter(({snapshots})=>{
+  if(!snapshots)return true;
+  try{verifyRetainedSplitSnapshots(snapshots);return false;}catch{return true;}
+ }).map(({record})=>record);
+ if(out.some(({snapshots})=>snapshots)&&ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
+ return pending;
 }
 
 export function detachedBranchesAt(worktree,target){
