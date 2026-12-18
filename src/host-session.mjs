@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1181,20 +1181,20 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   const group=entries??loadReviewStatus([outputDir]);
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))return;
   const [first]=group.map(entry=>entry.status);
-  if(group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
+  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
   const verified=completeReviewChain(group);
-  if(!verified)return;
+  if(!verified||verified.entries.some(({status})=>status.branch!==first.branch)||verified.initial.items.some(({status})=>status.diff.mergeBase!==verified.initial.items[0].status.diff.mergeBase))return;
   if(!verifiedBase)assertReviewBranch(first.targetDirectory,first.branch);
   const supersedes=supersededBy(first.review).filter(hash=>group.every(({status})=>supersededBy(status.review).includes(hash)));
   const canRemove=entry=>{
-   if(first.review.kind!=='initial')return true;
-   const from=first.diff.mergeBase;
+   const from=verified.initial.items[0].status.diff.mergeBase;
+   if(first.review.kind!=='initial'&&entry.statusSha256.every(hash=>(first.review.previous??[]).some(link=>link.statusSha256===hash)))return !entry.scopeBase||entry.scopeBase===from;
    const oldBase=entry.scopeBase;
    if(from===first.targetHead)return false;
    if(!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??'')){
     // A review without a known scope cannot establish the actual PR merge base. Keep it open until merge-check
     // validates the whole replacement against GitHub's merge base, including non-default PR targets.
-    return verifiedBase===from;
+    return first.review.kind==='initial'&&verifiedBase===from;
    }
    return from===oldBase;
   };
@@ -1212,7 +1212,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
     roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
   }
   const branches=relatedReviewBranches(first.targetDirectory,[first.branch]);
-  const owns=entry=>recordedReviewBranch(entry.status,branches)||entry.status.branch===null&&detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,first.diff.mergeBase,branches);
+  const owns=entry=>entry.status.branch!==null?recordedReviewBranch(entry.status,branches):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches);
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
@@ -1544,6 +1544,7 @@ export async function runHostSession(options){
  // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates; read before any
  // output (a Git query that fails stops the launch here).
  const branch=targetHead?currentBranch(targetDirectory):null;
+ if(options.allowedRetryHashes?.length&&branch!==options.retryBranch)throw Error('The branch of the failed review changed. Nothing was launched');
  const detachedBranches=targetHead&&branch===null?(part?.detachedBranches??detachedBranchesAt(targetDirectory,targetHead)):null;
  if(part&&(branch!==part.branch||targetHead!==part.targetHead))throw Error('Target branch or HEAD changed during split review');
  // #2340 review 5 M1: a detached HEAD has no branch record, so a review there is kept only in the worktree's review-run

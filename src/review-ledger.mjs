@@ -134,20 +134,24 @@ function resolvedMarker(dir,key,expected=null,worktree=null){
     // must explicitly name the exact hashes in the marker (either the previous review or carried findings).
     const groups=new Map();
     for(const entry of entries){const r=entry.status.review,k=JSON.stringify([r.kind,r.round,entry.status.targetHead]);groups.set(k,[...(groups.get(k)??[]),entry]);}
-    const group=[...groups.values()].find(group=>group.every(item=>marker.hashes.every(hash=>supersededBy(item.status.review).includes(hash))));
-    if(!group)return false;
-    const first=group[0].status,source=expected??marker.source;
+    const source=expected??marker.source;
     if(!source)return false;
     const branch=source.branch===DETACHED_LEDGER?null:source.branch;
     const from=chain.initial.items[0].status.diff?.mergeBase;
-    if(first.review.kind==='initial'&&(!from||from===first.targetHead||source.scopeBase&&source.scopeBase!==from||!source.scopeBase&&marker.source?.verifiedBase!==from))return false;
+    if(!from||from===chain.initial.targetHead||!chain.initial.items.every(({status})=>status.diff?.mergeBase===from))return false;
     if(source.scopeBase&&from!==source.scopeBase)return false;
-    if(branch===null){
-     const target=worktree??first.targetDirectory;
-     return detachedReviewRelevant(target,source,first.targetHead,from,relatedReviewBranches(target,[first.branch]));
-    }
-    if(!validBranchName(branch)||!validBranchName(first.branch))return false;
-    return first.branch===branch||relatedReviewBranches(worktree??first.targetDirectory,[first.branch]).includes(branch);
+    const owner=entries[0].status.branch;
+    if(!validBranchName(owner)||entries.some(({status})=>status.branch!==owner))return false;
+    const target=worktree??entries[0].status.targetDirectory;
+    const branches=branch===owner?[owner]:relatedReviewBranches(target,[owner]);
+    return [...groups.values()].some(group=>{
+     if(!group.every(item=>marker.hashes.every(hash=>supersededBy(item.status.review).includes(hash))))return false;
+     const direct=group.every(item=>marker.hashes.every(hash=>(item.status.review.previous??[]).some(link=>link.statusSha256===hash)));
+     // A direct link is verified against the actual preceding status hashes by verifyEvidenceChain.
+     if(!source.scopeBase&&!direct&&(group[0].status.review.kind!=='initial'||marker.source?.verifiedBase!==from))return false;
+     if(branch===null)return group.every(({status})=>detachedReviewRelevant(target,source,status.targetHead,from,branches));
+     return validBranchName(branch)&&branches.includes(branch);
+    });
    }catch{return false;}
   });
  }catch{return false;}
@@ -171,7 +175,7 @@ function entryProblem(entry,branch,name){
  if(!Array.isArray(resultSha256)||resultSha256.length!==results.length||results.some((r,i)=>sha256(r)!==resultSha256[i]))return 'its results do not match their hashes';
  if(!Number.isSafeInteger(entry.high)||!Number.isSafeInteger(entry.medium)||entry.high<0||entry.medium<0||entry.high+entry.medium===0)return 'its counts are malformed';
  if(typeof entry.dir!=='string'||!entry.dir)return 'its dir is malformed';
- if(entry.detachedBranches!==undefined&&(!Array.isArray(entry.detachedBranches)||!entry.detachedBranches.every(validBranchName)))return 'its detached branch associations are malformed';
+ if(!validDetachedBranches(entry.detachedBranches))return 'its detached branch associations are malformed';
  if(entry.splitPart!==undefined&&typeof entry.splitPart!=='boolean')return 'its split part identifier is malformed';
  if(entry.previous!==undefined&&(!Array.isArray(entry.previous)||!entry.previous.every(hash=>typeof hash==='string'&&HEX.test(hash))))return 'its previous status hashes are malformed';
  return null;
@@ -309,9 +313,14 @@ export function detachedInBranchHistory(worktree,target,branches){
 }
 
 /** An old record cannot acquire an owner from a branch created or moved after the review. */
+export const validDetachedBranches=branches=>branches===undefined||Array.isArray(branches)&&Array.from(branches).every(validBranchName);
+function recordedDetachedBranches(entry){
+ if(!validDetachedBranches(entry.detachedBranches))throw stop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
+ return entry.detachedBranches??[];
+}
 export function recordedReviewBranch(status,branches){
  if(validBranchName(status?.branch))return branches.includes(status.branch);
- return status?.branch===null&&Array.isArray(status.detachedBranches)&&status.detachedBranches.some(branch=>validBranchName(branch)&&branches.includes(branch));
+ return status?.branch===null&&recordedDetachedBranches(status).some(branch=>branches.includes(branch));
 }
 
 export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)]){
@@ -327,6 +336,7 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
 
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
 export function detachedReviewRelevant(worktree,entry,head,base,branches){
+ const associations=recordedDetachedBranches(entry);
  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
  // A committed review entirely in the base is no longer an obligation of this change. Establish that before
  // evaluating launch-time branch relationships (older records may have no associations).
@@ -337,9 +347,13 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches){
  }
  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
  if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
- const associated=entry.detachedBranches!==undefined?relatedReviewBranches(worktree,entry.detachedBranches):[];
- if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
- return associated.some(branch=>branches.includes(branch));
+ // The exact same detached HEAD has its own review obligation. For a different detached HEAD, use the
+ // branches pointing at it; ancestry alone cannot establish ownership of another review.
+ if(branches.includes(null)&&entry.targetHead===head)return true;
+ const selected=branches.includes(null)?relatedReviewBranches(worktree,detachedBranchesAt(worktree,head)):branches;
+ const associated=relatedReviewBranches(worktree,associations);
+ if(!associated.length||!selected.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
+ return associated.some(branch=>selected.includes(branch));
 }
 
 /**
@@ -347,6 +361,7 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches){
  */
 export function recordReview({commonDir,branch,review}){
  if(!commonDir||!branch)return null;
+ if(!validDetachedBranches(review.detachedBranches))throw stop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
  if(branch!==DETACHED_LEDGER&&!validBranchName(branch))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
  let file=null;
