@@ -1861,7 +1861,7 @@ test('claude: a re-check that fails with authentication names route 2 with the s
  const bad=fixture(t,'claude','not-logged-in');
  const failed=await f.review('x',{previousReviews:[first.outputDir],executable:bad.options.executable});
  assert.equal(failed.result.status,'failed');assert.equal(failed.result.failure.cause,'authentication');
- assert(failed.result.failure.action.endsWith(`経路2の用意にも--diff-baseでなく同じ--previous-review ${JSON.stringify(fs.realpathSync(first.outputDir))}を付ける。`),failed.result.failure.action);
+ assert(failed.result.failure.action.endsWith(`経路2の用意にも--diff-baseでなく同じ--previous-review ${shellArg(fs.realpathSync(first.outputDir))}を付ける。`),failed.result.failure.action);
  assert.deepEqual(failed.status.failure,failed.result.failure);
  const configDirectory=path.join(f.root,'claude-config');fs.mkdirSync(configDirectory);
  const definition=path.join(f.primary,REVIEW_AGENT_PATH);fs.mkdirSync(path.dirname(definition),{recursive:true});fs.writeFileSync(definition,reviewAgentBytes());
