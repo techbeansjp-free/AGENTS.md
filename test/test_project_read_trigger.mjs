@@ -25,7 +25,7 @@ function fixture(t){
  fs.writeFileSync(path.join(repo,'app.txt'),'base');git('add','.');git('commit','-qm','base');
  const work=path.join(root,'work');git('worktree','add','-qb','task',work);
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
- for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
+ for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  return {root,work,pkg,claude:path.join(work,'CLAUDE.md')};
 }
 const text=()=>{const s=readTriggerText();assert.equal(typeof s,'string');assert(s.includes('.agent-skill-chain/skills/asc/SKILL.md'));return s;};

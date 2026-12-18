@@ -2065,13 +2065,13 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  assert.equal(remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs'),`${MARK}${questionNote(2,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts
  // only an asked re-check without them); after a clean one, none is carried.
- const asked=(round,verdict)=>({...state(round,verdict),review:{round,inScopeQuestions:[{id:'r0-Q2',statusSha256:'a'.repeat(64),question:2}]}});
+ const asked=(round,verdict)=>{const review=state(round,verdict),counts=parseVerdict(verdict);const answer=counts.high+counts.medium?'unresolved (lib/a.mjs:1, fix remains)':'resolved';return {...review,resultText:`- r0-Q2: ${answer}\n${review.resultText}`,review:{round,inScopeQuestions:[{id:'r0-Q2',statusSha256:'a'.repeat(64),question:2}]}};};
  assert(remediationNote(asked(1,M),'/cli.mjs').includes(' --previous-review /o/review --in-scope-question r0-Q2 --prompt-file '));
  assert(!remediationNote(asked(1,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs').includes('--in-scope-question r0-Q2'));
  assert.equal(remediationNote(asked(1,'ASC-REVIEW high=0 medium=0 low=0'),'/cli.mjs'),null);
  // Questions listed but not counted: the review cannot be continued or used by merge-check, so the line asks to run it
  // again now instead of printing a re-check command; also where no line would be added otherwise.
- const rerun=`${MARK}結果の## ASC questionsに挙げた質問と判定行のquestion=が一致せず、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
+ const rerun=`${MARK}結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
  for(const [round,verdict] of [[0,M],[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0 question=1']])
   assert.equal(remediationNote({...state(round,verdict),resultText:`## ASC questions\nQ1 a\nQ2 b\n${verdict}\n`},'/cli.mjs'),rerun,`${round} ${verdict}`);
  assert.notEqual(remediationNote({...state(0,M),resultText:`## ASC questions\nQ1 a\n${M} question=1\n`},'/cli.mjs'),rerun);

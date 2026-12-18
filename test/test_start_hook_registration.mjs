@@ -35,7 +35,7 @@ function installed(t,extra={}){
  const git=(cwd,...args)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',stdio:'pipe',env:GIT_ENV});
  git(repo,'init','-q');fs.writeFileSync(path.join(repo,'app.txt'),'base');git(repo,'add','.');git(repo,'commit','-qm','base');
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
- for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
+ for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  const install=path.join(root,'install');git(repo,'worktree','add','-qb','asc',install);
  projectAssets(install,{packageRoot:pkg,registerClaudeSkill:true,apply:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,noPromptHook:true,...extra});
  git(install,'add','-A');git(install,'commit','-qm','asc');

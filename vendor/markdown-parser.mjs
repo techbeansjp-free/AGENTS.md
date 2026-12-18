@@ -4,8 +4,6 @@ var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-
-// node_modules/character-entities/index.js
 var characterEntities = {
   AElig: "\xC6",
   AMP: "&",
@@ -2131,16 +2129,12 @@ var characterEntities = {
   zopf: "\u{1D56B}",
   zscr: "\u{1D4CF}",
   zwj: "\u200D",
-  zwnj: "\u200C"
+  zwnj: "\u200C",
 };
-
-// node_modules/decode-named-character-reference/index.js
 var own = {}.hasOwnProperty;
 function decodeNamedCharacterReference(value) {
   return own.call(characterEntities, value) ? characterEntities[value] : false;
 }
-
-// node_modules/micromark-util-chunked/index.js
 function splice(list2, start, remove, items) {
   const end = list2.length;
   let chunkStart = 0;
@@ -2173,8 +2167,6 @@ function push(list2, items) {
   }
   return items;
 }
-
-// node_modules/micromark-util-combine-extensions/index.js
 var hasOwnProperty = {}.hasOwnProperty;
 function combineExtensions(extensions) {
   const all = {};
@@ -2196,9 +2188,8 @@ function syntaxExtension(all, extension) {
         if (!hasOwnProperty.call(left, code)) left[code] = [];
         const value = right[code];
         constructs(
-          // @ts-expect-error Looks like a list.
           left[code],
-          Array.isArray(value) ? value : value ? [value] : []
+          Array.isArray(value) ? value : value ? [value] : [],
         );
       }
     }
@@ -2208,27 +2199,22 @@ function constructs(existing, list2) {
   let index = -1;
   const before = [];
   while (++index < list2.length) {
-    ;
     (list2[index].add === "after" ? existing : before).push(list2[index]);
   }
   splice(existing, 0, 0, before);
 }
-
-// node_modules/micromark-util-normalize-identifier/index.js
 function normalizeIdentifier(value) {
-  return value.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "").toLowerCase().toUpperCase();
+  return value
+    .replace(/[\t\n\r ]+/g, " ")
+    .replace(/^ | $/g, "")
+    .toLowerCase()
+    .toUpperCase();
 }
-
-// node_modules/micromark-util-character/index.js
 var asciiAlpha = regexCheck(/[A-Za-z]/);
 var asciiAlphanumeric = regexCheck(/[\dA-Za-z]/);
 var asciiAtext = regexCheck(/[#-'*+\--9=?A-Z^-~]/);
 function asciiControl(code) {
-  return (
-    // Special whitespace codes (which have negative values), C0 and Control
-    // character DEL
-    code !== null && (code < 32 || code === 127)
-  );
+  return code !== null && (code < 32 || code === 127);
 }
 var asciiDigit = regexCheck(/\d/);
 var asciiHexDigit = regexCheck(/[\dA-Fa-f]/);
@@ -2250,8 +2236,6 @@ function regexCheck(regex) {
     return code !== null && code > -1 && regex.test(String.fromCharCode(code));
   }
 }
-
-// node_modules/micromark-factory-space/index.js
 function factorySpace(effects, ok, type, max) {
   const limit = max ? max - 1 : Infinity;
   let size = 0;
@@ -2295,13 +2279,13 @@ function factorySpaceMinMax(effects, ok, nok, type, min, max) {
     return size >= min ? ok(code) : nok(code);
   }
 }
-
-// node_modules/micromark/lib/initialize/content.js
-var content = {
-  tokenize: initializeContent
-};
+var content = { tokenize: initializeContent };
 function initializeContent(effects) {
-  const contentStart = effects.attempt(this.parser.constructs.contentInitial, afterContentStartConstruct, paragraphInitial);
+  const contentStart = effects.attempt(
+    this.parser.constructs.contentInitial,
+    afterContentStartConstruct,
+    paragraphInitial,
+  );
   let previous2;
   return contentStart;
   function afterContentStartConstruct(code) {
@@ -2321,7 +2305,7 @@ function initializeContent(effects) {
   function lineStart(code) {
     const token = effects.enter("chunkText", {
       contentType: "text",
-      previous: previous2
+      previous: previous2,
     });
     if (previous2) {
       previous2.next = token;
@@ -2345,60 +2329,19 @@ function initializeContent(effects) {
     return data;
   }
 }
-
-// node_modules/micromark-util-edit-map/index.js
 var EditMap = class {
-  /**
-   * Create a new edit map.
-   *
-   * @returns
-   *   New instance.
-   */
   constructor() {
-    this.index = /* @__PURE__ */ new Map();
+    this.index = new Map();
     this.map = [];
   }
-  /**
-   * Create an edit: a remove and/or add at a certain place.
-   *
-   * @param {number} index
-   *   Index at which to apply the edit.
-   * @param {number} remove
-   *   Count of items to remove at the index.
-   * @param {Array<Event>} add
-   *   Items to add at the index.
-   * @returns {undefined}
-   *   Nothing.
-   */
   add(index, remove, add) {
     addImplementation(this, index, remove, add, false);
   }
-  /**
-   * Create an edit: but insert `add` before existing additions, instead of
-   * after them.
-   *
-   * @param {number} index
-   *   Index at which to apply the edit.
-   * @param {number} remove
-   *   Count of items to remove at the index.
-   * @param {Array<Event>} add
-   *   Items to add at the index.
-   * @returns {undefined}
-   *   Nothing.
-   */
   addBefore(index, remove, add) {
     addImplementation(this, index, remove, add, true);
   }
-  /**
-   * Done, change the events.
-   *
-   * @param {Array<Event>} events
-   *   List of events to apply the edits to.
-   * @returns {undefined}
-   *   Nothing.
-   */
   consume(events) {
-    this.map.sort(function(a, b) {
+    this.map.sort(function (a, b) {
       return a[0] - b[0];
     });
     if (this.map.length === 0) {
@@ -2408,7 +2351,10 @@ var EditMap = class {
     const vecs = [];
     while (index > 0) {
       index -= 1;
-      vecs.push(events.slice(this.map[index][0] + this.map[index][1]), this.map[index][2]);
+      vecs.push(
+        events.slice(this.map[index][0] + this.map[index][1]),
+        this.map[index][2],
+      );
       events.length = this.map[index][0];
     }
     vecs.push(events.slice());
@@ -2443,14 +2389,8 @@ function addImplementation(editMap, at, remove, add, before) {
   editMap.map.push(change);
   editMap.index.set(at, change);
 }
-
-// node_modules/micromark/lib/initialize/document.js
-var document = {
-  tokenize: initializeDocument
-};
-var containerConstruct = {
-  tokenize: tokenizeContainer
-};
+var document = { tokenize: initializeDocument };
+var containerConstruct = { tokenize: tokenizeContainer };
 function initializeDocument(effects) {
   const self = this;
   const stack = [];
@@ -2463,7 +2403,11 @@ function initializeDocument(effects) {
     if (continued < stack.length) {
       const item = stack[continued];
       self.containerState = item[1];
-      return effects.attempt(item[0].continuation, documentContinue, checkNewContainers)(code);
+      return effects.attempt(
+        item[0].continuation,
+        documentContinue,
+        checkNewContainers,
+      )(code);
     }
     return checkNewContainers(code);
   }
@@ -2478,7 +2422,10 @@ function initializeDocument(effects) {
       let indexBeforeFlow = indexBeforeExits;
       let point;
       while (indexBeforeFlow--) {
-        if (self.events[indexBeforeFlow][0] === "exit" && self.events[indexBeforeFlow][1].type === "chunkFlow") {
+        if (
+          self.events[indexBeforeFlow][0] === "exit" &&
+          self.events[indexBeforeFlow][1].type === "chunkFlow"
+        ) {
           point = self.events[indexBeforeFlow][1].end;
           break;
         }
@@ -2486,9 +2433,7 @@ function initializeDocument(effects) {
       exitContainers(continued);
       let index = indexBeforeExits;
       while (index < self.events.length) {
-        self.events[index][1].end = {
-          ...point
-        };
+        self.events[index][1].end = { ...point };
         index++;
       }
       const editMap = new EditMap();
@@ -2507,10 +2452,16 @@ function initializeDocument(effects) {
       if (childFlow.currentConstruct && childFlow.currentConstruct.concrete) {
         return flowStart(code);
       }
-      self.interrupt = Boolean(childFlow.currentConstruct && !childFlow._gfmTableDynamicInterruptHack);
+      self.interrupt = Boolean(
+        childFlow.currentConstruct && !childFlow._gfmTableDynamicInterruptHack,
+      );
     }
     self.containerState = {};
-    return effects.check(containerConstruct, thereIsANewContainer, thereIsNoNewContainer)(code);
+    return effects.check(
+      containerConstruct,
+      thereIsANewContainer,
+      thereIsNoNewContainer,
+    )(code);
   }
   function thereIsANewContainer(code) {
     if (childFlow) {
@@ -2526,7 +2477,11 @@ function initializeDocument(effects) {
   }
   function documentContinued(code) {
     self.containerState = {};
-    return effects.attempt(containerConstruct, containerContinue, flowStart)(code);
+    return effects.attempt(
+      containerConstruct,
+      containerContinue,
+      flowStart,
+    )(code);
   }
   function containerContinue(code) {
     continued++;
@@ -2546,7 +2501,7 @@ function initializeDocument(effects) {
     effects.enter("chunkFlow", {
       _tokenizer: childFlow,
       contentType: "flow",
-      previous: childToken
+      previous: childToken,
     });
     return flowContinue(code);
   }
@@ -2583,10 +2538,9 @@ function initializeDocument(effects) {
       let index = childFlow.events.length;
       while (index--) {
         if (
-          // The token starts before the line ending…
-          childFlow.events[index][1].start.offset < lineStartOffset && // …and either is not ended yet…
-          (!childFlow.events[index][1].end || // …or ends after it.
-          childFlow.events[index][1].end.offset > lineStartOffset)
+          childFlow.events[index][1].start.offset < lineStartOffset &&
+          (!childFlow.events[index][1].end ||
+            childFlow.events[index][1].end.offset > lineStartOffset)
         ) {
           return;
         }
@@ -2596,7 +2550,10 @@ function initializeDocument(effects) {
       let seen;
       let point;
       while (indexBeforeFlow--) {
-        if (self.events[indexBeforeFlow][0] === "exit" && self.events[indexBeforeFlow][1].type === "chunkFlow") {
+        if (
+          self.events[indexBeforeFlow][0] === "exit" &&
+          self.events[indexBeforeFlow][1].type === "chunkFlow"
+        ) {
           if (seen) {
             point = self.events[indexBeforeFlow][1].end;
             break;
@@ -2607,9 +2564,7 @@ function initializeDocument(effects) {
       exitContainers(continued);
       index = indexBeforeExits;
       while (index < self.events.length) {
-        self.events[index][1].end = {
-          ...point
-        };
+        self.events[index][1].end = { ...point };
         index++;
       }
       const editMap = new EditMap();
@@ -2635,20 +2590,25 @@ function initializeDocument(effects) {
   }
 }
 function tokenizeContainer(effects, ok, nok) {
-  return factorySpace(effects, effects.attempt(this.parser.constructs.document, ok, nok), "linePrefix", this.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4);
+  return factorySpace(
+    effects,
+    effects.attempt(this.parser.constructs.document, ok, nok),
+    "linePrefix",
+    this.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4,
+  );
 }
-
-// node_modules/micromark-util-classify-character/index.js
 function classifyCharacter(code) {
-  if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
+  if (
+    code === null ||
+    markdownLineEndingOrSpace(code) ||
+    unicodeWhitespace(code)
+  ) {
     return 1;
   }
   if (unicodePunctuation(code)) {
     return 2;
   }
 }
-
-// node_modules/micromark-util-resolve-all/index.js
 function resolveAll(constructs2, events, context) {
   const called = [];
   let index = -1;
@@ -2661,83 +2621,107 @@ function resolveAll(constructs2, events, context) {
   }
   return events;
 }
-
-// node_modules/micromark-core-commonmark/lib/attention.js
 var attention = {
   name: "attention",
   resolveAll: resolveAllAttention,
-  tokenize: tokenizeAttention
+  tokenize: tokenizeAttention,
 };
 function resolveAllAttention(events, context) {
   let index = -1;
   let nextEvents;
   while (++index < events.length) {
-    if (events[index][0] === "enter" && events[index][1].type === "attentionSequence" && events[index][1]._close) {
+    if (
+      events[index][0] === "enter" &&
+      events[index][1].type === "attentionSequence" &&
+      events[index][1]._close
+    ) {
       let open = index;
       while (open--) {
-        if (events[open][0] === "exit" && events[open][1].type === "attentionSequence" && events[open][1]._open && // If the markers are the same:
-        context.sliceSerialize(events[open][1]).charCodeAt(0) === context.sliceSerialize(events[index][1]).charCodeAt(0)) {
-          if ((events[open][1]._close || events[index][1]._open) && (events[index][1].end.offset - events[index][1].start.offset) % 3 && !((events[open][1].end.offset - events[open][1].start.offset + events[index][1].end.offset - events[index][1].start.offset) % 3)) {
+        if (
+          events[open][0] === "exit" &&
+          events[open][1].type === "attentionSequence" &&
+          events[open][1]._open &&
+          context.sliceSerialize(events[open][1]).charCodeAt(0) ===
+            context.sliceSerialize(events[index][1]).charCodeAt(0)
+        ) {
+          if (
+            (events[open][1]._close || events[index][1]._open) &&
+            (events[index][1].end.offset - events[index][1].start.offset) % 3 &&
+            !(
+              (events[open][1].end.offset -
+                events[open][1].start.offset +
+                events[index][1].end.offset -
+                events[index][1].start.offset) %
+              3
+            )
+          ) {
             continue;
           }
-          const use = events[open][1].end.offset - events[open][1].start.offset > 1 && events[index][1].end.offset - events[index][1].start.offset > 1 ? 2 : 1;
-          const start = {
-            ...events[open][1].end
-          };
-          const end = {
-            ...events[index][1].start
-          };
+          const use =
+            events[open][1].end.offset - events[open][1].start.offset > 1 &&
+            events[index][1].end.offset - events[index][1].start.offset > 1
+              ? 2
+              : 1;
+          const start = { ...events[open][1].end };
+          const end = { ...events[index][1].start };
           movePoint(start, -use);
           movePoint(end, use);
           const openingSequence = {
             type: use > 1 ? "strongSequence" : "emphasisSequence",
             start,
-            end: {
-              ...events[open][1].end
-            }
+            end: { ...events[open][1].end },
           };
           const closingSequence = {
             type: use > 1 ? "strongSequence" : "emphasisSequence",
-            start: {
-              ...events[index][1].start
-            },
-            end
+            start: { ...events[index][1].start },
+            end,
           };
           const text3 = {
             type: use > 1 ? "strongText" : "emphasisText",
-            start: {
-              ...events[open][1].end
-            },
-            end: {
-              ...events[index][1].start
-            }
+            start: { ...events[open][1].end },
+            end: { ...events[index][1].start },
           };
           const group = {
             type: use > 1 ? "strong" : "emphasis",
-            start: {
-              ...openingSequence.start
-            },
-            end: {
-              ...closingSequence.end
-            }
+            start: { ...openingSequence.start },
+            end: { ...closingSequence.end },
           };
-          events[open][1].end = {
-            ...openingSequence.start
-          };
-          events[index][1].start = {
-            ...closingSequence.end
-          };
+          events[open][1].end = { ...openingSequence.start };
+          events[index][1].start = { ...closingSequence.end };
           nextEvents = [];
           if (events[open][1].end.offset - events[open][1].start.offset) {
-            nextEvents = push(nextEvents, [["enter", events[open][1], context], ["exit", events[open][1], context]]);
+            nextEvents = push(nextEvents, [
+              ["enter", events[open][1], context],
+              ["exit", events[open][1], context],
+            ]);
           }
-          nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text3, context]]);
-          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open + 1, index), context));
-          nextEvents = push(nextEvents, [["exit", text3, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
+          nextEvents = push(nextEvents, [
+            ["enter", group, context],
+            ["enter", openingSequence, context],
+            ["exit", openingSequence, context],
+            ["enter", text3, context],
+          ]);
+          nextEvents = push(
+            nextEvents,
+            resolveAll(
+              context.parser.constructs.insideSpan.null,
+              events.slice(open + 1, index),
+              context,
+            ),
+          );
+          nextEvents = push(nextEvents, [
+            ["exit", text3, context],
+            ["enter", closingSequence, context],
+            ["exit", closingSequence, context],
+            ["exit", group, context],
+          ]);
           let offset = 0;
           if (events[index][1].end.offset - events[index][1].start.offset) {
             offset = 2;
-            nextEvents = push(nextEvents, [["enter", events[index][1], context], ["exit", events[index][1], context]]);
+            nextEvents = push(nextEvents, [
+              ["enter", events[index][1], context],
+              ["exit", events[index][1], context],
+            ]);
           }
           splice(events, open - 1, index - open + 3, nextEvents);
           index = open + nextEvents.length - offset - 2;
@@ -2772,8 +2756,16 @@ function tokenizeAttention(effects, ok) {
     }
     const token = effects.exit("attentionSequence");
     const after = classifyCharacter(code);
-    const open = !after || after === 2 && before || attentionMarkers2.includes(code) && code !== 42 && code !== 95;
-    const close = !before || before === 2 && after || attentionMarkers2.includes(previous2) && previous2 !== 42 && previous2 !== 95;
+    const open =
+      !after ||
+      (after === 2 && before) ||
+      (attentionMarkers2.includes(code) && code !== 42 && code !== 95);
+    const close =
+      !before ||
+      (before === 2 && after) ||
+      (attentionMarkers2.includes(previous2) &&
+        previous2 !== 42 &&
+        previous2 !== 95);
     token._open = Boolean(marker === 42 ? open : open && (before || !close));
     token._close = Boolean(marker === 42 ? close : close && (after || !open));
     return ok(code);
@@ -2784,12 +2776,7 @@ function movePoint(point, offset) {
   point.offset += offset;
   point._bufferIndex += offset;
 }
-
-// node_modules/micromark-core-commonmark/lib/autolink.js
-var autolink = {
-  name: "autolink",
-  tokenize: tokenizeAutolink
-};
+var autolink = { name: "autolink", tokenize: tokenizeAutolink };
 function tokenizeAutolink(effects, ok, nok) {
   let size = 0;
   return start;
@@ -2824,7 +2811,10 @@ function tokenizeAutolink(effects, ok, nok) {
       size = 0;
       return urlInside;
     }
-    if ((code === 43 || code === 45 || code === 46 || asciiAlphanumeric(code)) && size++ < 32) {
+    if (
+      (code === 43 || code === 45 || code === 46 || asciiAlphanumeric(code)) &&
+      size++ < 32
+    ) {
       effects.consume(code);
       return schemeInsideOrEmailAtext;
     }
@@ -2885,30 +2875,23 @@ function tokenizeAutolink(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/blank-line.js
-var blankLine = {
-  partial: true,
-  tokenize: tokenizeBlankLine
-};
+var blankLine = { partial: true, tokenize: tokenizeBlankLine };
 function tokenizeBlankLine(effects, ok, nok) {
   return start;
   function start(code) {
-    return markdownSpace(code) ? factorySpace(effects, after, "linePrefix")(code) : after(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, after, "linePrefix")(code)
+      : after(code);
   }
   function after(code) {
     return code === null || markdownLineEnding(code) ? ok(code) : nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/block-quote.js
 var blockQuote = {
-  continuation: {
-    tokenize: tokenizeBlockQuoteContinuation
-  },
+  continuation: { tokenize: tokenizeBlockQuoteContinuation },
   exit,
   name: "blockQuote",
-  tokenize: tokenizeBlockQuoteStart
+  tokenize: tokenizeBlockQuoteStart,
 };
 function tokenizeBlockQuoteStart(effects, ok, nok) {
   const self = this;
@@ -2917,9 +2900,7 @@ function tokenizeBlockQuoteStart(effects, ok, nok) {
     if (code === 62) {
       const state = self.containerState;
       if (!state.open) {
-        effects.enter("blockQuote", {
-          _container: true
-        });
+        effects.enter("blockQuote", { _container: true });
         state.open = true;
       }
       effects.enter("blockQuotePrefix");
@@ -2947,7 +2928,14 @@ function tokenizeBlockQuoteContinuation(effects, ok, nok) {
   return contStart;
   function contStart(code) {
     if (markdownSpace(code)) {
-      return factorySpace(effects, contBefore, "linePrefix", self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code);
+      return factorySpace(
+        effects,
+        contBefore,
+        "linePrefix",
+        self.parser.constructs.disable.null.includes("codeIndented")
+          ? void 0
+          : 4,
+      )(code);
     }
     return contBefore(code);
   }
@@ -2958,11 +2946,9 @@ function tokenizeBlockQuoteContinuation(effects, ok, nok) {
 function exit(effects) {
   effects.exit("blockQuote");
 }
-
-// node_modules/micromark-core-commonmark/lib/character-escape.js
 var characterEscape = {
   name: "characterEscape",
-  tokenize: tokenizeCharacterEscape
+  tokenize: tokenizeCharacterEscape,
 };
 function tokenizeCharacterEscape(effects, ok, nok) {
   return start;
@@ -2984,11 +2970,9 @@ function tokenizeCharacterEscape(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/character-reference.js
 var characterReference = {
   name: "characterReference",
-  tokenize: tokenizeCharacterReference
+  tokenize: tokenizeCharacterReference,
 };
 function tokenizeCharacterReference(effects, ok, nok) {
   const self = this;
@@ -3033,7 +3017,10 @@ function tokenizeCharacterReference(effects, ok, nok) {
   function value(code) {
     if (code === 59 && size) {
       const token = effects.exit("characterReferenceValue");
-      if (test === asciiAlphanumeric && !decodeNamedCharacterReference(self.sliceSerialize(token))) {
+      if (
+        test === asciiAlphanumeric &&
+        !decodeNamedCharacterReference(self.sliceSerialize(token))
+      ) {
         return nok(code);
       }
       effects.enter("characterReferenceMarker");
@@ -3049,11 +3036,9 @@ function tokenizeCharacterReference(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js
 var nonLazyContinuation = {
   partial: true,
-  tokenize: tokenizeNonLazyContinuation
+  tokenize: tokenizeNonLazyContinuation,
 };
 function tokenizeNonLazyContinuation(effects, ok, nok) {
   const self = this;
@@ -3071,19 +3056,14 @@ function tokenizeNonLazyContinuation(effects, ok, nok) {
     return self.parser.lazy[self.now().line] ? nok(code) : ok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/code-fenced.js
 var codeFenced = {
   concrete: true,
   name: "codeFenced",
-  tokenize: tokenizeCodeFenced
+  tokenize: tokenizeCodeFenced,
 };
 function tokenizeCodeFenced(effects, ok, nok) {
   const self = this;
-  const closeStart = {
-    partial: true,
-    tokenize: tokenizeCloseStart
-  };
+  const closeStart = { partial: true, tokenize: tokenizeCloseStart };
   let initialPrefix = 0;
   let sizeOpen = 0;
   let marker;
@@ -3093,7 +3073,10 @@ function tokenizeCodeFenced(effects, ok, nok) {
   }
   function beforeSequenceOpen(code) {
     const tail = self.events[self.events.length - 1];
-    initialPrefix = tail && tail[1].type === "linePrefix" ? tail[2].sliceSerialize(tail[1], true).length : 0;
+    initialPrefix =
+      tail && tail[1].type === "linePrefix"
+        ? tail[2].sliceSerialize(tail[1], true).length
+        : 0;
     marker = code;
     effects.enter("codeFenced");
     effects.enter("codeFencedFence");
@@ -3110,17 +3093,19 @@ function tokenizeCodeFenced(effects, ok, nok) {
       return nok(code);
     }
     effects.exit("codeFencedFenceSequence");
-    return markdownSpace(code) ? factorySpace(effects, infoBefore, "whitespace")(code) : infoBefore(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, infoBefore, "whitespace")(code)
+      : infoBefore(code);
   }
   function infoBefore(code) {
     if (code === null || markdownLineEnding(code)) {
       effects.exit("codeFencedFence");
-      return self.interrupt ? ok(code) : effects.check(nonLazyContinuation, atNonLazyBreak, after)(code);
+      return self.interrupt
+        ? ok(code)
+        : effects.check(nonLazyContinuation, atNonLazyBreak, after)(code);
     }
     effects.enter("codeFencedFenceInfo");
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return info(code);
   }
   function info(code) {
@@ -3145,9 +3130,7 @@ function tokenizeCodeFenced(effects, ok, nok) {
       return infoBefore(code);
     }
     effects.enter("codeFencedFenceMeta");
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return meta(code);
   }
   function meta(code) {
@@ -3172,7 +3155,14 @@ function tokenizeCodeFenced(effects, ok, nok) {
     return contentStart;
   }
   function contentStart(code) {
-    return initialPrefix > 0 && markdownSpace(code) ? factorySpace(effects, beforeContentChunk, "linePrefix", initialPrefix + 1)(code) : beforeContentChunk(code);
+    return initialPrefix > 0 && markdownSpace(code)
+      ? factorySpace(
+          effects,
+          beforeContentChunk,
+          "linePrefix",
+          initialPrefix + 1,
+        )(code)
+      : beforeContentChunk(code);
   }
   function beforeContentChunk(code) {
     if (code === null || markdownLineEnding(code)) {
@@ -3204,7 +3194,16 @@ function tokenizeCodeFenced(effects, ok, nok) {
     }
     function start2(code) {
       effects2.enter("codeFencedFence");
-      return markdownSpace(code) ? factorySpace(effects2, beforeSequenceClose, "linePrefix", self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code) : beforeSequenceClose(code);
+      return markdownSpace(code)
+        ? factorySpace(
+            effects2,
+            beforeSequenceClose,
+            "linePrefix",
+            self.parser.constructs.disable.null.includes("codeIndented")
+              ? void 0
+              : 4,
+          )(code)
+        : beforeSequenceClose(code);
     }
     function beforeSequenceClose(code) {
       if (code === marker) {
@@ -3221,7 +3220,9 @@ function tokenizeCodeFenced(effects, ok, nok) {
       }
       if (size >= sizeOpen) {
         effects2.exit("codeFencedFenceSequence");
-        return markdownSpace(code) ? factorySpace(effects2, sequenceCloseAfter, "whitespace")(code) : sequenceCloseAfter(code);
+        return markdownSpace(code)
+          ? factorySpace(effects2, sequenceCloseAfter, "whitespace")(code)
+          : sequenceCloseAfter(code);
       }
       return nok2(code);
     }
@@ -3234,16 +3235,8 @@ function tokenizeCodeFenced(effects, ok, nok) {
     }
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/code-indented.js
-var codeIndented = {
-  name: "codeIndented",
-  tokenize: tokenizeCodeIndented
-};
-var furtherStart = {
-  partial: true,
-  tokenize: tokenizeFurtherStart
-};
+var codeIndented = { name: "codeIndented", tokenize: tokenizeCodeIndented };
+var furtherStart = { partial: true, tokenize: tokenizeFurtherStart };
 function tokenizeCodeIndented(effects, ok, nok) {
   return start;
   function start(code) {
@@ -3286,26 +3279,36 @@ function tokenizeFurtherStart(effects, ok, nok) {
       effects.exit("lineEnding");
       return furtherStart2;
     }
-    return factorySpaceMinMax(effects, ok, onNotEnoughPrefix, "linePrefix", 4, 4)(code);
+    return factorySpaceMinMax(
+      effects,
+      ok,
+      onNotEnoughPrefix,
+      "linePrefix",
+      4,
+      4,
+    )(code);
   }
   function onNotEnoughPrefix(code) {
     return markdownLineEnding(code) ? furtherStart2(code) : nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/code-text.js
 var codeText = {
   name: "codeText",
   previous,
   resolve: resolveCodeText,
-  tokenize: tokenizeCodeText
+  tokenize: tokenizeCodeText,
 };
 function resolveCodeText(events) {
   let tailExitIndex = events.length - 4;
   let headEnterIndex = 3;
   let index;
   let enter;
-  if ((events[headEnterIndex][1].type === "lineEnding" || events[headEnterIndex][1].type === "space") && (events[tailExitIndex][1].type === "lineEnding" || events[tailExitIndex][1].type === "space")) {
+  if (
+    (events[headEnterIndex][1].type === "lineEnding" ||
+      events[headEnterIndex][1].type === "space") &&
+    (events[tailExitIndex][1].type === "lineEnding" ||
+      events[tailExitIndex][1].type === "space")
+  ) {
     index = headEnterIndex;
     while (++index < tailExitIndex) {
       if (events[index][1].type === "codeTextData") {
@@ -3324,7 +3327,10 @@ function resolveCodeText(events) {
       if (index !== tailExitIndex && events[index][1].type !== "lineEnding") {
         enter = index;
       }
-    } else if (index === tailExitIndex || events[index][1].type === "lineEnding") {
+    } else if (
+      index === tailExitIndex ||
+      events[index][1].type === "lineEnding"
+    ) {
       events[enter][1].type = "codeTextData";
       if (index !== enter + 2) {
         events[enter][1].end = events[index - 1][1].end;
@@ -3338,7 +3344,10 @@ function resolveCodeText(events) {
   return events;
 }
 function previous(code) {
-  return code !== 96 || this.events[this.events.length - 1][1].type === "characterEscape";
+  return (
+    code !== 96 ||
+    this.events[this.events.length - 1][1].type === "characterEscape"
+  );
 }
 function tokenizeCodeText(effects, ok, nok) {
   const self = this;
@@ -3385,7 +3394,12 @@ function tokenizeCodeText(effects, ok, nok) {
     return data(code);
   }
   function data(code) {
-    if (code === null || code === 32 || code === 96 || markdownLineEnding(code)) {
+    if (
+      code === null ||
+      code === 32 ||
+      code === 96 ||
+      markdownLineEnding(code)
+    ) {
       effects.exit("codeTextData");
       return between(code);
     }
@@ -3407,184 +3421,96 @@ function tokenizeCodeText(effects, ok, nok) {
     return data(code);
   }
 }
-
-// node_modules/micromark-util-subtokenize/lib/splice-buffer.js
 var SpliceBuffer = class {
-  /**
-   * @param {ReadonlyArray<T> | null | undefined} [initial]
-   *   Initial items (optional).
-   * @returns
-   *   Splice buffer.
-   */
   constructor(initial) {
     this.left = initial ? [...initial] : [];
     this.right = [];
   }
-  /**
-   * Array access;
-   * does not move the cursor.
-   *
-   * @param {number} index
-   *   Index.
-   * @return {T}
-   *   Item.
-   */
   get(index) {
     if (index < 0 || index >= this.left.length + this.right.length) {
-      throw new RangeError("Cannot access index `" + index + "` in a splice buffer of size `" + (this.left.length + this.right.length) + "`");
+      throw new RangeError(
+        "Cannot access index `" +
+          index +
+          "` in a splice buffer of size `" +
+          (this.left.length + this.right.length) +
+          "`",
+      );
     }
     if (index < this.left.length) return this.left[index];
     return this.right[this.right.length - index + this.left.length - 1];
   }
-  /**
-   * The length of the splice buffer, one greater than the largest index in the
-   * array.
-   */
   get length() {
     return this.left.length + this.right.length;
   }
-  /**
-   * Remove and return `list[0]`;
-   * moves the cursor to `0`.
-   *
-   * @returns {T | undefined}
-   *   Item, optional.
-   */
   shift() {
     this.setCursor(0);
     return this.right.pop();
   }
-  /**
-   * Slice the buffer to get an array;
-   * does not move the cursor.
-   *
-   * @param {number} start
-   *   Start.
-   * @param {number | null | undefined} [end]
-   *   End (optional).
-   * @returns {Array<T>}
-   *   Array of items.
-   */
   slice(start, end) {
-    const stop = end === null || end === void 0 ? Number.POSITIVE_INFINITY : end;
+    const stop =
+      end === null || end === void 0 ? Number.POSITIVE_INFINITY : end;
     if (stop < this.left.length) {
       return this.left.slice(start, stop);
     }
     if (start > this.left.length) {
-      return this.right.slice(this.right.length - stop + this.left.length, this.right.length - start + this.left.length).reverse();
+      return this.right
+        .slice(
+          this.right.length - stop + this.left.length,
+          this.right.length - start + this.left.length,
+        )
+        .reverse();
     }
-    return this.left.slice(start).concat(this.right.slice(this.right.length - stop + this.left.length).reverse());
+    return this.left
+      .slice(start)
+      .concat(
+        this.right.slice(this.right.length - stop + this.left.length).reverse(),
+      );
   }
-  /**
-   * Mimics the behavior of Array.prototype.splice() except for the change of
-   * interface necessary to avoid segfaults when patching in very large arrays.
-   *
-   * This operation moves cursor is moved to `start` and results in the cursor
-   * placed after any inserted items.
-   *
-   * @param {number} start
-   *   Start;
-   *   zero-based index at which to start changing the array;
-   *   negative numbers count backwards from the end of the array and values
-   *   that are out-of bounds are clamped to the appropriate end of the array.
-   * @param {number | null | undefined} [deleteCount=0]
-   *   Delete count (default: `0`);
-   *   maximum number of elements to delete, starting from start.
-   * @param {Array<T> | null | undefined} [items=[]]
-   *   Items to include in place of the deleted items (default: `[]`).
-   * @return {Array<T>}
-   *   Any removed items.
-   */
   splice(start, deleteCount, items) {
     const count = deleteCount || 0;
     this.setCursor(Math.trunc(start));
-    const removed = this.right.splice(this.right.length - count, Number.POSITIVE_INFINITY);
+    const removed = this.right.splice(
+      this.right.length - count,
+      Number.POSITIVE_INFINITY,
+    );
     if (items) chunkedPush(this.left, items);
     return removed.reverse();
   }
-  /**
-   * Remove and return the highest-numbered item in the array, so
-   * `list[list.length - 1]`;
-   * Moves the cursor to `length`.
-   *
-   * @returns {T | undefined}
-   *   Item, optional.
-   */
   pop() {
     this.setCursor(Number.POSITIVE_INFINITY);
     return this.left.pop();
   }
-  /**
-   * Inserts a single item to the high-numbered side of the array;
-   * moves the cursor to `length`.
-   *
-   * @param {T} item
-   *   Item.
-   * @returns {undefined}
-   *   Nothing.
-   */
   push(item) {
     this.setCursor(Number.POSITIVE_INFINITY);
     this.left.push(item);
   }
-  /**
-   * Inserts many items to the high-numbered side of the array.
-   * Moves the cursor to `length`.
-   *
-   * @param {Array<T>} items
-   *   Items.
-   * @returns {undefined}
-   *   Nothing.
-   */
   pushMany(items) {
     this.setCursor(Number.POSITIVE_INFINITY);
     chunkedPush(this.left, items);
   }
-  /**
-   * Inserts a single item to the low-numbered side of the array;
-   * Moves the cursor to `0`.
-   *
-   * @param {T} item
-   *   Item.
-   * @returns {undefined}
-   *   Nothing.
-   */
   unshift(item) {
     this.setCursor(0);
     this.right.push(item);
   }
-  /**
-   * Inserts many items to the low-numbered side of the array;
-   * moves the cursor to `0`.
-   *
-   * @param {Array<T>} items
-   *   Items.
-   * @returns {undefined}
-   *   Nothing.
-   */
   unshiftMany(items) {
     this.setCursor(0);
     chunkedPush(this.right, items.reverse());
   }
-  /**
-   * Move the cursor to a specific position in the array. Requires
-   * time proportional to the distance moved.
-   *
-   * If `n < 0`, the cursor will end up at the beginning.
-   * If `n > length`, the cursor will end up at the end.
-   *
-   * @param {number} n
-   *   Position.
-   * @return {undefined}
-   *   Nothing.
-   */
   setCursor(n) {
-    if (n === this.left.length || n > this.left.length && this.right.length === 0 || n < 0 && this.left.length === 0) return;
+    if (
+      n === this.left.length ||
+      (n > this.left.length && this.right.length === 0) ||
+      (n < 0 && this.left.length === 0)
+    )
+      return;
     if (n < this.left.length) {
       const removed = this.left.splice(n, Number.POSITIVE_INFINITY);
       chunkedPush(this.right, removed.reverse());
     } else {
-      const removed = this.right.splice(this.left.length + this.right.length - n, Number.POSITIVE_INFINITY);
+      const removed = this.right.splice(
+        this.left.length + this.right.length - n,
+        Number.POSITIVE_INFINITY,
+      );
       chunkedPush(this.left, removed.reverse());
     }
   }
@@ -3600,8 +3526,6 @@ function chunkedPush(list2, right) {
     }
   }
 }
-
-// node_modules/micromark-util-subtokenize/index.js
 function subtokenize(eventsArray) {
   const jumps = {};
   let index = -1;
@@ -3618,13 +3542,23 @@ function subtokenize(eventsArray) {
       index = jumps[index];
     }
     event = events.get(index);
-    if (index && event[1].type === "chunkFlow" && events.get(index - 1)[1].type === "listItemPrefix") {
+    if (
+      index &&
+      event[1].type === "chunkFlow" &&
+      events.get(index - 1)[1].type === "listItemPrefix"
+    ) {
       subevents = event[1]._tokenizer.events;
       otherIndex = 0;
-      if (otherIndex < subevents.length && subevents[otherIndex][1].type === "lineEndingBlank") {
+      if (
+        otherIndex < subevents.length &&
+        subevents[otherIndex][1].type === "lineEndingBlank"
+      ) {
         otherIndex += 2;
       }
-      if (otherIndex < subevents.length && subevents[otherIndex][1].type === "content") {
+      if (
+        otherIndex < subevents.length &&
+        subevents[otherIndex][1].type === "content"
+      ) {
         while (++otherIndex < subevents.length) {
           if (subevents[otherIndex][1].type === "content") {
             break;
@@ -3647,7 +3581,10 @@ function subtokenize(eventsArray) {
       lineIndex = void 0;
       while (otherIndex--) {
         otherEvent = events.get(otherIndex);
-        if (otherEvent[1].type === "lineEnding" || otherEvent[1].type === "lineEndingBlank") {
+        if (
+          otherEvent[1].type === "lineEnding" ||
+          otherEvent[1].type === "lineEndingBlank"
+        ) {
           if (otherEvent[0] === "enter") {
             if (lineIndex) {
               events.get(lineIndex)[1].type = "lineEndingBlank";
@@ -3655,15 +3592,16 @@ function subtokenize(eventsArray) {
             otherEvent[1].type = "lineEnding";
             lineIndex = otherIndex;
           }
-        } else if (otherEvent[1].type === "linePrefix" || otherEvent[1].type === "listItemIndent") {
+        } else if (
+          otherEvent[1].type === "linePrefix" ||
+          otherEvent[1].type === "listItemIndent"
+        ) {
         } else {
           break;
         }
       }
       if (lineIndex) {
-        event[1].end = {
-          ...events.get(lineIndex)[1].start
-        };
+        event[1].end = { ...events.get(lineIndex)[1].start };
         parameters = events.slice(lineIndex, index);
         parameters.unshift(event);
         events.splice(lineIndex, index - lineIndex + 1, parameters);
@@ -3696,8 +3634,7 @@ function subcontent(events, eventIndex) {
   let start = 0;
   const breaks = [start];
   while (current) {
-    while (events.get(++startPosition)[1] !== current) {
-    }
+    while (events.get(++startPosition)[1] !== current) {}
     startPositions.push(startPosition);
     if (!current._tokenizer) {
       stream = context.sliceStream(current);
@@ -3721,8 +3658,10 @@ function subcontent(events, eventIndex) {
   current = token;
   while (++index < childEvents.length) {
     if (
-      // Find a void token that includes a break.
-      childEvents[index][0] === "exit" && childEvents[index - 1][0] === "enter" && childEvents[index][1].type === childEvents[index - 1][1].type && childEvents[index][1].start.line !== childEvents[index][1].end.line
+      childEvents[index][0] === "exit" &&
+      childEvents[index - 1][0] === "enter" &&
+      childEvents[index][1].type === childEvents[index - 1][1].type &&
+      childEvents[index][1].start.line !== childEvents[index][1].end.line
     ) {
       start = index + 1;
       breaks.push(start);
@@ -3753,16 +3692,8 @@ function subcontent(events, eventIndex) {
   }
   return gaps;
 }
-
-// node_modules/micromark-core-commonmark/lib/content.js
-var content2 = {
-  resolve: resolveContent,
-  tokenize: tokenizeContent
-};
-var continuationConstruct = {
-  partial: true,
-  tokenize: tokenizeContinuation
-};
+var content2 = { resolve: resolveContent, tokenize: tokenizeContent };
+var continuationConstruct = { partial: true, tokenize: tokenizeContinuation };
 function resolveContent(events) {
   subtokenize(events);
   return events;
@@ -3772,9 +3703,7 @@ function tokenizeContent(effects, ok) {
   return chunkStart;
   function chunkStart(code) {
     effects.enter("content");
-    previous2 = effects.enter("chunkContent", {
-      contentType: "content"
-    });
+    previous2 = effects.enter("chunkContent", { contentType: "content" });
     return chunkInside(code);
   }
   function chunkInside(code) {
@@ -3782,7 +3711,11 @@ function tokenizeContent(effects, ok) {
       return contentEnd(code);
     }
     if (markdownLineEnding(code)) {
-      return effects.check(continuationConstruct, contentContinue, contentEnd)(code);
+      return effects.check(
+        continuationConstruct,
+        contentContinue,
+        contentEnd,
+      )(code);
     }
     effects.consume(code);
     return chunkInside;
@@ -3797,7 +3730,7 @@ function tokenizeContent(effects, ok) {
     effects.exit("chunkContent");
     previous2.next = effects.enter("chunkContent", {
       contentType: "content",
-      previous: previous2
+      previous: previous2,
     });
     previous2 = previous2.next;
     return chunkInside;
@@ -3818,15 +3751,28 @@ function tokenizeContinuation(effects, ok, nok) {
       return nok(code);
     }
     const tail = self.events[self.events.length - 1];
-    if (!self.parser.constructs.disable.null.includes("codeIndented") && tail && tail[1].type === "linePrefix" && tail[2].sliceSerialize(tail[1], true).length >= 4) {
+    if (
+      !self.parser.constructs.disable.null.includes("codeIndented") &&
+      tail &&
+      tail[1].type === "linePrefix" &&
+      tail[2].sliceSerialize(tail[1], true).length >= 4
+    ) {
       return ok(code);
     }
     return effects.interrupt(self.parser.constructs.flow, nok, ok)(code);
   }
 }
-
-// node_modules/micromark-factory-destination/index.js
-function factoryDestination(effects, ok, nok, type, literalType, literalMarkerType, rawType, stringType, max) {
+function factoryDestination(
+  effects,
+  ok,
+  nok,
+  type,
+  literalType,
+  literalMarkerType,
+  rawType,
+  stringType,
+  max,
+) {
   const limit = max || Number.POSITIVE_INFINITY;
   let balance = 0;
   return start;
@@ -3845,9 +3791,7 @@ function factoryDestination(effects, ok, nok, type, literalType, literalMarkerTy
     effects.enter(type);
     effects.enter(rawType);
     effects.enter(stringType);
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return raw(code);
   }
   function enclosedBefore(code) {
@@ -3860,9 +3804,7 @@ function factoryDestination(effects, ok, nok, type, literalType, literalMarkerTy
       return ok;
     }
     effects.enter(stringType);
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return enclosed(code);
   }
   function enclosed(code) {
@@ -3885,7 +3827,10 @@ function factoryDestination(effects, ok, nok, type, literalType, literalMarkerTy
     return enclosed(code);
   }
   function raw(code) {
-    if (!balance && (code === null || code === 41 || markdownLineEndingOrSpace(code))) {
+    if (
+      !balance &&
+      (code === null || code === 41 || markdownLineEndingOrSpace(code))
+    ) {
       effects.exit("chunkString");
       effects.exit(stringType);
       effects.exit(rawType);
@@ -3916,8 +3861,6 @@ function factoryDestination(effects, ok, nok, type, literalType, literalMarkerTy
     return raw(code);
   }
 }
-
-// node_modules/micromark-factory-label/index.js
 function factoryLabel(effects, ok, nok, type, markerType, stringType) {
   const self = this;
   let size = 0;
@@ -3932,12 +3875,15 @@ function factoryLabel(effects, ok, nok, type, markerType, stringType) {
     return atBreak;
   }
   function atBreak(code) {
-    if (size > 999 || code === null || code === 91 || code === 93 && !seen || // To do: remove in the future once we’ve switched from
-    // `micromark-extension-footnote` to `micromark-extension-gfm-footnote`,
-    // which doesn’t need this.
-    // Hidden footnotes hook.
-    /* c8 ignore next 3 */
-    code === 94 && !size && "_hiddenFootnoteSupport" in self.parser.constructs) {
+    if (
+      size > 999 ||
+      code === null ||
+      code === 91 ||
+      (code === 93 && !seen) ||
+      (code === 94 &&
+        !size &&
+        "_hiddenFootnoteSupport" in self.parser.constructs)
+    ) {
       return nok(code);
     }
     if (code === 93) {
@@ -3954,13 +3900,17 @@ function factoryLabel(effects, ok, nok, type, markerType, stringType) {
       effects.exit("lineEnding");
       return atBreak;
     }
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return labelInside(code);
   }
   function labelInside(code) {
-    if (code === null || code === 91 || code === 93 || markdownLineEnding(code) || size++ > 999) {
+    if (
+      code === null ||
+      code === 91 ||
+      code === 93 ||
+      markdownLineEnding(code) ||
+      size++ > 999
+    ) {
       effects.exit("chunkString");
       return atBreak(code);
     }
@@ -3977,8 +3927,6 @@ function factoryLabel(effects, ok, nok, type, markerType, stringType) {
     return labelInside(code);
   }
 }
-
-// node_modules/micromark-factory-title/index.js
 function factoryTitle(effects, ok, nok, type, markerType, stringType) {
   let marker;
   return start;
@@ -4018,9 +3966,7 @@ function factoryTitle(effects, ok, nok, type, markerType, stringType) {
       effects.exit("lineEnding");
       return factorySpace(effects, atBreak, "linePrefix");
     }
-    effects.enter("chunkString", {
-      contentType: "string"
-    });
+    effects.enter("chunkString", { contentType: "string" });
     return inside(code);
   }
   function inside(code) {
@@ -4039,8 +3985,6 @@ function factoryTitle(effects, ok, nok, type, markerType, stringType) {
     return inside(code);
   }
 }
-
-// node_modules/micromark-factory-whitespace/index.js
 function factoryWhitespace(effects, ok) {
   let seen;
   return start;
@@ -4053,21 +3997,17 @@ function factoryWhitespace(effects, ok) {
       return start;
     }
     if (markdownSpace(code)) {
-      return factorySpace(effects, start, seen ? "linePrefix" : "lineSuffix")(code);
+      return factorySpace(
+        effects,
+        start,
+        seen ? "linePrefix" : "lineSuffix",
+      )(code);
     }
     return ok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/definition.js
-var definition = {
-  name: "definition",
-  tokenize: tokenizeDefinition
-};
-var titleBefore = {
-  partial: true,
-  tokenize: tokenizeTitleBefore
-};
+var definition = { name: "definition", tokenize: tokenizeDefinition };
+var titleBefore = { partial: true, tokenize: tokenizeTitleBefore };
 function tokenizeDefinition(effects, ok, nok) {
   const self = this;
   let identifier;
@@ -4081,15 +4021,16 @@ function tokenizeDefinition(effects, ok, nok) {
       self,
       effects,
       labelAfter,
-      // Note: we don’t need to reset the way `markdown-rs` does.
       nok,
       "definitionLabel",
       "definitionLabelMarker",
-      "definitionLabelString"
+      "definitionLabelString",
     )(code);
   }
   function labelAfter(code) {
-    identifier = normalizeIdentifier(self.sliceSerialize(self.events[self.events.length - 1][1]).slice(1, -1));
+    identifier = normalizeIdentifier(
+      self.sliceSerialize(self.events[self.events.length - 1][1]).slice(1, -1),
+    );
     if (code === 58) {
       effects.enter("definitionMarker");
       effects.consume(code);
@@ -4099,26 +4040,29 @@ function tokenizeDefinition(effects, ok, nok) {
     return nok(code);
   }
   function markerAfter(code) {
-    return markdownLineEndingOrSpace(code) ? factoryWhitespace(effects, destinationBefore)(code) : destinationBefore(code);
+    return markdownLineEndingOrSpace(code)
+      ? factoryWhitespace(effects, destinationBefore)(code)
+      : destinationBefore(code);
   }
   function destinationBefore(code) {
     return factoryDestination(
       effects,
       destinationAfter,
-      // Note: we don’t need to reset the way `markdown-rs` does.
       nok,
       "definitionDestination",
       "definitionDestinationLiteral",
       "definitionDestinationLiteralMarker",
       "definitionDestinationRaw",
-      "definitionDestinationString"
+      "definitionDestinationString",
     )(code);
   }
   function destinationAfter(code) {
     return effects.attempt(titleBefore, after, after)(code);
   }
   function after(code) {
-    return markdownSpace(code) ? factorySpace(effects, afterWhitespace, "whitespace")(code) : afterWhitespace(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, afterWhitespace, "whitespace")(code)
+      : afterWhitespace(code);
   }
   function afterWhitespace(code) {
     if (code === null || markdownLineEnding(code)) {
@@ -4132,23 +4076,32 @@ function tokenizeDefinition(effects, ok, nok) {
 function tokenizeTitleBefore(effects, ok, nok) {
   return titleBefore2;
   function titleBefore2(code) {
-    return markdownLineEndingOrSpace(code) ? factoryWhitespace(effects, beforeMarker)(code) : nok(code);
+    return markdownLineEndingOrSpace(code)
+      ? factoryWhitespace(effects, beforeMarker)(code)
+      : nok(code);
   }
   function beforeMarker(code) {
-    return factoryTitle(effects, titleAfter, nok, "definitionTitle", "definitionTitleMarker", "definitionTitleString")(code);
+    return factoryTitle(
+      effects,
+      titleAfter,
+      nok,
+      "definitionTitle",
+      "definitionTitleMarker",
+      "definitionTitleString",
+    )(code);
   }
   function titleAfter(code) {
-    return markdownSpace(code) ? factorySpace(effects, titleAfterOptionalWhitespace, "whitespace")(code) : titleAfterOptionalWhitespace(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, titleAfterOptionalWhitespace, "whitespace")(code)
+      : titleAfterOptionalWhitespace(code);
   }
   function titleAfterOptionalWhitespace(code) {
     return code === null || markdownLineEnding(code) ? ok(code) : nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/hard-break-escape.js
 var hardBreakEscape = {
   name: "hardBreakEscape",
-  tokenize: tokenizeHardBreakEscape
+  tokenize: tokenizeHardBreakEscape,
 };
 function tokenizeHardBreakEscape(effects, ok, nok) {
   return start;
@@ -4165,12 +4118,10 @@ function tokenizeHardBreakEscape(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/heading-atx.js
 var headingAtx = {
   name: "headingAtx",
   resolve: resolveHeadingAtx,
-  tokenize: tokenizeHeadingAtx
+  tokenize: tokenizeHeadingAtx,
 };
 function resolveHeadingAtx(events, context) {
   let contentEnd = events.length - 2;
@@ -4178,25 +4129,38 @@ function resolveHeadingAtx(events, context) {
   if (events[contentStart][1].type === "whitespace") {
     contentStart += 2;
   }
-  if (contentEnd - 2 > contentStart && events[contentEnd][1].type === "whitespace") {
+  if (
+    contentEnd - 2 > contentStart &&
+    events[contentEnd][1].type === "whitespace"
+  ) {
     contentEnd -= 2;
   }
-  if (events[contentEnd][1].type === "atxHeadingSequence" && (contentStart === contentEnd - 1 || contentEnd - 4 > contentStart && events[contentEnd - 2][1].type === "whitespace")) {
+  if (
+    events[contentEnd][1].type === "atxHeadingSequence" &&
+    (contentStart === contentEnd - 1 ||
+      (contentEnd - 4 > contentStart &&
+        events[contentEnd - 2][1].type === "whitespace"))
+  ) {
     contentEnd -= contentStart + 1 === contentEnd ? 2 : 4;
   }
   if (contentEnd > contentStart) {
     const content3 = {
       type: "atxHeadingText",
       start: events[contentStart][1].start,
-      end: events[contentEnd][1].end
+      end: events[contentEnd][1].end,
     };
     const text3 = {
       type: "chunkText",
       start: events[contentStart][1].start,
       end: events[contentEnd][1].end,
-      contentType: "text"
+      contentType: "text",
     };
-    splice(events, contentStart, contentEnd - contentStart + 1, [["enter", content3, context], ["enter", text3, context], ["exit", text3, context], ["exit", content3, context]]);
+    splice(events, contentStart, contentEnd - contentStart + 1, [
+      ["enter", content3, context],
+      ["enter", text3, context],
+      ["exit", text3, context],
+      ["exit", content3, context],
+    ]);
   }
   return events;
 }
@@ -4254,8 +4218,6 @@ function tokenizeHeadingAtx(effects, ok, nok) {
     return data;
   }
 }
-
-// node_modules/micromark-util-html-tag-name/index.js
 var htmlBlockNames = [
   "address",
   "article",
@@ -4318,21 +4280,16 @@ var htmlBlockNames = [
   "title",
   "tr",
   "track",
-  "ul"
+  "ul",
 ];
 var htmlRawNames = ["pre", "script", "style", "textarea"];
-
-// node_modules/micromark-core-commonmark/lib/html-flow.js
 var htmlFlow = {
   concrete: true,
   name: "htmlFlow",
   resolveTo: resolveToHtmlFlow,
-  tokenize: tokenizeHtmlFlow
+  tokenize: tokenizeHtmlFlow,
 };
-var blankLineBefore = {
-  partial: true,
-  tokenize: tokenizeBlankLineBefore
-};
+var blankLineBefore = { partial: true, tokenize: tokenizeBlankLineBefore };
 function resolveToHtmlFlow(events) {
   let index = events.length;
   while (index--) {
@@ -4432,7 +4389,12 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     return nok(code);
   }
   function tagName(code) {
-    if (code === null || code === 47 || code === 62 || markdownLineEndingOrSpace(code)) {
+    if (
+      code === null ||
+      code === 47 ||
+      code === 62 ||
+      markdownLineEndingOrSpace(code)
+    ) {
       const slash = code === 47;
       const name = buffer.toLowerCase();
       if (!slash && !closingTag && htmlRawNames.includes(name)) {
@@ -4448,7 +4410,11 @@ function tokenizeHtmlFlow(effects, ok, nok) {
         return self.interrupt ? ok(code) : continuation(code);
       }
       marker = 7;
-      return self.interrupt && !self.parser.lazy[self.now().line] ? nok(code) : closingTag ? completeClosingTagAfter(code) : completeAttributeNameBefore(code);
+      return self.interrupt && !self.parser.lazy[self.now().line]
+        ? nok(code)
+        : closingTag
+          ? completeClosingTagAfter(code)
+          : completeAttributeNameBefore(code);
     }
     if (code === 45 || asciiAlphanumeric(code)) {
       effects.consume(code);
@@ -4487,7 +4453,13 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     return completeEnd(code);
   }
   function completeAttributeName(code) {
-    if (code === 45 || code === 46 || code === 58 || code === 95 || asciiAlphanumeric(code)) {
+    if (
+      code === 45 ||
+      code === 46 ||
+      code === 58 ||
+      code === 95 ||
+      asciiAlphanumeric(code)
+    ) {
       effects.consume(code);
       return completeAttributeName;
     }
@@ -4505,7 +4477,13 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     return completeAttributeNameBefore(code);
   }
   function completeAttributeValueBefore(code) {
-    if (code === null || code === 60 || code === 61 || code === 62 || code === 96) {
+    if (
+      code === null ||
+      code === 60 ||
+      code === 61 ||
+      code === 62 ||
+      code === 96
+    ) {
       return nok(code);
     }
     if (code === 34 || code === 39) {
@@ -4532,7 +4510,17 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     return completeAttributeValueQuoted;
   }
   function completeAttributeValueUnquoted(code) {
-    if (code === null || code === 34 || code === 39 || code === 47 || code === 60 || code === 61 || code === 62 || code === 96 || markdownLineEndingOrSpace(code)) {
+    if (
+      code === null ||
+      code === 34 ||
+      code === 39 ||
+      code === 47 ||
+      code === 60 ||
+      code === 61 ||
+      code === 62 ||
+      code === 96 ||
+      markdownLineEndingOrSpace(code)
+    ) {
       return completeAttributeNameAfter(code);
     }
     effects.consume(code);
@@ -4584,7 +4572,11 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     }
     if (markdownLineEnding(code) && (marker === 6 || marker === 7)) {
       effects.exit("htmlFlowData");
-      return effects.check(blankLineBefore, continuationAfter, continuationStart)(code);
+      return effects.check(
+        blankLineBefore,
+        continuationAfter,
+        continuationStart,
+      )(code);
     }
     if (code === null || markdownLineEnding(code)) {
       effects.exit("htmlFlowData");
@@ -4594,7 +4586,11 @@ function tokenizeHtmlFlow(effects, ok, nok) {
     return continuation;
   }
   function continuationStart(code) {
-    return effects.check(nonLazyContinuation, continuationStartNonLazy, continuationAfter)(code);
+    return effects.check(
+      nonLazyContinuation,
+      continuationStartNonLazy,
+      continuationAfter,
+    )(code);
   }
   function continuationStartNonLazy(code) {
     effects.enter("lineEnding");
@@ -4680,12 +4676,7 @@ function tokenizeBlankLineBefore(effects, ok, nok) {
     return effects.attempt(blankLine, ok, nok);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/html-text.js
-var htmlText = {
-  name: "htmlText",
-  tokenize: tokenizeHtmlText
-};
+var htmlText = { name: "htmlText", tokenize: tokenizeHtmlText };
 function tokenizeHtmlText(effects, ok, nok) {
   const self = this;
   let marker;
@@ -4763,7 +4754,11 @@ function tokenizeHtmlText(effects, ok, nok) {
     return comment(code);
   }
   function commentEnd(code) {
-    return code === 62 ? end(code) : code === 45 ? commentClose(code) : comment(code);
+    return code === 62
+      ? end(code)
+      : code === 45
+        ? commentClose(code)
+        : comment(code);
   }
   function cdataOpenInside(code) {
     const value = "CDATA[";
@@ -4889,7 +4884,13 @@ function tokenizeHtmlText(effects, ok, nok) {
     return end(code);
   }
   function tagOpenAttributeName(code) {
-    if (code === 45 || code === 46 || code === 58 || code === 95 || asciiAlphanumeric(code)) {
+    if (
+      code === 45 ||
+      code === 46 ||
+      code === 58 ||
+      code === 95 ||
+      asciiAlphanumeric(code)
+    ) {
       effects.consume(code);
       return tagOpenAttributeName;
     }
@@ -4911,7 +4912,13 @@ function tokenizeHtmlText(effects, ok, nok) {
     return tagOpenBetween(code);
   }
   function tagOpenAttributeValueBefore(code) {
-    if (code === null || code === 60 || code === 61 || code === 62 || code === 96) {
+    if (
+      code === null ||
+      code === 60 ||
+      code === 61 ||
+      code === 62 ||
+      code === 96
+    ) {
       return nok(code);
     }
     if (code === 34 || code === 39) {
@@ -4947,7 +4954,14 @@ function tokenizeHtmlText(effects, ok, nok) {
     return tagOpenAttributeValueQuoted;
   }
   function tagOpenAttributeValueUnquoted(code) {
-    if (code === null || code === 34 || code === 39 || code === 60 || code === 61 || code === 96) {
+    if (
+      code === null ||
+      code === 34 ||
+      code === 39 ||
+      code === 60 ||
+      code === 61 ||
+      code === 96
+    ) {
       return nok(code);
     }
     if (code === 47 || code === 62 || markdownLineEndingOrSpace(code)) {
@@ -4979,37 +4993,42 @@ function tokenizeHtmlText(effects, ok, nok) {
     return lineEndingAfter;
   }
   function lineEndingAfter(code) {
-    return markdownSpace(code) ? factorySpace(effects, lineEndingAfterPrefix, "linePrefix", self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code) : lineEndingAfterPrefix(code);
+    return markdownSpace(code)
+      ? factorySpace(
+          effects,
+          lineEndingAfterPrefix,
+          "linePrefix",
+          self.parser.constructs.disable.null.includes("codeIndented")
+            ? void 0
+            : 4,
+        )(code)
+      : lineEndingAfterPrefix(code);
   }
   function lineEndingAfterPrefix(code) {
     effects.enter("htmlTextData");
     return returnState(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/label-end.js
 var labelEnd = {
   name: "labelEnd",
   resolveAll: resolveAllLabelEnd,
   resolveTo: resolveToLabelEnd,
-  tokenize: tokenizeLabelEnd
+  tokenize: tokenizeLabelEnd,
 };
-var resourceConstruct = {
-  tokenize: tokenizeResource
-};
-var referenceFullConstruct = {
-  tokenize: tokenizeReferenceFull
-};
-var referenceCollapsedConstruct = {
-  tokenize: tokenizeReferenceCollapsed
-};
+var resourceConstruct = { tokenize: tokenizeResource };
+var referenceFullConstruct = { tokenize: tokenizeReferenceFull };
+var referenceCollapsedConstruct = { tokenize: tokenizeReferenceCollapsed };
 function resolveAllLabelEnd(events) {
   let index = -1;
   const newEvents = [];
   while (++index < events.length) {
     const token = events[index][1];
     newEvents.push(events[index]);
-    if (token.type === "labelImage" || token.type === "labelLink" || token.type === "labelEnd") {
+    if (
+      token.type === "labelImage" ||
+      token.type === "labelLink" ||
+      token.type === "labelEnd"
+    ) {
       const offset = token.type === "labelImage" ? 4 : 2;
       token.type = "data";
       index += offset;
@@ -5029,14 +5048,21 @@ function resolveToLabelEnd(events, context) {
   while (index--) {
     const token = events[index][1];
     if (open) {
-      if (token.type === "link" || token.type === "labelLink" && token._inactive) {
+      if (
+        token.type === "link" ||
+        (token.type === "labelLink" && token._inactive)
+      ) {
         break;
       }
       if (events[index][0] === "enter" && token.type === "labelLink") {
         token._inactive = true;
       }
     } else if (close) {
-      if (events[index][0] === "enter" && (token.type === "labelImage" || token.type === "labelLink") && !token._balanced) {
+      if (
+        events[index][0] === "enter" &&
+        (token.type === "labelImage" || token.type === "labelLink") &&
+        !token._balanced
+      ) {
         open = index;
         if (token.type !== "labelLink") {
           offset = 2;
@@ -5049,36 +5075,39 @@ function resolveToLabelEnd(events, context) {
   }
   const group = {
     type: events[open][1].type === "labelLink" ? "link" : "image",
-    start: {
-      ...events[open][1].start
-    },
-    end: {
-      ...events[events.length - 1][1].end
-    }
+    start: { ...events[open][1].start },
+    end: { ...events[events.length - 1][1].end },
   };
   const label = {
     type: "label",
-    start: {
-      ...events[open][1].start
-    },
-    end: {
-      ...events[close][1].end
-    }
+    start: { ...events[open][1].start },
+    end: { ...events[close][1].end },
   };
   const text3 = {
     type: "labelText",
-    start: {
-      ...events[open + offset + 2][1].end
-    },
-    end: {
-      ...events[close - 2][1].start
-    }
+    start: { ...events[open + offset + 2][1].end },
+    end: { ...events[close - 2][1].start },
   };
-  media = [["enter", group, context], ["enter", label, context]];
+  media = [
+    ["enter", group, context],
+    ["enter", label, context],
+  ];
   media = push(media, events.slice(open + 1, open + offset + 3));
   media = push(media, [["enter", text3, context]]);
-  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open + offset + 4, close - 3), context));
-  media = push(media, [["exit", text3, context], events[close - 2], events[close - 1], ["exit", label, context]]);
+  media = push(
+    media,
+    resolveAll(
+      context.parser.constructs.insideSpan.null,
+      events.slice(open + offset + 4, close - 3),
+      context,
+    ),
+  );
+  media = push(media, [
+    ["exit", text3, context],
+    events[close - 2],
+    events[close - 1],
+    ["exit", label, context],
+  ]);
   media = push(media, events.slice(close + 1));
   media = push(media, [["exit", group, context]]);
   splice(events, open, events.length, media);
@@ -5090,7 +5119,10 @@ function tokenizeLabelEnd(effects, ok, nok) {
   let labelStart;
   let defined;
   if (labelStarts) {
-    while (labelStarts.length > 0 && labelStarts[labelStarts.length - 1]._balanced) {
+    while (
+      labelStarts.length > 0 &&
+      labelStarts[labelStarts.length - 1]._balanced
+    ) {
       labelStarts.pop();
     }
     labelStart = labelStarts[labelStarts.length - 1];
@@ -5103,10 +5135,11 @@ function tokenizeLabelEnd(effects, ok, nok) {
     if (labelStart._inactive) {
       return labelEndNok(code);
     }
-    defined = self.parser.defined.includes(normalizeIdentifier(self.sliceSerialize({
-      start: labelStart.end,
-      end: self.now()
-    })));
+    defined = self.parser.defined.includes(
+      normalizeIdentifier(
+        self.sliceSerialize({ start: labelStart.end, end: self.now() }),
+      ),
+    );
     effects.enter("labelEnd");
     effects.enter("labelMarker");
     effects.consume(code);
@@ -5116,15 +5149,27 @@ function tokenizeLabelEnd(effects, ok, nok) {
   }
   function after(code) {
     if (code === 40) {
-      return effects.attempt(resourceConstruct, labelEndOk, defined ? labelEndOk : labelEndNok)(code);
+      return effects.attempt(
+        resourceConstruct,
+        labelEndOk,
+        defined ? labelEndOk : labelEndNok,
+      )(code);
     }
     if (code === 91) {
-      return effects.attempt(referenceFullConstruct, labelEndOk, defined ? referenceNotFull : labelEndNok)(code);
+      return effects.attempt(
+        referenceFullConstruct,
+        labelEndOk,
+        defined ? referenceNotFull : labelEndNok,
+      )(code);
     }
     return defined ? labelEndOk(code) : labelEndNok(code);
   }
   function referenceNotFull(code) {
-    return effects.attempt(referenceCollapsedConstruct, labelEndOk, labelEndNok)(code);
+    return effects.attempt(
+      referenceCollapsedConstruct,
+      labelEndOk,
+      labelEndNok,
+    )(code);
   }
   function labelEndOk(code) {
     labelStarts.pop();
@@ -5145,28 +5190,51 @@ function tokenizeResource(effects, ok, nok) {
     return resourceBefore;
   }
   function resourceBefore(code) {
-    return markdownLineEndingOrSpace(code) ? factoryWhitespace(effects, resourceOpen)(code) : resourceOpen(code);
+    return markdownLineEndingOrSpace(code)
+      ? factoryWhitespace(effects, resourceOpen)(code)
+      : resourceOpen(code);
   }
   function resourceOpen(code) {
     if (code === 41) {
       return resourceEnd(code);
     }
-    return factoryDestination(effects, resourceDestinationAfter, resourceDestinationMissing, "resourceDestination", "resourceDestinationLiteral", "resourceDestinationLiteralMarker", "resourceDestinationRaw", "resourceDestinationString", 32)(code);
+    return factoryDestination(
+      effects,
+      resourceDestinationAfter,
+      resourceDestinationMissing,
+      "resourceDestination",
+      "resourceDestinationLiteral",
+      "resourceDestinationLiteralMarker",
+      "resourceDestinationRaw",
+      "resourceDestinationString",
+      32,
+    )(code);
   }
   function resourceDestinationAfter(code) {
-    return markdownLineEndingOrSpace(code) ? factoryWhitespace(effects, resourceBetween)(code) : resourceEnd(code);
+    return markdownLineEndingOrSpace(code)
+      ? factoryWhitespace(effects, resourceBetween)(code)
+      : resourceEnd(code);
   }
   function resourceDestinationMissing(code) {
     return nok(code);
   }
   function resourceBetween(code) {
     if (code === 34 || code === 39 || code === 40) {
-      return factoryTitle(effects, resourceTitleAfter, nok, "resourceTitle", "resourceTitleMarker", "resourceTitleString")(code);
+      return factoryTitle(
+        effects,
+        resourceTitleAfter,
+        nok,
+        "resourceTitle",
+        "resourceTitleMarker",
+        "resourceTitleString",
+      )(code);
     }
     return resourceEnd(code);
   }
   function resourceTitleAfter(code) {
-    return markdownLineEndingOrSpace(code) ? factoryWhitespace(effects, resourceEnd)(code) : resourceEnd(code);
+    return markdownLineEndingOrSpace(code)
+      ? factoryWhitespace(effects, resourceEnd)(code)
+      : resourceEnd(code);
   }
   function resourceEnd(code) {
     if (code === 41) {
@@ -5183,10 +5251,26 @@ function tokenizeReferenceFull(effects, ok, nok) {
   const self = this;
   return referenceFull;
   function referenceFull(code) {
-    return factoryLabel.call(self, effects, referenceFullAfter, referenceFullMissing, "reference", "referenceMarker", "referenceString")(code);
+    return factoryLabel.call(
+      self,
+      effects,
+      referenceFullAfter,
+      referenceFullMissing,
+      "reference",
+      "referenceMarker",
+      "referenceString",
+    )(code);
   }
   function referenceFullAfter(code) {
-    return self.parser.defined.includes(normalizeIdentifier(self.sliceSerialize(self.events[self.events.length - 1][1]).slice(1, -1))) ? ok(code) : nok(code);
+    return self.parser.defined.includes(
+      normalizeIdentifier(
+        self
+          .sliceSerialize(self.events[self.events.length - 1][1])
+          .slice(1, -1),
+      ),
+    )
+      ? ok(code)
+      : nok(code);
   }
   function referenceFullMissing(code) {
     return nok(code);
@@ -5212,12 +5296,10 @@ function tokenizeReferenceCollapsed(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/label-start-image.js
 var labelStartImage = {
   name: "labelStartImage",
   resolveAll: labelEnd.resolveAll,
-  tokenize: tokenizeLabelStartImage
+  tokenize: tokenizeLabelStartImage,
 };
 function tokenizeLabelStartImage(effects, ok, nok) {
   const self = this;
@@ -5249,12 +5331,10 @@ function tokenizeLabelStartImage(effects, ok, nok) {
     return ok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/label-start-link.js
 var labelStartLink = {
   name: "labelStartLink",
   resolveAll: labelEnd.resolveAll,
-  tokenize: tokenizeLabelStartLink
+  tokenize: tokenizeLabelStartLink,
 };
 function tokenizeLabelStartLink(effects, ok, nok) {
   const self = this;
@@ -5277,12 +5357,7 @@ function tokenizeLabelStartLink(effects, ok, nok) {
     return ok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/line-ending.js
-var lineEnding = {
-  name: "lineEnding",
-  tokenize: tokenizeLineEnding
-};
+var lineEnding = { name: "lineEnding", tokenize: tokenizeLineEnding };
 function tokenizeLineEnding(effects, ok) {
   return start;
   function start(code) {
@@ -5292,12 +5367,7 @@ function tokenizeLineEnding(effects, ok) {
     return factorySpace(effects, ok, "linePrefix");
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/thematic-break.js
-var thematicBreak = {
-  name: "thematicBreak",
-  tokenize: tokenizeThematicBreak
-};
+var thematicBreak = { name: "thematicBreak", tokenize: tokenizeThematicBreak };
 function tokenizeThematicBreak(effects, ok, nok) {
   let size = 0;
   let marker;
@@ -5328,45 +5398,51 @@ function tokenizeThematicBreak(effects, ok, nok) {
       return sequence;
     }
     effects.exit("thematicBreakSequence");
-    return markdownSpace(code) ? factorySpace(effects, atBreak, "whitespace")(code) : atBreak(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, atBreak, "whitespace")(code)
+      : atBreak(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/list.js
 var list = {
-  continuation: {
-    tokenize: tokenizeListContinuation
-  },
+  continuation: { tokenize: tokenizeListContinuation },
   exit: tokenizeListEnd,
   name: "list",
-  tokenize: tokenizeListStart
+  tokenize: tokenizeListStart,
 };
 var listItemPrefixWhitespaceConstruct = {
   partial: true,
-  tokenize: tokenizeListItemPrefixWhitespace
+  tokenize: tokenizeListItemPrefixWhitespace,
 };
-var indentConstruct = {
-  partial: true,
-  tokenize: tokenizeIndent
-};
+var indentConstruct = { partial: true, tokenize: tokenizeIndent };
 function tokenizeListStart(effects, ok, nok) {
   const self = this;
   const tail = self.events[self.events.length - 1];
-  let initialSize = tail && tail[1].type === "linePrefix" ? tail[2].sliceSerialize(tail[1], true).length : 0;
+  let initialSize =
+    tail && tail[1].type === "linePrefix"
+      ? tail[2].sliceSerialize(tail[1], true).length
+      : 0;
   let size = 0;
   return start;
   function start(code) {
-    const kind = self.containerState.type || (code === 42 || code === 43 || code === 45 ? "listUnordered" : "listOrdered");
-    if (kind === "listUnordered" ? !self.containerState.marker || code === self.containerState.marker : asciiDigit(code)) {
+    const kind =
+      self.containerState.type ||
+      (code === 42 || code === 43 || code === 45
+        ? "listUnordered"
+        : "listOrdered");
+    if (
+      kind === "listUnordered"
+        ? !self.containerState.marker || code === self.containerState.marker
+        : asciiDigit(code)
+    ) {
       if (!self.containerState.type) {
         self.containerState.type = kind;
-        effects.enter(kind, {
-          _container: true
-        });
+        effects.enter(kind, { _container: true });
       }
       if (kind === "listUnordered") {
         effects.enter("listItemPrefix");
-        return code === 42 || code === 45 ? effects.check(thematicBreak, nok, atMarker)(code) : atMarker(code);
+        return code === 42 || code === 45
+          ? effects.check(thematicBreak, nok, atMarker)(code)
+          : atMarker(code);
       }
       if (!self.interrupt || code === 49) {
         effects.enter("listItemPrefix");
@@ -5381,7 +5457,12 @@ function tokenizeListStart(effects, ok, nok) {
       effects.consume(code);
       return inside;
     }
-    if ((!self.interrupt || size < 2) && (self.containerState.marker ? code === self.containerState.marker : code === 41 || code === 46)) {
+    if (
+      (!self.interrupt || size < 2) &&
+      (self.containerState.marker
+        ? code === self.containerState.marker
+        : code === 41 || code === 46)
+    ) {
       effects.exit("listItemValue");
       return atMarker(code);
     }
@@ -5394,9 +5475,12 @@ function tokenizeListStart(effects, ok, nok) {
     self.containerState.marker = self.containerState.marker || code;
     return effects.check(
       blankLine,
-      // Can’t be empty when interrupting.
       self.interrupt ? nok : onBlank,
-      effects.attempt(listItemPrefixWhitespaceConstruct, endOfPrefix, otherPrefix)
+      effects.attempt(
+        listItemPrefixWhitespaceConstruct,
+        endOfPrefix,
+        otherPrefix,
+      ),
     );
   }
   function onBlank(code) {
@@ -5414,7 +5498,9 @@ function tokenizeListStart(effects, ok, nok) {
     return nok(code);
   }
   function endOfPrefix(code) {
-    self.containerState.size = initialSize + self.sliceSerialize(effects.exit("listItemPrefix"), true).length;
+    self.containerState.size =
+      initialSize +
+      self.sliceSerialize(effects.exit("listItemPrefix"), true).length;
     return ok(code);
   }
 }
@@ -5423,8 +5509,15 @@ function tokenizeListContinuation(effects, ok, nok) {
   self.containerState._closeFlow = void 0;
   return effects.check(blankLine, onBlank, notBlank);
   function onBlank(code) {
-    self.containerState.furtherBlankLines = self.containerState.furtherBlankLines || self.containerState.initialBlankLine;
-    return factorySpace(effects, ok, "listItemIndent", self.containerState.size + 1)(code);
+    self.containerState.furtherBlankLines =
+      self.containerState.furtherBlankLines ||
+      self.containerState.initialBlankLine;
+    return factorySpace(
+      effects,
+      ok,
+      "listItemIndent",
+      self.containerState.size + 1,
+    )(code);
   }
   function notBlank(code) {
     if (self.containerState.furtherBlankLines || !markdownSpace(code)) {
@@ -5439,15 +5532,29 @@ function tokenizeListContinuation(effects, ok, nok) {
   function notInCurrentItem(code) {
     self.containerState._closeFlow = true;
     self.interrupt = void 0;
-    return factorySpace(effects, effects.attempt(list, ok, nok), "linePrefix", self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code);
+    return factorySpace(
+      effects,
+      effects.attempt(list, ok, nok),
+      "linePrefix",
+      self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4,
+    )(code);
   }
 }
 function tokenizeIndent(effects, ok, nok) {
   const self = this;
-  return factorySpace(effects, afterPrefix, "listItemIndent", self.containerState.size + 1);
+  return factorySpace(
+    effects,
+    afterPrefix,
+    "listItemIndent",
+    self.containerState.size + 1,
+  );
   function afterPrefix(code) {
     const tail = self.events[self.events.length - 1];
-    return tail && tail[1].type === "listItemIndent" && tail[2].sliceSerialize(tail[1], true).length === self.containerState.size ? ok(code) : nok(code);
+    return tail &&
+      tail[1].type === "listItemIndent" &&
+      tail[2].sliceSerialize(tail[1], true).length === self.containerState.size
+      ? ok(code)
+      : nok(code);
   }
 }
 function tokenizeListEnd(effects) {
@@ -5455,18 +5562,27 @@ function tokenizeListEnd(effects) {
 }
 function tokenizeListItemPrefixWhitespace(effects, ok, nok) {
   const self = this;
-  return factorySpace(effects, afterPrefix, "listItemPrefixWhitespace", self.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4 + 1);
+  return factorySpace(
+    effects,
+    afterPrefix,
+    "listItemPrefixWhitespace",
+    self.parser.constructs.disable.null.includes("codeIndented")
+      ? void 0
+      : 4 + 1,
+  );
   function afterPrefix(code) {
     const tail = self.events[self.events.length - 1];
-    return !markdownSpace(code) && tail && tail[1].type === "listItemPrefixWhitespace" ? ok(code) : nok(code);
+    return !markdownSpace(code) &&
+      tail &&
+      tail[1].type === "listItemPrefixWhitespace"
+      ? ok(code)
+      : nok(code);
   }
 }
-
-// node_modules/micromark-core-commonmark/lib/setext-underline.js
 var setextUnderline = {
   name: "setextUnderline",
   resolveTo: resolveToSetextUnderline,
-  tokenize: tokenizeSetextUnderline
+  tokenize: tokenizeSetextUnderline,
 };
 function resolveToSetextUnderline(events, context) {
   const editMap = new EditMap();
@@ -5494,20 +5610,14 @@ function resolveToSetextUnderline(events, context) {
   }
   const heading = {
     type: "setextHeading",
-    start: {
-      ...events[content3][1].start
-    },
-    end: {
-      ...events[events.length - 1][1].end
-    }
+    start: { ...events[content3][1].start },
+    end: { ...events[events.length - 1][1].end },
   };
   events[text3][1].type = "setextHeadingText";
   if (definition2) {
     editMap.add(text3, 0, [["enter", heading, context]]);
     editMap.add(definition2 + 1, 0, [["exit", events[content3][1], context]]);
-    events[content3][1].end = {
-      ...events[definition2][1].end
-    };
+    events[content3][1].end = { ...events[definition2][1].end };
   } else {
     events[content3][1] = heading;
   }
@@ -5523,7 +5633,11 @@ function tokenizeSetextUnderline(effects, ok, nok) {
     let index = self.events.length;
     let paragraph;
     while (index--) {
-      if (self.events[index][1].type !== "lineEnding" && self.events[index][1].type !== "linePrefix" && self.events[index][1].type !== "content") {
+      if (
+        self.events[index][1].type !== "lineEnding" &&
+        self.events[index][1].type !== "linePrefix" &&
+        self.events[index][1].type !== "content"
+      ) {
         paragraph = self.events[index][1].type === "paragraph";
         break;
       }
@@ -5545,7 +5659,9 @@ function tokenizeSetextUnderline(effects, ok, nok) {
       return inside;
     }
     effects.exit("setextHeadingLineSequence");
-    return markdownSpace(code) ? factorySpace(effects, after, "lineSuffix")(code) : after(code);
+    return markdownSpace(code)
+      ? factorySpace(effects, after, "lineSuffix")(code)
+      : after(code);
   }
   function after(code) {
     if (code === null || markdownLineEnding(code)) {
@@ -5555,19 +5671,25 @@ function tokenizeSetextUnderline(effects, ok, nok) {
     return nok(code);
   }
 }
-
-// node_modules/micromark/lib/initialize/flow.js
-var flow = {
-  tokenize: initializeFlow
-};
+var flow = { tokenize: initializeFlow };
 function initializeFlow(effects) {
   const self = this;
   const initial = effects.attempt(
-    // Try to parse a blank line.
     blankLine,
     atBlankEnding,
-    // Try to parse initial flow (essentially, only code).
-    effects.attempt(this.parser.constructs.flowInitial, afterConstruct, factorySpace(effects, effects.attempt(this.parser.constructs.flow, afterConstruct, effects.attempt(content2, afterConstruct)), "linePrefix"))
+    effects.attempt(
+      this.parser.constructs.flowInitial,
+      afterConstruct,
+      factorySpace(
+        effects,
+        effects.attempt(
+          this.parser.constructs.flow,
+          afterConstruct,
+          effects.attempt(content2, afterConstruct),
+        ),
+        "linePrefix",
+      ),
+    ),
   );
   return initial;
   function atBlankEnding(code) {
@@ -5593,17 +5715,15 @@ function initializeFlow(effects) {
     return initial;
   }
 }
-
-// node_modules/micromark/lib/initialize/text.js
-var resolver = {
-  resolveAll: createResolver()
-};
+var resolver = { resolveAll: createResolver() };
 var string = initializeFactory("string");
 var text = initializeFactory("text");
 function initializeFactory(field) {
   return {
-    resolveAll: createResolver(field === "text" ? resolveAllLineSuffixes : void 0),
-    tokenize: initializeText
+    resolveAll: createResolver(
+      field === "text" ? resolveAllLineSuffixes : void 0,
+    ),
+    tokenize: initializeText,
   };
   function initializeText(effects) {
     const self = this;
@@ -5675,7 +5795,11 @@ function resolveAllLineSuffixes(events, context) {
   const editMap = new EditMap();
   let eventIndex = 0;
   while (++eventIndex <= events.length) {
-    if ((eventIndex === events.length || events[eventIndex][1].type === "lineEnding") && events[eventIndex - 1][1].type === "data") {
+    if (
+      (eventIndex === events.length ||
+        events[eventIndex][1].type === "lineEnding") &&
+      events[eventIndex - 1][1].type === "data"
+    ) {
       const data = events[eventIndex - 1][1];
       const chunks = context.sliceStream(data);
       let index = chunks.length;
@@ -5708,25 +5832,29 @@ function resolveAllLineSuffixes(events, context) {
       }
       if (size) {
         const token = {
-          type: eventIndex === events.length || tabs || size < 2 ? "lineSuffix" : "hardBreakTrailing",
+          type:
+            eventIndex === events.length || tabs || size < 2
+              ? "lineSuffix"
+              : "hardBreakTrailing",
           start: {
-            _bufferIndex: index ? bufferIndex : data.start._bufferIndex + bufferIndex,
+            _bufferIndex: index
+              ? bufferIndex
+              : data.start._bufferIndex + bufferIndex,
             _index: data.start._index + index,
             line: data.end.line,
             column: data.end.column - size,
-            offset: data.end.offset - size
+            offset: data.end.offset - size,
           },
-          end: {
-            ...data.end
-          }
+          end: { ...data.end },
         };
-        data.end = {
-          ...token.start
-        };
+        data.end = { ...token.start };
         if (data.start.offset === data.end.offset) {
           Object.assign(data, token);
         } else {
-          editMap.add(eventIndex, 0, [["enter", token, context], ["exit", token, context]]);
+          editMap.add(eventIndex, 0, [
+            ["enter", token, context],
+            ["exit", token, context],
+          ]);
         }
       }
       eventIndex++;
@@ -5735,8 +5863,6 @@ function resolveAllLineSuffixes(events, context) {
   editMap.consume(events);
   return events;
 }
-
-// node_modules/micromark/lib/constructs.js
 var constructs_exports = {};
 __export(constructs_exports, {
   attentionMarkers: () => attentionMarkers,
@@ -5747,7 +5873,7 @@ __export(constructs_exports, {
   flowInitial: () => flowInitial,
   insideSpan: () => insideSpan,
   string: () => string2,
-  text: () => text2
+  text: () => text2,
 });
 var document2 = {
   [42]: list,
@@ -5763,15 +5889,13 @@ var document2 = {
   [55]: list,
   [56]: list,
   [57]: list,
-  [62]: blockQuote
+  [62]: blockQuote,
 };
-var contentInitial = {
-  [91]: definition
-};
+var contentInitial = { [91]: definition };
 var flowInitial = {
   [-2]: codeIndented,
   [-1]: codeIndented,
-  [32]: codeIndented
+  [32]: codeIndented,
 };
 var flow2 = {
   [35]: headingAtx,
@@ -5781,12 +5905,9 @@ var flow2 = {
   [61]: setextUnderline,
   [95]: thematicBreak,
   [96]: codeFenced,
-  [126]: codeFenced
+  [126]: codeFenced,
 };
-var string2 = {
-  [38]: characterReference,
-  [92]: characterEscape
-};
+var string2 = { [38]: characterReference, [92]: characterEscape };
 var text2 = {
   [-5]: lineEnding,
   [-4]: lineEnding,
@@ -5799,26 +5920,18 @@ var text2 = {
   [92]: [hardBreakEscape, characterEscape],
   [93]: labelEnd,
   [95]: attention,
-  [96]: codeText
+  [96]: codeText,
 };
-var insideSpan = {
-  null: [attention, resolver]
-};
-var attentionMarkers = {
-  null: [42, 95]
-};
-var disable = {
-  null: []
-};
-
-// node_modules/micromark/lib/create-tokenizer.js
+var insideSpan = { null: [attention, resolver] };
+var attentionMarkers = { null: [42, 95] };
+var disable = { null: [] };
 function createTokenizer(parser, initialize, from) {
   let point = {
     _bufferIndex: -1,
     _index: 0,
-    line: from && from.line || 1,
-    column: from && from.column || 1,
-    offset: from && from.offset || 0
+    line: (from && from.line) || 1,
+    column: (from && from.column) || 1,
+    offset: (from && from.offset) || 0,
   };
   const columnStart = {};
   const resolveAllConstructs = [];
@@ -5831,9 +5944,7 @@ function createTokenizer(parser, initialize, from) {
     consume,
     enter,
     exit: exit2,
-    interrupt: constructFactory(onsuccessfulcheck, {
-      interrupt: true
-    })
+    interrupt: constructFactory(onsuccessfulcheck, { interrupt: true }),
   };
   const context = {
     code: null,
@@ -5845,7 +5956,7 @@ function createTokenizer(parser, initialize, from) {
     previous: null,
     sliceSerialize,
     sliceStream,
-    write
+    write,
   };
   let state = initialize.tokenize.call(context, effects);
   let expectedCode;
@@ -5870,20 +5981,8 @@ function createTokenizer(parser, initialize, from) {
     return sliceChunks(chunks, token);
   }
   function now() {
-    const {
-      _bufferIndex,
-      _index,
-      line,
-      column,
-      offset
-    } = point;
-    return {
-      _bufferIndex,
-      _index,
-      line,
-      column,
-      offset
-    };
+    const { _bufferIndex, _index, line, column, offset } = point;
+    return { _bufferIndex, _index, line, column, offset };
   }
   function defineSkip(value) {
     columnStart[value.line] = value.column;
@@ -5897,7 +5996,10 @@ function createTokenizer(parser, initialize, from) {
         if (point._bufferIndex < 0) {
           point._bufferIndex = 0;
         }
-        while (point._index === chunkIndex && point._bufferIndex < chunk.length) {
+        while (
+          point._index === chunkIndex &&
+          point._bufferIndex < chunk.length
+        ) {
           go(chunk.charCodeAt(point._bufferIndex));
         }
       } else {
@@ -5924,10 +6026,7 @@ function createTokenizer(parser, initialize, from) {
       point._index++;
     } else {
       point._bufferIndex++;
-      if (point._bufferIndex === // Points w/ non-negative `_bufferIndex` reference
-      // strings.
-      /** @type {string} */
-      chunks[point._index].length) {
+      if (point._bufferIndex === chunks[point._index].length) {
         point._bufferIndex = -1;
         point._index++;
       }
@@ -5962,26 +6061,19 @@ function createTokenizer(parser, initialize, from) {
       let constructIndex;
       let currentConstruct;
       let info;
-      return Array.isArray(constructs2) ? (
-        /* c8 ignore next 1 */
-        handleListOfConstructs(constructs2)
-      ) : "tokenize" in constructs2 ? (
-        // Looks like a construct.
-        handleListOfConstructs([
-          /** @type {Construct} */
-          constructs2
-        ])
-      ) : handleMapOfConstructs(constructs2);
+      return Array.isArray(constructs2)
+        ? handleListOfConstructs(constructs2)
+        : "tokenize" in constructs2
+          ? handleListOfConstructs([constructs2])
+          : handleMapOfConstructs(constructs2);
       function handleMapOfConstructs(map) {
         return start;
         function start(code) {
           const left = code !== null && map[code];
           const all = code !== null && map.null;
           const list2 = [
-            // To do: add more extension tests.
-            /* c8 ignore next 2 */
-            ...Array.isArray(left) ? left : left ? [left] : [],
-            ...Array.isArray(all) ? all : all ? [all] : []
+            ...(Array.isArray(left) ? left : left ? [left] : []),
+            ...(Array.isArray(all) ? all : all ? [all] : []),
           ];
           return handleListOfConstructs(list2)(code);
         }
@@ -6002,17 +6094,17 @@ function createTokenizer(parser, initialize, from) {
           if (!construct.partial) {
             context.currentConstruct = construct;
           }
-          if (construct.name && context.parser.constructs.disable.null.includes(construct.name)) {
+          if (
+            construct.name &&
+            context.parser.constructs.disable.null.includes(construct.name)
+          ) {
             return nok(code);
           }
           return construct.tokenize.call(
-            // If we do have fields, create an object w/ `context` as its
-            // prototype.
-            // This allows a “live binding”, which is needed for `interrupt`.
             fields ? Object.assign(Object.create(context), fields) : context,
             effects,
             ok,
-            nok
+            nok,
           )(code);
         }
       }
@@ -6036,7 +6128,12 @@ function createTokenizer(parser, initialize, from) {
       resolveAllConstructs.push(construct);
     }
     if (construct.resolve) {
-      splice(context.events, from2, context.events.length - from2, construct.resolve(context.events.slice(from2), context));
+      splice(
+        context.events,
+        from2,
+        context.events.length - from2,
+        construct.resolve(context.events.slice(from2), context),
+      );
     }
     if (construct.resolveTo) {
       context.events = construct.resolveTo(context.events, context);
@@ -6048,10 +6145,7 @@ function createTokenizer(parser, initialize, from) {
     const startCurrentConstruct = context.currentConstruct;
     const startEventsIndex = context.events.length;
     const startStack = Array.from(stack);
-    return {
-      from: startEventsIndex,
-      restore
-    };
+    return { from: startEventsIndex, restore };
     function restore() {
       point = startPoint;
       context.previous = startPrevious;
@@ -6136,14 +6230,12 @@ function serializeChunks(chunks, expandTabs) {
   }
   return result.join("");
 }
-
-// node_modules/micromark/lib/parse.js
 function parse(options) {
   const settings = options || {};
-  const constructs2 = (
-    /** @type {FullNormalizedExtension} */
-    combineExtensions([constructs_exports, ...settings.extensions || []])
-  );
+  const constructs2 = combineExtensions([
+    constructs_exports,
+    ...(settings.extensions || []),
+  ]);
   const parser = {
     constructs: constructs2,
     content: create(content),
@@ -6152,7 +6244,7 @@ function parse(options) {
     flow: create(flow),
     lazy: {},
     string: create(string),
-    text: create(text)
+    text: create(text),
   };
   return parser;
   function create(initial) {
@@ -6162,15 +6254,10 @@ function parse(options) {
     }
   }
 }
-
-// node_modules/micromark/lib/postprocess.js
 function postprocess(events) {
-  while (!subtokenize(events)) {
-  }
+  while (!subtokenize(events)) {}
   return events;
 }
-
-// node_modules/micromark/lib/preprocess.js
 var search = /[\0\t\n\r]/g;
 function preprocess() {
   let column = 1;
@@ -6179,7 +6266,11 @@ function preprocess() {
   let atCarriageReturn;
   return preprocessor;
   function preprocessor(value, encoding, end) {
-    value = buffer + (typeof value === "string" ? value.toString() : new TextDecoder(encoding || void 0).decode(value));
+    value =
+      buffer +
+      (typeof value === "string"
+        ? value.toString()
+        : new TextDecoder(encoding || void 0).decode(value));
     const chunks = [];
     let startPosition = 0;
     buffer = "";
@@ -6192,7 +6283,8 @@ function preprocess() {
     while (startPosition < value.length) {
       search.lastIndex = startPosition;
       const match = search.exec(value);
-      const endPosition = match && match.index !== void 0 ? match.index : value.length;
+      const endPosition =
+        match && match.index !== void 0 ? match.index : value.length;
       const code = value.charCodeAt(endPosition);
       if (!match) {
         buffer = value.slice(startPosition);
@@ -6249,8 +6341,4 @@ function preprocess() {
     return chunks;
   }
 }
-export {
-  parse,
-  postprocess,
-  preprocess
-};
+export { parse, postprocess, preprocess };

@@ -117,7 +117,7 @@ function project(t){
  const work=path.join(root,'work');git(main,'worktree','add','-q','-b','topic',work);
  fs.mkdirSync(plain);git(plain,'init','-q');
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
- for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
+ for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  projectAssets(work,{packageRoot:pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,apply:true});
  const command=JSON.parse(fs.readFileSync(path.join(work,EDIT_HOOK_PATH),'utf8')).hooks.Stop[0].hooks[0].command;
  const head=git(seed,'rev-parse','HEAD'),bin=path.join(root,'bin'),marks=path.join(root,'node.log');fs.mkdirSync(bin);
