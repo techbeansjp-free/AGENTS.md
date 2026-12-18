@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -154,7 +154,7 @@ export function judgeRun(dir){
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
 const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
-const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
+const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&(!s.review.verdict||questionCountProblem(entry.result,s.review.verdict))));};
 /** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
 function splitReview(run){
  const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
@@ -1630,7 +1630,12 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
- const judged=judgeRun(runDir),run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ const judged=judgeRun(runDir);
+ if(judged.state!=='ok'&&state.review?.verdict){
+  stdout.push(`ASC review-run: レビュー記録を合格に使えない（${oneLine(judged.problem??judged.state,600)}）。commitを足さずに同じ命令で再レビューする。`,retryLine(cmd),hostSessionSummary(state));
+  return done(2);
+ }
+ const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified)}));
  if(submittable(state))stderr.push(actionRules('reviewed'));
  return done(state.review?.verdict?0:2);

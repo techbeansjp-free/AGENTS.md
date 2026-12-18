@@ -193,8 +193,10 @@ export function questionRecordLines(text){
   if(/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*>/.test(line))quoted=true;
   const code=codeTicks!==0;
   for(const ticks of line.matchAll(/`+/g)){
-   if(ticks.index>0&&line[ticks.index-1]==='\\'&&!codeTicks)continue;
-   if(!codeTicks)codeTicks=ticks[0].length;else if(codeTicks===ticks[0].length)codeTicks=0;
+   if(codeTicks){if(codeTicks===ticks[0].length)codeTicks=0;continue;}
+   let backslashes=0;
+   for(let index=ticks.index-1;index>=0&&line[index]==='\\';index--)backslashes++;
+   codeTicks=ticks[0].length-(backslashes%2);
   }
   let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
   for(;;){

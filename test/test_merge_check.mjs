@@ -813,7 +813,7 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
- for(const hidden of ['記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
+ for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
   assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
  }
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
