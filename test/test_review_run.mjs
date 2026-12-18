@@ -187,6 +187,17 @@ for(const [label,fixture] of [['single',setup],['split',splitSetup]])for(const m
  const again=await runReviewRun(commandWords(retry),f.deps);
  assert.equal(again.exitCode,0,again.stdout);assert(f.launches().at(-1).input.includes('Q1 Check reach'));if(medium)assert(f.launches().at(-1).input.includes('M1 retained finding'));
 });
+test('an invalid re-check retries the same predecessor and preserves its newly found Medium',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ f.review('## ASC questions\nQ1 retry question\n## ASC findings\nM2 new finding\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ const failed=await f.run([]);assert.equal(failed.exitCode,2,failed.stdout);
+ f.review(RESOLVED_ALL);
+ const retry=failed.stdout.split('\n').find(line=>line.includes('上の原因を直した後に'));assert(retry,failed.stdout);
+ const done=await runReviewRun(commandWords(retry),f.deps);assert.equal(done.exitCode,0,done.stdout);
+ assert(f.launches().at(-1).input.includes('M2 new finding'));assert(f.launches().at(-1).input.includes('Q1 retry question'));
+});
 test('review-run passes an in-scope question to the next committed review',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
@@ -1570,6 +1581,8 @@ test('given a split review whose part no longer matches its record, or whose par
  fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
  const [failed]=reviewRuns(stateOf(f));assert.equal(failed.state,'failed');
  // The shape a stopped part leaves: no status.json in its directory (or no directory). Still a failed launch, not broken.
+ const failedIndex={...index,status:'failed',parts:index.parts.map(part=>['part-02','part-03'].includes(part.dir)?{...part,status:'failed',verdict:null}:part)};
+ fs.writeFileSync(indexFile,JSON.stringify(failedIndex));
  fs.rmSync(path.join(review,'part-02','status.json'));fs.rmSync(path.join(review,'part-03'),{recursive:true,force:true});
  assert.equal(reviewRuns(stateOf(f))[0].state,'broken','a retained result without status cannot be ignored');
  fs.rmSync(path.join(review,'part-02','result.txt'));
@@ -2142,6 +2155,21 @@ test('#2340: a review resolved in another worktree stays resolved when the branc
  const next=await f.run(['--request-file',f.requestFile]);
  assert.doesNotMatch(next.stdout,/前回レビュー済み/);
 });
+test('#2340: a valid older linked chain resolves its predecessor without inferring branch ownership',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const a=path.join(stateOf(f),'001','review','status.json'),b=path.join(stateOf(f),'002','review','status.json');
+ const first=JSON.parse(fs.readFileSync(a,'utf8')),second=JSON.parse(fs.readFileSync(b,'utf8'));
+ delete first.branch;delete first.reviewLedger;delete second.branch;delete second.reviewLedger;
+ fs.writeFileSync(a,JSON.stringify(first)+'\n');
+ second.review.previous[0].statusSha256=loadReviewStatus([a])[0].statusSha256;
+ fs.writeFileSync(b,JSON.stringify(second)+'\n');
+ const common=path.dirname(stateOf(f));fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});fs.rmSync(path.join(common,'asc-review-expected'),{recursive:true,force:true});
+ assert.equal(verifyEvidenceChain(loadReviewStatus([a,b])).ok,true);
+ assert.equal(openChain(f.repo),null);
+});
 test('#2340: legacy findings carried into a full review stay resolved when reopening the worktree record',async t=>{
  const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2558,6 +2586,7 @@ test('#2340: a completed part of a failed split survives ledger loss and can be 
  const indexFile=path.join(root,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
  const failedFile=path.join(root,index.parts.at(-1).dir,'status.json');
  fs.writeFileSync(failedFile,JSON.stringify({...JSON.parse(fs.readFileSync(failedFile,'utf8')),status:'failed'}));
+ index.parts.at(-1).status='failed';index.parts.at(-1).verdict=null;
  fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
  const common=path.dirname(stateOf(f));
  fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});
@@ -2569,6 +2598,18 @@ test('#2340: a completed part of a failed split survives ledger loss and can be 
  f.review(CLEAN);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');
  assert.equal(openChain(f.repo),null);
+});
+
+test('#2340: an unrelated valid review cannot resolve an open record via a marker',async t=>{
+ const {recordLegacyResolution,ledgerResolved}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(f.root,'first');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const open=openChain(f.repo);assert.equal(open.medium,1);
+ git(f.repo,'switch','-q','-c','other');f.review(CLEAN);
+ const successor=path.join(f.root,'unrelated');assert.equal((await hostReview(f,f.repo,successor)).status,'completed');
+ const proof=loadReviewStatus([successor]),source={branch:'feature',targetHead:git(f.repo,'rev-parse','HEAD'),scopeBase:proof[0].status.diff.mergeBase};
+ recordLegacyResolution(path.dirname(stateOf(f)),open.statusSha256,proof,'resolved',source);
+ assert.equal(ledgerResolved(f.repo,open.statusSha256),false);
 });
 
 test('#2340: a full review in another worktree settles competing completed split reviews',async t=>{

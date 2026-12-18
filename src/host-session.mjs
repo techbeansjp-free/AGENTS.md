@@ -1198,8 +1198,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
    }
    return from===oldBase;
   };
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof:verified.entries});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof:verified.entries});
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof:verified.entries,verifiedBase});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof:verified.entries,verifiedBase});
   if(!first.gitDir)return;
   const priorFiles=[...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))];
   const roots=new Map();
@@ -1221,7 +1221,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
     if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
     const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
-    if(canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))recordLegacyResolution(gitDir,statusSha256,verified.entries);
+    if(canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))recordLegacyResolution(gitDir,statusSha256,verified.entries,undefined,{branch:legacy[0].status.branch,targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy[0].status.review.worktree?.tracked===0&&legacy[0].status.review.worktree?.untracked===0,verifiedBase});
     continue;
    }
    // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
@@ -1231,7 +1231,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
     if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
     const review=entry.status.review;
     const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completeReviewChain(loadReviewStatus(review.previous.map(link=>link.outputDir)))?.initial.items[0]?.status.diff?.mergeBase;
-    if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],verified.entries);
+    if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],verified.entries,undefined,{branch:entry.status.branch,targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,verifiedBase});
    }
   }
  }
@@ -1261,8 +1261,8 @@ function writeFinalReviewStatus(file,state){
 function assertReviewBranch(target,branch){
  if(currentBranch(target)!==branch)throw Error('Target branch changed during review');
 }
-function carriedQuestionRecords(target,head,base,branch,previous){
- const records=questionRecordsInRange(target,head,base,branch?relatedReviewBranches(target,[branch]):[]);
+function carriedQuestionRecords(target,head,base,branch,previous,detachedBranches=[]){
+ const records=questionRecordsInRange(target,head,base,relatedReviewBranches(target,branch?[branch]:detachedBranches));
  const seen=new Set();let group=previous?.items??[];
  for(let depth=0;group.length&&depth<64;depth++){
   const first=group[0].status;
@@ -1636,7 +1636,7 @@ export async function runHostSession(options){
  const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous,branch,diff?.record.mergeBase):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
- const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous):[];
+ const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous,detachedBranches??[]):[];
  const carriedText=(carried?carriedSection(carried):'')+(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):'');
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead,carriedQuestions}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
@@ -1855,7 +1855,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase):null;
- const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous):[];
+ const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous,detachedBranches??[]):[];
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
