@@ -1253,7 +1253,8 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
   ['invalid PR branch','feature name',{}],['invalid recorded branch',undefined,{branch:'feature name'}]]){
   const missing=run(headRefName,spec);
   assert.equal(missing.result.passed,false,label);assert.equal(status(missing.result,'reviewEvidence'),'fail',label);
-  assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
+  const reason=typeof spec.branch==='string'?/branch identifier is missing or invalid/:/the branch whose record of open review findings is checked is not known/;
+  assert.match(detail(missing.result,'reviewEvidence'),reason,label);
   assert.deepEqual(missing.seen,[],label);
  }
  for(const branch of [undefined,'',123,{},'feature name']){
