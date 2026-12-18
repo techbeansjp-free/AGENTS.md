@@ -2129,11 +2129,15 @@ test('#2340: legacy findings carried into a full review stay resolved when reope
  fs.writeFileSync(file,JSON.stringify(status)+'\n');
  const common=path.dirname(reviewStateDir(f.repo)),ledger=ledgerBranchDir(common,'feature');
  fs.rmSync(ledger,{recursive:true});
- fs.rmSync(path.join(common,'asc-review-open','expected',path.basename(ledger)),{recursive:true});
+ fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
  assert.equal(openChain(f.repo)?.medium,1);
  f.review(CLEAN);
- assert.equal((await hostReview(f,f.repo,path.join(f.root,'new'))).status,'completed');
+ const successor=path.join(f.root,'new');
+ assert.equal((await hostReview(f,f.repo,successor)).status,'completed');
  assert.equal(openChain(f.repo),null);
+ assert.equal((await hostReview(f,f.repo,path.join(reviewStateDir(f.repo),'002','review'))).status,'completed');
+ fs.rmSync(successor,{recursive:true,force:true});
+ assert.equal(openChain(f.repo)?.medium,1,'a newer clean local review cannot hide a legacy finding whose resolution proof is gone');
 });
 test('#2324: given a split review outside the record with a Medium in each part, then a new first review carries every part, and its clean result resolves it',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2152,6 +2156,9 @@ test('#2324: a Medium of another branch is not carried, and a review of another 
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'other-review'))).status,'completed');
  assert.equal(openChain(f.repo)?.medium,1,'owed on its own branch');
  git(f.repo,'checkout','-q','feature');
+ git(f.repo,'remote','add','origin','https://github.com/o/r.git');
+ git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','main'));
+ git(f.repo,'branch','--set-upstream-to=origin/main','feature');git(f.repo,'branch','--set-upstream-to=origin/main','other');
  assert.equal(openChain(f.repo),null,'not on another branch');
  f.review(CLEAN);await hostReview(f,f.repo,path.join(f.root,'feature-review'));
  assert.doesNotMatch(f.launches().at(-1).input,/## ASC open findings of an earlier review/);
@@ -2386,7 +2393,7 @@ test('#2324: branch and common Git directory preserve significant trailing white
  assert.deepEqual(readLedger(repo,[branch]).map(entry=>entry.statusSha256),[[hash]]);
  assert.deepEqual(readLedger(repo,['feature']),[]);
  for(const name of ['feature name','feature/.hidden','feature..next','feature/next.lock'])assert.equal(validBranchName(name),false);
- for(const name of [branch,'@','feature\u2028','feature\u2029','nested/feature'])assert.equal(validBranchName(name),true);
+ for(const name of [branch,'@','HEAD','-topic','feature\u2028','feature\u2029','nested/feature'])assert.equal(validBranchName(name),true);
 });
 // #2324 review M1: the record is written before the status says completed; a review whose record cannot be written is
 // not completed (a single review and every part of a split review), so no usable evidence leaves its Medium unrecorded.
@@ -2446,6 +2453,26 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
   assert.deepEqual([...status.review.carried.statusSha256].sort(),[...partialHashes].sort());
  }
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
+});
+
+test('#2340: a full review in another worktree settles competing completed split reviews',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);
+ const recheck=async(n,verdict)=>{
+  f.review(verdict);
+  return f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',path.join(stateOf(f),n,'review')]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
+ };
+ const a=await recheck('002',INITIAL),b=await recheck('003',RESOLVED_ALL);
+ assert.equal(a.status,'completed');assert.equal(b.status,'completed');assert(a.parts.length>1&&b.parts.length>1);
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_AMBIGUOUS');
+ git(f.repo,'checkout','-q','--detach');const other=path.join(f.root,'other');git(f.repo,'worktree','add','-q',other,'feature');
+ assert(openChain(other)?.medium>0);
+ f.review(CLEAN);assert.equal((await hostReview(f,other,path.join(f.root,'replacement'))).status,'completed');
+ git(f.repo,'worktree','remove',other);git(f.repo,'checkout','-q','feature');
+ assert.equal(openChain(f.repo),null);
+ const next=await f.run(['--request-file',f.requestFile]);assert.equal(next.exitCode,0,next.stdout);
 });
 
 // The Issue is read from the worktree's own repository (origin), whatever repository the caller's gh would choose

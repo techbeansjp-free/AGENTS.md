@@ -52,10 +52,10 @@ test('parseVerdict reads question=<n> when present and the old form unchanged',(
  assert.deepEqual(parseVerdict('x\n```\n**ASC-REVIEW high=0 medium=0 low=0 question=0**\n```\nsha256: '+'a'.repeat(64)),{high:0,medium:0,low:0,question:0});
  assert.deepEqual(parseVerdict('x\nASC-REVIEW high=1 medium=0 low=2\n'),{high:1,medium:0,low:2});
  for(const text of ['ASC-REVIEW high=0 medium=0 low=0 question=','ASC-REVIEW high=0 medium=0 low=0 question=1 more','ASC-REVIEW high=0 medium=0 question=1 low=0','ASC-REVIEW high=0 medium=0 low=0 questions=1','ASC-REVIEW high=0 medium=0 low=0  question=1'])assert.equal(parseVerdict(text),null,text);
- const record={};completeReviewRecord(record,'x\nASC-REVIEW high=0 medium=1 low=0 question=2\n');assert.deepEqual(record.verdict,{high:0,medium:1,low:0,question:2});
+ const record={};completeReviewRecord(record,'## ASC questions\nQ1 a\nQ2 b\nASC-REVIEW high=0 medium=1 low=0 question=2\n');assert.deepEqual(record.verdict,{high:0,medium:1,low:0,question:2});
  // The record names the open questions by id (the round keeps re-checks apart); without questions it has no such field.
  assert.deepEqual(record.questions.ids,['r0-Q1','r0-Q2']);assert.match(record.questions.open,/asc-question <id> 未確認 探した場所: /);
- const recheck={round:1};completeReviewRecord(recheck,'x\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.deepEqual(recheck.questions.ids,['r1-Q1']);
+ const recheck={round:1};completeReviewRecord(recheck,'## ASC questions\nQ1 x\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.deepEqual(recheck.questions.ids,['r1-Q1']);
  for(const line of ['ASC-REVIEW high=0 medium=1 low=0 question=0','ASC-REVIEW high=0 medium=1 low=0']){const none={questions:{}};completeReviewRecord(none,`x\n${line}\n`);assert.equal('questions' in none,false,line);}
 });
 test('a null verdict is marked in the record and warned about',()=>{
@@ -165,11 +165,11 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
  // #2179 C3: questions start no re-check and end no loop (merge-check matches them with the PR's records). A first review with a question line continues as before; a re-check
  // with questions but no High or Medium ends the loop like one without them; an old record (no question key) still reads.
- const asked='M1\nQ1\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
+ const asked='M1\n## ASC questions\nQ1 a\nQ2 b\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
  assert.equal(previousReviews([write('asked',status(asked),asked)]).round,1);
  const legacy=status(ok);assert.deepEqual(legacy.review.verdict,{high:0,medium:1,low:0});
  assert.equal(previousReviews([write('legacy',legacy,ok)]).round,1);
- const onlyQuestions='Q1\nASC-REVIEW high=0 medium=0 low=0 question=3\n';
+ const onlyQuestions='## ASC questions\nQ1 a\nQ2 b\nQ3 c\nASC-REVIEW high=0 medium=0 low=0 question=3\n';
  assert.throws(()=>previousReviews([write('re-asked',status(onlyQuestions,{kind:'remediation',round:1}),onlyQuestions)]),/left no High or Medium finding/);
  // The question count is part of the verdict that must match result.txt.
  assert.throws(()=>previousReviews([write('edited-question',status(asked,{verdict:{high:0,medium:1,low:0,question:0}}),asked)]),/does not match the last line/);
@@ -231,7 +231,7 @@ test('completeReviewRecord: a part of a split first review records the id form; 
 test('questionCountProblem checks the count and numbering of question labels outside code fences',()=>{
  const rows=[
   ['## ASC questions\nQ1 a\nQ2 b\n## ASC findings\nQ3 not here',2],
-  ['## ASC questions\n- **Q1** a\n### Q2 b\n1. Q3 c\n> Q4 d',4],
+  ['## ASC questions\n- **Q1** a\n### Q2 b\n1. Q3 c\n> Q4 d',3],
   ['## ASC questions\nNone.\n',0],
   ['```\n## ASC questions\nQ1\n```\n',0],
   ['## ASC questions\n~~~\nQ1 quoted\n~~~\n',0],
@@ -249,6 +249,8 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert.match(questionCountProblem(two,{high:0,medium:0,low:0,question:3}),/must list Q1 through Q3/);
  assert.match(questionCountProblem('## ASC questions\nQ2\n',{high:0,medium:0,low:0,question:1}),/must list Q1 through Q1/);
  assert.equal(questionCountProblem('no questions\n',{high:0,medium:0,low:0}),null);
+ assert(questionCountProblem('no questions\n',{high:0,medium:0,low:0,question:1}));
+ assert(questionCountProblem('## ASC questions\nQ1 a\nQ1 b\n',{high:0,medium:0,low:0,question:1}));
 });
 // #2179 independent review L1: one function gives the lines outside fenced code to every reader of free text.
 test('unfencedLines drops fenced lines, closing only on the same mark at least as long',()=>{

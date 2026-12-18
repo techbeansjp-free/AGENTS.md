@@ -17,8 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput} from './source-limits.mjs';
+import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {loadReviewStatus,verifyEvidenceChain} from './review-evidence.mjs';
+import {originRepository} from './delegation-check.mjs';
 
 export const LEDGER_DIR='asc-review-open',LEDGER_SCHEMA='asc-review-open/v1';
 export const DETACHED_LEDGER=':detached';
@@ -29,13 +30,7 @@ const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>
 const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
 const stop=(code,message)=>Object.assign(Error(message),{code});
 
-/** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
- * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
-export function validBranchName(value){
- return typeof value==='string'&&value.length>0&&value!=='HEAD'&&!value.startsWith('-')&&!value.endsWith('.')&&
-  !/[\x00-\x20\x7f~^:?*\\]/.test(value)&&!value.includes('[')&&!value.includes('..')&&!value.includes('@{')&&
-  value.split('/').every(part=>part&&!part.startsWith('.')&&!part.endsWith('.lock'));
-}
+export {validBranchName} from './source-limits.mjs';
 
 /** The branch the worktree has checked out, or null on a detached HEAD. A Git query that fails otherwise throws. */
 export function currentBranch(worktree){
@@ -54,28 +49,57 @@ function commonDirOf(worktree){
 }
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
-const expectedDir=(common,branch)=>path.join(common,LEDGER_DIR,'expected',path.basename(ledgerBranchDir(common,branch)));
+const expectedDir=(common,branch)=>path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,branch)));
 const settlement=(gitDir,hashes,kind='legacy-resolved-v2')=>path.join(gitDir,LEDGER_DIR,kind,keyOf(hashes));
 const questionFile=(gitDir,head)=>{
  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head??''))throw Error('Review questions require a full Git commit SHA');
  return path.join(gitDir,LEDGER_DIR,'question-heads',head);
 };
 
-export function rememberQuestionHead(commonDir,head){
- const file=questionFile(commonDir,head);
+export function rememberQuestionHead(commonDir,head,source=null,branch=null){
+ const original=questionFile(commonDir,head);
+ const file=source?path.join(commonDir,LEDGER_DIR,'question-evidence',head,`${source}.json`):original;
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
- try{fs.writeFileSync(file,head+'\n',{flag:'wx',mode:0o600});}
+ try{fs.writeFileSync(file,source?JSON.stringify({head,source,branch})+'\n':head+'\n',{flag:'wx',mode:0o600});}
  catch(error){if(error.code!=='EEXIST')throw error;}
 }
 export function hasReviewQuestions(worktree,heads){
- const commonDir=commonDirOf(worktree);
+ const common=commonDirOf(worktree);
  return heads.filter(Boolean).some(head=>{
-  try{
-   const file=questionFile(commonDir,head);
-   if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN',`the review question record for ${head} is not a regular file`);
-   return true;
-  }catch(error){if(error.code==='ENOENT')return false;throw error;}
+  const file=questionFile(common,head);
+  try{if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN',`the review question record for ${head} is not a regular file`);return true;}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+  try{return fs.readdirSync(path.join(common,LEDGER_DIR,'question-evidence',head)).length>0;}
+  catch(error){if(error.code==='ENOENT')return false;throw error;}
  });
+}
+/** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
+export function questionRecordsInRange(worktree,head,base,branches=[]){
+ const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR);
+ const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const legacy=names(path.join(root,'question-heads')),modern=names(path.join(root,'question-evidence'));
+ const records=[];
+ const inside=target=>{
+  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');
+  if(target===head)return true;
+  const before=gitRun(worktree,['merge-base','--is-ancestor',target,head]);
+  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared');
+  if(before.status!==0)return false;
+  if(!base)return true;
+  const inBase=gitRun(worktree,['merge-base','--is-ancestor',target,base]);
+  if(inBase.status!==0&&inBase.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared with the base');
+  return inBase.status!==0;
+ };
+ for(const target of new Set([...legacy,...modern])){
+  if(!inside(target))continue;
+  if(legacy.includes(target))records.push({head:target,source:null});
+  if(modern.includes(target))for(const name of names(path.join(root,'question-evidence',target))){
+   const record=JSON.parse(fs.readFileSync(path.join(root,'question-evidence',target,name),'utf8'));
+   if(record.head!==target||!HEX.test(record.source??'')||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch)))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
+   if(record.branch===null||!branches.length||branches.includes(record.branch))records.push(record);
+  }
+ }
+ return records;
 }
 
 export function recordLegacyResolution(gitDir,hashes,proof,kind){
@@ -129,20 +153,36 @@ function entryProblem(entry,branch,name){
 export function relatedReviewBranches(worktree,branches){
  const selected=new Set(branches.filter(validBranchName));
  if(!selected.size)return [...branches];
- const refs=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(upstream:remoteref)%00%(push:remoteref)','refs/heads']);
- if(refs.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the local branch aliases');
- const groups=refs.stdout.split('\n').filter(Boolean).map(line=>line.split('\0').filter(ref=>ref.startsWith(HEADS_PREFIX)).map(ref=>ref.slice(HEADS_PREFIX.length)));
+ const groups=[];
  // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
  const log=gitRun(worktree,['reflog','show','--all','--format=%gs']);
  if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
  for(const line of log.stdout.split('\n')){
-  const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/.exec(line);
+  const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s.exec(line);
   if(match)groups.push([match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)]);
  }
  // Renames may be chained. Follow the entire known alias group, including currently absent old names.
  let size;
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
  return [...selected];
+}
+
+/** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
+export function prReviewBranches(worktree,repo,prBranch){
+ const read=args=>{const r=gitRun(worktree,args);return r.status===0?gitPathOutput(r.stdout):null;};
+ const remotes=read(['remote']);
+ if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
+ const matching=new Set(remotes.split('\n').filter(Boolean).filter(remote=>{
+  const origin=originRepository(args=>read(args)?.trim()??null,{remote});
+  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase();
+ }));
+ if(!matching.size)throw stop('ASC_CHAIN_UNREADABLE','The PR repository does not match a Git remote in this worktree');
+ const refs=read(['for-each-ref','--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)%00%(push:remoteref)','refs/heads']);
+ if(refs===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the local branch mapping');
+ const branches=refs.split('\n').filter(Boolean).map(line=>line.split('\0'));
+ const target=`refs/heads/${prBranch}`;
+ const explicit=branches.filter(([,up,upRef,push,pushRef])=>(matching.has(up)&&upRef===target)||(matching.has(push)&&pushRef===target)).map(([ref])=>ref.slice(HEADS_PREFIX.length));
+ return {branches:relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]),localBranches:branches.map(([ref])=>ref.slice(HEADS_PREFIX.length)),explicit:explicit.length>0};
 }
 
 /**
@@ -156,12 +196,15 @@ export function readLedger(worktree,branches,{commonDir}={}){
  if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const common=commonDir??commonDirOf(worktree),out=[],resolved=resolvedKeys(common);
  for(const branch of wanted){
-  const dir=ledgerBranchDir(common,branch);let names,expected=[];
+  const dir=ledgerBranchDir(common,branch);let names,allNames,expected=[];
   try{expected=fs.readdirSync(expectedDir(common,branch)).filter(name=>ENTRY_NAME.test(name));}
   catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE',`The expected review records of ${branch} cannot be read`);}
-  try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)).sort();}
+  try{allNames=fs.readdirSync(dir);names=allNames.filter(n=>ENTRY_NAME.test(n)).sort();}
   catch(error){if(error.code==='ENOENT'&&!expected.length)continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
-  if(expected.some(name=>!names.includes(name)))throw stop('ASC_CHAIN_BROKEN',`An expected review record of ${branch} is missing; restore it before relying on review evidence`);
+  for(const name of expected.filter(name=>!names.includes(name))){
+   if(allNames.some(pending=>pending.startsWith(`.${name}.`)&&pending.endsWith('.tmp')))throw stop('ASC_CHAIN_UNREADABLE',`A review record of ${branch} is being published or was interrupted. Run the same command again`);
+   throw stop('ASC_CHAIN_BROKEN',`An expected review record of ${branch} is missing; restore it before relying on review evidence`);
+  }
   for(const name of names){
    const file=path.join(dir,name);let entry;
    try{entry=JSON.parse(fs.readFileSync(file,'utf8'));}

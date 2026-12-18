@@ -1947,7 +1947,7 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the
 // second re-check, after which any High or Medium stops the loop; Low only gets no line.
 test('remediationNote: the re-check command for any High or Medium; a stop after the second re-check',()=>{
- const state=(round,verdict)=>({host:'claude',model:'opus',name:'7 独立レビュー',targetDirectory:'/w',outputDir:'/o/review',promptFile:'/p.md',review:{round},resultText:`x\n${verdict}\n`});
+ const state=(round,verdict)=>({host:'claude',model:'opus',name:'7 独立レビュー',targetDirectory:'/w',outputDir:'/o/review',promptFile:'/p.md',review:{round},resultText:`x\n${Number(/question=(\d+)/.exec(verdict)?.[1]??0)?'## ASC questions\n'+Array.from({length:Number(/question=(\d+)/.exec(verdict)[1])},(_,i)=>`Q${i+1} fixture question`).join('\n')+'\n':''}${verdict}\n`});
  const M='ASC-REVIEW high=0 medium=1 low=0',H='ASC-REVIEW high=1 medium=0 low=0';
  for(const [round,verdict,want] of [[0,M,'command'],[0,H,'command'],[1,M,'command'],[1,H,'command'],[2,M,'stop'],[2,H,'stop']]){
   const note=remediationNote(state(round,verdict),'/cli.mjs');
@@ -2004,7 +2004,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // #2179 C3 items 3 and 4: with questions the line names their ids (r<round>-Q<n>), the one check of the reach and the two
  // PR records merge-check matches. Without questions (question=0 or the old form) the line is as before, to the character.
  const MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
- const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。`;
+ const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。`;
  for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);

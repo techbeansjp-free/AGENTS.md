@@ -661,13 +661,15 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // the last re-check. Entries are built as host-session writes them; each re-check names the previous status.json by hash.
 // (CodeRabbit 4th on 4098d42f9) The worktree the reviews ran in: merge-check reads its record of earlier reviews and fails
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
-const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
+const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 function reviewChain(specs){
  const entries=[];
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   const accepted=spec.answers===false?[]:Array.isArray(spec.inScope)?spec.inScope.map(([, , id])=>id):Array.isArray(spec.inScopeRaw)?spec.inScopeRaw.map(q=>q?.id).filter(Boolean):[];
-  const result=`${accepted.map(id=>`- ${id}: resolved\n`).join('')}${spec.result??defaults}`;
+  let result=`${accepted.map(id=>`- ${id}: resolved\n`).join('')}${spec.result??defaults}`;
+  const question=Number(parseVerdict(result)?.question??0);
+  if(question&&!result.includes('## ASC questions')&&!spec.missingQuestions)result=result.replace(/(^ASC-REVIEW)/m,`## ASC questions\n${Array.from({length:question},(_,i)=>`Q${i+1} fixture question`).join('\n')}\n$1`);
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),
@@ -783,10 +785,10 @@ test('questions: the PR body must record every question id of the reviews as 対
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
  // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.
  const both=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]});
- const fixed=questions('asc-question r0-Q1 対象内\n> asc-question r0-Q2 対象内\n',both),plain=questions('Relates to #1',asking(0));
+ const fixed=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',both),plain=questions('Relates to #1',asking(0));
  assert.equal(fixed.result.passed,true,JSON.stringify(fixed.found));assert.equal(fixed.found.status,'pass');assert.equal(fixed.result.ghCalls,plain.result.ghCalls);assert.equal(plain.found,undefined);
  // #2179 independent review M1: a later re-check that was not asked about r0-Q2 confirms nothing of it.
- const unasked=questions('asc-question r0-Q1 対象内\n> asc-question r0-Q2 対象内\n');
+ const unasked=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n');
  assert.equal(unasked.result.passed,false);assert.match(unasked.found.detail,/^r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium; fix it with its test, commit, and run the re-check that confirms it: host-session \.\.\. --previous-review "?\/reviews\/1"? --in-scope-question r0-Q2 /);
  // A question the last review raised and the parent found reachable: the next re-check is asked about it.
  const late=questions('asc-question r1-Q1 対象内\n',asking(0,1));
@@ -807,6 +809,10 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
+ for(const hidden of ['<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
+  assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
+ }
+ assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
  const after=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
  assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it .* after the decision/);
  assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined,inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');
@@ -1162,6 +1168,11 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
   assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
   assert.deepEqual(missing.seen,[],label);
  }
+ for(const branch of [undefined,'',123,{},'feature name']){
+  const entries=reviewChain([{branch}]);entries[0].status.reviewLedger=true;
+  const result=withEvidence(evidenceWorld(),entries);
+  assert.equal(status(result,'reviewEvidence'),'fail');assert.match(detail(result,'reviewEvidence'),/branch identifier is missing or invalid/);
+ }
  // A branch the evidence names is enough without headRefName: the record is read (readOpen takes it from the statuses).
  const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[null]);
  assert.equal(status(named.result,'reviewEvidence'),'pass',detail(named.result,'reviewEvidence'));
@@ -1390,6 +1401,11 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(run(REPO,'7',...full).status,0,'findings on another named branch at the same commit are independent');
  const lightArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ // Explicit tracking of the PR ref makes the differently named local branch relevant.
+ const tracking=spawnSync('git',['-C',root,'update-ref',`refs/remotes/origin/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(tracking.status,0,tracking.stderr);
+ const upstream=spawnSync('git',['-C',root,'branch',`--set-upstream-to=origin/${w.pr.headRefName}`,'other'],{encoding:'utf8'});assert.equal(upstream.status,0,upstream.stderr);
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail');
+ const clear=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(clear.status,0,clear.stderr);
  recordReview({commonDir:path.join(root,'.git'),branch:w.pr.headRefName,review:{dir:'/reviews/first',targetHead:head,files:['/reviews/first/status.json'],
   statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  const outstanding=run(REPO,'7',...full);

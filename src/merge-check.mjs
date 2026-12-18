@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger,readDetachedLedger,hasReviewQuestions,validBranchName,relatedReviewBranches} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,hasReviewQuestions,questionRecordsInRange,validBranchName,relatedReviewBranches,prReviewBranches} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -256,7 +256,7 @@ function baseMergesOnly(gh,repo,group,before,base){
  * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
-export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=null,prMergeBase=null}={}){
+export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=null,prMergeBase=null,repo=null}={}){
  const [target]=targets;
  if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
@@ -277,7 +277,10 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=nu
  try{
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
-  const branches=[...recorded,prBranch].filter(branchName);
+  const named=statuses.map(status=>status?.branch).filter(branchName);
+  const mapped=repo&&prBranch?prReviewBranches(target,repo,prBranch).branches:[];
+  if(repo&&prBranch&&named.length&&named.some(branch=>!mapped.includes(branch)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
+  const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
   return openChain(target,{stateDir,branches,head:prHead,base:prMergeBase});
  }
@@ -312,8 +315,13 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,reviewed){
  if(hasReviewQuestions(worktree,targets))return failed('This change has recorded review questions. Pass its review evidence with --review-status so ASC can verify their disposition');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- const branches=relatedReviewBranches(worktree,[prBranch]);
- const prBranchExists=read(['show-ref','--verify',`refs/heads/${prBranch}`])!==null;
+ const mapping=prReviewBranches(worktree,repo,prBranch),branches=mapping.branches;
+ if(questionRecordsInRange(worktree,head,mergeBase,branches).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ const prBranchExists=mapping.explicit||mapping.localBranches.includes(prBranch);
+ if(!prBranchExists){
+  for(const branch of mapping.localBranches.filter(name=>!branches.includes(name)))
+   if(readLedger(worktree,[branch]).some(entry=>entry.targetHead===head))return failed('A differently named local branch has open findings at the PR HEAD and its mapping is unknown; establish the Git branch mapping or pass full review evidence');
+ }
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
@@ -351,10 +359,19 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(!chain.initial.items.some(entry=>branchName(entry.status?.branch))&&!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
- try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null});}
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo});}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups);
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
+ if(readOpen===openRecord){
+  try{
+   const worktree=chain.initial.items[0].status.targetDirectory;
+   const branches=prBranch?prReviewBranches(worktree,repo,prBranch).branches:[];
+   const records=questionRecordsInRange(worktree,head,mergeBase,branches);
+   if(records.some(record=>!entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256))))
+    return {evidence:item('reviewEvidence','fail','An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition'),reviewed:null};
+  }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
+ }
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
@@ -765,7 +782,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
- if(!validBranchName(base))throw Error('--base must be a branch name');
+ if(!validBranchName(base)||base.startsWith('-'))throw Error('--base must be a branch name');
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
  if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');

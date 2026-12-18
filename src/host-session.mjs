@@ -20,9 +20,8 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {originRepository} from './delegation-check.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,rememberQuestionHead} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIds,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead} from './review-ledger.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1016,7 +1015,7 @@ export function remediationNote(state,cli=ascCli()){
  if(!review||!verdict)return null;
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
  // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
- if(questionCountProblem(state.resultText,verdict))return `${REMEDIATION_NOTE_MARK}結果の## ASC questionsに挙げた質問と判定行のquestion=が一致せず、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
+ if(!state.split?.questionIds&&questionCountProblem(state.resultText,verdict))return `${REMEDIATION_NOTE_MARK}結果の## ASC questionsに挙げた質問と判定行のquestion=が一致せず、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
  if(found===0&&!lowOnly&&!asked&&!lastLow)return null;
  // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
  // has a High would say no re-check is needed. Only the joined result of the split review (runSplitReview, index 0)
@@ -1027,9 +1026,9 @@ export function remediationNote(state,cli=ascCli()){
  // Without questions the line is as before. #2179 independent review M1: a reached one goes to the re-check by its id.
  const own=state.split?.root??state.outputDir;
  const split=!state.split&&!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
- const ids=asked?questionIds(review.round,asked,split?'<再確認に渡す順>':null,review.questionPhase):[];
+ const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
- const question=asked?`質問${asked}件（${questionLabel}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。`:'';
+ const question=asked?`質問${asked}件（${questionLabel}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。`:'';
  const head=`${REMEDIATION_NOTE_MARK}${question}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
@@ -1139,7 +1138,7 @@ function finalStatusText(state){
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const previous=(state.review.previous??[]).map(link=>link.outputDir);
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
-  if(verdict.question>0)rememberQuestionHead(state.gitCommonDir,state.targetHead);
+  if(verdict.question>0)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch);
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
@@ -1224,15 +1223,11 @@ export function settleVerifiedReview(result,entries){
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
  const chain=verifyEvidenceChain(entries);
- if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase||status.branch!==evidence.prBranch))return;
+ if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
  const target=chain.initial.items[0].status.targetDirectory;
  try{
-  const read=args=>{try{return git(target,args).trim();}catch{return null;}};
-  const matches=gitPathOutput(git(target,['remote'])).split('\n').filter(Boolean).some(remote=>{
-   const origin=originRepository(read,{remote});
-   return origin.host==='github.com'&&origin.repo.toLowerCase()===evidence.repo.toLowerCase();
-  });
-  if(!matches)return;
+  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch);
+  if(chain.initial.items.some(({status})=>!mapping.branches.includes(status.branch)))return;
  }catch{return;}
  removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedBase:evidence.mergeBase});
 }
@@ -1857,7 +1852,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  let text=`# ASC split review: ${count} parts\nThe evidence is each part's status.json and result.txt; this file only joins them. Pass ${outputDir} (all parts) to --previous-review and merge-check --review-status.\n\n${names.map((name,index)=>`## ${name} (${plan.parts[index].segment?`segment ${plan.parts[index].segment.index}/${plan.parts[index].segment.count} of `:''}${plan.parts[index].paths.map(p=>p.replace(/^:\(literal\)/,'')).slice(0,20).join(', ')}${plan.parts[index].paths.length>20?`, … ${plan.parts[index].paths.length} paths`:''}): ${parts[index].status}\n${read(path.join(outputDir,name))||'(no result)'}`).join('\n\n')}\n`;
  if(verdict){
   const line=`ASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`;
-  const ids=verdicts.flatMap((part,index)=>questionIds(first.review.round,part.question??0,index+1,first.review.questionPhase));
+  const ids=verdicts.flatMap((part,index)=>questionIdsForDiff(first.review.round,part.question??0,{...first.diff,split:{...first.diff.split,index:index+1}},index+1,first.review.questionPhase));
   let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,diff:null,resultText:line,split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}});}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
   if(note){text+=`\n${note}\n`;state.review.remediationNoteSha256=sha256(note);}
   text+=`\n${line}\n`;

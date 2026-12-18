@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {shellArg} from './guidance-section.mjs';
+import {validBranchName} from './source-limits.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
@@ -127,6 +128,11 @@ export const sha256=data=>createHash('sha256').update(data).digest('hex');
  * line, the one function host-session (remediationNote, completeReviewRecord, --in-scope-question) and merge-check use.
  */
 export const questionIds=(round,count,part=null,phase=null)=>Array.from({length:count},(_,index)=>`r${round}${part?`.${part}`:''}${phase?`-${phase}`:''}-Q${index+1}`);
+/** A nested automatic split of a manually limited scope keeps its own stable part identifiers. */
+export function questionIdsForDiff(round,count,diff,part=null,phase=null){
+ const split=diff?.split,nested=split&&split.scopePaths<diff.changedPaths;
+ return questionIds(round,count,split?.index??part,nested?split.id:phase);
+}
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 export const QUESTIONS_HEADING='## ASC questions';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
@@ -364,7 +370,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  // a bench) sees that the review is not settled before merge-check says so. Without questions the record is as before.
  // A part of a split first review cannot know its place among the parts (partOrder), so it records the form (M3).
  const asked=record.verdict?.question??0,round=Number.isInteger(record.round)?record.round:0;
- if(asked>0)record.questions={count:asked,...(!diff?.split&&!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIds(round,asked,diff?.split?.index??null,record.questionPhase)}),
+ if(asked>0)record.questions={count:asked,...(!diff?.split&&!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIdsForDiff(round,asked,diff,null,record.questionPhase)}),
   open:`Each question needs its record in the PR body before the change is reported ready: "asc-question <id> 対象内" (and the re-check gets --in-scope-question <id>) or "asc-question <id> 未確認 探した場所: <places>" (review.md 質問の処置). merge-check fails on a missing record, on an 未確認 the decision owner has not decided, and on a 対象内 no re-check confirmed.`};
  else delete record.questions;
  const mismatch=questionCountProblem(resultText,record.verdict);
@@ -438,7 +444,7 @@ function inScopeQuestions(items,ids){
   if(step>=64)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
   const round=group[0].status.review.round;
   const phase=group[0].status.review.questionPhase??(group[0].status.review.kind===MERGE_RESOLUTION_KIND?group[0].status.targetHead:null);
-  for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIds(round,item.status.review.verdict.question??0,group.length>1?part+1:null,phase).entries()){
+  for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIdsForDiff(round,item.status.review.verdict.question??0,item.status.diff,group.length>1?part+1:null,phase).entries()){
    if(known.has(id))throw Error(`${item.outputDir}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step>0,item});
   }
@@ -483,6 +489,7 @@ export function entryProblem(entry){
  if(entry.error)return entry.error;
  const {status,file}=entry,review=status?.review;
  if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
+ if(status.reviewLedger===true&&status.branch!==null&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
  if(status.status!=='completed')return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
  if(!SHA.test(status.targetHead??''))return `${file}: the review has no Git target HEAD`;
  if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
@@ -565,7 +572,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
   if(group.kind===MERGE_RESOLUTION_KIND)phase=group.targetHead;
   for(const item of group.items)if(item.status.review.questionPhase!=null&&item.status.review.questionPhase!==phase)
    return fail(`${item.file}: its question identifiers name a different base merge resolution`);
-  for(const [part,item] of partOrder(group.items,groups[index+1]?.items[0]).entries())for(const [n,id] of questionIds(group.round,item.status.review.verdict.question??0,group.items.length>1?part+1:null,phase).entries()){
+  for(const [part,item] of partOrder(group.items,groups[index+1]?.items[0]).entries())for(const [n,id] of questionIdsForDiff(group.round,item.status.review.verdict.question??0,item.status.diff,group.items.length>1?part+1:null,phase).entries()){
    if(questionNames.has(id))return fail(`${item.file}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    questionNames.add(id);
    const q={id,group:index,file:item.file,source:item.statusSha256,raisedAt:item.status.finishedAt??item.status.completedAt??null,askedBy:[]};
