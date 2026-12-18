@@ -472,13 +472,13 @@ export function reviewTimestamp(value){
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
  const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
- const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false,questionHeading=0;
+ const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false,questionHeading=0,questionListSeen=false;
  for(const {line,index,heading,record,entryStart,entryKind,questionRecord} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
   const match=questionRecord&&(!questionHeading||(heading&&heading<=questionHeading)||entryKind==='item')&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
-  if(heading&&heading<=2&&!(inside&&entryKind==='item'&&match)){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=0;continue;}
+  if(heading&&heading<=2&&!(inside&&entryKind==='item'&&(match||questionListSeen||!questions.length))){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=0;questionListSeen=false;continue;}
   if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
-  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&entryKind!=='item'?heading:0;}
+  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&entryKind!=='item'?heading:0;questionListSeen||=entryKind==='item';}
   else if(heading>=3&&entryKind!=='item'&&((questionHeading&&heading<=questionHeading)||!questions.length)){questions.push({number:null,line});questionHeading=heading;}
   else if(entryStart&&!questionHeading&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
