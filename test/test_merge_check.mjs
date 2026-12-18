@@ -753,7 +753,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
 // was asked to confirm r0-Q1 (--in-scope-question), the 対象内 of BOTH below, unless spec says otherwise.
 const asking=(first,second=0,spec={})=>reviewChain([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0 question=${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=0 question=${second}\n`,finishedAt:'2026-12-10T00:00:00Z',...(first?{inScope:[[0,1,'r0-Q1']]}:{}),...spec}]);
 function questions(body,entries=asking(2),change=()=>{},{bind=true}={}){
- const w=evidenceWorld(),log=[];w.pr.body=body;w.branch={protected:false,commit:{sha:MAIN}};change(w);
+ const w=evidenceWorld(),log=[];w.pr.body=body;w.branch={protected:false,commit:{sha:MAIN}};w.compare[`${MAIN}...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'a',status:'modified'},{filename:'b',status:'modified'}]};change(w);
  w.pr.comments={totalCount:w.issues[7].comments};
  if(bind){
   const records=verifyEvidenceChain(entries).questions??[];
@@ -929,6 +929,14 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
   assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches protected paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
  }
  for(const file of ['src/syntax.mjs','src/feedback.mjs','src/payload.mjs','src/reorder.mjs','docs/guide.md'])assert.equal(stopArea(file),false,file);
+ // The actual PR can contain a base-side change not present in the recorded re-check paths.
+ const actualOnly='src/billing/base-side.mjs';
+ for(const file of [{filename:actualOnly,status:'removed'},{filename:'src/guide.mjs',previous_filename:actualOnly,status:'renamed'}]){
+  const checked=questions(BOTH,asking(2),w=>{allow(on)(w);w.compare[`${MAIN}...${HEAD}`].files=[file];});
+  assert.equal(checked.result.passed,false);assert.deepEqual(checked.found.stopArea,[actualOnly]);
+ }
+ const incomplete=questions(BOTH,asking(2),w=>{allow(on)(w);w.compare[`${MAIN}...${HEAD}`].files=Array.from({length:100},(_,i)=>({filename:`docs/guide-${i}.md`,status:'modified'}));});
+ assert.equal(incomplete.result.passed,false);assert.match(incomplete.found.detail,/area is unknown/);
  const unknown=asking(2);delete unknown[1].status.diff.coveredPathList;
  for(const entries of [unknown,asking(2,0,{covered:[]})])assert.match(questions(BOTH,entries,allow(on)).found.detail,/a review has no list of the paths it covered, so the area is unknown/);
  // The decision owner's own record passes in that area too: the choice is what the area limits, not the decision.
@@ -1736,18 +1744,18 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const indexFile=path.join(splitRoot,'split.json');fs.writeFileSync(indexFile,JSON.stringify(index));
  const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
  const markerDir=path.join(common,'asc-review-open','resolved',sha256(source.statusSha256.join(' '))),markerFile=path.join(markerDir,fs.readdirSync(markerDir).find(name=>name.endsWith('.json')));
- const configFile=path.join(common,'config'),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
+ const configFile=path.join(common,'config'),questionFile=path.join(common,'asc-review-open','question-heads',head),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
  const original=new Map(files.map(file=>[file,fs.readFileSync(file)]));
- const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);};
+ const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);fs.rmSync(questionFile,{force:true});};
  const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
- fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
+ fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else if(process.env.ASC_TEST_CHANGE==='question'){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,path.basename(file)+'\\n');}else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
   save();const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
-  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping']]){
+  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping'],[questionFile,'question']]){
    save();fs.rmSync(flag,{force:true});
    const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');

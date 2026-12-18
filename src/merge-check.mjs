@@ -258,6 +258,9 @@ function baseMergesOnly(gh,repo,group,before,base){
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
 export function openRecord(targets,statuses=[],notes=[],options={}){
+ return openRecordContext(targets,statuses,notes,options).open;
+}
+function openRecordContext(targets,statuses,notes,options){
  const distinct=[...new Set(targets)];
  if(!distinct.length||distinct.some(target=>typeof target!=='string'||!target)||distinct.length>1&&statuses.length!==targets.length)return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify(distinct)}), so its record of earlier reviews cannot be checked`);
  const snapshots=options.snapshots??new Map();
@@ -266,7 +269,7 @@ export function openRecord(targets,statuses=[],notes=[],options={}){
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
  const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
- verifyRetainedSplitSnapshots(snapshots);return open;
+ verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,snapshots=new Map()}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
@@ -301,7 +304,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
   if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
-  return {target,stateDir,common,branches};
+  return {target,stateDir,common,branches,questionInventory:mapping?.questionInventory??null};
  }
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
@@ -329,7 +332,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots)
  retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,snapshots});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
- if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
@@ -367,9 +370,13 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
  if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
- let open;const notes=[];
+ let open,openContext;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
- try{open=readOpen(entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo,snapshots});}
+ try{
+  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo,snapshots}];
+  if(readOpen===openRecord){openContext=openRecordContext(...args);open=openContext.open;}
+  else open=readOpen(...args);
+ }
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
 
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
@@ -383,11 +390,9 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  };
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
- if(readOpen===openRecord){
+ if(openContext){
   try{
-   const worktree=chain.initial.items[0].status.targetDirectory;
-   const mapping=prBranch?prReviewBranches(worktree,headRepo,prBranch,{head,base:mergeBase}):null;
-   const records=questionRecordsInRange(worktree,head,mergeBase,mapping?.branches??[],{expectedInventory:mapping?.questionInventory??null});
+   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,snapshots});
    const missing=questionCoverageProblem(records,entries,chain);
    if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
   }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
@@ -446,7 +451,7 @@ function commentLines(body,marker){
  const prefix=`${marker} `;
  return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
 }
-function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastReview){
+function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview){
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
  const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>" (review.md「質問の処置」)`;
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
@@ -525,8 +530,13 @@ function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastRevie
  if(found){try{config=JSON.parse(decode(found));}catch{config=undefined;}
   if(!config||typeof config!=='object'||Array.isArray(config)||(config.allowUnconfirmedQuestions!==undefined&&typeof config.allowUnconfirmedQuestions!=='boolean'))return item('questions','fail',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} is not an object with "allowUnconfirmedQuestions": true|false; ${ask}`,extra);}
  if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (protected paths still require a decision)`,extra);
- const listed=paths.every(list=>Array.isArray(list)&&list.length&&list.every(p=>typeof p==='string'&&p.trim())),area=listed?[...new Set(paths.flat())].filter(stopArea):[];
- if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
+ // A base-side conflict resolution can change a file outside the re-check's covered paths. Bind the actual
+ // submission paths to the verified base and HEAD, including both names of a rename. An incomplete list cannot qualify.
+ const comparison=gh(['api',`repos/${repo}/compare/${encodeURIComponent(baseSha)}...${headSha}?per_page=100`]);
+ const validPath=p=>typeof p==='string'&&p.trim()&&!p.includes('\0');
+ const files=comparison.files,actual=Array.isArray(files)&&files.length<100&&SHA.test(comparison.merge_base_commit?.sha??'')&&['ahead','identical','behind','diverged'].includes(comparison.status)&&files.every(file=>validPath(file?.filename)&&Object.hasOwn(GH_STATUS,file.status)&&(file.status!=='renamed'||validPath(file.previous_filename))&&(file.previous_filename===undefined||validPath(file.previous_filename)))?files.flatMap(file=>[file.filename,...(file.previous_filename?[file.previous_filename]:[])]):null;
+ const listed=actual!==null&&paths.every(list=>Array.isArray(list)&&list.length&&list.every(validPath)),area=listed?[...new Set([...paths.flat(),...actual])].filter(stopArea):[];
+ if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:actual===null?'the submitted path list is unavailable or incomplete, so the area is unknown':'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
  return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and every covered path is outside the protected path patterns. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
 
 }
@@ -874,7 +884,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
-   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,chainEnd);
+   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd);
   }
   if(!questionCheck&&(markedLines(prData.body,QUESTION_LINE).length||markedLines(prData.body,QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   let rules=null;

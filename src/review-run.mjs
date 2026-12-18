@@ -466,8 +466,10 @@ const RESTART_MARK='restart';
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
 /** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
 export function reviewQuestionsAtHead(worktree,head,base){
- const branch=currentBranch(worktree),associations=branch===null?detachedBranchesAt(worktree,head):[];
- return questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations));
+ const snapshots=new Map(),branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
+ if(branch===null)retainReviewInventory(snapshots,`question detached branches:${worktree}:${head}`,()=>JSON.stringify([...detachedBranchesAt(worktree,head)].sort()),JSON.stringify([...associations].sort()),{deferred:true});
+ const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
+ verifyRetainedSplitSnapshots(snapshots);return records;
 }
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
@@ -1573,8 +1575,8 @@ export async function runReviewRun(args,deps={}){
    if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes)||!indexMatches)return {problem:'合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。'};
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead,snapshots);
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
-   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[]):branches;
-   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches);
+   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
+   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
    if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
    const lines=completedLines(run.status,{cmd,run,...options,questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
    verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};

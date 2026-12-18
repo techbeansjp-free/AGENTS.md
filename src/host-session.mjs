@@ -1289,15 +1289,15 @@ function assertReviewBranch(target,branch){
 }
 function carriedQuestionRecords(target,head,base,branch,previous,detachedBranches=[]){
  // A remediation diff starts at its preceding HEAD, but question ownership spans the full first review of the PR.
- const earlier=previous?loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:relatedReviewBranches})):[];
+ const snapshots=new Map(),earlier=previous?loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:(worktree,branches)=>relatedReviewBranches(worktree,branches,snapshots),snapshots}),{snapshots}):[];
  const questionBase=previous?earlier[0]?.status.diff?.mergeBase??null:base;
  // Older reviews without a recorded full scope cannot exclude any question as already in the base.
- const records=questionRecordsInRange(target,head,questionBase,reviewQuestionBranches(target,branch,detachedBranches));
+ const records=questionRecordsInRange(target,head,questionBase,reviewQuestionBranches(target,branch,detachedBranches,snapshots),{snapshots});
  const seen=new Set();
  for(const item of earlier){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
  const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(record=>({source:record.source,count:record.count??1,result:record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.',raisedAt:record.raisedAt??null}));
  if(Buffer.byteLength(JSON.stringify(carried))>262144)throw Error('Earlier question evidence exceeds the review request limit');
- return carried;
+ verifyRetainedSplitSnapshots(snapshots);return carried;
 }
 // A retry remains bound to the original HEAD, named branch and actual merge base, even with no retained findings.
 function assertInitialRetry(options,target,base){

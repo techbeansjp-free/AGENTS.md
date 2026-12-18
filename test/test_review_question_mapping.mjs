@@ -6,6 +6,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {prReviewBranches,questionRecordsInRange,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -99,4 +100,12 @@ test('a new question after branch mapping invalidates its earlier snapshot and a
  t.mock.method(fs,'readFileSync',function(file,...args){if(!published&&String(file).endsWith(`${'a'.repeat(64)}.json`)){published=true;f.record(head,'local-topic','c');}return read.call(fs,file,...args);});
  assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapped.branches,{expectedInventory:mapped.questionInventory}),error=>error.code==='ASC_CHAIN_UNREADABLE');
  assert.equal(published,true);assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,3);
+});
+test('a completed question read retains the inventory and record bytes until final acceptance',t=>{
+ const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('question');f.tracks('published-topic',head);f.record(head,'local-topic','a');
+ const capture=()=>{const snapshots=new Map(),mapped=prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,snapshots});assert.equal(questionRecordsInRange(f.repo,head,f.base,mapped.branches,{expectedInventory:mapped.questionInventory,snapshots}).length,1);assert.doesNotThrow(()=>verifyRetainedSplitSnapshots(snapshots));return snapshots;};
+ const snapshots=capture();f.record(head,'local-topic','b');assert.throws(()=>verifyRetainedSplitSnapshots(snapshots),/inventory changed during validation/);
+ const common=path.join(f.repo,'.git','asc-review-open','question-evidence',head),newFile=path.join(common,`${'b'.repeat(64)}.json`);fs.unlinkSync(newFile);
+ const stable=capture(),file=path.join(common,`${'a'.repeat(64)}.json`),original=fs.readFileSync(file);fs.appendFileSync(file,' ');
+ assert.throws(()=>verifyRetainedSplitSnapshots(stable),/evidence changed during validation/);fs.writeFileSync(file,original);capture();
 });
