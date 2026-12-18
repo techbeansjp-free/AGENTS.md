@@ -287,7 +287,7 @@ function splitReviewFromSnapshot(run,snapshots){
  if(problem)return {...run,parts,state:'broken',problem};
  const sum=k=>entries.reduce((total,entry)=>total+(entry.status.review.verdict[k]??0),0),verdict={high:sum('high'),medium:sum('medium'),low:sum('low'),...(entries.some(entry=>Number.isInteger(entry.status.review.verdict.question))?{question:sum('question')}:{})};
  if(JSON.stringify(verdict)!==JSON.stringify(index.review?.verdict))return {...run,parts,state:'broken',problem:`${indexFile}: its verdict does not match the parts' verdicts`};
- return {...run,parts,state:'ok',statusHashes:entries.map(entry=>entry.statusSha256),status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
+ return {...run,parts,state:'ok',statusHashes:entries.map(entry=>entry.statusSha256),indexHash:sha256Of(snapshot.index.bytes),status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
 }
 /** The index is published last. Preserve only individually authentic parts of a single interrupted plan. */
 function interruptedSplit(run,parts,indexFile,snapshot,snapshots){
@@ -1225,15 +1225,16 @@ export function recheckLines(text){
 }
 
 /** The parts of a split review ({status, text, label, result}: result is the path of the part's result.txt; a part that cannot be read has status null), or null. */
-function splitParts(status){
+function splitParts(status,entries){
  if(status?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(status.parts))return null;
+ if(entries)return entries.map((entry,i)=>({status:entry.status,text:entry.result,label:`組${i+1}/${entries.length}`,result:path.join(path.dirname(entry.file),'result.txt')}));
  return status.parts.map((part,i)=>{const dir=path.join(status.outputDir,String(part?.dir));let text='';try{text=fs.readFileSync(path.join(dir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
   return {status:readJson(path.join(dir,'status.json')),text,label:`組${i+1}/${status.parts.length}`,result:path.join(dir,'result.txt')};});
 }
 /** One line per finding, or a pointer to result.txt when the lines cannot be matched with the verdict (fail safe).
  * A split review: each part's lines, marked with its part (the ids of different parts may be the same). Provisional (仮置き). */
-export function findingLines(status,resultText){
- const parts=splitParts(status);
+export function findingLines(status,resultText,entries){
+ const parts=splitParts(status,entries);
  if(parts){
   const v=status.review.verdict;if(!(v.high+v.medium+v.low))return [];
   const lines=[];
@@ -1266,9 +1267,9 @@ export function findingLines(status,resultText){
 
 const roundLabel=review=>review.kind==='initial'?'初回':`再確認${review.round}/${MAX_RECHECKS}`;
 /** The authorization caveat of a Low-only first review (as remediationNote: true when the diff cannot be read). */
-function changesAuthorization(status){
+function changesAuthorization(status,entries){
  // A split review: each part's own diff (one that cannot be told keeps the caveat).
- const parts=splitParts(status);if(parts)return parts.some(part=>!part.status||changesAuthorization(part.status));
+ const parts=splitParts(status,entries);if(parts)return parts.some(part=>!part.status||changesAuthorization(part.status));
  if(typeof status.diff?.file!=='string')return true;
  try{fs.accessSync(path.join(status.outputDir,path.basename(status.diff.file)),fs.constants.R_OK);}catch{return true;}
  return reviewChangesAuthorization(status);
@@ -1323,7 +1324,7 @@ export function reviewRunCommands({cli,worktree,args}){
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
-export function nextStep(status,questions=[]){
+export function nextStep(status,questions=[],entries){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
@@ -1336,12 +1337,12 @@ export function nextStep(status,questions=[]){
   return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として直し、編集後の test・commit・再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&round)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足すと未レビューのcommitが残り、merge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
- if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。${changesAuthorization(status)?'ただし認可の過剰な許可の指摘は重要度の表記によらず直す。':''}直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
+ if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。${changesAuthorization(status,entries)?'ただし認可の過剰な許可の指摘は重要度の表記によらず直す。':''}直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
  return '次: 指摘なし。これ以上の検証・再実行は不要。報告へ進む。';
 }
 
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli()}){
+export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -1352,14 +1353,15 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  }
  out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review)}）`);
  if((questions.length||v.question>0)&&v.high+v.medium>0)out.push('質問もPRに記録し、対象内として直した質問のidを --in-scope-question <id> で再確認へ渡す。');
- let text='';try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
+ let text=verified?.entries[0]?.result??'';
+ if(!verified)try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
  for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
  if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
- out.push(...findingLines(status,text));
+ out.push(...findingLines(status,text,verified?.entries));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
  const reasons=probeNotApplicableGuidance(status,cli);if(reasons)out.push(reasons);
- out.push(nextStep(status,questions));
- out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${chainStatusFiles(run).map(f=>shellArg(f)).join(' ')}`);
+ out.push(nextStep(status,questions,verified?.entries));
+ out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${(verified?.files??chainStatusFiles(run)).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
  // #2179 (CodeRabbit on #2313): the notes of this review (an unconfirmed verification) come before the lines below, so the
  // last line stays what is open and the one command to run next.
@@ -1557,35 +1559,37 @@ export async function runReviewRun(args,deps={}){
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
  // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
- const submissionProblem=run=>{
+ const submissionLines=(run,options)=>{
   try{
    const snapshots=new Map();
    const head=git(worktree,['rev-parse','HEAD']);
    retainReviewInventory(snapshots,`review HEAD:${worktree}`,()=>git(worktree,['rev-parse','HEAD']),head,{deferred:true});
    const branch=currentBranch(worktree,snapshots),branches=relatedReviewBranches(worktree,[branch],snapshots);
-   if(!branches.includes(run.status.branch)||run.status.targetHead!==head)return '合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。';
+   if(!branches.includes(run.status.branch)||run.status.targetHead!==head)return {problem:'合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。'};
    const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase,snapshots});
-   const entries=loadReviewStatus(chainStatusFiles(run,snapshots),{snapshots}),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+   const files=chainStatusFiles(run,snapshots),entries=loadReviewStatus(files,{snapshots}),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
    const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree,snapshots);
-   if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes))return '合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。';
+   const indexMatches=!run.parts||run.indexHash===sha256Of(readReviewSplitSnapshot(run.outputDir,snapshots).index.bytes);
+   if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes)||!indexMatches)return {problem:'合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。'};
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead,snapshots);
-   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
+   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[]):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches);
-   if(questionCoverageProblem(records,entries,evidence))return '先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。';
-   verifyRetainedSplitSnapshots(snapshots);return null;
-  }catch(error){return error.message;}
+   if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
+   const lines=completedLines(run.status,{cmd,run,...options,questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
+   verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
+  }catch(error){return {problem:error.message};}
  };
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
  if(last&&last.status.targetHead===r.head&&!retryHashes.length){
   const evidence=reviewChain(last);
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
-  const problem=noOpenFindings(last.status)&&submissionProblem(last);
-  if(problem){stdout.push(`ASC review-run: ${problem}`);return stopped();}
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
-  stdout.push(...completedLines(last.status,{cmd:nextCmd,run:last,again:true,notes:runNotes(last),questions:evidence.questions,cli}));
-  if(submittable(last.status,evidence))stderr.push(actionRules('reviewed'));
+  const options={cmd:nextCmd,again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
+  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`);return stopped();}
+  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli})));
+  if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
  // The authorization rules (risk-check's `authorization`) come before the Reviewer is started: the parent reads them and
@@ -1927,11 +1931,11 @@ export async function runReviewRun(args,deps={}){
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
- const problem=noOpenFindings(run.status)&&submissionProblem(run);
- if(problem){stdout.push(`ASC review-run: ${problem}`);return done(2);}
- stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified),questions:evidence?.questions??[],cli}));
- if(submittable(state,evidence))stderr.push(actionRules('reviewed'));
- return done(state.review?.verdict?0:2);
+ const options={notes:notesOf(verified)},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
+ if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`);return done(2);}
+ stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli})));
+ if(submission?.approved)stderr.push(actionRules('reviewed'));
+ return done(run.status.review?.verdict?0:2);
 }
 // #2179 (astra H4): a review without a verification says so to the end: the report does not call it verified.
 const NO_EVIDENCE='no-evidence',HOST_UNCONFIRMED='host-unconfirmed';

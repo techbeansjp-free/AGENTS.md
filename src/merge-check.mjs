@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -295,11 +295,10 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
  try{
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
-  const named=statuses.map(status=>status?.branch).filter(branchName);
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
   const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,snapshots}):null;
   const mapped=mapping?.branches??[];
-  if(repo&&prBranch&&(named.some(branch=>!mapped.includes(branch))||statuses.some(status=>status?.branch===null&&Array.isArray(status.detachedBranches)&&!status.detachedBranches.some(branch=>mapped.includes(branch)))))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
+  if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
   return {target,stateDir,common,branches};

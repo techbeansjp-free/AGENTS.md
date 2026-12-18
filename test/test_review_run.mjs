@@ -2701,6 +2701,21 @@ test('same-HEAD replay refuses a changed terminal review even if the chain itsel
  }
  const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.equal(f.launches().length,launches);
 });
+test('submission output is held until the exact verified evidence is still valid after rendering',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');const low='## ASC findings\n- L1 naming\nASC-REVIEW high=0 medium=0 low=1\n';f.review(low);
+ const file=statusFile(f,'001'),resultFile=path.join(path.dirname(file),'result.txt'),diffFile=path.join(path.dirname(file),'diff.patch'),read=fs.readFileSync;
+ const changedDuringOutput=async args=>{
+  let original,changed=false;const mock=t.mock.method(fs,'readFileSync',(name,...rest)=>{
+   if(!changed&&String(name)===diffFile&&new Error().stack.includes('completedLines')){changed=true;original=read(resultFile);fs.appendFileSync(resultFile,'changed during rendering');}
+   return read(name,...rest);
+  });
+  try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation/);}
+  finally{mock.mock.restore();if(original)fs.writeFileSync(resultFile,original);}
+ };
+ await changedDuringOutput(['--request-file',f.requestFile]);
+ const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.match(stable.stderr,/許可されたDraft PR提出/);
+ await changedDuringOutput([]);assert.equal(f.launches().length,1);
+});
 test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'checkout','-q','--detach');
