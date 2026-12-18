@@ -614,10 +614,11 @@ export const SPLIT_PLAN_FILE='split-plan.json',SPLIT_PLAN_SCHEMA='asc-review-spl
 const literalPath=value=>typeof value==='string'&&value.startsWith(':(literal)')?value.slice(':(literal)'.length):null;
 const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /** All consumers validate the same persisted plan; genuine pre-plan evidence can have no plan or marker. */
-export function readSplitPlan(root,entries,{required=false,index=null}={}){
+export function readSplitPlan(root,entries,{required=false,index=null,snapshots}={}){
  root=resolveReviewLocation(absoluteReviewPath(root));
- const snapshot=splitPlanSnapshot(root),plan=validateSplitPlan(root,entries,{required,index},snapshot);
- verifySplitPlanUnchanged(root,snapshot);return plan;
+ const snapshot=snapshots?readReviewSplitSnapshot(root,snapshots).plan:splitPlanSnapshot(root),plan=validateSplitPlan(root,entries,{required,index},snapshot);
+ if(snapshots)verifyRetainedSplitSnapshots(snapshots);else verifySplitPlanUnchanged(root,snapshot);
+ return plan;
 }
 function splitPlanSnapshot(root){
  const file=path.join(root,SPLIT_PLAN_FILE),stat=fs.lstatSync(file,{throwIfNoEntry:false});
@@ -643,6 +644,21 @@ function verifySplitIndexUnchanged(root,snapshot){
 }
 export function verifyRetainedSplitSnapshots(snapshots){
  for(const [root,{plan,index}] of snapshots){verifySplitPlanUnchanged(root,plan);verifySplitIndexUnchanged(root,index);}
+}
+/** Capture the split metadata once for a judgement; repeated readers verify and reuse that capture. */
+export function readReviewSplitSnapshot(root,snapshots){
+ root=resolveReviewLocation(absoluteReviewPath(root));
+ let snapshot=snapshots.get(root);
+ if(snapshot){verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);}
+ else{
+  const inventory=new Set(fs.readdirSync(root));
+  snapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};
+  if(inventory.has(SPLIT_PLAN_FILE)!==Boolean(snapshot.plan))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+  if(inventory.has(SPLIT_INDEX_FILE)!==Boolean(snapshot.index))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+  verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
+  snapshots.set(root,snapshot);
+ }
+ return snapshot;
 }
 function validateSplitPlan(root,entries,{required=false,index=null},snapshot){
  const label=path.join(root,SPLIT_PLAN_FILE),fail=message=>{throw Error(`${label}: ${message}`);};
@@ -740,9 +756,7 @@ function completedSplitProblem(root,index,entries,planSnapshot){
  * its caller's durable record policy; every present row must agree, and a preceding group must be completed. */
 export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,validateIdentity=()=>{},requiredEntries=[],snapshots}={}){
  root=resolveReviewLocation(root,{allowMissing:true});if(root===null)return null;
- let snapshot=snapshots?.get(root);
- if(snapshot){verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);}
- else{snapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};snapshots?.set(root,snapshot);}
+ const snapshot=readReviewSplitSnapshot(root,snapshots??new Map());
  const {plan:planSnapshot,index:indexSnapshot}=snapshot;
  if(indexSnapshot===null){
   const plan=validateSplitPlan(root,requiredEntries,{},planSnapshot);
@@ -776,16 +790,15 @@ function readEntry(given){
 }
 /** Every external evidence load checks the index, even if callers name a part individually. Incomplete inventory is
  * reserved for review-run recovery; it never establishes a completed review or a settlement proof. */
-export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
- const cache=new Map(),snapshots=new Map();
+export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new Map()}={}){
+ const cache=new Map();
  function splitAt(root){
   root=path.resolve(root);
   if(cache.has(root))return cache.get(root);
   const indexFile=path.join(root,SPLIT_INDEX_FILE);
   let result;try{
-   const indexSnapshot=splitIndexSnapshot(root),planSnapshot=splitPlanSnapshot(root);
+   const {index:indexSnapshot,plan:planSnapshot}=readReviewSplitSnapshot(root,snapshots);
    if(!indexSnapshot||fs.existsSync(path.join(root,'status.json')))throw Error(`${indexFile} is not the index of a split review`);
-   snapshots.set(root,{plan:planSnapshot,index:indexSnapshot});
    const {index}=indexSnapshot,dirs=splitDirectories(root,index);
    const entries=dirs.map(readEntry);
    if(allowIncompleteSplit)validateSplitPlan(root,entries.filter(entry=>entry.status),{index},planSnapshot);
@@ -819,18 +832,15 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   const root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
   let recoverySnapshot;
   if(allowIncompleteSplit&&PART_DIR.test(path.basename(dir))&&!fs.existsSync(parentIndex)){
-   try{recoverySnapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};}catch(error){return [{file:given,error:error.message}];}
+   try{recoverySnapshot=readReviewSplitSnapshot(root,snapshots);}catch(error){return [{file:given,error:error.message}];}
   }
   const entry=readEntry(given);
   if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&(fs.existsSync(parentIndex)||fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
    if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){
     try{
-     const snapshot=recoverySnapshot??{plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};
+     const snapshot=recoverySnapshot??readReviewSplitSnapshot(root,snapshots);
      if(snapshot.index!==null)throw Error(`${parentIndex}: the split index changed during validation`);
      validateSplitPlan(root,[entry],{},snapshot.plan);verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
-     const earlier=snapshots.get(root);
-     if(earlier){verifySplitPlanUnchanged(root,earlier.plan);verifySplitIndexUnchanged(root,earlier.index);}
-     else snapshots.set(root,snapshot);
      return [entry];
     }catch(error){return [{file:entry.file,error:error.message}];}
    }

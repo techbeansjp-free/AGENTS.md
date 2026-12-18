@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,reviewScopeContains,reviewChainAncestry} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1813,10 +1813,10 @@ function partTokens(dir){
 }
 /** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
  * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
-export function readInterruptedSplitPlan(root,entries,blankParts=[]){
+export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
  try{
   root=fs.realpathSync(root);
-  const record=readSplitPlan(root,entries,{required:true});
+  const record=readSplitPlan(root,entries,{required:true,snapshots});
   const {targetDirectory,gitDir,gitCommonDir,parts}=record;
   const location=sessionLocation(targetDirectory);
   if(location.targetDirectory!==targetDirectory||location.gitCommonDir!==gitCommonDir||fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))!==gitDir)return null;
@@ -1833,6 +1833,7 @@ export function readInterruptedSplitPlan(root,entries,blankParts=[]){
   }
   const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
   if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
+  verifyRetainedSplitSnapshots(snapshots);
   return record;
  }catch{return null;}
 }

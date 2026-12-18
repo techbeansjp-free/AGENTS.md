@@ -1535,6 +1535,38 @@ test('given a diff over the limit, when review-run runs, then host-session split
  const chain=verifyEvidenceChain(loadReviewStatus(files));assert(chain.ok,chain.reason);
  assert.equal(openChain(f.repo),null,'nothing open after the re-check');
 });
+test('#2340 M7: split judgment refuses changes to the retained index or plan during one read',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const root=path.join(stateOf(f),'001','review'),indexFile=path.join(root,'split.json'),planFile=path.join(root,'split-plan.json');
+ const index=fs.readFileSync(indexFile),plan=fs.readFileSync(planFile),read=fs.readFileSync;
+ function changedDuringRead(file,change){
+  let changed=false;
+  try{
+   fs.readFileSync=function(target,...args){const result=read.call(fs,target,...args);if(!changed&&target===file){changed=true;change();}return result;};
+   const [run]=reviewRuns(stateOf(f));assert(changed,'the evidence was read');assert.equal(run.state,'broken',run.problem);
+  }finally{fs.readFileSync=read;}
+ }
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+ changedDuringRead(indexFile,()=>fs.appendFileSync(indexFile,'\n'));
+ fs.writeFileSync(indexFile,index);
+ changedDuringRead(planFile,()=>fs.appendFileSync(planFile,'\n'));
+ fs.writeFileSync(planFile,plan);
+ changedDuringRead(indexFile,()=>fs.unlinkSync(indexFile));
+ fs.writeFileSync(indexFile,index);
+ changedDuringRead(planFile,()=>fs.unlinkSync(planFile));
+ fs.writeFileSync(planFile,plan);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+ fs.unlinkSync(indexFile);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ changedDuringRead(planFile,()=>fs.writeFileSync(indexFile,index));
+ fs.unlinkSync(indexFile);
+ changedDuringRead(planFile,()=>fs.appendFileSync(planFile,'\n'));
+ fs.writeFileSync(planFile,plan);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ fs.writeFileSync(indexFile,index);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+});
 test('given a split review whose part no longer matches its record, or whose part did not complete, then the run is broken or failed, never a pass',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
@@ -2397,6 +2429,19 @@ test('#2340: a renamed branch keeps the open findings of its former name',async 
  f.review(CLEAN);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'new-name'))).status,'completed');
  assert.equal(openChain(f.repo),null);
+});
+test('#2340 M8: review-run continues and replays a review after a real branch rename, refusing reused aliases',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
+ git(f.repo,'branch','-m','renamed');
+ const same=await f.run([]);assert.equal(same.exitCode,0,same.stdout);assert.match(same.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix: add');f.review(RESOLVED_ALL);
+ const recheck=await f.run([]);assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);assert.equal(openChain(f.repo),null);
+ const recheckStatus=JSON.parse(fs.readFileSync(statusFile(f,'002'),'utf8'));assert.equal(recheckStatus.review.kind,'remediation');
+ git(f.repo,'branch','-m','renamed-again');
+ const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
+ git(f.repo,'branch','feature');
+ const ambiguous=await f.run([]);assert.equal(ambiguous.exitCode,2,ambiguous.stdout);assert.equal(f.launches().length,2);
 });
 test('#2340: a finding published during verification stops an unapproved fresh review',async t=>{
  const {recordReview}=await import('../src/review-ledger.mjs');
