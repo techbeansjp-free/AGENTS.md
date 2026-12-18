@@ -6,7 +6,7 @@ import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview} from '../src/review-ledger.mjs';
+import {recordReview,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -889,6 +889,61 @@ test('CodeRabbit 4th (merge-check:274): no worktree, not a Git worktree, no or d
  const said=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w()),sleep:()=>{},readOpen:()=>{throw Error('the review record of /w has 2 re-checks of the same step');}});
  assert.equal(said.passed,false);assert.match(detail(said,'reviewEvidence'),/^the review record of \/w has 2 re-checks of the same step$/);
 });
+test('#2340 H6: a detached association must consist entirely of valid named branches',t=>{
+ const repo=tempDir('asc-detached-ownership-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ git('init','-q','-b','feature');git('-c','user.name=t','-c','user.email=t@example.com','commit','--allow-empty','-qm','first');
+ const head=git('rev-parse','HEAD');
+ const relevant=(detachedBranches,branches)=>detachedReviewRelevant(repo,{targetHead:head,detachedBranches},head,null,branches);
+ for(const associations of [['feature',null],[null],['feature',7],['feature',''],['feature','bad name'],null,'feature']){
+  for(const branches of [['feature'],[null]]){
+   assert.throws(()=>relevant(associations,branches),error=>error.code==='ASC_CHAIN_BROKEN');
+   assert.throws(()=>recordedReviewBranch({branch:null,detachedBranches:associations},branches),error=>error.code==='ASC_CHAIN_BROKEN');
+  }
+ }
+ assert.equal(relevant(['feature'],['feature']),true);
+ assert.equal(relevant(['feature'],['other']),false);
+ assert.equal(relevant(['feature'],[null]),true);
+ assert.equal(recordedReviewBranch({branch:null,detachedBranches:['feature']},[null]),false);
+ git('switch','-qc','other');git('-c','user.name=t','-c','user.email=t@example.com','commit','--allow-empty','-qm','second');
+ const otherHead=git('rev-parse','HEAD');git('checkout','-q','--detach');
+ assert.equal(detachedReviewRelevant(repo,{targetHead:head,detachedBranches:['feature']},otherHead,null,[null]),false,'an unrelated branch does not acquire a detached ancestor review');
+});
+
+test('#2340 H12: resolution markers require every part to match ownership and scope, or a verified direct predecessor',t=>{
+ const root=tempDir('asc-marker-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ assert.equal(spawnSync('git',['init','-q','-b','feature',repo]).status,0);
+ const common=path.join(repo,'.git'),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
+ let sequence=0;
+ const save=entries=>loadReviewStatus(entries.map(({status,result},index)=>{
+  const dir=path.join(root,`proof-${sequence}-${index}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;
+ }));
+ const resolved=(entries,old,hash=owed,metadata=old)=>{
+  sequence++;const proof=save(entries);recordLegacyResolution(common,[hash],proof,'resolved',metadata);
+  const result=ledgerResolved(repo,[hash],old);
+  recordLegacyResolution(common,[hash],proof,undefined,metadata);
+  assert.equal(legacyResolved(common,[hash],old,repo),result,'legacy and shared markers must use identical validation');
+  fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});return result;
+ };
+ const parts=(branch='feature',base=MB)=>{
+  const entries=reviewChain([{branch:'feature',paths:['a'],covered:['a']},{branch,round:0,kind:'initial',previous:[],mergeBase:base,paths:['b'],covered:['b']}]);
+  for(const entry of entries)entry.status.review.carried={statusSha256:[owed],high:0,medium:1};
+  return entries;
+ };
+ assert.equal(resolved(parts('other'),source),false);
+ assert.equal(resolved(parts('feature','9'.repeat(40)),source),false);
+ assert.equal(resolved(parts(),source),true);
+ const unknown={branch:'feature',targetHead:REVIEWED};
+ const recheck=reviewChain([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);
+ recheck[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
+ assert.equal(resolved(recheck,unknown),false,'unknown scope cannot be removed through carry on a re-check');
+ assert.equal(resolved(recheck,source),true,'same known scope allows a carried finding on a valid re-check');
+ assert.equal(resolved(recheck,unknown,recheck[0].statusSha256),true,'an actual direct predecessor does not require stored scope');
+ assert.equal(resolved(parts(),unknown),false,'unknown scope needs a verified full replacement');
+ assert.equal(resolved(parts(),unknown,owed,{...unknown,verifiedBase:MB}),true);
+});
+
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
 // (a first review on a detached HEAD); the open record it returns refuses, and none passes.
 test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{

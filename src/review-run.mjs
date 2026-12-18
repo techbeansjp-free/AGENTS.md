@@ -34,12 +34,12 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,parseVerdict,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -58,13 +58,18 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
   for(const [index,hash] of entry.statusSha256.entries()){
    if(linked.has(hash))continue;
    const durable=byHash.get(hash),file=entry.files[index],record=readJson(file);
-   const isPart=durable?.splitPart??Boolean(record?.diff?.split??PART_DIR.test(path.basename(path.dirname(file))));
-   if(!isPart||splitReview({outputDir:path.dirname(path.dirname(file)),state:'empty'}).state==='ok')continue;
-   const previousHashes=durable?.previous??record?.review?.previous?.map(link=>link.statusSha256);
+   const isPart=durable?.splitPart??Boolean(record?.diff?.split||PART_DIR.test(path.basename(path.dirname(file))));
+   if(!isPart)continue;
+   const [evidence]=loadReviewStatus([file]);
+   const trusted=evidence?.statusSha256===hash&&!entryProblem(evidence)&&validDetachedBranches(evidence.status.detachedBranches);
+   if(trusted&&splitReview({outputDir:path.dirname(path.dirname(file)),state:'empty'}).state==='ok')continue;
+   // Old ledger records did not store the predecessor hashes. Only the exact persisted evidence can supply them.
+   if(durable?.previous===undefined&&!trusted)throw chainStop('ASC_CHAIN_UNREADABLE','A partially completed review has no trustworthy predecessor evidence');
+   const previousHashes=durable?.previous??evidence.status.review.previous?.map(link=>link.statusSha256);
    if(!Array.isArray(previousHashes))throw chainStop('ASC_CHAIN_UNREADABLE','A partially completed review has no recorded predecessor identity');
    if(previousHashes.length!==linked.size||new Set(previousHashes).size!==linked.size||!previousHashes.every(value=>linked.has(value)))continue;
    if(durable)candidates.push(durable);
-   else if(record?.review?.verdict)candidates.push({dir:path.dirname(file),files:[file],statusSha256:[hash],high:record.review.verdict.high,medium:record.review.verdict.medium,results:[entry.results[index]]});
+   else candidates.push({dir:path.dirname(file),files:[file],statusSha256:[hash],high:evidence.status.review.verdict.high,medium:evidence.status.review.verdict.medium,results:[evidence.result]});
   }
  }
  return joinOpen(candidates);
@@ -155,13 +160,14 @@ export function judgeRun(dir){
  if(!there)return splitReview(run);
  const [entry]=loadReviewStatus([outputDir]);
  run.status=entry.status??null;
+ if(!validDetachedBranches(run.status?.detachedBranches))return {...run,state:'broken',problem:`${entry.file}: malformed detached branch associations`};
  const problem=entryProblem(entry);
  if(!problem)return {...run,state:'ok'};
  return {...run,state:plainFailure(entry)?'failed':'broken',problem};
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
 const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
-const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
+const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&s.review.verdict==null&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&parseVerdict(entry.result)===null));};
 /** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
 function splitReview(run){
  const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
@@ -186,6 +192,7 @@ function splitReview(run){
  const done=index?.status==='completed',unwritten=entry=>!done&&!entry.status&&presence(path.basename(entry.file)==='status.json'?entry.file:path.join(entry.file,'status.json'))===false&&presence(path.join(path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file,'result.txt'))===false;
  for(const [offset,entry] of entries.entries()){
   const part=index.parts[offset];
+  if(!validDetachedBranches(entry.status?.detachedBranches))return {...run,parts,state:'broken',problem:`${entry.file}: malformed detached branch associations`};
   if(!['completed','failed'].includes(part?.status)||entry.status&&entry.status.status!==part.status||part.status==='completed'&&(!entry.status||JSON.stringify(part.verdict??null)!==JSON.stringify(entry.status.review?.verdict??null)))
    return {...run,parts,state:'broken',problem:`${indexFile}: ${part?.dir??offset} status and verdict disagree with the index`};
  }
@@ -240,8 +247,8 @@ function verifiedLinks(runs){
   const entries=loadReviewStatus(chainStatusFiles(run)),chain=verifyEvidenceChain(entries,{allowOpenLast:true});
   if(!chain.ok)continue;
   const branches=new Set(entries.map(entry=>entry.status.branch));
-  if(branches.size!==1)continue;
-  for(const link of run.status.review.previous??[])linked.add(link.statusSha256);
+  if(branches.size!==1||entries.some(entry=>!validDetachedBranches(entry.status.detachedBranches)))continue;
+  for(const entry of entries.slice(0,-chain.last.items.length))linked.add(entry.statusSha256);
  }
  return linked;
 }
@@ -266,6 +273,7 @@ function relevantReviewRun(worktree,run,selected,head,base){
   if(run.state==='broken')return true;
   if(validBranchName(status?.branch))return selected?.includes(status.branch)??true;
   if(!status||status.branch!==null)return true;
+  if(!validDetachedBranches(status.detachedBranches))throw chainStop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
   // A clean detached review is not an open obligation and does not become a named branch's review.
   if(run.state==='ok'&&openOf(run)===0)return selected?.includes(null)&&status.targetHead===head;
   if(!head)return true;
