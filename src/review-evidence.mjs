@@ -298,18 +298,20 @@ function continueContainers(line,containers){
  }
  return {content,containers:containers.slice(0,matched),complete:matched===containers.length};
 }
-function openContainers(line,previous){
+function openContainers(line,previous,paragraph){
  const active=continueContainers(line,previous);let {content}=active;
  const containers=active.containers;
  let interrupts=false;
  for(;;){
   const quote=quoteMarker.exec(content);
-  if(quote){containers.push({type:'quote'});content=content.slice(quote[0].length);continue;}
+  if(quote){containers.push({type:'quote'});content=content.slice(quote[0].length);paragraph=false;interrupts=true;continue;}
   const list=!thematicBreak.test(content)&&listMarker.exec(content);
   if(!list)break;
   // A list's content starts after the marker and its 1–4 spaces. Five or more spaces start indented code instead.
   const width=list[1].length+list[2].length+(list[3].length>=1&&list[3].length<=4?list[3].length:1);
-  if(/^[-+*]$|^1[.)]$/.test(list[2])&&!blankBlock(content.slice(width)))interrupts=true;
+  const interruptsParagraph=/^[-+*]$|^1[.)]$/.test(list[2])&&!blankBlock(content.slice(width));
+  if(paragraph&&!interruptsParagraph)break;
+  interrupts=true;paragraph=false;
   containers.push({type:'list',width});content=content.slice(width);
  }
  return {content,containers,interrupts};
@@ -332,20 +334,24 @@ export function questionRecordLines(text){
   }
   const hadHtmlContainer=state.html.length>0,inHtml=Boolean(state.hidden||state.pending||hadHtmlContainer);
   if(blankBlock(columns))rawHtmlParagraph=false;
-  const block=rawHtmlParagraph||state.hidden||state.pending?continueContainers(columns,containers):openContainers(columns,containers);
+  const block=rawHtmlParagraph||state.hidden||state.pending?continueContainers(columns,containers):openContainers(columns,containers,paragraph);
   const opening=fenceOpen.exec(block.content);
   containers=block.containers;
   // A real block fence interrupts an earlier paragraph. Four relative spaces make indented code, not a fence.
   if(!state.hidden&&!state.pending&&!rawHtmlParagraph&&opening&&(opening[1][0]!=='`'||!opening[2].includes('`'))){
    fence={mark:opening[1],containers};state.ticks=0;quoted=false;paragraph=false;continue;
   }
-  const nonParagraph=blankBlock(block.content)||headingBlock.test(block.content)||thematicBreak.test(block.content)||htmlBlockStart.test(block.content);
+  const setext=paragraph&&/^ {0,3}(?:=+|-+) *$/.test(block.content);
+  const nonParagraph=blankBlock(block.content)||headingBlock.test(block.content)||thematicBreak.test(block.content)||htmlBlockStart.test(block.content)||setext;
   if(!inHtml&&nonParagraph){quoted=false;state.ticks=0;paragraph=false;}
   // A list boundary can end a lazy quote, but a still-open inline span remains ambiguous.
   if(!inHtml&&block.interrupts){quoted=false;paragraph=false;}
-  // An explicit quote can be continued lazily by paragraph text, but not through a block boundary.
-  if(!inHtml&&containers.some(container=>container.type==='quote'))quoted=true;
-  if(!inHtml&&quoted){paragraph=false;continue;}
+  // Only an actual paragraph inside a quote can continue lazily. A quoted heading, blank line, code or other
+  // block terminates that paragraph; a following unquoted line must be parsed in its own container.
+  if(!inHtml&&containers.some(container=>container.type==='quote')){
+   quoted=paragraph=!nonParagraph&&!/^ {4}/.test(block.content);continue;
+  }
+  if(!inHtml&&quoted){paragraph=true;continue;}
   if(!inHtml&&!paragraph&&/^ {4}/.test(block.content))continue;
   const excluded=scanRecordText(line,state);
   if(!hadHtmlContainer&&state.html.length)rawHtmlParagraph=true;

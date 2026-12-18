@@ -760,6 +760,7 @@ test('questions: the PR body must record every question id of the reviews as 対
  problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form; no record of r0-Q1/);
  // A record inside a code block, in a line's middle, or a decision line in the body is no record.
  problem('```\nasc-question r0-Q1 対象内\n```\nsee asc-question r0-Q2 対象内\nasc-question-decision r0-Q2 対象外\n',/no record of r0-Q1, r0-Q2/);
+ problem('Example\n2. item\n   ```text\n    ```\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n```\n',/no record of r0-Q1, r0-Q2/);
  // Each review's ids start at Q1 and carry the round; the parts of a first review split with --diff-path carry their order.
  problem('asc-question r0-Q1 対象内\n',/question=2 \(r0-Q1, r1-Q1\).*no record of r1-Q1/,asking(1,1));
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],result:'Q\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],result:'Q\nASC-REVIEW high=0 medium=0 low=0 question=1\n'},{round:1,result:'- r0.1-Q1: resolved\n- r0.2-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n'}]);
@@ -813,11 +814,12 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
- for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
+ for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内','Example\n2. item\n   ```text\n    ```\nasc-question-decision r0-Q2 対象外\n```']){
   assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
  }
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),updated_at:null})).result.passed,false);
+ for(const prefix of ['> # quoted heading\n','> quoted paragraph\n>\n','> quoted paragraph\n> ===\n'])assert.equal(questions(BOTH,both,withComments(comment(9,prefix+'asc-question-decision r0-Q2 対象外'))).result.passed,true,prefix);
  const allIn='asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内';
  assert.equal(questions(allIn,both).result.passed,true);
  const invalidTime=questions(allIn,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z'],inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}));
@@ -826,6 +828,8 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(changedBase.result.passed,false);assert.match(changedBase.found.detail,/base SHA changed/);
  const hiddenAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'例: `\n- r0-Q1: resolved\n- r0-Q2: resolved\n`\nASC-REVIEW high=0 medium=0 low=0'});
  assert.equal(questions(allIn,hiddenAnswer).result.passed,false);
+ const hiddenListAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'Example\n2. item\n   ```text\n    ```\n- r0-Q1: resolved\n- r0-Q2: resolved\n```\nASC-REVIEW high=0 medium=0 low=0'});
+ assert.equal(questions(allIn,hiddenListAnswer).result.passed,false);
  const after=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
  assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it .* after the decision/);
  assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined,inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');

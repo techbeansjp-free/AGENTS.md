@@ -179,12 +179,17 @@ test('a catalogue that does not match the verdict sends the parent to result.txt
 for(const [label,fixture] of [['single',setup],['split',splitSetup]])for(const medium of [0,1])test(`review-run rejects a question count mismatch (${label}, medium=${medium}) and retries without dropping the question`,async t=>{
  const f=fixture(t);fs.writeFileSync(f.requestFile,'原文');
  const invalid=(n)=>`## ASC questions\nQ1 Check reach ${n}\n## ASC findings\n${medium?`M${n} retained finding ${n}\n`:''}ASC-REVIEW high=0 medium=${medium} low=0 question=0\n`;
- const retry=result=>{const line=result.stdout.split('\n').find(line=>line.includes('上の原因を直した後に'));assert(line,result.stdout);return commandWords(line);};
+ const retry=result=>{const line=result.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(line,result.stdout);return commandWords(line);};
  f.review(invalid(1));
  const first=await f.run(['--request-file',f.requestFile]);
  assert.equal(first.exitCode,2,first.stdout);assert.doesNotMatch(first.stdout,/次: 指摘なし/);
+ let retryFrom=first;
+ if(medium){
+  f.review('No usable verdict in this attempt.\n');retryFrom=await runReviewRun(retry(first),f.deps);assert.equal(retryFrom.exitCode,2,retryFrom.stdout);
+  const interrupted=await runReviewRun(retry(retryFrom),{...f.deps,runHostSession:async options=>{throw Object.assign(Error('interrupted before writing status'),{hostSessionOutputDir:options.outputDir});}});assert.equal(interrupted.exitCode,2,interrupted.stdout);retryFrom=interrupted;
+ }
  f.review(invalid(2));
- const second=await runReviewRun(retry(first),f.deps);assert.equal(second.exitCode,2,second.stdout);
+ const second=await runReviewRun(retry(retryFrom),f.deps);assert.equal(second.exitCode,2,second.stdout);
  f.review('ASC-REVIEW high=0 medium=0 low=0\n');
  const again=await runReviewRun(retry(second),f.deps);
  assert.equal(again.exitCode,0,again.stdout);
@@ -196,12 +201,13 @@ for(const [label,fixture] of [['single',setup],['split',splitSetup]])test(`an in
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  if(label==='split')for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60).replaceAll('x'.repeat(40),'y'.repeat(40)),`fix ${name}`);
  const invalid=n=>`## ASC questions\nQ1 retry question ${n}\n## ASC findings\nM${n} new finding\nASC-REVIEW high=0 medium=1 low=0 question=0\n`;
- const retry=result=>{const line=result.stdout.split('\n').find(line=>line.includes('上の原因を直した後に'));assert(line,result.stdout);return commandWords(line);};
+ const retry=result=>{const line=result.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(line,result.stdout);return commandWords(line);};
  f.review(invalid(2));
  const failed=await f.run([]);assert.equal(failed.exitCode,2,failed.stdout);
  if(label==='split')assert(fs.existsSync(path.join(stateOf(f),'002','review','split.json')),'the failed re-check is actually split');
+ f.review('No usable verdict in this attempt.\n');const noVerdict=await runReviewRun(retry(failed),f.deps);assert.equal(noVerdict.exitCode,2,noVerdict.stdout);
  f.review(invalid(3));
- const second=await runReviewRun(retry(failed),f.deps);assert.equal(second.exitCode,2,second.stdout);
+ const second=await runReviewRun(retry(noVerdict),f.deps);assert.equal(second.exitCode,2,second.stdout);
  f.review(RESOLVED_ALL);
  const done=await runReviewRun(retry(second),f.deps);assert.equal(done.exitCode,0,done.stdout);
  const input=f.launches().at(-1).input;
@@ -220,8 +226,10 @@ test('#2301 M11: a restarted invalid review can retry twice, but cannot authoriz
  const refused=await f.run(args);assert.equal(refused.exitCode,2);assert.equal(f.launches().length,launches);
  fs.rmSync(foreign);fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,'feature')),path.basename(foreign)));
  assert.equal(readLedger(f.repo,['feature']).length,1);
- assert.equal((await f.run(args)).exitCode,2);assert.equal(f.launches().length,launches+1);
- f.review(CLEAN);assert.equal((await f.run(args)).exitCode,0);assert.equal(f.launches().length,launches+2);
+ f.review('No usable verdict in this attempt.\n');const noVerdict=await f.run(args);assert.equal(noVerdict.exitCode,2);assert.equal(f.launches().length,launches+1);
+ const retryNoVerdict=noVerdict.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retryNoVerdict,noVerdict.stdout);
+ f.review(invalid);assert.equal((await runReviewRun(commandWords(retryNoVerdict),f.deps)).exitCode,2);assert.equal(f.launches().length,launches+2);
+ f.review(CLEAN);assert.equal((await f.run(args)).exitCode,0);assert.equal(f.launches().length,launches+3);
  f.review(invalid);assert.equal((await f.run(args)).exitCode,2);
  const before=f.launches().length;
  const race=await f.run(args,{riskCheck:(w,b)=>{f.commit('lib/race.mjs','export const race=1;\n');return riskCheck(w,b);}});

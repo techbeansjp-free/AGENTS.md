@@ -85,21 +85,31 @@ function invalidQuestionEvidence(entry){
 }
 function invalidQuestionRetryHashes(runs,head,branch,restart){
  if(!head)return [];
- const hashes=[];let restarted=false,identity=null;
- const attempt=({status})=>JSON.stringify([status.review.kind,status.review.round,(status.review.previous??[]).map(link=>link.statusSha256).sort()]);
+ const hashes=[];let restarted=false,identity=null,mismatch=false;
+ const attempt=({status})=>{
+  const review=status.review,links=review?.previous;
+  if(!review||review.schema!=='asc-review-evidence/v1'||!['initial','remediation','merge-resolution'].includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0||!Array.isArray(links)||links.some(link=>typeof link?.statusSha256!=='string'||!/^[a-f0-9]{64}$/.test(link.statusSha256)||typeof link.targetHead!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(link.targetHead)))return null;
+  return JSON.stringify([review.kind,review.round,review.base,links.map(link=>[link.statusSha256,link.targetHead]).sort()]);
+ };
  for(const run of [...runs].reverse()){
-  if(run.state!=='failed')break;
-  const entries=loadReviewStatus([run.outputDir]);
-  const completed=entries.filter(entry=>entry.status?.status==='completed'&&entry.status.review?.verdict);
-  if(!completed.length||!completed.some(invalidQuestionEvidence))break;
-  if(completed.some(entry=>entry.status.targetHead!==head||entry.status.branch!==branch||entryProblem(entry)&&!invalidQuestionEvidence(entry)))break;
-  identity??=attempt(completed[0]);
-  if(completed.some(entry=>attempt(entry)!==identity))break;
+  if(run.state!=='failed'&&run.state!=='empty')break;
+  const marked=fs.existsSync(path.join(run.dir,RESTART_MARK));
+  if(marked&&fs.readFileSync(path.join(run.dir,RESTART_MARK),'utf8').trim()!==head)break;
+  // An interruption before any evidence was written cannot replace an earlier failed attempt.
+  if(run.state==='empty')continue;
+  const entries=loadReviewStatus([run.outputDir],{allowIncompleteSplit:true}).filter(entry=>entry.status);
+  if(entries.some(entry=>entry.status.targetHead!==head||entry.status.branch!==branch||!attempt(entry)||entryProblem(entry)&&!invalidQuestionEvidence(entry)&&!plainFailure(entry)))break;
+  if(!entries.length)continue;
+  identity??=attempt(entries[0]);
+  if(entries.some(entry=>attempt(entry)!==identity))break;
+  const completed=entries.filter(entry=>entry.status.status==='completed'&&entry.status.review?.verdict);
+  mismatch||=completed.some(invalidQuestionEvidence);
   hashes.push(...completed.map(entry=>entry.statusSha256));
-  if(fs.existsSync(path.join(run.dir,RESTART_MARK)))restarted=true;
+  if(marked)restarted=true;
  }
- return restart&&!restarted?[]:hashes;
+ return !mismatch||restart&&!restarted?[]:hashes;
 }
+
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';

@@ -125,7 +125,9 @@ test('question markers require real closing fences relative to every enclosing l
    '```text\n```\u00a0\n'+marker+'\n```',
    '~~~text\n~~~\u2003\n'+marker+'\n~~~',
    'Example\r```text\r'+marker+'\r```',
-   'Example `\n- '+marker+'\n`'
+   'Example `\n- '+marker+'\n`',
+   'Example\n2. item\n   ```text\n    ```\n'+marker+'\n```',
+   'Example\n0) item\n   ```text\n    ```\n'+marker+'\n```'
   ];
   for(const body of hidden){
    assert(!questionRecordLines(body).some(line=>line.trimEnd().trimStart().endsWith(marker)),body);
@@ -137,6 +139,9 @@ test('question markers require real closing fences relative to every enclosing l
    '```text\n```\t \n'+marker,
    '> Example\n---\n'+marker,
    '> Example\n* * *\n'+marker,
+   '> # quoted heading\n'+marker,
+   '> quoted paragraph\n>\n'+marker,
+   '> quoted paragraph\n> ===\n'+marker,
    '    ```\n'+marker
   ])assert(questionRecordLines(body).some(line=>line.trim()===marker),body);
  }
