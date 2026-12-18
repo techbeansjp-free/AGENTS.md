@@ -140,6 +140,16 @@ export function carriedQuestionEntries(review){
  if(new Set(entries.map(q=>q.source)).size!==entries.length)throw Error('Duplicate carried question evidence');
  return entries;
 }
+function groupCarriedQuestions(items){
+ const entries=new Map(),own=new Set(items.map(item=>item.statusSha256));
+ for(const item of items)for(const record of carriedQuestionEntries(item.status.review)){
+  if(own.has(record.source))continue;
+  const prior=entries.get(record.source);
+  if(prior&&JSON.stringify(prior)!==JSON.stringify(record))throw Error('Parts disagree on carried questions');
+  entries.set(record.source,record);
+ }
+ return [...entries.values()];
+}
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 export const QUESTIONS_HEADING='## ASC questions';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
@@ -177,17 +187,19 @@ export function unfencedLines(text){
 /** Only visible prose lines can define or resolve a question. */
 export function questionRecordLines(text){
  if(typeof text!=='string')return [];
- const lines=[];let hidden=null;
+ const lines=[];let hidden=null,quoted=false;
  for(const line of unfencedLines(text)){
+  if(!line.trim())quoted=false;
+  if(/^ {0,3}>/.test(line))quoted=true;
   let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
   for(;;){
    if(hidden){const end=remaining.indexOf(hidden);if(end<0)break;remaining=remaining.slice(end+hidden.length);hidden=null;continue;}
-   const begin=/<!--|<(pre|code)(?:[\s>])/.exec(remaining);
+   const begin=/<!--|<(pre|code)(?=[\s>]|$)/.exec(remaining);
    if(!begin)break;
    containsHidden=true;hidden=begin[0]==='<!--'?'-->':`</${begin[1]}>`;
    remaining=remaining.slice(begin.index+begin[0].length);
   }
-  if(containsHidden||/^(?: {4}| {0,3}\t| {0,3}>)/.test(line))continue;
+  if(containsHidden||quoted||/^(?: {4}| {0,3}\t)/.test(line))continue;
   lines.push(line);
  }
  return lines;
@@ -469,9 +481,9 @@ function inScopeQuestions(items,ids){
    if(known.has(id))throw Error(`${item.outputDir}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step>0,item});
   }
-  for(const q of carriedQuestionEntries(group[0].status.review))for(let n=1;n<=q.count;n++){
+  for(const q of groupCarriedQuestions(group))for(let n=1;n<=q.count;n++){
    const id=carriedQuestionId(q.source,n);
-   if(!known.has(id))known.set(id,{id,statusSha256:q.source,question:n,outputDir:group[0].outputDir,earlier:step>0,item:{...group[0],result:q.result}});
+   if(!known.has(id))known.set(id,{id,statusSha256:q.source,question:n,outputDir:`${group[0].outputDir} (source ${q.source})`,earlier:true,item:{...group[0],outputDir:`${group[0].outputDir} (source ${q.source})`,result:q.result}});
   }
   if(group[0].status.review.kind==='initial')break;
   const links=group[0].status.review.previous;
@@ -604,8 +616,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
    questions.push(q);byKey.set(`${item.statusSha256}#${n+1}`,q);
   }
   try{
-   const carried=carriedQuestionEntries(group.items[0].status.review);
-   if(group.items.some(item=>JSON.stringify(carriedQuestionEntries(item.status.review))!==JSON.stringify(carried)))return fail('Parts disagree on carried questions');
+   const carried=groupCarriedQuestions(group.items);
    for(const record of carried)for(let n=1;n<=record.count;n++){
     const key=`${record.source}#${n}`;if(byKey.has(key))continue;
     const id=carriedQuestionId(record.source,n),q={id,group:index,file:group.items[0].file,source:record.source,raisedAt:record.raisedAt,askedBy:[],carried:true};
@@ -641,7 +652,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
     const replies=questionRecordLines(item.result).filter(line=>line.trim().startsWith(prefix));
     return replies.length===1&&replies[0].trim()===`${prefix} resolved`;
    });
-   q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length&&answered,
+   q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length&&answered&&ended.every(Number.isFinite),
     endedAt:ended.every(Number.isFinite)?new Date(Math.max(...ended)).toISOString():null});
   }
  }

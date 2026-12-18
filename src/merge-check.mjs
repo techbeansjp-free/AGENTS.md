@@ -458,7 +458,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastRevie
    const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
    const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
    const login=c.user?.login;
-   const created=reviewTimestamp(c.created_at),updated=c.updated_at==null?created:reviewTimestamp(c.updated_at);
+   const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
    for(const rest of lines){
     const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
     if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
@@ -798,6 +798,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  try{
   prData=readPr(gh,repo,pr);
   if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);prData=readPr(gh,repo,pr);}
+  if(!afterMerge&&typeof prData.body!=='string')throw Error('The PR body is missing or invalid');
  }catch(error){
   items.push(item('pullRequest','unreadable',error.message));
   return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),authority:'Not a merge permission.'};

@@ -765,6 +765,8 @@ test('questions: the PR body must record every question id of the reviews as 対
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],result:'Q\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],result:'Q\nASC-REVIEW high=0 medium=0 low=0 question=1\n'},{round:1,result:'- r0.1-Q1: resolved\n- r0.2-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n'}]);
  const link=e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}),asked=(...list)=>list.map(([e,id])=>({id,statusSha256:e.statusSha256,question:1}));
  parts[2].status.review.previous=parts.slice(0,2).map(link);
+ parts[1].status.review.carriedQuestions=[{source:parts[0].statusSha256,count:1,result:parts[0].result,raisedAt:null}];
+ assert.equal(verifyEvidenceChain(parts,{allowOpenLast:true}).ok,true);
  problem('asc-question r0-Q1 対象内\n',/question=2 \(r0\.1-Q1, r0\.2-Q1\)/,parts);
  // 対象内 passes only through the re-check asked about each (#2179 independent review M1).
  assert.equal(questions('asc-question r0.1-Q1 対象内\n**asc-question r0.2-Q1 対象内**\n',parts).result.passed,false);
@@ -779,6 +781,7 @@ test('questions: the PR body must record every question id of the reviews as 対
  parts[2].status.review.inScopeQuestions=asked([parts[1],'r0.1-Q1'],[parts[0],'r0.2-Q1']);
  assert.equal(questions('asc-question r0.1-Q1 対象内\nasc-question r0.2-Q1 対象内\n',parts).result.passed,true);
  // --reviewed has no status.json to match: a PR that records questions does not pass round the check that way.
+ const malformed=world();malformed.pr.body=[BOTH];assert.equal(run(malformed).passed,false);
  const legacy=world();legacy.pr.body=BOTH;
  const bypass=run(legacy);assert.equal(bypass.passed,false);assert.match(detail(bypass,'questions'),/--reviewed has no review record to match them with: pass every host-session review in order with --review-status/);
  assert.equal(run(world()).items.some(i=>i.name==='questions'),false);
@@ -810,10 +813,13 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
- for(const hidden of ['<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
+ for(const hidden of ['<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
   assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
  }
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
+ assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),updated_at:null})).result.passed,false);
+ assert.equal(questions(BOTH,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z']})).result.passed,false);
+ assert.equal(questions(BOTH,both,w=>{w.pr.baseRefOid='f'.repeat(40);}).result.passed,false);
  const after=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
  assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it .* after the decision/);
  assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined,inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');
@@ -844,7 +850,7 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${MAIN}`));
  // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
  const on={required:false,allowUnconfirmedQuestions:true};
- for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
+ for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/acl.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
   const stopped=questions(BOTH,asking(2,0,{covered:['a',file]}),allow(on));
   assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches protected paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
  }
@@ -861,6 +867,14 @@ test('questions: a base merge resolution gives its questions identifiers distinc
  const chain=verifyEvidenceChain(entries);
  assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>q.id),['r0-Q1',`r0-${HEAD}-Q1`]);
+ const phased=reviewChain([{head:REVIEWED,medium:1},{head:REVIEWED,medium:1},{head:REVIEWED},{kind:'merge-resolution',round:0,follow:true,merges:1,result:question},{head:HEAD,mergeBase:HEAD,round:1,follow:true,inScope:[[3,1,`r0-${HEAD}-Q1`]]}]);
+ const rechecked=verifyEvidenceChain(phased);assert.equal(rechecked.ok,true,rechecked.reason);assert.equal(rechecked.questions[0].askedBy.at(-1).clean,true);
+});
+test('questions: nested automatic and manual parts retain distinct identifiers',()=>{
+ const id='f'.repeat(64),question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ const parts=reviewChain(['a','b','c'].map((file,index)=>({head:HEAD,kind:'initial',round:0,previous:[],mergeBase:MB,changedPaths:3,paths:[file],covered:[file],result:question,...(index<2?{split:{id,index:index+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}}:{})})));
+ const chain=verifyEvidenceChain(parts);assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>q.id),[`r0.1-${id}-Q1`,`r0.2-${id}-Q1`,'r0.3-Q1']);
 });
 test('questions: a decision and its PR record must identify the review that raised the question',()=>{
  const reviews=asking(2);

@@ -1507,6 +1507,7 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  assert.deepEqual(chain.questions.map(q=>[q.id,q.source]),[[`r0-${source}-Q1`,source]]);
  f.commit('marker.txt','FIXED Q1\n');
  const checked=await f.review(`- r0-${source}-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[`r0-${source}-Q1`]});
+ assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
 });
 test('host-session options: --in-scope-question repeats, needs --previous-review and an id of the form r<round>-Q<n>',()=>{
