@@ -160,7 +160,7 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 `asc-v05 merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --review-status <status.json>... [--require-check <name>... | --local-check <evidence>] [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]`は、GitHubのPRについてmerge直前に機械で観測できる項目（open・Draftでない、HEAD・baseの一致、`mergeStateStatus`、独立レビューのEvidenceの鎖（`--review-status`に初回から最後の再確認までの`host-session`の`status.json`を順に渡す。各レビューの完了、判定行、前回への連結、最後のレビューでHigh・Mediumが0件。手で解消したbaseの取込みは、[その解消の確認](../skills/asc/references/host-session.md#baseの取込みの解消の確認)の`status.json`を続けて渡す）、最後にレビューしたHEADとの一致かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkの全成功、strictなbaseではHEADがbaseを含むこと、未解決thread、記録された「常に許可」の取消しの定型行、closing keywordと関連付けの一覧）をJSONで返す。`--after-merge`はMERGED状態・merge commit・baseがそのcommitを含むこと・merge commitとPRのHEADのtreeの一致を読み戻す。`gh api`のGETとGraphQLのqueryだけを使い、merge・`update-branch`・CIの再実行は行わない。1項目でも成功でなければexit 2で、読めない・未完了・必須checkの未設定で代わりの検証を照合できない場合も失敗とする。`info`（closingの一覧、merge後のtreeの不一致等）と`not-applicable`は失敗に含めない。`BEHIND`やcancelledのcheckには次の手順を`next`に示す。出力はmergeの許可ではない。
 
-初回レビューで detached HEAD を使った場合は、その worktree で作業ブランチをチェックアウトしてから再確認する。これにより、再確認が残した指摘を後続の worktree でも照合できる。`merge-check --light` と `--reviewed` は、PR の HEAD を取得済みの対象リポジトリ内で実行する。同じ作業に未解決の High・Medium がある場合は、`--review-status` に独立レビューの証跡を指定する。
+初回レビューで detached HEAD を使った場合は、作業ブランチをチェックアウトし、判断者が認めた新しい初回レビューで未解決の指摘を引き継ぐ。`merge-check --light` と `--reviewed` は、PR の HEAD を取得済みの対象リポジトリ内で実行する。同じ作業に未解決の High・Medium がある場合は、`--review-status` に独立レビューの証跡を指定する。以前のレビューの差分起点を確認できない場合、引き継いだ全体レビューについて `merge-check` が実際の PR の merge base と全証跡を照合して合格するまで、元の指摘の記録を保全する。
 
 **GitHubの必須checkがない場合**
 

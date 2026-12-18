@@ -93,7 +93,7 @@ import {restartGoal} from '../src/goal-restart.mjs';
 import {runIssues} from '../src/issue-run.mjs';
 /** Linux distribution candidate. Unsupported operations stop; never invoke v0.4 implicitly. */
 import fs from 'node:fs';
-import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote} from '../src/host-session.mjs';
+import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,settleVerifiedReview} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
 import {executionHost} from '../src/execution-host.mjs';
 import {probeNativeSandbox} from '../src/native-probe.mjs';
@@ -285,12 +285,16 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result;
-    try{result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatusPaths?{reviewStatus:loadReviewStatus(reviewStatusPaths)}:{})});}
+    let result,reviewStatus;
+    try{
+      reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths):null;
+      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatus?{reviewStatus}:{})});
+    }
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     if(!parsed.afterMerge){const e=writeEvidence(result);result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+    if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus);
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);
@@ -298,7 +302,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
-      const stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true});
+      const stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase});
       if(open)throw Error(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。独立レビューで指摘を確認する。`);
       if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));
     }
