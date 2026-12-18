@@ -31,7 +31,11 @@ function reviewIdentityProblem(status,file){
   if(!split)return `${file}: a diff segment has no enclosing split review`;
   if(!validSegment(segment)||!validPathList(coveredPathList)||coveredPathList.length!==1||coveredPathList[0]!==segment.path)return `${file}: malformed diff segment or segment path`;
  }
- for(const field of ['targetDirectory','gitDir','gitCommonDir'])if(status[field]!==undefined&&(typeof status[field]!=='string'||!path.isAbsolute(status[field])))return `${file}: its ${field} is missing or invalid`;
+ return reviewLocationProblem(status,file);
+}
+/** Current ledger-backed reviews must retain their exact repository and worktree identities. */
+export function reviewLocationProblem(status,file){
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&(typeof status?.[field]!=='string'||!path.isAbsolute(status[field])))return `${file}: its ${field} is missing or invalid`;
  return null;
 }
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */

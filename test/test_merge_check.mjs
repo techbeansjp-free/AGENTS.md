@@ -1390,7 +1390,11 @@ test('#2340 H6: merge-check rejects manual parts covering a different path set w
  }
  const full=reviewChain([{head:HEAD}]);for(const key of ['changedPaths','changedPathsSha256','coveredPathList'])delete full[0].status.diff[key];
  assert.equal(withEvidence(w,full).passed,true,'unpartitioned legacy evidence has no partial path claim to establish');
- full[0].status.reviewLedger=true;full[0].status.branch='feature';const modern=withEvidence(w,full);assert.equal(modern.passed,false);assert.match(detail(modern,'reviewEvidence'),/path hash or count differs/);
+ Object.assign(full[0].status,{reviewLedger:true,branch:'feature',gitDir:path.join(TARGET,'.git'),gitCommonDir:path.join(TARGET,'.git')});const modern=withEvidence(w,full);assert.equal(modern.passed,false);assert.match(detail(modern,'reviewEvidence'),/path hash or count differs/);
+ for(const field of ['targetDirectory','gitDir','gitCommonDir']){
+  const complete=reviewChain([{branch:'feature',gitDir:path.join(TARGET,'.git'),gitCommonDir:path.join(TARGET,'.git')}]);complete[0].status.reviewLedger=true;delete complete[0].status[field];
+  const denied=withEvidence(w,complete);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),new RegExp(`${field} is missing or invalid`));
+ }
 });
 
 test('#2340 H13: merge-check accepts a carried review only within the verified initial scope',()=>{

@@ -578,6 +578,13 @@ test('review evidence rejects forged initial links and mismatched identities or 
  }
  const withIdentity=(entry,fields)=>({...entry,status:{...entry.status,...fields}});
  const located=first.map(entry=>withIdentity(entry,{targetDirectory:'/one',gitDir:'/one/.git',gitCommonDir:'/common'}));
+ const modern=located.map(entry=>withIdentity(entry,{reviewLedger:true}));
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])for(const value of [undefined,null,'',42]){
+  const broken=withIdentity(modern[0],{[field]:value});assert.match(entryProblem(broken),new RegExp(`${field} is missing or invalid`));
+  assert.equal(verifyEvidenceChain([broken,modern[1]],{allowOpenLast:true}).ok,false);
+ }
+ assert.equal(entryProblem(withIdentity(modern[0],{reviewLedger:undefined,gitDir:undefined,gitCommonDir:undefined})),null,'old evidence can omit modern Git metadata');
+
  const otherPart=withIdentity(located[1],{gitCommonDir:'/other-common'});
  assert.match(reviewGroupProblem([located[0],otherPart]),/one worktree\/repository/);
  const linked=second.map(entry=>withIdentity(entry,{targetDirectory:'/two',gitDir:'/common/worktrees/two',gitCommonDir:'/common'}));
@@ -713,11 +720,11 @@ test('manual review coverage compares the exact sorted path union with the produ
  assert.match(reviewGroupProblem([part('a',['a','a']),part('b',['b'])]),/invalid covered path/);
  const legacy=[part('a',['a']),part('b',['b'])];for(const item of legacy)delete item.status.diff.changedPathsSha256;
  assert.match(reviewGroupProblem(legacy),/no recorded changed path-set hash/,'count-only evidence cannot establish the path set');
- legacy[0].status.reviewLedger=true;legacy[0].status.branch='feature';legacy[1].status.branch='feature';
+ Object.assign(legacy[0].status,{reviewLedger:true,branch:'feature',targetDirectory:path.resolve('repo'),gitDir:path.resolve('repo/.git'),gitCommonDir:path.resolve('repo/.git')});Object.assign(legacy[1].status,{branch:'feature',targetDirectory:legacy[0].status.targetDirectory,gitDir:legacy[0].status.gitDir,gitCommonDir:legacy[0].status.gitCommonDir});
  assert.match(reviewGroupProblem(legacy),/no recorded changed path-set hash/);
  const full=part('full',['a','c']);full.status.diff.paths=[];assert.match(reviewGroupProblem([full]),/path-set hash/);
  const old=part('full',['a','b']);old.status.diff={paths:[]};assert.equal(reviewGroupProblem([old]),null);
- old.status.reviewLedger=true;old.status.branch='feature';assert.match(reviewGroupProblem([old]),/path hash or count differs/);
+ Object.assign(old.status,{reviewLedger:true,branch:'feature',targetDirectory:path.resolve('repo'),gitDir:path.resolve('repo/.git'),gitCommonDir:path.resolve('repo/.git')});assert.match(reviewGroupProblem([old]),/path hash or count differs/);
  delete old.status.diff;assert.match(reviewGroupProblem([old]),/first review recorded no base or diff scope/);
  delete old.status.reviewLedger;assert.equal(reviewGroupProblem([old]),null,'older full review without a diff record retains compatibility');
  assert.equal(reviewGroupProblem([part('full',['a','b'])]),null);
