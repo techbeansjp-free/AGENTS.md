@@ -2222,7 +2222,8 @@ test('#2340: a detached review in the same worktree does not carry onto an unrel
  git(f.repo,'checkout','-qb','unrelated','main');f.commit('lib/other.mjs','export const other=1;\n');
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'unrelated-review'))).status,'completed');
  assert.doesNotMatch(f.launches().at(-1).input,CARRY_SECTION);
- assert.equal(openChain(f.repo,{head})?.medium,1);
+ assert.equal(openChain(f.repo,{head}),null);
+ assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,1);
  const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
  assert.equal(restarted.exitCode,0,restarted.stdout);
 });
@@ -2343,7 +2344,9 @@ test('#2340: detached findings from the base of a stacked change are independent
  git(f.repo,'checkout','-qb','stacked');
  f.commit('lib/next.mjs','export const next=1;\n');
  const head=git(f.repo,'rev-parse','HEAD');
- assert.equal(openChain(f.repo,{head})?.medium,1);
+ assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,1);
+ assert.equal(openChain(f.repo,{head,base,branches:['feature']}),null);
+ assert.equal(openChain(f.repo,{head}),null);
  assert.equal(openChain(f.repo,{head,base}),null);
 });
 test('#2340: an unknown earlier review scope is settled only by a verified full replacement',async t=>{
