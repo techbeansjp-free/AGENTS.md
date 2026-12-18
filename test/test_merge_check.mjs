@@ -1331,6 +1331,38 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
   assert.equal(exec(...args).status,1);
 });
 
+test('CLI: reviewed and light paths revoke a merge record when its retained split evidence disappears during publication',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-snapshot-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base'),oldHead=commit('old review'),head=commit('new review'),common=path.join(root,'.git');
+ const [old]=reviewChain([{head:oldHead,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,medium:1}]);
+ const source={dir:path.dirname(old.file),files:[old.file],statusSha256:[old.statusSha256],high:0,medium:1,results:[old.result],scopeBase:baseSha,targetHead:oldHead,branch:'feature',committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:source});
+ const splitRoot=path.join(root,'split-evidence');fs.mkdirSync(splitRoot);
+ const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),id=sha256(JSON.stringify({targetHead:head,mergeBase:baseSha,scope,parts:plan}));
+ const dirs=names.map((name,index)=>{
+  const [entry]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,paths:plan[index].paths,covered:[name]}]);
+  const dir=path.join(splitRoot,`part-0${index+1}`);fs.mkdirSync(dir);
+  entry.status.diff.split={id,index:index+1,count:2,scopePaths:2,scopeSha256:scope.sha256};entry.status.review.carried={statusSha256:source.statusSha256,high:0,medium:1};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(entry.status));fs.writeFileSync(path.join(dir,'result.txt'),entry.result);return dir;
+ });
+ const verdict={high:0,medium:0,low:0},index={schema:'asc-host-session-split/v1',status:'completed',targetDirectory:root,targetHead:head,split:{id,count:2,mergeBase:baseSha,scope},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict})),review:{kind:'initial',round:0,verdict}};
+ const indexFile=path.join(splitRoot,'split.json'),save=()=>fs.writeFileSync(indexFile,JSON.stringify(index));save();
+ const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
+ const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
+ fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){fs.unlinkSync(${JSON.stringify(indexFile)});fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
+ const execute=(args,mutate=false)=>spawnSync(process.execPath,[...(mutate?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
+ for(const args of [['--reviewed',head],['--light']]){
+  save();fs.rmSync(flag,{force:true});const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
+  const changed=execute(args,true);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was actually published before the simulated evidence loss');assert.match(changed.stderr,/index changed during validation/);assert.equal(hook()?.decision,'deny');
+ }
+});
+
 // #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
 // same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
 test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
