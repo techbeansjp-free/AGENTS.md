@@ -1417,6 +1417,11 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
    assert.deepEqual(receipts(),before,'a failed publication cannot leave a historical settlement receipt');
   }
  }
+ save();git('checkout','-q','--detach');
+ const [detached]=reviewChain([{head,mergeBase:baseSha,branch:null,target:root,gitDir:common,gitCommonDir:common}]);
+ detached.status.detachedBranches=['feature'];fs.writeFileSync(detached.file,JSON.stringify(detached.status));
+ const args=['--review-status',path.dirname(detached.file)],stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
+ fs.rmSync(flag,{force:true});const changed=execute(args,configFile,'mapping');assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag));assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
 });
 
 // #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the

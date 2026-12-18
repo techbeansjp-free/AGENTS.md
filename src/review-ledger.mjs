@@ -609,6 +609,12 @@ export function recordedReviewBranch(status,branches){
  if(validBranchName(status?.branch))return branches.includes(status.branch);
  return status?.branch===null&&recordedDetachedBranches(status).some(branch=>branches.includes(branch));
 }
+/** A review with explicit ownership must map to the PR; legacy records without it are checked by openChain. */
+export function matchesPrReviewBranch(status,branches){
+ if(validBranchName(status?.branch))return branches.includes(status.branch);
+ if(status?.branch===null&&Array.isArray(status.detachedBranches))return status.detachedBranches.some(branch=>branches.includes(branch));
+ return true;
+}
 
 const claimFile=(common,hash)=>path.join(common,LEDGER_DIR,'legacy-claims',`${hash}.json`);
 const sameHashSet=(left,right)=>left.length===right.length&&new Set(left).size===left.length&&new Set(right).size===right.length&&left.every(hash=>right.includes(hash));
