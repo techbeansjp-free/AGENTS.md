@@ -2042,6 +2042,14 @@ test('#2324: given a Medium left open in one worktree, when the branch is review
  assert.match(carriedProblem(withoutCarried(entries),entries,open),/left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
  assert.equal(openRecord([w2],entries.map(entry=>entry.status),[]),null,'the clean review that carried it resolved it');
 });
+test('#2340: surviving worktree review remains owed when the shared ledger is lost',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ git(f.repo,'checkout','-q','--detach');const w2=path.join(f.root,'w2');git(f.repo,'worktree','add','-q',w2,'feature');
+ fs.rmSync(path.join(f.repo,'.git','asc-review-open'),{recursive:true,force:true});
+ fs.rmSync(path.join(f.repo,'.git','asc-review-expected'),{recursive:true,force:true});
+ assert.equal(openChain(w2)?.medium,1);
+});
 test('#2324: given a Medium left in an output directory outside the record, when that directory is gone, then it is still owed and carried, not resolved',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const prior=path.join(f.root,'prior-clean');assert.equal((await hostReview(f,f.repo,prior)).status,'completed');
@@ -2262,7 +2270,9 @@ test('#2340: a detached review remains owed after the same branch amends its HEA
  git(f.repo,'checkout','-q','--detach');
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  git(f.repo,'switch','-q','feature');
- git(f.repo,'commit','--amend','--no-edit','--allow-empty');
+ const prior=git(f.repo,'rev-parse','HEAD');
+ git(f.repo,'commit','--amend','-m','amended');
+ assert.notEqual(git(f.repo,'rev-parse','HEAD'),prior);
  assert.equal(openChain(f.repo)?.medium,1);
 });
 test('#2340: a detached review remains visible by reviewed HEAD after its worktree switches branches',async t=>{

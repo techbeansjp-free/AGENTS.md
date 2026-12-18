@@ -1106,7 +1106,7 @@ function finalStatusText(state){
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,
-   ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
+   ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:state.detachedBranches??detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
   return text;
@@ -1140,7 +1140,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   if(group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
   const verified=completeReviewChain(group);
   if(!verified)return;
-  assertReviewBranch(first.targetDirectory,first.branch);
+  if(!verifiedBase)assertReviewBranch(first.targetDirectory,first.branch);
   const supersedes=supersededBy(first.review).filter(hash=>group.every(({status})=>supersededBy(status.review).includes(hash)));
   const canRemove=entry=>{
    if(first.review.kind!=='initial')return true;
@@ -1170,7 +1170,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
-   if(legacy.some(entry=>entryProblem(entry)||(entry.status.branch&&!relatedReviewBranches(first.targetDirectory,[first.branch]).includes(entry.status.branch)))||reviewGroupProblem(legacy))continue;
+   if(legacy.some(entry=>entryProblem(entry)||(!entry.status.branch&&gitDir!==first.gitDir)|| (entry.status.branch&&!relatedReviewBranches(first.targetDirectory,[first.branch]).includes(entry.status.branch)))||reviewGroupProblem(legacy))continue;
    if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)))continue;
    // A completed group may include clean parts, which have no open ledger entry.
    if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
@@ -1475,6 +1475,7 @@ export async function runHostSession(options){
  // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates; read before any
  // output (a Git query that fails stops the launch here).
  const branch=targetHead?currentBranch(targetDirectory):null;
+ const detachedBranches=targetHead&&branch===null?(part?.detachedBranches??detachedBranchesAt(targetDirectory,targetHead)):null;
  if(part&&(branch!==part.branch||targetHead!==part.targetHead))throw Error('Target branch or HEAD changed during split review');
  // #2340 review 5 M1: a detached HEAD has no branch record, so a review there is kept only in the worktree's review-run
  // record (<git-dir>/asc-review/<NNN>/review). One whose output is elsewhere (--output-dir outside it, a new directory
@@ -1524,7 +1525,7 @@ export async function runHostSession(options){
    throw error;
   }
  };
- const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,maxBytes,testDone,gateNote});
+ const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote});
  let diff;try{diff=makeDiff();}catch(error){if(error.splitReview)return split(false);throw error;}
  let worktree=targetHead?worktreeState(targetDirectory):null;
  const unclean=(state,when)=>Error(`The target worktree has ${state.tracked} uncommitted tracked and ${state.untracked} untracked file(s) ${when}, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
@@ -1624,7 +1625,7 @@ export async function runHostSession(options){
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
  if(targetHead){const gitDir=gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']));try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
  // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates, and merge-check reads.
- if(review&&targetHead){state.branch=branch;state.gitCommonDir=gitCommonDir;}
+ if(review&&targetHead){state.branch=branch;state.gitCommonDir=gitCommonDir;if(branch===null)state.detachedBranches=detachedBranches;}
  // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
  if(review&&!subagent){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
@@ -1763,7 +1764,7 @@ function partTokens(dir){
  }
  return null;
 }
-async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,maxBytes,testDone,gateNote=''}){
+async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
  if(options.expectClean&&before.tracked+before.untracked>0)throw Error(`The target worktree has ${before.tracked} uncommitted tracked and ${before.untracked} untracked file(s) when the diff was taken, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
@@ -1802,7 +1803,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
   const record={id,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,branch,targetHead}});}
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'?state.review?.verdict??null:null);

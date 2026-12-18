@@ -51,7 +51,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,relatedReviewBranches(worktree,[branch]))];
  return joinOpen(ledger.filter(entry=>{
   const index=readJson(path.join(path.dirname(entry.dir),SPLIT_INDEX_FILE));
-  if(index)return index.status!=='completed';
+  if(index)return index.status!=='completed'||!index.review?.verdict;
   // An interrupted split has part statuses but may never have published its index.
   return entry.files.some(file=>{const status=readJson(file);return /^part-\d+$/.test(path.basename(path.dirname(file)))&&(!status||status.diff?.split);});
  }).filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
@@ -139,11 +139,7 @@ export function judgeRun(dir){
  // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
  const there=presence(path.join(outputDir,'status.json'));
  if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
- if(!there){
-  const result=presence(path.join(outputDir,'result.txt'));
-  if(result)return {...run,state:'broken',problem:`${outputDir}: result.txt exists but status.json is missing or unreadable`};
-  return splitReview(run);
- }
+ if(!there)return splitReview(run);
  const [entry]=loadReviewStatus([outputDir]);
  run.status=entry.status??null;
  const problem=entryProblem(entry);
@@ -158,6 +154,7 @@ function splitReview(run){
  const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
  if(there instanceof Error)return {...run,state:'broken',problem:`${indexFile}: cannot be read (${there.code??there.message})`};
  if(!there){
+  if(presence(path.join(run.outputDir,'result.txt')))return {...run,state:'broken',problem:`${run.outputDir}: result.txt exists but status.json or split.json is missing`};
   let names;try{names=fs.readdirSync(run.outputDir);}catch(error){if(error.code==='ENOENT')return run;throw error;}
   if(names.some(name=>PART_DIR.test(name)&&(presence(path.join(run.outputDir,name,'result.txt'))||presence(path.join(run.outputDir,name,'status.json')))))return {...run,state:'broken',problem:`${indexFile}: missing split evidence with retained part results`};
   return run;
@@ -223,9 +220,14 @@ function settledTerminals(runs,gitDir){
  }).map(run=>run.outputDir));
 }
 function relevantReviewRun(worktree,run,selected,head,base,legacyOnly=false){
-  if(legacyOnly&&(run.status?.branch||run.status?.reviewLedger===true))return false;
+  if(legacyOnly&&run.status?.branch&&!selected?.includes(run.status.branch))return false;
   if(selected&&run.status?.branch)return selected.includes(run.status.branch);
-  if(!run.status?.reviewLedger&&run.status?.branch===undefined)return true;
+  if(!run.status?.reviewLedger&&run.status?.branch===undefined&&legacyOnly&&run.state!=='empty'&&run.state!=='failed'){
+   if(!head||!run.status?.targetHead)throw chainStop('ASC_CHAIN_UNREADABLE','An older review has no branch or target identity');
+   const ownership=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
+   if(ownership.status===1)return false;
+   if(ownership.status!==0||!selected?.includes(currentBranch(worktree)))throw chainStop('ASC_CHAIN_UNREADABLE','An older review cannot be attributed to the current review branch');
+  }
   if(!head||!run.status?.targetHead)return true;
   const ancestor=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
   if(ancestor.status!==0&&ancestor.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with HEAD ${head}`);
@@ -350,7 +352,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
    const other=location.slice('worktree '.length),otherState=reviewStateDir(other);
    if(!otherState)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
    if(otherState===stateDir)continue;
-   const legacy=openChain(other,{stateDir:otherState,required:true,branches:[],head:requestedHead,base,legacyOnly:true});
+   const legacy=openChain(other,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true});
    if(legacy)ledger.push(...legacy.entries);
   }
   ledger.push(...readDetachedLedger(worktree,head,base,selected),...readLedger(worktree,selected));
@@ -790,12 +792,15 @@ export function commitBranchStop(worktree,base){
  const named=new Set(['main','master',...local(resolvedRef||base)]);
  if(!resolvedRef&&!String(base).startsWith('refs/'))named.add(base);
  for(const m of remotes){
-  const result=gitRun(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);
+  const result=gitRun(worktree,['symbolic-ref',`refs/remotes/${m}/HEAD`]);
   if(result.status===0){const full=gitPathOutput(result.stdout),prefix=`refs/remotes/${m}/`;
    if(full.startsWith(prefix))named.add(full.slice(prefix.length));
    for(const candidate of local(full))named.add(candidate);
   }
-  else if(result.status!==1&&result.status!==128)return 'ASC review-run: リモートの既定branchを確認できないためcommitしない。';
+  else if(result.status!==1){
+   const exists=gitRun(worktree,['show-ref','--verify','--quiet',`refs/remotes/${m}/HEAD`]);
+   if(result.status!==128||exists.status!==1||!String(result.stderr??'').includes('not a symbolic ref'))return 'ASC review-run: リモートの既定branchを確認できないためcommitしない。';
+  }
  }
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;

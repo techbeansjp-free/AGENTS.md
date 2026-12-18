@@ -115,6 +115,9 @@ export function relatedReviewBranches(worktree,branches){
  // Renames may be chained. Follow the entire known alias group, including currently absent old names.
  let size;
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
+ const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
+ if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
+ if(groups.some(group=>group.every(name=>selected.has(name)&&live.stdout.split('\n').includes(name))))throw stop('ASC_CHAIN_UNREADABLE','A previously renamed branch name has been reused; establish the review branch identity');
  return [...selected];
 }
 
@@ -123,11 +126,17 @@ export function prReviewBranches(worktree,repo,prBranch){
  const read=args=>{const r=gitRun(worktree,args);return r.status===0?gitPathOutput(r.stdout):null;};
  const remotes=read(['remote']);
  if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
- const matching=new Set(remotes.split('\n').filter(Boolean).filter(remote=>{
-  const origin=originRepository(args=>read(args)?.trim()??null,{remote});
-  const pushing=originRepository(args=>read(args[0]==='remote'&&args[1]==='get-url'?['remote','get-url','--push',remote]:args[0]==='config'&&args[2]===`remote.${remote}.url`?['config','--get',`remote.${remote}.pushurl`]:args)?.trim()??null,{remote});
-  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase()&&pushing.host==='github.com'&&pushing.repo.toLowerCase()===repo.toLowerCase();
- }));
+ const matching=new Set(),independent=new Set();
+ for(const remote of remotes.split('\n').filter(Boolean)){
+  const fetch=read(['remote','get-url','--all',remote]),push=read(['remote','get-url','--all','--push',remote]);
+  if(!fetch||!push)continue;
+  const urls=[...fetch.split('\n'),...push.split('\n')];
+  const destinations=urls.map(url=>originRepository(args=>args[0]==='remote'&&args[1]==='get-url'?url:args[0]==='config'&&args[2]===`remote.${remote}.url`?null:read(args)?.trim()??null,{remote}));
+  if(destinations.some(target=>!target.host||!target.repo))continue;
+  const identities=new Set(destinations.map(target=>`${target.host}/${target.repo.toLowerCase()}`));
+  if(identities.size!==1)continue;
+  if(identities.has(`github.com/${repo.toLowerCase()}`))matching.add(remote);else independent.add(remote);
+ }
  if(!matching.size)throw stop('ASC_CHAIN_UNREADABLE','The PR repository does not match a Git remote in this worktree');
  const refs=read(['for-each-ref','--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)%00%(push:remoteref)','refs/heads']);
  if(refs===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the local branch mapping');
@@ -156,7 +165,7 @@ export function prReviewBranches(worktree,repo,prBranch){
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   const ref=branches.find(([ref])=>ref===`${HEADS_PREFIX}${name}`);
-  if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(!matching.has(remote)||destination!==target)))continue;
+  if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target))))continue;
   if(readLedger(worktree,[name]).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
  }
  return {branches:selected,localBranches,explicit:explicit.length>0};

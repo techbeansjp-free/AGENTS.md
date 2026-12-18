@@ -28,7 +28,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -1163,6 +1163,10 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  gitRef('remote','set-url','--push','origin','https://github.com/x/r.git');
  assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
  gitRef('config','--unset','remote.origin.pushurl');
+ gitRef('config','--add','remote.origin.pushurl',`https://github.com/${REPO}.git`);
+ gitRef('config','--add','remote.origin.pushurl','https://github.com/x/r.git');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset-all','remote.origin.pushurl');
  gitRef('update-ref','-d',`refs/heads/${w.pr.headRefName}`);
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail','unknown branch names cannot drop outstanding findings');
  gitRef('update-ref',`refs/heads/${w.pr.headRefName}`,head);
