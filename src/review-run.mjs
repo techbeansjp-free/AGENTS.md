@@ -285,6 +285,8 @@ function relevantReviewRun(worktree,run,selected,head,base){
   if(run.state==='broken')return true;
   if(validBranchName(status?.branch))return selected?.includes(status.branch)??true;
   if(!status||status.branch!==null)return true;
+  // A clean detached review is not an open obligation and does not become a named branch's review.
+  if(run.state==='ok'&&openOf(run)===0)return selected?.includes(null)&&status.targetHead===head;
   if(!head)return true;
   return detachedReviewRelevant(worktree,{...status,committedOnly:Boolean(status.diff?.mergeBase)&&status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0},head,base,selected??[]);
 }

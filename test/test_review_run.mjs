@@ -2261,7 +2261,8 @@ test('#2340: a detached review in the same worktree does not carry onto an unrel
  git(f.repo,'checkout','-qb','unrelated','main');f.commit('lib/other.mjs','export const other=1;\n');
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'unrelated-review'))).status,'completed');
  assert.doesNotMatch(f.launches().at(-1).input,CARRY_SECTION);
- assert.equal(openChain(f.repo,{head})?.medium,1);
+ assert.equal(openChain(f.repo,{head}),null);
+ assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,1);
  const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
  assert.equal(restarted.exitCode,0,restarted.stdout);
 });
@@ -2339,6 +2340,17 @@ test('questions recorded on a detached HEAD remain owed by its original branch a
  const records=questionRecordsInRange(f.repo,head,git(f.repo,'merge-base','main','HEAD'),['feature']);
  assert.equal(records.length,1);assert.match(records[0].result,/Retain question/);
 });
+test('questions from a committed detached base are excluded while dirty questions stay owed',async t=>{
+ const {questionRecordsInRange,rememberQuestionHead}=await import('../src/review-ledger.mjs');
+ const f=setup(t),base=git(f.repo,'rev-parse','HEAD');
+ const common=git(f.repo,'rev-parse','--path-format=absolute','--git-common-dir');
+ rememberQuestionHead(common,base,'a'.repeat(64),null,{count:1,result:'old committed question'});
+ rememberQuestionHead(common,base,'b'.repeat(64),null,{count:1,result:'dirty question',committedOnly:false,detachedBranches:['feature']});
+ f.commit('lib/next.mjs','export const next=1;\n');
+ const head=git(f.repo,'rev-parse','HEAD');
+ const records=questionRecordsInRange(f.repo,head,base,['feature']);
+ assert.deepEqual(records.map(record=>record.result),['dirty question']);
+});
 test('#2340: a detached review remains owed after the same branch amends its HEAD',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  git(f.repo,'checkout','-q','--detach');
@@ -2348,6 +2360,20 @@ test('#2340: a detached review remains owed after the same branch amends its HEA
  git(f.repo,'commit','--amend','-m','amended');
  assert.notEqual(git(f.repo,'rev-parse','HEAD'),prior);
  assert.equal(openChain(f.repo)?.medium,1);
+});
+test('#2340: a clean detached historical review does not block a later branch',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const old=git(f.repo,'rev-parse','HEAD');f.commit('lib/next.mjs','export const next=1;\n');const head=git(f.repo,'rev-parse','HEAD');
+ git(f.repo,'checkout','-q','--detach',old);
+ const reviewed=await hostReview(f,f.repo,path.join(stateOf(f),'001','review'));
+ assert.equal(reviewed.status,'completed');assert.deepEqual(reviewed.detachedBranches,[]);
+ git(f.repo,'switch','-q','feature');assert.equal(openChain(f.repo,{head,branches:['feature']}),null);
+});
+test('#2340: a committed detached review already in base may have legacy ownership',async t=>{
+ const {recordReview,readDetachedLedger,DETACHED_LEDGER}=await import('../src/review-ledger.mjs');
+ const f=setup(t),base=git(f.repo,'rev-parse','main'),head=git(f.repo,'rev-parse','HEAD');
+ recordReview({commonDir:path.dirname(stateOf(f)),branch:DETACHED_LEDGER,review:{dir:'/old',targetHead:base,files:['/old/status.json'],statusSha256:['c'.repeat(64)],high:0,medium:1,committedOnly:true,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ assert.deepEqual(readDetachedLedger(f.repo,head,base,['feature']),[]);
 });
 test('#2340: a detached record without launch-time ownership cannot adopt a later branch',async t=>{
  const {recordReview,readDetachedLedger,DETACHED_LEDGER}=await import('../src/review-ledger.mjs');
@@ -2378,7 +2404,9 @@ test('#2340: detached findings from the base of a stacked change are independent
  git(f.repo,'checkout','-qb','stacked');
  f.commit('lib/next.mjs','export const next=1;\n');
  const head=git(f.repo,'rev-parse','HEAD');
- assert.equal(openChain(f.repo,{head})?.medium,1);
+ assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,1);
+ assert.equal(openChain(f.repo,{head,base,branches:['feature']}),null);
+ assert.equal(openChain(f.repo,{head}),null);
  assert.equal(openChain(f.repo,{head,base}),null);
 });
 test('#2340: an unknown earlier review scope is settled only by a verified full replacement',async t=>{
