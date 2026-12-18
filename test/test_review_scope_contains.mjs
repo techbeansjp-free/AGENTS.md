@@ -50,6 +50,16 @@ test('a verified broader initial scope contains only committed ancestors in its 
  const inherited={...f.source(later),targetHead:f.initialHead,committedOnly:true};
  assert.equal(reviewScopeContains(f.common,inherited,f.broadBase,f.laterHead),true,'retained recheck inherits the actual full initial scope');
  assert.equal(reviewScopeContains(f.common,{...inherited,scopeBase:f.oldHead},f.oldBase,f.laterHead),false,'retained recheck cannot claim its own diff base as initial scope');
+ const aliasBase=path.dirname(old.file);fs.mkdirSync(path.join(aliasBase,'existing'));
+ const linkAlias=outputDir=>f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:[{...previous,outputDir}]});
+ const aliasSource=entry=>({...f.source(entry),targetHead:f.initialHead,committedOnly:true});
+ assert.equal(reviewScopeContains(f.common,aliasSource(linkAlias(`${aliasBase}/existing/..`)),f.broadBase,f.laterHead),true,'actual equivalent directory is accepted');
+ assert.equal(reviewScopeContains(f.common,aliasSource(linkAlias(`${aliasBase}/missing/..`)),f.broadBase,f.laterHead),false,'unresolvable directory is refused');
+ const partiallyLost=f.write(f.oldHead,f.oldBase),lostSource={...f.source(partiallyLost),committedOnly:true};
+ fs.rmSync(partiallyLost.file);
+ assert.equal(reviewScopeContains(f.common,lostSource,f.broadBase,f.initialHead),true,'independently retained matching result is accepted');
+ fs.writeFileSync(path.join(path.dirname(partiallyLost.file),'result.txt'),'Different recorded result');
+ assert.equal(reviewScopeContains(f.common,lostSource,f.broadBase,f.initialHead),false,'independently retained inconsistent result is refused');
  const dirty=f.write(f.oldHead,f.oldBase,{untracked:1});assert.equal(reviewScopeContains(f.common,f.source(dirty),f.broadBase,f.initialHead),false);
  const foreign=path.join(f.root,'foreign');f.git('clone','-q','--no-hardlinks',f.repo,foreign);
  const foreignStatus=f.write(f.oldHead,f.oldBase,{directory:foreign,gitDir:path.join(foreign,'.git')});

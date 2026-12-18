@@ -302,8 +302,8 @@ export function mergeResolutionSection({previous,merges,base,baseSideDiff=''}){
 
 /** Read one output directory's status.json and result.txt for a re-check or for merge-check. */
 export function readReviewOutput(dir){
- const statusFile=path.join(dir,'status.json');
- let bytes;try{bytes=fs.readFileSync(statusFile);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
+ let statusFile=dir;
+ let bytes;try{statusFile=path.join(resolveReviewLocation(absoluteReviewPath(dir)),'status.json');bytes=fs.readFileSync(statusFile);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
  let status;try{status=JSON.parse(bytes.toString('utf8'));}catch{throw Error(`Review status ${statusFile} is not JSON`);}
  if(!status||typeof status!=='object'||Array.isArray(status))throw Error(`Review status ${statusFile} is not a JSON object`);
  let result=null;try{result=fs.readFileSync(path.join(path.dirname(statusFile),'result.txt'),'utf8');}catch{/* absent: checked by the caller */}
@@ -449,14 +449,38 @@ function adjacentIdentityProblem(before,after,relatedBranches){
  }
  return `${file}: the preceding and following reviews name different branches`;
 }
+function absoluteReviewPath(value){
+ if(typeof value!=='string'||!value)throw Error('Invalid review evidence path');
+ // CLI inputs may be relative; prefix the working directory without collapsing the raw path components.
+ return path.isAbsolute(value)?value:process.cwd()+path.sep+value;
+}
+/** Resolve the original path through the filesystem, without lexical normalization. Only a genuinely absent
+ * ordinary suffix can be treated as missing by durable legacy callers. An untraversable alias is contradictory. */
+export function resolveReviewLocation(value,{allowMissing=false}={}){
+ if(typeof value!=='string'||!path.isAbsolute(value)||value.includes('\0'))throw Error('Invalid review evidence path');
+ try{return fs.realpathSync.native(value);}catch(error){
+  if(!allowMissing||error.code!=='ENOENT')throw error;
+  const root=path.parse(value).root,components=value.slice(root.length).split(path.sep==='\\'?/[\\/]+/:/\/+/).filter(Boolean);
+  let parent=fs.realpathSync.native(root);
+  for(const [index,component] of components.entries()){
+   // Append a single raw component to the physically resolved parent, never path.join on an unresolved path.
+   const next=parent+(parent.endsWith(path.sep)?'':path.sep)+component;
+   try{parent=fs.realpathSync.native(next);}catch(problem){
+    if(problem.code!=='ENOENT')throw problem;
+    if(fs.lstatSync(next,{throwIfNoEntry:false})||components.slice(index).some(part=>part==='.'||part==='..'))throw error;
+    return null;
+   }
+  }
+  // A concurrent filesystem change may account for the original failure; resolve the full original path again.
+  return fs.realpathSync.native(value);
+ }
+}
 function linkNamesEntry(link,entry){
- if(typeof link.outputDir!=='string'||!path.isAbsolute(link.outputDir)||typeof entry.file!=='string')return false;
+ if(typeof entry.file!=='string')return false;
  try{
-  // Native traversal resolves each component in the filesystem. JS realpath/path.resolve can normalize a missing
-  // directory followed by '..' into an existing path, which does not prove an actual previous output exists.
-  const file=fs.realpathSync.native(entry.file),dir=fs.realpathSync.native(path.dirname(entry.file)),given=fs.realpathSync.native(link.outputDir);
-  if(given===dir)return fs.realpathSync.native(path.join(given,'status.json'))===file;
-  return Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE))&&fs.realpathSync.native(path.join(given,path.basename(dir),'status.json'))===file);
+  const file=resolveReviewLocation(entry.file),dir=resolveReviewLocation(path.dirname(entry.file)),given=resolveReviewLocation(link.outputDir);
+  if(given===dir)return resolveReviewLocation(path.join(given,'status.json'))===file;
+  return Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE))&&resolveReviewLocation(path.join(given,path.basename(dir),'status.json'))===file);
  }catch{return false;}
 }
 
@@ -636,8 +660,14 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   }catch(error){result=[{file:indexFile,error:error.message}];}
   cache.set(root,result);return result;
  }
- return paths.flatMap(given=>{
-  let dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
+ return paths.flatMap(requested=>{
+  let given,dir;
+  try{
+   const raw=absoluteReviewPath(requested),location=resolveReviewLocation(raw,{allowMissing:true});
+   if(location===null)return [{file:requested,error:`Cannot read review status ${requested}: ENOENT`}];
+   const directory=fs.statSync(location).isDirectory();
+   given=directory?location:path.join(resolveReviewLocation(path.dirname(raw)),path.basename(raw));dir=directory?given:path.dirname(given);
+  }catch(error){return [{file:requested,error:`Cannot read review status ${requested}: ${error.code??error.message}`}];}
   const namedIndex=path.basename(given)===SPLIT_INDEX_FILE,rootIndex=path.join(dir,SPLIT_INDEX_FILE);
   if(namedIndex||fs.existsSync(rootIndex))return splitAt(dir);
   const entry=readEntry(given),root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
@@ -655,13 +685,15 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
 export function linkedReviewGroup(links){
  if(!Array.isArray(links)||!links.length||links.some(link=>typeof link?.outputDir!=='string'||!link.outputDir||!statusHash(link.statusSha256)||!fullGitSha(link.targetHead))||new Set(links.map(link=>link.statusSha256)).size!==links.length)throw Error('The preceding review has missing, malformed or duplicated links');
  const entries=links.map(link=>{
-  const candidates=loadReviewStatus([link.outputDir]);
+  const location=resolveReviewLocation(link.outputDir);
+  if(!fs.statSync(location).isDirectory())throw Error(`The link to ${link.outputDir} is not a review output directory`);
+  const candidates=loadReviewStatus([location]);
   for(const candidate of candidates){const problem=entryProblem(candidate);if(problem)throw Error(problem);}
   const matching=candidates.filter(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead);
   if(matching.length!==1||!linkNamesEntry(link,matching[0]))throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
   return matching[0];
  });
- if(new Set(entries.map(entry=>fs.realpathSync(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
+ if(new Set(entries.map(entry=>resolveReviewLocation(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
  const problem=reviewGroupProblem(entries);if(problem)throw Error(problem);
  return entries;
 }
@@ -674,14 +706,14 @@ export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
   if(!group.length||groups.length>=64)throw Error('The review chain has no complete group or is beyond its supported length');
   for(const entry of group){
    const problem=entryProblem(entry);if(problem)throw Error(problem);
-   const file=fs.realpathSync(entry.file);
+   const file=resolveReviewLocation(entry.file);
    if(!statusHash(entry.statusSha256)||seen.has(entry.statusSha256)||seenFiles.has(file))throw Error('The review chain repeats a status.json (a duplicate or cycle)');
    seen.add(entry.statusSha256);seenFiles.add(file);
   }
   const problem=reviewGroupProblem(group);if(problem)throw Error(problem);
   groups.unshift(group);
   if(group[0].status.review.kind==='initial')break;
-  const previous=linkedReviewGroup(group[0].status.review.previous),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,fs.realpathSync(entry.file)])).sort().join('\n');
+  const previous=linkedReviewGroup(group[0].status.review.previous),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
   const wanted=identity(previous);
   for(const entry of group.slice(1))if(identity(linkedReviewGroup(entry.status.review.previous))!==wanted)throw Error(`${entry.file}: the preceding review links disagree with the other parts`);
   group=previous;
@@ -691,7 +723,7 @@ export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
  const files=[];
  for(const entries of groups){
   for(const entry of entries){
-   const file=fs.realpathSync(entry.file),root=path.dirname(path.dirname(file));
+   const file=resolveReviewLocation(entry.file),root=path.dirname(path.dirname(file));
    const output=entry.status.diff?.split&&fs.existsSync(path.join(root,SPLIT_INDEX_FILE))?root:file;
    if(!files.includes(output))files.push(output);
   }

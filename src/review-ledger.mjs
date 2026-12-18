@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -91,30 +91,44 @@ export function reviewRetirementChain(commonDir,entries,worktree=null){
 }
 /** Read an original status without requiring its result.txt to still exist. Only an absent file counts as lost;
  * an existing but altered, nonregular or unreadable status is contradictory evidence. */
-function retainedStatus(file,expectedHash){
+function retainedStatus(file,expectedHash,expectedResultHash){
+ const directory=resolveReviewLocation(path.dirname(file),{allowMissing:true});
+ if(directory===null)return null;
+ file=path.join(directory,path.basename(file));
  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
- if(!stat)return null;
- if(!stat.isFile())throw Error('The retained review status is not a regular file');
- const bytes=fs.readFileSync(file),statusSha256=sha256(bytes);
- if(expectedHash!==undefined&&statusSha256!==expectedHash)throw Error('The retained status hash disagrees with the ledger');
- const status=JSON.parse(bytes.toString('utf8'));
  const resultFile=path.join(path.dirname(file),'result.txt'),resultStat=fs.lstatSync(resultFile,{throwIfNoEntry:false});
- if(resultStat){
-  if(!resultStat.isFile()||sha256(fs.readFileSync(resultFile))!==status.review?.resultSha256)throw Error('The retained result disagrees with its status');
+ let status=null,statusSha256;
+ if(stat){
+  if(!stat.isFile())throw Error('The retained review status is not a regular file');
+  const bytes=fs.readFileSync(file);statusSha256=sha256(bytes);
+  if(expectedHash!==undefined&&statusSha256!==expectedHash)throw Error('The retained status hash disagrees with the ledger');
+  status=JSON.parse(bytes.toString('utf8'));
+  if(expectedResultHash!==undefined&&status.review?.resultSha256!==expectedResultHash)throw Error('The retained status disagrees with the ledger result');
  }
- return {file:fs.realpathSync(file),status,statusSha256};
+ if(resultStat){
+  const resultHash=status?.review?.resultSha256??expectedResultHash;
+  if(!resultStat.isFile()||typeof resultHash!=='string'||!HEX.test(resultHash)||sha256(fs.readFileSync(resultFile))!==resultHash)throw Error('The retained result disagrees with its recorded hash');
+ }
+ return status?{file:fs.realpathSync.native(file),status,statusSha256}:null;
 }
 function retainedLink(link){
  if(!link||typeof link.outputDir!=='string'||!link.outputDir||typeof link.statusSha256!=='string'||!HEX.test(link.statusSha256)||!validHead(link.targetHead))throw Error('Malformed preceding review link');
- const direct=retainedStatus(path.join(link.outputDir,'status.json'),link.statusSha256);
- if(direct){if(direct.status.targetHead!==link.targetHead)throw Error('The preceding review link has a different HEAD');return direct;}
- const indexFile=path.join(link.outputDir,'split.json'),indexStat=fs.lstatSync(indexFile,{throwIfNoEntry:false});
- if(!indexStat)return null;
+ const output=resolveReviewLocation(link.outputDir,{allowMissing:true});
+ if(output===null)return null;
+ if(!fs.statSync(output).isDirectory())throw Error('The preceding review output is not a directory');
+ const statusFile=path.join(output,'status.json');
+ if(fs.lstatSync(statusFile,{throwIfNoEntry:false})){
+  const direct=retainedStatus(statusFile,link.statusSha256);
+  if(!direct||direct.status.targetHead!==link.targetHead)throw Error('The preceding review link has a different HEAD');
+  return direct;
+ }
+ const indexFile=path.join(output,'split.json'),indexStat=fs.lstatSync(indexFile,{throwIfNoEntry:false});
+ if(!indexStat)return retainedStatus(statusFile,link.statusSha256);
  if(!indexStat.isFile())throw Error('The preceding split index is not a regular file');
  const index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
  if(!Array.isArray(index.parts)||!index.parts.length||index.parts.some(part=>typeof part?.dir!=='string'||!/^part-\d{2,3}$/.test(part.dir))||new Set(index.parts.map(part=>part.dir)).size!==index.parts.length)throw Error('Malformed preceding split index');
- const candidates=index.parts.map(part=>retainedStatus(path.join(link.outputDir,part.dir,'status.json'))),matching=candidates.filter(entry=>entry?.statusSha256===link.statusSha256);
- if(candidates.some(Boolean))readSplitPlan(link.outputDir,candidates.filter(Boolean),{index});
+ const candidates=index.parts.map(part=>retainedStatus(path.join(output,part.dir,'status.json'))),matching=candidates.filter(entry=>entry?.statusSha256===link.statusSha256);
+ if(candidates.some(Boolean))readSplitPlan(output,candidates.filter(Boolean),{index});
  if(matching.length===1&&matching[0].status.targetHead===link.targetHead)return matching[0];
  if(matching.length||candidates.every(Boolean))throw Error('The preceding split link does not identify its retained status');
  return null;
@@ -135,9 +149,8 @@ function cleanReviewScope(commonDir,open){
  if(open.results!==undefined&&(!Array.isArray(open.results)||open.results.length!==open.statusSha256.length||open.results.some(result=>typeof result!=='string')))return false;
  const associations=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
  if(!validDetachedBranches(open.detachedBranches))return false;
- let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index])),missing=group.some(entry=>entry===null);
- if(group.some((entry,index)=>entry&&(
-  open.results!==undefined&&sha256(open.results[index])!==entry.status.review?.resultSha256||
+ let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]))),missing=group.some(entry=>entry===null);
+ if(group.some(entry=>entry&&(
   !validDetachedBranches(entry.status.detachedBranches)||associations(entry.status.detachedBranches)!==associations(open.detachedBranches)
  )))return false;
  group=group.filter(Boolean);
@@ -147,7 +160,7 @@ function cleanReviewScope(commonDir,open){
  if(terminal.some(entry=>entry.status.targetHead!==open.targetHead||!sameOwner(entry)))return false;
  // Old clean metadata is sufficient when a predecessor has been removed, but every extant predecessor is
  // independently checked. In particular an actual initial scope may never disagree with the durable scope.
- const seen=new Set(),identity=links=>links.map(link=>JSON.stringify([link.statusSha256,link.targetHead,path.resolve(link.outputDir)])).sort().join('\n');
+ const seen=new Set(),identity=links=>links.map(link=>JSON.stringify([link.statusSha256,link.targetHead,resolveReviewLocation(link.outputDir,{allowMissing:true})??link.outputDir])).sort().join('\n');
  for(let depth=0;group.length;depth++){
   if(depth>=64||!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
   if(group.some(({status,statusSha256})=>status?.schema!=='asc-host-session/v1'||status.status!=='completed'||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256)))return false;

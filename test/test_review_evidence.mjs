@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches} from '../src/review-evidence.mjs';
+import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -214,6 +214,23 @@ test('review evidence rejects forged initial links and mismatched identities or 
  explicitEmpty.status.diff.mergeBase=base;assert.match(reviewGroupIdentityProblem([initial,explicitEmpty]),/diff merge base/);
 });
 
+test('physical review location distinguishes actual aliases, missing suffixes and untraversable paths',t=>{
+ const root=tempDir('asc-review-location-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const existing=path.join(root,'existing'),file=path.join(root,'status.json');fs.mkdirSync(existing);fs.writeFileSync(file,'{}');
+ assert.equal(resolveReviewLocation(existing+'/..'),root);
+ assert.equal(resolveReviewLocation(existing+'/../status.json'),file);
+ assert.equal(resolveReviewLocation(root+'/missing/part/status.json',{allowMissing:true}),null);
+ assert.equal(resolveReviewLocation(existing+'/../missing/status.json',{allowMissing:true}),null);
+ for(const invalid of [root+'/missing/..',root+'/missing/../status.json',root+'/missing/./child',file+'/child']){
+  assert.throws(()=>resolveReviewLocation(invalid));assert.throws(()=>resolveReviewLocation(invalid,{allowMissing:true}));
+ }
+ assert.throws(()=>resolveReviewLocation('relative',{allowMissing:true}));
+ if(process.platform!=='win32'){
+  const broken=path.join(root,'broken');fs.symlinkSync(path.join(root,'absent'),broken);
+  assert.throws(()=>resolveReviewLocation(broken,{allowMissing:true}));assert.throws(()=>resolveReviewLocation(broken+'/status.json',{allowMissing:true}));
+ }
+});
+
 test('automatic split evidence requires the completed index even when individual parts are specified',t=>{
  const root=tempDir('asc-index-proof-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const head='a'.repeat(40),base='b'.repeat(40),scope=['a','b'],scopeSha256=sha256(scope.join('\0')),result='ASC-REVIEW high=0 medium=0 low=0\n';
@@ -226,6 +243,18 @@ test('automatic split evidence requires the completed index even when individual
  const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
  for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
  assert.equal(previousReviews([root]).round,1);
+ const original=loadReviewStatus([root]),links=original.map(entry=>({outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:head}));
+ fs.mkdirSync(path.join(dirs[0],'existing'));
+ const alias=dirs[0]+'/existing/..',rootAlias=dirs[0]+'/..';
+ for(const location of [alias,rootAlias]){
+  const group=linkedReviewGroup([{...links[0],outputDir:location},links[1]]);assert.deepEqual(group.map(entry=>entry.statusSha256),original.map(entry=>entry.statusSha256));
+ }
+ assert.equal(loadReviewStatus([alias+'/status.json'])[0].statusSha256,original[0].statusSha256);
+ assert.equal(readReviewOutput(alias).statusSha256,original[0].statusSha256);assert.throws(()=>readReviewOutput(dirs[0]+'/missing/..'));
+ for(const invalid of [dirs[0]+'/missing/..',dirs[0]+'/missing/../status.json']){
+  assert(loadReviewStatus([invalid])[0].error);assert.throws(()=>linkedReviewGroup([{...links[0],outputDir:invalid},links[1]]));
+ }
+
  for(const changed of [{...index,status:'failed'},{...index,parts:[index.parts[0]]},{...index,parts:[index.parts[0],{...index.parts[1],verdict:{high:0,medium:1,low:0}}]},{...index,split:{...index.split,scope:{...index.split.scope,paths:3}}}]){
   write(changed);for(const paths of [[root],dirs,[dirs[0]]])assert(loadReviewStatus(paths).some(entry=>entry.error),JSON.stringify(changed));
  }
