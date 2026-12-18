@@ -1154,8 +1154,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
    }
    return from===oldBase;
   };
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof:verified.entries});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof:verified.entries});
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof:verified.entries,verifiedBase});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof:verified.entries,verifiedBase});
   if(!first.gitDir)return;
   const priorFiles=[...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))];
   const roots=new Map();
@@ -1177,7 +1177,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
     if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
     const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
-    if(canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))recordLegacyResolution(gitDir,statusSha256,verified.entries);
+    if(canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))recordLegacyResolution(gitDir,statusSha256,verified.entries,undefined,{branch:legacy[0].status.branch,targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy[0].status.review.worktree?.tracked===0&&legacy[0].status.review.worktree?.untracked===0,verifiedBase});
     continue;
    }
    // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
@@ -1187,7 +1187,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
     if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
     const review=entry.status.review;
     const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completeReviewChain(loadReviewStatus(review.previous.map(link=>link.outputDir)))?.initial.items[0]?.status.diff?.mergeBase;
-    if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],verified.entries);
+    if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],verified.entries,undefined,{branch:entry.status.branch,targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,verifiedBase});
    }
   }
  }

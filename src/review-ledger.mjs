@@ -52,7 +52,7 @@ const keyOf=hashes=>sha256([...hashes].sort().join(' '));
 const expectedDir=(common,branch)=>path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,branch)));
 const settlement=(gitDir,hashes,kind='legacy-resolved-v2')=>path.join(gitDir,LEDGER_DIR,kind,keyOf(hashes));
 
-export function recordLegacyResolution(gitDir,hashes,proof,kind){
+export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
  if(!proof?.length)return;
  const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
@@ -60,33 +60,47 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind){
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
   const pending=path.join(temp,'resolution.json');
-  fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence})+'\n',{flag:'wx',mode:0o600});
+  fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence,...(source?{source}: {})})+'\n',{flag:'wx',mode:0o600});
   fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function resolvedMarker(dir,key){
+function resolvedMarker(dir,key,expected=null,worktree=null){
  try{
   return fs.readdirSync(dir).filter(name=>ENTRY_NAME.test(name)).some(name=>{
    try{
     const marker=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
     if(!Array.isArray(marker.hashes)||!marker.hashes.length||!marker.hashes.every(hash=>typeof hash==='string'&&HEX.test(hash))||keyOf(marker.hashes)!==key||!Array.isArray(marker.evidence)||!marker.evidence.length)return false;
     const entries=loadReviewStatus(marker.evidence.map(item=>item.file));
-    return entries.length===marker.evidence.length&&entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256)&&verifyEvidenceChain(entries,{allowOpenLast:true}).ok;
+    if(entries.length!==marker.evidence.length||!entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256))return false;
+    const chain=verifyEvidenceChain(entries,{allowOpenLast:true});
+    if(!chain.ok)return false;
+    // A valid successor alone proves nothing about the earlier findings. Every part of its covering review
+    // must explicitly name the exact hashes in the marker (either the previous review or carried findings).
+    const groups=new Map();
+    for(const entry of entries){const r=entry.status.review,k=JSON.stringify([r.kind,r.round,entry.status.targetHead]);groups.set(k,[...(groups.get(k)??[]),entry]);}
+    const group=[...groups.values()].find(group=>group.every(item=>marker.hashes.every(hash=>supersededBy(item.status.review).includes(hash))));
+    if(!group)return false;
+    const first=group[0].status,source=expected??marker.source;
+    if(!source)return false;
+    const branch=source.branch===DETACHED_LEDGER?null:source.branch;
+    const from=chain.initial.items[0].status.diff?.mergeBase;
+    if(first.review.kind==='initial'&&(!from||from===first.targetHead||source.scopeBase&&source.scopeBase!==from||!source.scopeBase&&marker.source?.verifiedBase!==from))return false;
+    if(source.scopeBase&&from!==source.scopeBase)return false;
+    if(branch===null){
+     const target=worktree??first.targetDirectory;
+     return detachedReviewRelevant(target,source,first.targetHead,from,relatedReviewBranches(target,[first.branch]));
+    }
+    if(!validBranchName(branch)||!validBranchName(first.branch))return false;
+    return first.branch===branch||relatedReviewBranches(worktree??first.targetDirectory,[first.branch]).includes(branch);
    }catch{return false;}
   });
  }catch{return false;}
 }
 
-export const legacyResolved=(gitDir,hashes)=>hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes));
-function resolvedKeys(common){
- const root=path.join(common,LEDGER_DIR,'resolved');
- try{return new Set(fs.readdirSync(root).filter(key=>HEX.test(key)&&resolvedMarker(path.join(root,key),key)));}
- catch{return new Set();}
-}
-
-export function ledgerResolved(worktree,hashes){
+export const legacyResolved=(gitDir,hashes,source=null,worktree=null)=>hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes),source,worktree);
+export function ledgerResolved(worktree,hashes,source=null){
  const root=path.join(commonDirOf(worktree),LEDGER_DIR,'resolved');
- const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key);};
+ const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key,source,worktree);};
  return hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
 }
 
@@ -197,7 +211,7 @@ export function readLedger(worktree,branches,{commonDir}={}){
  const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
  if(!wanted.length)return [];
  if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
- const common=commonDir??commonDirOf(worktree),out=[],resolved=resolvedKeys(common);
+ const common=commonDir??commonDirOf(worktree),out=[];
  for(const branch of wanted){
   const dir=ledgerBranchDir(common,branch);let names,allNames,expected=[];
   try{expected=fs.readdirSync(expectedDir(common,branch)).filter(name=>ENTRY_NAME.test(name));}
@@ -217,8 +231,8 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   if(resolved.has(keyOf(entry.statusSha256)))continue;
-   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart});
+   if(resolvedMarker(settlement(common,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),entry,worktree))continue;
+   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart});
   }
  }
  return out;
@@ -260,11 +274,9 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches){
  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
  if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
- if(r.status===1){
-  const associated=entry.detachedBranches!==undefined?relatedReviewBranches(worktree,entry.detachedBranches):[];
-  if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
-  if(!associated.some(branch=>branches.includes(branch)))return false;
- }
+ const associated=entry.detachedBranches!==undefined?relatedReviewBranches(worktree,entry.detachedBranches):[];
+ if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
+ if(!associated.some(branch=>branches.includes(branch)))return false;
  if(!base||!entry.committedOnly)return true;
  const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
@@ -284,7 +296,7 @@ export function recordReview({commonDir,branch,review}){
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
    ...(review.splitPart!==undefined?{splitPart:review.splitPart}:{}),...(review.detachedBranches?{detachedBranches:review.detachedBranches}:{}),...(review.scopeBase?{scopeBase:review.scopeBase}:{}),...(review.committedOnly===true?{committedOnly:true}:{}),
-   results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),...(review.previous?.length?{previous:review.previous}:{})};
+   results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),previous:review.previous??[]};
   const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});
   const expected=expectedDir(commonDir,branch);fs.mkdirSync(expected,{recursive:true,mode:0o700});
@@ -294,7 +306,7 @@ export function recordReview({commonDir,branch,review}){
  return file;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
-export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof}){
+export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedBase=null}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
  if(!commonDir||!branch||!covered.size||!proof?.length)return;
  const dir=ledgerBranchDir(commonDir,branch);let names;
@@ -302,7 +314,7 @@ export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>t
  for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved');
+  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,verifiedBase:verifiedBase??null});
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */
