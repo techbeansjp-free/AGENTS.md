@@ -114,6 +114,17 @@ test('a linked worktree and the main checkout share the evidence (git-common-dir
  assert.equal(decide(wt,`gh pr merge 12 --match-head-commit ${H}`),null);
 });
 
+test('historical settlement and linked worktree preserve the Git common directory path ending in space',{skip:process.platform==='win32'},t=>{
+ const {root,git}=repo(t),admin=path.join(root,'git admin '),wt=path.join(root,'linked');
+ git('init','-q','--separate-git-dir',admin);git('worktree','add','-q','-b','linked',wt);
+ const common=fs.realpathSync(admin);assert.equal(commonGitDir(root),common);assert.equal(commonGitDir(wt),common);
+ const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:wt}}];
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'linked',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ const result=writeEvidence(passed({items:[review]}),{cwd:wt,now:T0,reviewStatus:entries});assert.equal(result.written,true);assert(result.reviewSettlement);
+ assert.equal(readReviewSettlement(common,result.reviewSettlement,entries)?.head,H);
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`),null);
+});
+
 test('a broken evidence file is no evidence (refused, not asked) and other commands are not judged',t=>{
  const {root}=repo(t);
  const dir=path.join(root,'.git',EVIDENCE_DIR);fs.mkdirSync(dir);
