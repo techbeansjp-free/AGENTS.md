@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -56,7 +56,7 @@ export function sameReviewRepository(commonDir,entries){
  try{
   const common=fs.realpathSync(commonDir);
   return entries.length>0&&entries.every(({status})=>{
-   if(typeof status?.targetDirectory!=='string'||!status.targetDirectory)return false;
+   if(typeof status?.targetDirectory!=='string'||!status.targetDirectory||reviewLocationProblem(status,'review'))return false;
    if(status.gitCommonDir!==undefined&&(typeof status.gitCommonDir!=='string'||fs.realpathSync(status.gitCommonDir)!==common))return false;
    if(fs.existsSync(status.targetDirectory)){
     if(fs.realpathSync(commonDirOf(status.targetDirectory))!==common)return false;
