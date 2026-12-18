@@ -1223,7 +1223,7 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,val
  const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
  for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
  const present=entries.filter(Boolean),plan=validateSplitPlan(root,present,{index},planSnapshot);validateIdentity({plan,index});
- if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)))throw Error(`${file}: the split index question failure disagrees with its parts`);
+ if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
  if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
   const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
   const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot});

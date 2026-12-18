@@ -634,9 +634,9 @@ test('automatic split evidence requires the completed index even when individual
  const file=path.join(root,'split.json'),index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id:splitId,count:2,mergeBase:base,scope:{paths:2,sha256:scopeSha256}},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
  const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
  for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
- const read=fs.readFileSync,firstFile=path.join(dirs[0],'status.json');let changed=false;
+ const read=fs.readFileSync,mutationStatusFile=path.join(dirs[0],'status.json');let changed=false;
  const mock=t.mock.method(fs,'readFileSync',(name,...args)=>{
-  if(!changed&&String(name)===firstFile){changed=true;write({...index,targetHead:'c'.repeat(40)});}
+  if(!changed&&String(name)===mutationStatusFile){changed=true;write({...index,targetHead:'c'.repeat(40)});}
   return read(name,...args);
  });
  try{assert.match(loadReviewStatus([root])[0].error,/index changed during validation/);assert.equal(changed,true);}
