@@ -877,7 +877,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
    // A closed re-check can be followed by a reached question while a remediation round remains.
    const lastReview=evidence?.chain?.at?.(-1);
-   const questionRecheck=Boolean(lastReview&&lastReview.round<MAX_RECHECKS&&questions.some(question=>!question.askedBy.at(-1)?.clean));
+   const questionRecheck=Boolean(lastReview&&lastReview.round<MAX_RECHECKS&&questions.length>0);
    const nextQuestion='; if this commit resolves a reached question, run host-session --previous-review <the last review output-dir> --in-scope-question <id> and pass the full review chain again';
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':'a re-check'} without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD. Merges of ${base} resolved by hand may follow it: host-session ... --previous-review <the last review output-dir> checks their resolutions alone`;

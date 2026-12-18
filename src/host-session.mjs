@@ -1049,7 +1049,7 @@ export function remediationNote(state,cli=ascCli()){
  const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&hasQuestions?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
+ if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。${review.round<MAX_RECHECKS?'以前の質問が対象内となった場合は、--in-scope-question <id>を指定して残り回数で再確認する。':'再確認はもう起動できない。'}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  // #2315: a part of a review host-session split names the whole review (its output directory, which --previous-review
  // takes as all its parts), so the command needs no other directory; probe takes one review's catalogue, so a split

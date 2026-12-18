@@ -2398,7 +2398,7 @@ test('route 1 stdout points to the re-check line of result.txt instead of repeat
 //                                  authz caveat iff the diff changes authorization or is unknown
 //   0       all 0            no    -                                                            summary only
 //   1       H+M>0            yes   最後の再確認 + command                                        pointer | the line
-//   1, 2    H+M=0, Low>0     yes   直さずPRへ記録; commitを足さない; 再確認はもう起動できない;   pointer | the line
+//   1, 2    H+M=0, Low>0     yes   直さずPRへ記録; 対象内の質問の例外・残り回数を案内;   pointer | the line
 //                                  no command; authz caveat always (a re-check's diff is the remediation diff only)
 //   2       H+M>0            yes   判断者へ報告 (limit)                                          pointer | the line
 //   1, 2    all 0            no    -                                                            summary only
@@ -2447,7 +2447,8 @@ test('remediationNote partition: round × verdict × authorization diff × route
     continue;
    }
    // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
+   assert.equal(note.includes('以前の質問が対象内となった場合は、--in-scope-question <id>を指定して残り回数で再確認する。'),round<2,cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
   }

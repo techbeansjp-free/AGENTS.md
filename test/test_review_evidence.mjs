@@ -466,12 +466,15 @@ test('questionCountProblem checks the count and numbering of question labels out
  }
  const missing=`## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\nASC recovery question: the verdict reported 1 question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence.\n`;
  assert.equal(questionOccurrences(missing),1);
- for(const body of ['Q1 Reach\n  Q1 確認箇所: src/example.mjs:10','### Q1 Reach\n\nChecked caller: src/example.mjs:7.','### Q1 Reach\n\n- Checked caller\n- Missing test']){
+ for(const body of ['Q1 Reach\n  Q1 確認箇所: src/example.mjs:10','### Q1 Reach\n\nChecked caller: src/example.mjs:7.','### Q1 Reach\n\n- Checked caller\n- Missing test','### Q1 Reach\n\n  Q1 確認箇所: src/example.mjs:10']){
   const text=`## ASC questions\n${body}\n${verdict}`;assert.equal(questionOccurrences(text),1,text);assert.equal(questionCountProblem(text,count),null,text);
  }
  for(const detail of ['  ## Checked callers','  Checked callers\n  ---------------','\n  Checked callers\n  ---------------']){
   const text=`## ASC questions\n- Q1 Check the fallback\n${detail}\n  The call site uses the normal route.\n- Q2 Check the alternate route\n## ASC findings\nASC-REVIEW high=0 medium=0 low=0 question=2`;assert.equal(questionOccurrences(text),2,text);assert.equal(questionCountProblem(text,{...count,question:2}),null,text);
  }
+ const sameLevel=`## ASC questions\n### Q1 Reach\n\n#### Detail\n\nChecked caller.\n\n### Another reach\n\nChecked more.\n${verdict}`;
+ assert.equal(questionOccurrences(sameLevel),2);assert.match(questionCountProblem(sameLevel,count),/without a Q<n> label/);
+ assert.equal(questionCountProblem(sameLevel.replace('### Another','### Q2 Another').replace('question=1','question=2'),{...count,question:2}),null);
  const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
  assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });
