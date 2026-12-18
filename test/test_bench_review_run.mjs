@@ -182,10 +182,11 @@ test('independent review F-M1: a host-session first review that carries the open
  // Both the worktree's records and the branch's open-review record (#2324) move away.
  const gitDir=git(y.repo,'rev-parse','--absolute-git-dir'),state=path.join(gitDir,'asc-review'),aside=path.join(y.root,'aside');fs.renameSync(state,aside);
  const ledger=path.join(gitDir,'asc-review-open'),ledgerAside=path.join(y.root,'ledger-aside');fs.renameSync(ledger,ledgerAside);
+ const expected=path.join(gitDir,'asc-review-expected'),expectedAside=path.join(y.root,'expected-aside');fs.renameSync(expected,expectedAside);
  y.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');y.review(RESOLVED);
  const outY=path.join(y.trialDir,'out','r2');fs.writeFileSync(path.join(y.root,'prompt.md'),'原文');
  await runHostSession({...sessionOptions(['claude',y.repo,'--name','R1 新しい初回','--prompt-file',path.join(y.root,'prompt.md'),'--output-dir',outY,'--diff-base','main']),executable:y.executable});
- fs.renameSync(aside,state);fs.rmSync(ledger,{recursive:true,force:true});fs.renameSync(ledgerAside,ledger);
+ fs.renameSync(aside,state);fs.rmSync(ledger,{recursive:true,force:true});fs.renameSync(ledgerAside,ledger);fs.renameSync(expectedAside,expected);
  y.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${y.id}/repo --name n --prompt-file p --output-dir <root>/${y.id}/out/r2 --diff-base main`,result:`ASC host-session: completed status=<root>/${y.id}/out/r2/status.json`});
  y.writeTrace();
  assert.match(procedureOf(collect(y),y.repo).reasons.join(),/別の初回のレビューでやり直した/);
