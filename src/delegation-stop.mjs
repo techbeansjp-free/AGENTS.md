@@ -127,22 +127,29 @@ export function reviewEvidence(stateDir){
  const out=[];
  for(const run of runs){
   const dir=path.join(stateDir,run,'review');
-  if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
+  let split;
+  try{const names=fs.readdirSync(dir);split=names.includes('split.json')||names.some(name=>/^part-\d{2,}$/.test(name));}
+  catch(error){if(error.code!=='ENOENT')out.push({run,untrusted:true});continue;}
+  if(!fs.existsSync(path.join(dir,'status.json'))&&!split)continue;
   const group=loadReviewStatus([dir]);
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group)){
+   // An incomplete or inconsistent split can retain open findings. A light verdict cannot prove those are resolved.
+   if(split)out.push({run,untrusted:true});
+   continue;
+  }
   out.push(...group.map(entry=>({...entry,run})));
  }
  return out;
 }
 /** Whether `head` is reviewed by that evidence (each run's review is whole: reviewEvidence). */
 export function reviewedHead(evidence,head){
- return evidence.some(e=>e.status.targetHead===head);
+ return evidence.some(e=>e.status?.targetHead===head);
 }
 /** Whether the newest run's review left a High or Medium open (a split review: one of its parts or more). A re-check is a run
  * of its own, so the newest run is the review in force. */
 export function newestOpen(evidence){
  const newest=evidence.at(-1)?.run;
- return evidence.filter(e=>e.run===newest).some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
+ return evidence.some(e=>e.untrusted)||evidence.filter(e=>e.run===newest).some(e=>e.status?.review.verdict?.high+e.status?.review.verdict?.medium>0);
 }
 /** Whether HEAD of the worktree has commits past its base and no review, light verdict or permission failure for it. */
 function unreviewedHead({worktree,stateDir,origin},git){
