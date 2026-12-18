@@ -1770,7 +1770,7 @@ export async function runHostSession(options){
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
-  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}${previous.inScope?.length?` ${previous.inScope.map(q=>`--in-scope-question ${q.id}`).join(' ')}`:''}を付ける。`;}
+  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${shellArg(item.outputDir)}`).join(' ')}${previous.inScope?.length?` ${previous.inScope.map(q=>`--in-scope-question ${q.id}`).join(' ')}`:''}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();try{writeFinalReviewStatus(path.join(outputDir,'status.json'),state);}finally{for(const fd of Object.values(files))fs.closeSync(fd);}}
  }catch(error){throw startedError(error,outputDir);}
  return state;

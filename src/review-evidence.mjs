@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {shellArg} from './guidance-section.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
@@ -160,26 +161,39 @@ export function unfencedLines(text){
  }
  return lines;
 }
+/** Only visible prose lines can define or resolve a question. */
+export function questionRecordLines(text){
+ const lines=[];let hidden=null;
+ for(const line of unfencedLines(text)){
+  const lower=line.toLowerCase();
+  if(hidden){if(lower.includes(hidden))hidden=null;continue;}
+  const begin=/<!--|<(pre|code)(?:[\s>])/.exec(lower);
+  if(begin){const end=begin[0]==='<!--'?'-->':`</${begin[1]}>`;if(!lower.slice(begin.index+begin[0].length).includes(end))hidden=end;continue;}
+  if(/^(?: {4}| {0,3}\t| {0,3}>)/.test(line))continue;
+  lines.push(line);
+ }
+ return lines;
+}
 /** The number of distinct question ids (a line starting with Q<n>) a result lists under its ## ASC questions heading. */
 function questionNumbers(text){
- const ids=new Set();let inside=false;
- for(const line of unfencedLines(text)){
+ const ids=[];let inside=false;
+ for(const line of questionRecordLines(text)){
   // A heading of level 1 or 2 opens or ends the section; "### Q1" is a question.
   if(/^ {0,3}#{1,2}\s/.test(line)){inside=/^ {0,3}##\s+ASC questions\s*$/i.test(line.replace(/[*_`]/g,''));continue;}
   const match=inside&&/^[\s>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
-  if(match)ids.add(Number(match[1]));
+  if(match)ids.push(Number(match[1]));
  }
  return ids;
 }
-export const listedQuestions=text=>questionNumbers(text).size;
+export const listedQuestions=text=>new Set(questionNumbers(text)).size;
 /**
  * Check that explicit question labels and the verdict agree, so merge-check never invents an ID for a different question.
  */
 export function questionCountProblem(text,verdict){
  if(!verdict)return null;
  const ids=questionNumbers(text),counted=verdict.question??0;
- if(ids.size>counted)return `result.txt lists ${ids.size} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
- if(ids.size&&(ids.size!==counted||[...ids].some(n=>n<1||n>counted)))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
+ if(ids.length>counted)return `result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
+ if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
  return null;
 }
 
@@ -421,7 +435,7 @@ function inScopeQuestions(items,ids){
  const known=new Map();
  let group=items;
  for(let step=0;;step++){
-  if(step>MAX_RECHECKS)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
+  if(step>=64)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
   const round=group[0].status.review.round;
   const phase=group[0].status.review.questionPhase??(group[0].status.review.kind===MERGE_RESOLUTION_KIND?group[0].status.targetHead:null);
   for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIds(round,item.status.review.verdict.question??0,group.length>1?part+1:null,phase).entries()){
@@ -575,11 +589,14 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
    }
   }
   const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0;
+  for(const q of questions.filter(q=>q.group<index&&!askedByGroup.has(q))){
+   if(group.items.some(item=>questionRecordLines(item.result).some(line=>line.trim()===`- ${q.id}: unresolved`)))q.askedBy.push({group:index,clean:false,endedAt:null});
+  }
   for(const [q,items] of askedByGroup){
    const ended=items.map(({status})=>Date.parse(status.finishedAt??status.completedAt??''));
    const answered=items.every(item=>{
     const prefix=`- ${q.id}:`;
-    const replies=unfencedLines(item.result).filter(line=>line.trim().startsWith(prefix));
+    const replies=questionRecordLines(item.result).filter(line=>line.trim().startsWith(prefix));
     return replies.length===1&&replies[0].trim()===`${prefix} resolved`;
    });
    q.askedBy.push({group:index,clean:groupClean&&items.length===group.items.length&&answered,
@@ -590,7 +607,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
  const sum=key=>last.items.reduce((total,item)=>total+item.status.review.verdict[key],0);
  const counts={high:sum('high'),medium:sum('medium'),low:sum('low')};
  if(!allowOpenLast&&(counts.high||counts.medium)){
-  const dirs=last.items.map(item=>`--previous-review ${path.dirname(item.file)}`).join(' ');
+  const dirs=last.items.map(item=>`--previous-review ${shellArg(path.dirname(item.file))}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
  return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions,lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,

@@ -1,9 +1,9 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,MAX_RECHECKS} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,hasReviewQuestions,validBranchName,relatedReviewBranches} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -391,13 +391,13 @@ const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|s
 const PROTECTED_REVIEW_PATH=/(?:^|[^a-z])(?:auth|authn|authz|authentication|authorization|security|permissions?|credentials?|secrets?|access[_/-]control|trust[_/-]boundary|data[_/-](?:loss|deletion)|delete[_/-]guard)(?:[^a-z]|$)|認可|認証|権限|機密|削除/i;
 export const stopArea=file=>{
  const words=String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2');
- return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words);
+ return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words)||PROTECTED.some(rule=>rule.pattern.test(file));
 };
 
 /** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
 export function markedLines(text,marker){
  const hits=[];
- for(const line of unfencedLines(text)){
+ for(const line of questionRecordLines(text)){
   const match=/^[\s>*_#+\-\d.)[\]]*(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
   if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
  }
@@ -410,7 +410,7 @@ function sourceMatches(lines,id,source){
 }
 function commentLines(body,marker){
  const prefix=`${marker} `;
- return unfencedLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
+ return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
 }
 function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastReview){
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
@@ -435,17 +435,19 @@ function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastRevie
  const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),ignored=[];
  if(unconfirmed.length){
   const issue=gh(['api',`repos/${repo}/issues/${pr}`]);
+  if(!Number.isSafeInteger(issue.comments)||issue.comments<0)throw Error('The PR comment count is missing or invalid');
   for(const c of pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,issue.comments)){
    const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
    const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
    const login=c.user?.login;
-   const created=Date.parse(c.created_at),updated=c.updated_at==null?created:Date.parse(c.updated_at);
+   const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)?Date.parse(value):NaN;
+   const created=date(c.created_at),updated=c.updated_at==null?created:date(c.updated_at);
    for(const rest of lines){
     const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
     if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
     else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
      ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
-    else if(!match||!DECISIONS.includes(match[2]))ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
+    else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
     else if(!unconfirmed.includes(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
     else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
     else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>Date.parse(byId.get(match[1]).raisedAt)))
@@ -458,7 +460,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,prData,questions,paths,lastRevie
  // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
  // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
  // 対象内, one that ended after the decision. A later review that was not asked about it confirms nothing.
- const confirmed=(id,after)=>byId.get(id).askedBy.some(a=>a.clean&&(after===undefined||Date.parse(a.endedAt)>after));
+ const confirmed=(id,after)=>{const a=byId.get(id).askedBy.at(-1);return Boolean(a?.clean&&(after===undefined||Date.parse(a.endedAt)>after));};
  const unfixed=expected.filter(id=>{
   const decision=of(id);
   if(records.get(id).disposition==='対象内')return !confirmed(id);
@@ -831,7 +833,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   }
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
-  if(questionCheck)items.push(attempt('questions',()=>questionCheck(rules?.baseSha)));
+  if(questionCheck)items.push(attempt('questions',()=>{
+   if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
+   return questionCheck(prData.baseRefOid);
+  }));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData))));
