@@ -34,12 +34,12 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,currentBranch,legacyResolved} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,currentBranch,legacyResolved,relatedReviewBranches} from './review-ledger.mjs';
 import {gitPathOutput} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -48,7 +48,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  const linked=new Set(previous.map(item=>item.statusSha256));
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
- const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,[branch])];
+ const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,relatedReviewBranches(worktree,[branch]))];
  return joinOpen(ledger.filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
@@ -177,7 +177,7 @@ function splitReview(run){
 }
 /** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
 function splitStatus(first,index,outputDir,verdict){
- return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/\s*組\d+\/\d+$/u,''),diff:null,
+ return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/\s*組\d+\/\d+$/u,''),diff:first.diff,
   review:{...first.review,verdict,remediationNoteSha256:index.review?.remediationNoteSha256??null},authorizationRemediation:index.authorizationRemediation??null};
 }
 const sha256Of=text=>createHash('sha256').update(text).digest('hex');
@@ -291,10 +291,11 @@ const chainStop=(code,message)=>Object.assign(Error(message),{code});
 export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
- try{selected??=[currentBranch(worktree)];}catch(error){branchError=error;}
+ try{selected??=[currentBranch(worktree)];selected=relatedReviewBranches(worktree,selected);}catch(error){branchError=error;}
  const relevant=run=>{
   if(legacyOnly&&(run.status?.branch||run.status?.reviewLedger===true))return false;
   if(selected&&run.status?.branch)return selected.includes(run.status.branch);
+  if(!run.status?.reviewLedger&&run.status?.branch===undefined)return true;
   if(!head||!run.status?.targetHead)return true;
   const ancestor=gitRun(worktree,['merge-base','--is-ancestor',run.status.targetHead,head]);
   if(ancestor.status!==0&&ancestor.status!==1)throw chainStop('ASC_CHAIN_UNREADABLE',`the review target of ${run.outputDir} cannot be compared with HEAD ${head}`);
@@ -769,7 +770,9 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
 export function commitBranchStop(worktree,base){
  let branch=null;try{branch=currentBranch(worktree);}catch{/* An unknown branch cannot be committed. */}
  if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
- const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
+ const remoteResult=gitRun(worktree,['remote']);
+ if(remoteResult.status!==0)return 'ASC review-run: リモート名を確認できないためcommitしない。Gitの設定を確認する。';
+ const remotes=gitPathOutput(remoteResult.stdout).split('\n').filter(Boolean).sort((a,b)=>b.length-a.length);
  const local=ref=>{
   const full=String(ref??'');
   if(full.startsWith('refs/heads/'))return full.slice('refs/heads/'.length);
@@ -784,6 +787,7 @@ export function commitBranchStop(worktree,base){
  for(const m of remotes){
   const result=gitRun(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);
   if(result.status===0)named.add(local(gitPathOutput(result.stdout)));
+  else if(result.status!==1&&result.status!==128)return 'ASC review-run: リモートの既定branchを確認できないためcommitしない。';
  }
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
@@ -1185,6 +1189,13 @@ export async function runReviewRun(args,deps={}){
    return done(2);
   }
  }
+ if(o.restart){
+  try{
+   if(openChain(worktree,{stateDir,required:true})){
+    stdout.push('ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。');return done(2);
+   }
+  }catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ }
  const last=o.restart?null:chainLast;
  // A stop before the run directory exists leaves no --restart mark: a --restart call names its own command, so the next
  // call keeps --restart rather than "the same command" without it (independent review L1, the same kind).
@@ -1263,7 +1274,13 @@ export async function runReviewRun(args,deps={}){
  if(last&&last.status.targetHead===r.head){
   if(submittable(last.status)){
    try{
-    if(openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase})){
+    if(last.status.branch!==currentBranch(worktree)){
+     stdout.push('ASC review-run: 前回の合格記録のbranchが今回の作業branchと一致しないため、再提示しない。判断者が許可した全体の独立レビューを実行する。');return stopped();
+    }
+    const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
+    const entries=loadReviewStatus(chainStatusFiles(last));
+    const evidence=verifyEvidenceChain(entries);
+    if(open&&(!evidence.ok||carriedProblem(evidence.initial.items,entries,open,evidence.groups))){
      stdout.push('ASC review-run: 先行レビューに未解決の指摘があるため、前回の合格結果を再提示しない。指摘を確認する。');return stopped();
     }
    }catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
