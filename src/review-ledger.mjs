@@ -55,11 +55,11 @@ function commonDirOf(worktree){
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
 const expectedDir=(common,branch)=>path.join(common,LEDGER_DIR,'expected',path.basename(ledgerBranchDir(common,branch)));
-const settlement=(gitDir,hashes)=>path.join(gitDir,LEDGER_DIR,'resolved',keyOf(hashes));
+const settlement=(gitDir,hashes,kind='legacy-resolved-v2')=>path.join(gitDir,LEDGER_DIR,kind,keyOf(hashes));
 
-export function recordLegacyResolution(gitDir,hashes,proof){
+export function recordLegacyResolution(gitDir,hashes,proof,kind){
  if(!proof?.length)return;
- const dir=settlement(gitDir,hashes),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
+ const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
@@ -208,7 +208,7 @@ export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>t
  for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof);
+  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved');
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */
