@@ -2465,6 +2465,22 @@ test('#2340: a finding published during verification stops an unapproved fresh r
  assert.equal(result.exitCode,2,result.stdout);assert.equal(f.launches().length,0);
  assert.equal(openChain(f.repo)?.medium,1);
 });
+test('host-session retains an open finding without a verified scope if a predecessor branch alias changes during publication',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs'),{ledgerBranchDir}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ git(f.repo,'branch','-m','renamed');f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+b;\n');assert.equal((await f.run([])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');const head=git(f.repo,'rev-parse','HEAD'),read=fs.readFileSync,first=statusFile(f,'001');let changed=false;
+ const mock=t.mock.method(fs,'readFileSync',(file,...args)=>{
+  if(!changed&&String(file)===first){const stack=new Error().stack;if(stack.includes('finalStatusText')&&stack.includes('reviewRetirementChain')&&stack.includes('verifyRetainedSplitSnapshots')){changed=true;git(f.repo,'branch','feature');}}
+  return read(file,...args);
+ });
+ try{
+  const out=path.join(f.root,'third'),result=await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',path.dirname(statusFile(f,'002')),'--output-dir',out]));
+  assert.equal(result.status,'completed',JSON.stringify(result.failure));assert(changed);
+  const dir=ledgerBranchDir(path.dirname(stateOf(f)),'renamed'),record=fs.readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'))).find(entry=>entry.targetHead===head);
+  assert(record);assert.equal(record.scopeBase,undefined);assert.notEqual(record.committedOnly,true);
+ }finally{mock.mock.restore();if(changed)git(f.repo,'branch','-D','feature');}
+});
 test('#2340 M2: completion and same-HEAD replay both refuse submission when another review records open findings',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const result=await f.run(['--request-file',f.requestFile],{runHostSession:async options=>{

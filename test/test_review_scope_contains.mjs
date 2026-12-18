@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
-import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER,prReviewBranches} from '../src/review-ledger.mjs';
+import {reviewScopeContains,recordReview,readLedger,readDetachedLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER,prReviewBranches} from '../src/review-ledger.mjs';
 
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -26,6 +26,24 @@ function fixture(t){
  const source=entry=>({branch:'feature',targetHead:oldHead,scopeBase:oldBase,dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:0,medium:1,results:[entry.result]});
  return {root,repo,common,git,broadBase,oldBase,oldHead,initialHead,laterHead,future,other,write,source};
 }
+
+test('a standalone detached ledger read checks accepted ownership even when every finding was resolved',t=>{
+ const f=fixture(t),old=f.write(f.oldHead,f.oldBase,{branch:null,detachedBranches:['feature']}),source={...f.source(old),branch:DETACHED_LEDGER,detachedBranches:['feature'],committedOnly:true};
+ recordReview({commonDir:f.common,branch:DETACHED_LEDGER,review:source});f.git('branch','-m','renamed');
+ const clean=f.write(f.initialHead,f.oldBase,{branch:'renamed',medium:0,carried:{statusSha256:source.statusSha256,high:0,medium:1}});
+ recordLegacyResolution(f.common,source.statusSha256,[clean],'resolved',source);
+ assert.deepEqual(readDetachedLedger(f.repo,f.future,f.broadBase,['renamed']),[]);
+ const read=fs.readFileSync;let changed=false;const mock=t.mock.method(fs,'readFileSync',(file,...args)=>{
+  if(!changed&&String(file)===clean.file){
+   const stack=new Error().stack;
+   if(stack.includes('verifyRetainedSplitSnapshots')&&stack.includes('resolvedMarker')&&!stack.includes('reviewRetirementChain')&&!stack.includes('loadReviewStatus')&&!stack.includes('verifyEvidenceChain')){changed=true;f.git('branch','feature');}
+  }
+  return read(file,...args);
+ });
+ try{assert.throws(()=>readDetachedLedger(f.repo,f.future,f.broadBase,['renamed']),/previously renamed branch name has been reused/);assert(changed);}
+ finally{mock.mock.restore();if(changed)f.git('branch','-D','feature');}
+ assert.deepEqual(readDetachedLedger(f.repo,f.future,f.broadBase,['renamed']),[]);
+});
 
 test('review repository identity accepts a removed worktree but refuses invalid or untraversable locations',t=>{
  const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','--detach',linked,f.oldHead);
