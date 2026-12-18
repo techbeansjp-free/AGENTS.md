@@ -704,7 +704,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  const limited=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{paths:[':(literal)a'],changedPaths:5,covered:['a']}]));
  assert.equal(limited.passed,true,JSON.stringify(limited.items));
  // A re-check is one run: two entries of one round are refused.
- const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1}]);
+ const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1,result:'distinct recheck\nASC-REVIEW high=0 medium=0 low=0\n'}]);
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/a re-check is one host-session run/);
 });
 // The four cases of Issue criterion 2 where merge-check must not pass.

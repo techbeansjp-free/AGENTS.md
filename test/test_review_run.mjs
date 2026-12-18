@@ -1997,7 +1997,7 @@ test('#2313 (CR4 review-run:177): two re-checks of the same review, the older le
  // (CodeRabbit on 3fc827db8, merge-check:277) The state directory a caller found is the one read; a caller that knows
  // the target is in Git gets a stop, not "nothing open", when the Git query fails.
  const away=path.join(f.root,'not-git');fs.mkdirSync(away);
- assert.throws(()=>openChain(away,{stateDir:stateOf(f)}),error=>error.code==='ASC_CHAIN_AMBIGUOUS');
+ assert.throws(()=>openChain(away,{stateDir:stateOf(f)}),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/Git common directory/.test(error.message));
  assert.equal(openChain(away),null,'not in Git and not required: no record');
  assert.throws(()=>openChain(away,{required:true}),error=>error.code==='ASC_CHAIN_UNREADABLE');
  const launched=f.launches().length;
