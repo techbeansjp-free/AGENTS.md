@@ -54,22 +54,28 @@ export function commonDirOf(worktree){
  * acceptable only if its evidence recorded that common directory while the worktree existed. */
 export function sameReviewRepository(commonDir,entries){
  try{
-  const common=fs.realpathSync(commonDir);
+  const common=resolveReviewLocation(commonDir);
   return entries.length>0&&entries.every(({status})=>{
    if(typeof status?.targetDirectory!=='string'||!status.targetDirectory||reviewLocationProblem(status,'review'))return false;
-   if(status.gitCommonDir!==undefined&&(typeof status.gitCommonDir!=='string'||fs.realpathSync(status.gitCommonDir)!==common))return false;
-   if(fs.existsSync(status.targetDirectory)){
-    if(fs.realpathSync(commonDirOf(status.targetDirectory))!==common)return false;
-    if(status.gitDir!==undefined){const git=gitRun(status.targetDirectory,['rev-parse','--absolute-git-dir']);if(git.status!==0||typeof status.gitDir!=='string'||fs.realpathSync(status.gitDir)!==fs.realpathSync(gitPathOutput(git.stdout)))return false;}
+   if(status.gitCommonDir!==undefined&&(typeof status.gitCommonDir!=='string'||resolveReviewLocation(status.gitCommonDir)!==common))return false;
+   if(resolveReviewLocation(status.targetDirectory,{allowMissing:true})!==null){
+    if(resolveReviewLocation(commonDirOf(status.targetDirectory))!==common)return false;
+    if(status.gitDir!==undefined){const git=gitRun(status.targetDirectory,['rev-parse','--absolute-git-dir']);if(git.status!==0||typeof status.gitDir!=='string'||resolveReviewLocation(status.gitDir)!==resolveReviewLocation(gitPathOutput(git.stdout)))return false;}
     return true;
+   }
+   if(status.gitDir!==undefined){
+    const directory=resolveReviewLocation(status.gitDir,{allowMissing:true});
+    if(directory!==null&&commonOfGitDir(directory)!==common)return false;
    }
    return status.gitCommonDir!==undefined;
   });
  }catch{return false;}
 }
 function commonOfGitDir(gitDir){
- try{return fs.realpathSync(path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))));}
- catch(error){if(error.code!=='ENOENT')throw error;return fs.realpathSync(gitDir);}
+ const directory=resolveReviewLocation(gitDir),file=path.join(directory,'commondir');
+ let common;try{common=gitPathFile(fs.readFileSync(file,'utf8'));}
+ catch(error){if(error.code!=='ENOENT')throw error;return directory;}
+ return resolveReviewLocation(path.isAbsolute(common)?common:directory+path.sep+common);
 }
 /** Check ancestry inside the actual shared Git directory, even if a linked review worktree has been removed.
  * Full recorded hashes avoid ref lookup, and replacement objects cannot change the proof's ancestry. */

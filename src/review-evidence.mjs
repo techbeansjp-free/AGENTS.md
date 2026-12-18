@@ -14,6 +14,7 @@ const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const fullGitSha=value=>typeof value==='string'&&SHA.test(value);
 const statusHash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const validCount=value=>Number.isSafeInteger(value)&&value>=0;
+const validReviewLocation=value=>typeof value==='string'&&path.isAbsolute(value)&&!value.includes('\0');
 /** Older reviews may omit the untracked count; every supplied count must be a nonnegative safe integer. */
 export const validReviewWorktreeCounts=worktree=>Boolean(worktree)&&typeof worktree==='object'&&!Array.isArray(worktree)&&validCount(worktree.tracked)&&(worktree.untracked===undefined||validCount(worktree.untracked));
 /** Missing associations are allowed for older records; any recorded association must be a valid branch name. */
@@ -33,7 +34,7 @@ function reviewIdentityProblem(status,file){
 }
 /** Current ledger-backed reviews must retain their exact repository and worktree identities. */
 export function reviewLocationProblem(status,file){
- for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&(typeof status?.[field]!=='string'||!path.isAbsolute(status[field])))return `${file}: its ${field} is missing or invalid`;
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&!validReviewLocation(status[field]))return `${file}: its ${field} is missing or invalid`;
  return null;
 }
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
@@ -477,7 +478,7 @@ function absoluteReviewPath(value){
 /** Resolve the original path through the filesystem, without lexical normalization. Only a genuinely absent
  * ordinary suffix can be treated as missing by durable legacy callers. An untraversable alias is contradictory. */
 export function resolveReviewLocation(value,{allowMissing=false}={}){
- if(typeof value!=='string'||!path.isAbsolute(value)||value.includes('\0'))throw Error('Invalid review evidence path');
+ if(!validReviewLocation(value))throw Error('Invalid review evidence path');
  try{return fs.realpathSync.native(value);}catch(error){
   if(!allowMissing||error.code!=='ENOENT')throw error;
   const root=path.parse(value).root,components=value.slice(root.length).split(path.sep==='\\'?/[\\/]+/:/\/+/).filter(Boolean);

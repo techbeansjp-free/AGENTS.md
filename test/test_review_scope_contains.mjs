@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
-import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved} from '../src/review-ledger.mjs';
+import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository} from '../src/review-ledger.mjs';
 
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -26,6 +26,17 @@ function fixture(t){
  const source=entry=>({branch:'feature',targetHead:oldHead,scopeBase:oldBase,dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:0,medium:1,results:[entry.result]});
  return {root,repo,common,git,broadBase,oldBase,oldHead,initialHead,laterHead,future,other,write,source};
 }
+
+test('review repository identity accepts a removed worktree but refuses invalid or untraversable locations',t=>{
+ const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','--detach',linked,f.oldHead);
+ const directory=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'});assert.equal(directory.status,0,directory.stderr);
+ const status={reviewLedger:true,targetDirectory:linked,gitDir:directory.stdout.trim(),gitCommonDir:f.common};
+ const owns=fields=>sameReviewRepository(f.common,[{status:{...status,...fields}}]);
+ assert.equal(owns({}),true);
+ f.git('worktree','remove',linked);assert.equal(owns({}),true);
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])assert.equal(owns({[field]:status[field]+'\0'}),false);
+ for(const field of ['targetDirectory','gitDir'])assert.equal(owns({[field]:linked+'/missing/..'}),false);
+});
 
 test('a verified broader initial scope contains only committed ancestors in its actual repository',t=>{
  const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source=f.source(old);
