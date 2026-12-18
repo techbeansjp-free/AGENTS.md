@@ -1154,6 +1154,15 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const gitRef=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);};
  gitRef('branch','--set-upstream-to=origin/other','other');
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('remote','set-url','origin',`gh:${REPO}`);
+ gitRef('config','url.https://github.com/.insteadOf','gh:');
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset','url.https://github.com/.insteadOf');
+ gitRef('remote','set-url','origin','https://github.com/x/r.git');
+ gitRef('config',`url.https://github.com/${REPO}.git.insteadOf`,'https://github.com/x/r.git');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset',`url.https://github.com/${REPO}.git.insteadOf`);
+ gitRef('remote','set-url','origin',`https://github.com/${REPO}.git`);
  gitRef('remote','add','foreign','https://github.com/x/r.git');
  gitRef('update-ref',`refs/remotes/foreign/${w.pr.headRefName}`,head);
  gitRef('branch',`--set-upstream-to=foreign/${w.pr.headRefName}`,w.pr.headRefName);
