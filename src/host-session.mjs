@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,validDetachedBranches,sameReviewRepository,reviewRetirementChain,legacyReviewClaim} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches} from './review-evidence.mjs';
 
@@ -1636,7 +1636,7 @@ export async function runHostSession(options){
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
  catch(error){if(error.code!=='EEXIST')throw error;throw outputDirExists(options.outputDir,error);}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
- const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
+ const files={};
  const write=(name,data)=>fs.writeSync(files[name],data);
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  // #2315: the review this part belongs to (its output directory names the whole review in the re-check command), and
@@ -1654,7 +1654,7 @@ export async function runHostSession(options){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
- if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
+ if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;
@@ -1666,6 +1666,10 @@ export async function runHostSession(options){
  // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after
  // status.json was written and maybe after the launch: startedError marks it for the CLI.
  try{try{
+  // Publish the part identity before any output file exists or a child can start. A stopped process leaves a
+  // running status, not an unexplained result file. The split plan was published before this directory.
+  for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
+  if(diff)fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});
   if(subagent){
    // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
@@ -1787,6 +1791,45 @@ function partTokens(dir){
  }
  return null;
 }
+const SPLIT_PLAN_FILE='split-plan.json',SPLIT_PLAN_SCHEMA='asc-review-split-plan/v1';
+/** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
+ * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
+export function readInterruptedSplitPlan(root,entries,blankParts=[]){
+ try{
+  root=fs.realpathSync(root);
+  const file=path.join(root,SPLIT_PLAN_FILE),stat=fs.lstatSync(file);
+  if(!stat.isFile()||stat.size>4*1024*1024)return null;
+  const record=JSON.parse(fs.readFileSync(file,'utf8'));
+  const {targetDirectory,targetHead,branch,detachedBranches,gitDir,gitCommonDir,base,mergeBase,scope,parts,maxBytes,id}=record;
+  const fullSha=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+  if(record.schema!==SPLIT_PLAN_SCHEMA||record.outputDir!==root||!fullSha(targetHead)||!fullSha(mergeBase)||branch!==null&&!validBranchName(branch)||!validDetachedBranches(detachedBranches)||typeof base!=='string'||!base||!scope||!Number.isSafeInteger(scope.paths)||scope.paths<1||typeof scope.sha256!=='string'||!/^[a-f0-9]{64}$/.test(scope.sha256)||!Array.isArray(parts)||parts.length<2||!Number.isSafeInteger(maxBytes)||maxBytes<1||id!==sha256(JSON.stringify({targetHead,mergeBase,scope,parts})))return null;
+  if(!parts.every(item=>Array.isArray(item?.paths)&&item.paths.length&&item.paths.every(value=>typeof value==='string'&&value.startsWith(':(literal)'))))return null;
+  const covered=[...new Set(parts.flatMap(item=>item.paths.map(value=>value.slice(':(literal)'.length))))].sort();
+  if(covered.length!==scope.paths||pathSetHash(covered)!==scope.sha256)return null;
+  const location=sessionLocation(targetDirectory);
+  if(location.targetDirectory!==targetDirectory||location.gitCommonDir!==gitCommonDir||fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))!==gitDir)return null;
+  const names=parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`),nameOf=value=>path.basename(path.basename(value)==='status.json'?path.dirname(value):value);
+  const selected=new Set();
+  for(const {file,status} of entries){
+   const name=nameOf(file),index=names.indexOf(name),item=parts[index],split=status?.diff?.split,segment=status?.diff?.segment;
+   if(index<0||selected.has(name)||fs.realpathSync(path.dirname(file))!==path.join(root,name)||status.targetDirectory!==targetDirectory||status.targetHead!==targetHead||status.gitDir!==gitDir||status.gitCommonDir!==gitCommonDir||status.branch!==branch||JSON.stringify(status.detachedBranches??null)!==JSON.stringify(detachedBranches??null)||status.diff?.base!==base||status.diff?.mergeBase!==mergeBase||JSON.stringify(status.diff?.paths)!==JSON.stringify(item.paths)||split?.id!==id||split.index!==index+1||split.count!==parts.length||split.scopePaths!==scope.paths||split.scopeSha256!==scope.sha256||split.maxBytes!==maxBytes||Boolean(segment)!==Boolean(item.segment)||segment&&(segment.index!==item.segment.index||segment.count!==item.segment.count||segment.limit!==item.segment.limit))return null;
+   selected.add(name);
+  }
+  for(const value of blankParts){
+   const name=nameOf(value),dir=path.join(root,name);
+   if(!names.includes(name)||selected.has(name)||fs.realpathSync(dir)!==dir||fs.lstatSync(path.join(dir,'status.json'),{throwIfNoEntry:false}))return null;
+   for(const child of fs.readdirSync(dir)){
+    if(!['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr','request.md'].includes(child))return null;
+    const info=fs.lstatSync(path.join(dir,child));if(!info.isFile()||info.size!==0)return null;
+   }
+   selected.add(name);
+  }
+  const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
+  if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
+  return record;
+ }catch{return null;}
+}
+
 async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
@@ -1822,6 +1865,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  catch(error){if(error.code!=='EEXIST')throw error;throw outputDirExists(outputDir,error);}
  outputDir=fs.realpathSync(path.resolve(outputDir));
  const names=plan.parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`);
+ const gitDir=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']))),{gitCommonDir}=sessionLocation(targetDirectory);
+ const prepared={schema:SPLIT_PLAN_SCHEMA,outputDir,targetDirectory,targetHead,branch,...(branch===null?{detachedBranches}:{}),gitDir,gitCommonDir,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts,maxBytes,id};
+ fs.writeFileSync(path.join(outputDir,SPLIT_PLAN_FILE),JSON.stringify(prepared)+'\n',{flag:'wx',mode:0o600});
  process.stderr.write(`ASC: the review diff (${plan.bytes} bytes) is over the ${maxBytes}-byte limit of one request; host-session runs it as ${count} parts (${Math.min(count,REVIEW_SPLIT_CONCURRENCY)} at once) in ${outputDir}. Pass ${outputDir} as one review to --previous-review and merge-check --review-status.\n`);
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];

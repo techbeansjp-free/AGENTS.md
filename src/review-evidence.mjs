@@ -21,6 +21,11 @@ function reviewIdentityProblem(status,file){
  if(status.branch!==null&&(status.branch!==undefined||status.reviewLedger===true)&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
  if(!validDetachedBranches(status.detachedBranches))return `${file}: malformed detached branch associations`;
  if(status.diff?.mergeBase!==undefined&&!fullGitSha(status.diff.mergeBase))return `${file}: its diff merge base is not a full Git SHA`;
+ if(status.diff?.segment!==undefined){
+  const {segment,split,coveredPathList}=status.diff;
+  if(!split)return `${file}: a diff segment has no enclosing split review`;
+  if(!validSegment(segment)||!validPathList(coveredPathList)||coveredPathList.length!==1||coveredPathList[0]!==segment.path)return `${file}: malformed diff segment or segment path`;
+ }
  for(const field of ['targetDirectory','gitDir','gitCommonDir'])if(status[field]!==undefined&&(typeof status[field]!=='string'||!path.isAbsolute(status[field])))return `${file}: its ${field} is missing or invalid`;
  return null;
 }
@@ -69,6 +74,43 @@ export function expandReviewDirs(dirs){
   return index.parts.map(part=>path.join(dir,part.dir));
  });
 }
+// Git's --name-only -z output is sorted and deduplicated by the producer. Keep the names exactly as recorded
+// (spaces, newlines and Unicode are valid), and reject a NUL that could collide with the path-set delimiter.
+const validPathList=paths=>Array.isArray(paths)&&Array.from(paths).every(name=>typeof name==='string'&&name.length>0&&!name.includes('\0'))&&new Set(paths).size===paths.length;
+const coveredUnion=items=>[...new Set(items.flatMap(item=>item.status.diff.coveredPathList))].sort();
+const pathSetHash=paths=>sha256(paths.join('\0'));
+function segmentPlan(segment){return {index:segment.index,count:segment.count,limit:segment.limit};}
+function validSegment(segment){
+ return segment&&typeof segment==='object'&&!Array.isArray(segment)&&typeof segment.path==='string'&&segment.path.length>0&&!segment.path.includes('\0')&&
+  Number.isSafeInteger(segment.index)&&segment.index>=1&&Number.isSafeInteger(segment.count)&&segment.count>=1&&segment.index<=segment.count&&
+  Number.isSafeInteger(segment.limit)&&segment.limit>=64&&statusHash(segment.wholeSha256)&&Number.isSafeInteger(segment.wholeBytes)&&segment.wholeBytes>0;
+}
+/** A segmented path is covered only by all of its distinct pieces, not by its path name alone. */
+function segmentProblem(items,{verifyBytes=false}={}){
+ const groups=new Map();
+ for(const item of items){
+  const diff=item.status.diff,segment=diff.segment;
+  if(segment===undefined)continue;
+  if(!validSegment(segment)||diff.coveredPathList.length!==1||diff.coveredPathList[0]!==segment.path)return `${item.file}: malformed diff segment or segment path`;
+  if(!groups.has(segment.path))groups.set(segment.path,[]);groups.get(segment.path).push(item);
+ }
+ for(const [file,parts] of groups){
+  const first=parts[0].status.diff.segment,indices=new Set(parts.map(item=>item.status.diff.segment.index));
+  if(parts.length!==first.count||indices.size!==first.count||parts.some(({status})=>['count','limit','wholeSha256','wholeBytes'].some(key=>status.diff.segment[key]!==first[key]))||items.some(({status})=>status.diff.segment===undefined&&status.diff.coveredPathList.includes(file)))return `${file}: the split review does not contain each diff segment exactly once with the same whole diff identity`;
+  if(!verifyBytes)continue;
+  const digest=createHash('sha256');let bytes=0;
+  for(const {file:statusFile,status} of [...parts].sort((a,b)=>a.status.diff.segment.index-b.status.diff.segment.index)){
+   const diff=status.diff,s=diff.segment;
+   const header=Buffer.from(`### segment ${s.index} of ${s.count} of the diff of ${JSON.stringify(s.path)} (whole diff sha256 ${s.wholeSha256}, ${s.wholeBytes} bytes; the other segments are in the other parts of this review)\n`);
+   let patch;try{patch=fs.readFileSync(path.join(path.dirname(statusFile),'diff.patch'));}catch(error){return `${statusFile}: cannot read diff segment (${error.code??error.message})`;}
+   if(diff.file!=='diff.patch'||diff.bytes!==patch.length||diff.sha256!==sha256(patch)||!patch.subarray(0,header.length).equals(header))return `${statusFile}: diff segment bytes or header do not match the review record`;
+   const piece=patch.subarray(header.length);if(!piece.length||piece.length>s.limit)return `${statusFile}: diff segment is empty or over its recorded limit`;
+   bytes+=piece.length;digest.update(piece);
+  }
+  if(bytes!==first.wholeBytes||digest.digest('hex')!==first.wholeSha256)return `${file}: joined diff segments do not match the recorded whole diff hash and byte count`;
+ }
+ return null;
+}
 /**
  * #2315: the parts of one split review (diff.split on each) must all be there: one id, every index from 1 to the count
  * once, and together the path set the split recorded (its count and hash). Items without diff.split are not checked
@@ -83,8 +125,10 @@ export function splitProblem(group){
   const indices=items.map(item=>item.status.diff.split.index);
   if(items.some(item=>item.status.diff.split.count!==first.count||item.status.diff.split.scopePaths!==first.scopePaths||item.status.diff.split.scopeSha256!==first.scopeSha256)||new Set(indices).size!==indices.length)return `${files}: the parts of one split review do not agree (count, path set or a part given twice)`;
   if(indices.length!==first.count||indices.some(index=>!Number.isSafeInteger(index)||index<1||index>first.count))return `${files}: ${indices.length} of the ${first.count} parts of a split review are given; pass the review's output directory (all its parts)`;
-  const covered=[...new Set(items.flatMap(item=>item.status.diff.coveredPathList??[]))].sort();
-  if(covered.length!==first.scopePaths||sha256(covered.join('\0'))!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+  if(items.some(item=>!validPathList(item.status.diff.coveredPathList)))return `${files}: the split review has an invalid covered path list`;
+  const covered=coveredUnion(items);
+  if(covered.length!==first.scopePaths||pathSetHash(covered)!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+  const segment=segmentProblem(items);if(segment)return segment;
  }
  return null;
 }
@@ -118,7 +162,7 @@ export function reviewGroupIdentityProblem(group){
 export function reviewGroupProblem(group){
  const identity=reviewGroupIdentityProblem(group);if(identity)return identity;
  const kind=group[0].status.review?.kind;
- if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>item.status.diff?.paths?.length)))return partsProblem(group,kind);
+ if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>{const diff=item.status.diff;return diff?.paths?.length||diff?.changedPaths!==undefined||diff?.changedPathsSha256!==undefined||diff?.coveredPathList!==undefined;})))return partsProblem(group,kind);
  return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
@@ -330,8 +374,12 @@ export function coverage(group){
  const diffs=group.map(item=>item.status.diff),files=group.map(item=>item.file).join(', ');
  if(diffs.some(diff=>!diff))return `${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
  if(new Set(diffs.map(diff=>diff.changedPathsSha256)).size!==1||diffs.some(diff=>diff.changedPaths!==diffs[0].changedPaths)||!Number.isSafeInteger(diffs[0].changedPaths)||diffs[0].changedPaths<0)return `${files}: the parts were taken from different changes (path hash or count differs)`;
- const covered=new Set(diffs.flatMap(diff=>diff.coveredPathList??[]));
- if(covered.size!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.size} of ${diffs[0].changedPaths} changed paths`;
+ if(diffs.some(diff=>!validPathList(diff.coveredPathList)))return `${files}: the review has an invalid covered path list`;
+ const covered=coveredUnion(group);
+ if(covered.length!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.length} of ${diffs[0].changedPaths} changed paths`;
+ const expected=diffs[0].changedPathsSha256;
+ if(expected===undefined&&group.some(item=>item.status.reviewLedger===true))return `${files}: the review has no recorded changed path-set hash`;
+ if(expected!==undefined&&(!statusHash(expected)||pathSetHash(covered)!==expected))return `${files}: the covered path list does not match the recorded changed path-set hash`;
  return null;
 }
 
@@ -394,6 +442,8 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
  for(const entry of entries){const problem=entryProblem(entry);if(problem)return fail(problem);}
+ if(entries.some(entry=>!statusHash(entry.statusSha256)))return fail('A review has no valid status.json hash');
+ if(new Set(entries.map(entry=>entry.statusSha256)).size!==entries.length)return fail('The same review is given more than once');
  const groups=[];
  for(const entry of entries){
   const last=groups.at(-1),r=entry.status.review;
@@ -476,14 +526,20 @@ function completedSplitProblem(root,index,entries){
  if(new Set(parts.map(part=>part.dir)).size!==parts.length)return `${label}: a split part is given more than once`;
  if(index.status!=='completed'||!split||!Number.isSafeInteger(split.count)||index.review?.verdict==null)return `${label}: the split index is not a completed review`;
  if(split.count!==parts.length)return `${label}: ${parts.length} of the ${split.count} parts of a split review are given`;
- const listed=new Set(parts.map(part=>part.dir));
+ const listed=new Set(parts.map(part=>part.dir)),plan=[];
  if(fs.readdirSync(root).some(name=>PART_DIR.test(name)&&!listed.has(name)))return `${label}: retained parts are missing from the index`;
  for(const [offset,entry] of entries.entries()){
   const problem=entryProblem(entry);if(problem)return problem;
   const part=parts[offset],s=entry.status,record=s.diff?.split;
-  if(part.status!=='completed'||JSON.stringify(part.verdict)!==JSON.stringify(s.review.verdict)||!record||record.id!==split.id||record.index!==offset+1||record.count!==split.count||record.scopePaths!==split.scope?.paths||record.scopeSha256!==split.scope?.sha256||s.targetHead!==index.targetHead||s.targetDirectory!==index.targetDirectory||s.diff.mergeBase!==split.mergeBase||s.review.kind!==index.review.kind||s.review.round!==index.review.round||part.paths!==s.diff.coveredPathList?.length)return `${label}: ${part.dir} status, verdict or scope disagrees with the index`;
+  if(part.status!=='completed'||JSON.stringify(part.verdict)!==JSON.stringify(s.review.verdict)||!record||record.id!==split.id||record.index!==offset+1||record.count!==split.count||record.scopePaths!==split.scope?.paths||record.scopeSha256!==split.scope?.sha256||s.targetHead!==index.targetHead||s.targetDirectory!==index.targetDirectory||s.diff.mergeBase!==split.mergeBase||s.review.kind!==index.review.kind||s.review.round!==index.review.round||part.paths!==s.diff.coveredPathList?.length||!validPathList(s.diff.paths)||part.paths!==s.diff.paths.length||record.maxBytes!==split.maxBytes)return `${label}: ${part.dir} status, verdict or scope disagrees with the index`;
+  const segment=s.diff.segment;
+  if((part.segment===undefined)!==(segment===undefined)||segment!==undefined&&(!validSegment(segment)||!part.segment||typeof part.segment!=='object'||Array.isArray(part.segment)||Object.keys(part.segment).length!==3||['index','count','limit'].some(key=>part.segment[key]!==segment[key])))return `${label}: ${part.dir} diff segment disagrees with the index`;
+  plan.push({paths:s.diff.paths,...(segment===undefined?{}:{segment:segmentPlan(segment)})});
  }
  const problem=reviewGroupProblem(entries);if(problem)return problem;
+ const expectedId=sha256(JSON.stringify({targetHead:index.targetHead,mergeBase:split.mergeBase,scope:{paths:split.scope.paths,sha256:split.scope.sha256},parts:plan}));
+ if(split.id!==expectedId)return `${label}: the split id does not match the actual part plan`;
+ const segment=segmentProblem(entries,{verifyBytes:true});if(segment)return segment;
  const verdict=Object.fromEntries(['high','medium','low'].map(key=>[key,entries.reduce((sum,entry)=>sum+entry.status.review.verdict[key],0)]));
  if(JSON.stringify(verdict)!==JSON.stringify(index.review.verdict))return `${label}: its verdict does not match the parts' verdicts`;
  return null;

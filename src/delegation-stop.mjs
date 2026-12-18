@@ -21,6 +21,7 @@ import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegati
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
+import {openChain} from './review-run.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -127,16 +128,9 @@ export function reviewEvidence(stateDir){
  const out=[];
  for(const run of runs){
   const dir=path.join(stateDir,run,'review');
-  let split;
-  try{const names=fs.readdirSync(dir);split=names.includes('split.json')||names.some(name=>/^part-\d{2,}$/.test(name));}
-  catch(error){if(error.code!=='ENOENT')out.push({run,untrusted:true});continue;}
-  if(!fs.existsSync(path.join(dir,'status.json'))&&!split)continue;
+  if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
   const group=loadReviewStatus([dir]);
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group)){
-   // An incomplete or inconsistent split can retain open findings. A light verdict cannot prove those are resolved.
-   if(split)out.push({run,untrusted:true});
-   continue;
-  }
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
   out.push(...group.map(entry=>({...entry,run})));
  }
  return out;
@@ -149,7 +143,7 @@ export function reviewedHead(evidence,head){
  * of its own, so the newest run is the review in force. */
 export function newestOpen(evidence){
  const newest=evidence.at(-1)?.run;
- return evidence.some(e=>e.untrusted)||evidence.filter(e=>e.run===newest).some(e=>e.status?.review.verdict?.high+e.status?.review.verdict?.medium>0);
+ return evidence.filter(e=>e.run===newest).some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
 }
 /** Whether HEAD of the worktree has commits past its base and no review, light verdict or permission failure for it. */
 function unreviewedHead({worktree,stateDir,origin},git){
@@ -165,7 +159,9 @@ function unreviewedHead({worktree,stateDir,origin},git){
   // close a High or Medium the newest review left open.
   const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
-  if(whole&&!newestOpen(evidence))return null;
+  // Use the same durable obligations and resolution proofs as review-run. Incomplete or contradictory records
+  // cannot be interpreted as no findings, while a valid successor can settle a previously incomplete review.
+  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start}))return null;}catch{/* unresolved or unreadable review evidence */}}
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
  if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;
