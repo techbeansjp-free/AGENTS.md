@@ -19,6 +19,7 @@
   "src/authz-line.mjs",
   "src/candidate.mjs",
   "src/codex-runtime.mjs",
+  "src/codex-hook.mjs",
   "src/controller.mjs",
   "src/delegation-check.mjs",
   "src/delegation-stop.mjs",
