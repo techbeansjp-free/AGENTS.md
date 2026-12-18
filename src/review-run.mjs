@@ -297,8 +297,8 @@ function verifiedLinks(runs,worktree){
  if(commonResult.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE','The Git common directory cannot be established for review retirement');
  const common=gitPathOutput(commonResult.stdout);
  for(const run of runs.filter(run=>usable(run)&&run.status.review.kind!=='initial')){
-  let entries;try{entries=loadReviewStatus(chainStatusFiles(run));}catch{continue;}
-  const chain=reviewRetirementChain(common,entries,worktree);
+  const snapshots=new Map();let entries;try{entries=loadReviewStatus(chainStatusFiles(run,snapshots),{snapshots});}catch{continue;}
+  const chain=reviewRetirementChain(common,entries,worktree,snapshots);
   if(!chain)continue;
   for(const entry of entries.slice(0,-chain.last.items.length))linked.add(entry.statusSha256);
  }
@@ -312,8 +312,8 @@ function resolutionSource(run){
  const previous=status.review?.previous;
  if(!scopeBase&&Array.isArray(previous)&&previous.length){
   try{
-   const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches});
-   const chain=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+   const snapshots=new Map(),prior=linkedReviewGroup(previous,{snapshots}),files=previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches,snapshots});
+   const chain=verifyEvidenceChain(loadReviewStatus(files,{snapshots}),{allowOpenLast:true,relatedBranches:relatedReviewBranches,snapshots});
    if(chain.ok&&status.diff?.mergeBase===chain.last.targetHead)scopeBase=chain.initial.items[0].status.diff?.mergeBase;
   }catch{/* An unreadable predecessor cannot establish scope. Durable evidence may still supply it. */}
  }
@@ -554,8 +554,8 @@ function joinOpen(list){
  * to the first review (a check of base merge resolutions adds links past the re-check limit), each once. A review is its
  * status.json, or the output directory of a split review (merge-check takes it as all its parts); a link to one part of a
  * split review is the split review. */
-export function chainStatusFiles(run){
- return previousReviewChainFiles([run.outputDir],{relatedBranches:relatedReviewBranches});
+export function chainStatusFiles(run,snapshots=new Map()){
+ return previousReviewChainFiles([run.outputDir],{relatedBranches:relatedReviewBranches,snapshots});
 }
 
 const PART_DIR=/^part-\d{2,3}$/;
@@ -1461,8 +1461,8 @@ export async function runReviewRun(args,deps={}){
   try{
    if(!relatedReviewBranches(worktree,[currentBranch(worktree)]).includes(run.status.branch)||run.status.targetHead!==git(worktree,['rev-parse','HEAD']))return '合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。';
    const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
-   const entries=loadReviewStatus(chainStatusFiles(run)),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
-   const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree);
+   const snapshots=new Map(),entries=loadReviewStatus(chainStatusFiles(run,snapshots),{snapshots}),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+   const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree,snapshots);
    if(!evidence)return 'レビュー鎖のGit履歴と証跡の連結を確認できないため、提出案内を出さない。';
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
