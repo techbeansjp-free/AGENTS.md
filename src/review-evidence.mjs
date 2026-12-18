@@ -187,19 +187,24 @@ export function unfencedLines(text){
 /** Only visible prose lines can define or resolve a question. */
 export function questionRecordLines(text){
  if(typeof text!=='string')return [];
- const lines=[];let hidden=null,quoted=false;
+ const lines=[];let hidden=null,quoted=false,codeTicks=0;
  for(const line of unfencedLines(text)){
-  if(!line.trim())quoted=false;
-  if(/^ {0,3}>/.test(line))quoted=true;
+  if(!line.trim()){quoted=false;codeTicks=0;}
+  if(/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*>/.test(line))quoted=true;
+  const code=codeTicks!==0;
+  for(const ticks of line.matchAll(/`+/g)){
+   if(ticks.index>0&&line[ticks.index-1]==='\\'&&!codeTicks)continue;
+   if(!codeTicks)codeTicks=ticks[0].length;else if(codeTicks===ticks[0].length)codeTicks=0;
+  }
   let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
   for(;;){
    if(hidden){const end=remaining.indexOf(hidden);if(end<0)break;remaining=remaining.slice(end+hidden.length);hidden=null;continue;}
-   const begin=/<!--|<(pre|code)(?=[\s>]|$)/.exec(remaining);
+   const begin=/<!--|<(pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/.exec(remaining);
    if(!begin)break;
    containsHidden=true;hidden=begin[0]==='<!--'?'-->':`</${begin[1]}>`;
    remaining=remaining.slice(begin.index+begin[0].length);
   }
-  if(containsHidden||quoted||/^(?: {4}| {0,3}\t)/.test(line))continue;
+  if(containsHidden||quoted||code||/^(?: {4}| {0,3}\t)/.test(line))continue;
   lines.push(line);
  }
  return lines;

@@ -813,13 +813,19 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
- for(const hidden of ['<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
+ for(const hidden of ['記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内']){
   assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
  }
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
  assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),updated_at:null})).result.passed,false);
- assert.equal(questions(BOTH,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z']})).result.passed,false);
- assert.equal(questions(BOTH,both,w=>{w.pr.baseRefOid='f'.repeat(40);}).result.passed,false);
+ const allIn='asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内';
+ assert.equal(questions(allIn,both).result.passed,true);
+ const invalidTime=questions(allIn,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z'],inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}));
+ assert.equal(invalidTime.result.passed,false);assert.match(invalidTime.found.detail,/no re-check that was asked about it/);
+ const changedBase=questions(allIn,both,w=>{w.pr.baseRefOid='f'.repeat(40);});
+ assert.equal(changedBase.result.passed,false);assert.match(changedBase.found.detail,/base SHA changed/);
+ const hiddenAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'例: `\n- r0-Q1: resolved\n- r0-Q2: resolved\n`\nASC-REVIEW high=0 medium=0 low=0'});
+ assert.equal(questions(allIn,hiddenAnswer).result.passed,false);
  const after=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
  assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it .* after the decision/);
  assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined,inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');
