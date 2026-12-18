@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,carriedScopeMatches} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -391,16 +391,60 @@ export function recordedReviewBranch(status,branches){
 }
 
 const claimFile=(common,hash)=>path.join(common,LEDGER_DIR,'legacy-claims',`${hash}.json`);
+const sameHashSet=(left,right)=>left.length===right.length&&new Set(left).size===left.length&&new Set(right).size===right.length&&left.every(hash=>right.includes(hash));
+/** Every older link must be a complete, authentic review group in the same physical repository/worktree. A
+ * partially completed terminal split cannot be evidence for a completed review, but its valid parts owe findings. */
 function claimEvidence(common,record){
  if(!record||!validBranchName(record.branch)||!validHead(record.targetHead)||!Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HEX.test(hash))||new Set(record.statusSha256).size!==record.statusSha256.length||!Array.isArray(record.files)||record.files.length!==record.statusSha256.length)return null;
- const entries=loadReviewStatus(record.files,{allowIncompleteSplit:true});
- if(entries.length!==record.files.length||entries.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]||reviewEntryProblem(entry)||entry.status.branch!==undefined||entry.status.review.kind!=='initial'||entry.status.targetHead!==record.targetHead||entry.status.diff?.mergeBase!==record.scopeBase)||reviewGroupIdentityProblem(entries)||!sameReviewRepository(common,entries))return null;
+ const terminal=loadReviewStatus(record.files,{allowIncompleteSplit:true});
+ if(terminal.length!==record.files.length||terminal.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]||reviewEntryProblem(entry)||entry.status.targetHead!==record.targetHead)||reviewGroupIdentityProblem(terminal))return null;
  const gitDir=fs.realpathSync(gitPathOutput(gitRun(record.targetDirectory,['rev-parse','--absolute-git-dir']).stdout));
- if(gitDir!==record.gitDir||entries.some(({file,status})=>{
-  const relative=path.relative(path.join(gitDir,'asc-review'),fs.realpathSync(file));
-  return !/^\d{3,9}\/review\/(?:part-\d{2,3}\/)?status\.json$/.test(relative.split(path.sep).join('/'))||typeof status.targetDirectory!=='string'||fs.realpathSync(status.targetDirectory)!==record.targetDirectory||status.gitDir!==undefined&&fs.realpathSync(status.gitDir)!==gitDir;
+ const own=({status})=>status.branch===undefined&&typeof status.targetDirectory==='string'&&fs.realpathSync(status.targetDirectory)===record.targetDirectory&&(status.gitDir===undefined||fs.realpathSync(status.gitDir)===gitDir);
+ if(gitDir!==record.gitDir||terminal.some(entry=>{
+  const relative=path.relative(path.join(gitDir,'asc-review'),fs.realpathSync(entry.file));
+  return !/^\d{3,9}\/review\/(?:part-\d{2,3}\/)?status\.json$/.test(relative.split(path.sep).join('/'))||!own(entry);
  }))return null;
- return entries;
+ const split=terminal[0].status.diff?.split;
+ if(split){
+  if(typeof split.id!=='string'||!HEX.test(split.id)||!Number.isSafeInteger(split.count)||split.count<2||!Number.isSafeInteger(split.scopePaths)||split.scopePaths<1||typeof split.scopeSha256!=='string'||!HEX.test(split.scopeSha256)||!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1)return null;
+  const root=path.dirname(path.dirname(terminal[0].file)),partNames=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
+  const files=partNames.map(name=>path.join(root,name,'status.json')).filter(file=>fs.existsSync(file));
+  for(const name of partNames){
+   const dir=path.join(root,name),result=fs.lstatSync(path.join(dir,'result.txt'),{throwIfNoEntry:false});
+   if(!fs.existsSync(path.join(dir,'status.json'))&&result&&(!result.isFile()||result.size!==0))return null;
+  }
+  const present=loadReviewStatus(files,{allowIncompleteSplit:true}),completed=present.filter(entry=>entry.status?.status==='completed');
+  if(completed.some(reviewEntryProblem)||!sameHashSet(completed.map(entry=>entry.statusSha256),record.statusSha256)||terminal.some(({file,status})=>{
+   const part=status.diff?.split;return path.dirname(path.dirname(file))!==root||!part||part.id!==split.id||part.count!==split.count||part.scopePaths!==split.scopePaths||part.scopeSha256!==split.scopeSha256||part.maxBytes!==split.maxBytes||!Number.isSafeInteger(part.index)||part.index<1||part.index>split.count||path.basename(path.dirname(file))!==`part-${String(part.index).padStart(2,'0')}`;
+  }))return null;
+ }
+
+ const groups=[terminal],seen=new Set(record.statusSha256);
+ let group=terminal;
+ while(group[0].status.review.kind!=='initial'){
+  const links=group[0].status.review.previous??[];
+  if(!links.length||groups.length>=64||links.some(link=>typeof link.outputDir!=='string'||seen.has(link.statusSha256)))return null;
+  const prior=loadReviewStatus(links.map(link=>link.outputDir));
+  if(prior.some(reviewEntryProblem)||reviewGroupProblem(prior)||!sameHashSet(links.map(link=>link.statusSha256),prior.map(entry=>entry.statusSha256)))return null;
+  const previousHead=prior[0].status.targetHead;
+  if(group.some(({status})=>status.diff?.mergeBase!==previousHead||!sameHashSet((status.review.previous??[]).map(link=>link.statusSha256),prior.map(entry=>entry.statusSha256))||status.review.previous.some(link=>link.targetHead!==previousHead)))return null;
+  if(gitRun(record.targetDirectory,['merge-base','--is-ancestor',previousHead,group[0].status.targetHead]).status!==0)return null;
+  for(const entry of prior)seen.add(entry.statusSha256);
+  groups.unshift(prior);group=prior;
+ }
+ const all=groups.flat();
+ if(all.some(entry=>!own(entry))||!sameReviewRepository(common,all)||groups[0][0].status.diff?.mergeBase!==record.scopeBase)return null;
+ // A complete chain is checked normally. An incomplete terminal group has no full split coverage, so check the
+ // complete prefix independently and require every retained terminal part to be a permitted linked successor.
+ const incomplete=Boolean(split&&terminal.length<split.count);
+ if(!incomplete){if(!verifyEvidenceChain(all,{allowOpenLast:true}).ok)return null;}
+ else if(groups.length>1){
+  const prefix=groups.slice(0,-1).flat(),chain=verifyEvidenceChain(prefix,{allowOpenLast:true});if(!chain.ok)return null;
+  const next=reviewTransitions({kind:chain.last.kind,round:chain.last.round,open:chain.counts.high+chain.counts.medium}),review=terminal[0].status.review;
+  const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
+  if(transition.refused||transition.kind!==review.kind||transition.round!==review.round)return null;
+ }
+ return terminal;
 }
 /** A branchless local review acquires an owner only after an explicitly requested, exact evidence claim. */
 export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead,scopeBase}){
@@ -413,7 +457,7 @@ export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead
  }
  const high=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.high,0),medium=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.medium,0);
  if(!high&&!medium)throw stop('ASC_CHAIN_UNREADABLE','The legacy review has no open findings to claim');
- recordReview({commonDir:common,branch,review:{dir:path.dirname(files[0]),targetHead,scopeBase,files,statusSha256,high,medium,results:entries.map(entry=>entry.result),committedOnly:entries.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),splitPart:entries.length>1||Boolean(entries[0].status.diff?.split)}});
+ recordReview({commonDir:common,branch,review:{dir:path.dirname(files[0]),targetHead,scopeBase,files,statusSha256,high,medium,results:entries.map(entry=>entry.result),committedOnly:entries.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),splitPart:entries.length>1||Boolean(entries[0].status.diff?.split),previous:(entries[0].status.review.previous??[]).map(link=>link.statusSha256)}});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
   try{fs.writeFileSync(file,JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});}

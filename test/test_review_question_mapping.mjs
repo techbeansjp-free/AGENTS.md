@@ -50,3 +50,13 @@ test('H2: detached questions associated with an unmapped relevant local branch a
  f.tracks('published-topic',head);
  assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,1);
 });
+
+test('H2: legacy question markers are scoped to the PR range and must remain regular files',t=>{
+ const f=fixture(t),common=path.join(f.repo,'.git');
+ rememberQuestionHead(common,f.base);
+ f.git('switch','-c','local-topic');const asked=f.commit('question');rememberQuestionHead(common,asked);
+ const head=f.commit('later');f.git('switch','-c','other',f.base);const unrelated=f.commit('other');rememberQuestionHead(common,unrelated);
+ assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']),[{head:asked,source:null}]);
+ const marker=path.join(common,'asc-review-open','question-heads',asked);fs.rmSync(marker);fs.mkdirSync(marker);
+ assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,['local-topic']),error=>error.code==='ASC_CHAIN_BROKEN');
+});

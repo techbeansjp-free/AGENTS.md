@@ -675,8 +675,9 @@ function reviewChain(specs){
   if(question&&!result.includes('## ASC questions')&&!spec.missingQuestions)result=result.replace(/(^ASC-REVIEW)/m,`## ASC questions\n${Array.from({length:question},(_,i)=>`Q${i+1} fixture question`).join('\n')}\n$1`);
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
+  const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
   const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
-   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
+   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
     ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
@@ -731,7 +732,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  const limited=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{paths:[':(literal)a'],changedPaths:5,covered:['a']}]));
  assert.equal(limited.passed,true,JSON.stringify(limited.items));
  // A re-check is one run: two entries of one round are refused.
- const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1}]);
+ const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1,result:'distinct recheck\nASC-REVIEW high=0 medium=0 low=0\n'}]);
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/a re-check is one host-session run/);
 });
 // #2179 C3 items 3 and 4: the questions of the reviews (question=<n> in the verdict lines) against the PR body's records
@@ -1277,6 +1278,13 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
  const renamedResult=withEvidence(renamed,chain('renamed'));assert.equal(renamedResult.passed,true,detail(renamedResult,'reviewEvidence'));
  git(foreign,'init','-q','-b','renamed');git(foreign,'remote','add','origin',`https://github.com/${REPO}.git`);
  const mismatched=withEvidence(renamed,chain('renamed',{target:foreign,gitDir:path.join(foreign,'.git')}));assert.equal(mismatched.passed,false);assert.match(detail(mismatched,'reviewEvidence'),/different branches|recorded Git repository|different repositories/);
+});
+
+test('#2340 H6: merge-check rejects manual parts covering a different path set with the same count',()=>{
+ const w=evidenceWorld();w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};
+ const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a']},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second]}]);
+ assert.equal(withEvidence(w,parts('b')).passed,true);
+ const wrong=withEvidence(w,parts('c'));assert.equal(wrong.passed,false);assert.match(detail(wrong,'reviewEvidence'),/path-set hash/);
 });
 
 test('#2340 H13: merge-check accepts a carried review only within the verified initial scope',()=>{
