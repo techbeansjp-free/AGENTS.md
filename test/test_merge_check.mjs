@@ -1132,6 +1132,7 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  shim(w);
  const other=spawnSync('git',['-C',root,'worktree','add','-q','-b','other',path.join(root,'other-worktree'),head],{encoding:'utf8'});
  assert.equal(other.status,0,other.stderr);
+ const prRef=spawnSync('git',['-C',root,'update-ref',`refs/heads/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(prRef.status,0,prRef.stderr);
  recordReview({commonDir:path.join(root,'.git'),branch:'other',review:{dir:'/reviews/other',targetHead:head,files:['/reviews/other/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  assert.equal(run(REPO,'7',...full).status,0,'findings on another named branch at the same commit are independent');

@@ -2015,6 +2015,8 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
  g('symbolic-ref','HEAD','refs/heads/origin/develop');
  assert.match(commitBranchStop(repo,'origin/develop')??'',/branch（origin\/develop）/,'a local branch with a remote-shaped name');
  assert.equal(at('develop','refs/heads/origin/develop'),null);
+ const remote='another\u00a0';g('remote','add',remote,'/nowhere');g('update-ref',`refs/remotes/${remote}/develop`,g('rev-parse','HEAD'));
+ assert.match(at('develop',`refs/remotes/${remote}/develop`)??'',/branch（develop）/);
 });
 
 // ---- #2324: what a review of the branch left open is carried by a new first review also from another worktree, from
@@ -2040,10 +2042,14 @@ test('#2324: given a Medium left open in one worktree, when the branch is review
  assert.equal(openRecord([w2],entries.map(entry=>entry.status),[]),null,'the clean review that carried it resolved it');
 });
 test('#2324: given a Medium left in an output directory outside the record, when that directory is gone, then it is still owed and carried, not resolved',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const prior=path.join(f.root,'prior-clean');assert.equal((await hostReview(f,f.repo,prior)).status,'completed');
+ const oldPass=loadReviewStatus([prior]);f.review(INITIAL);
  const ext=path.join(f.root,'outside','first');
  assert.equal((await hostReview(f,f.repo,ext)).status,'completed');
  assert.equal(openChain(f.repo)?.medium,1,'the review outside the record is owed');
+ const stopped=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(stopped.exitCode,2);assert.match(stopped.stdout,/--restartを受け付けない/);
  fs.rmSync(ext,{recursive:true,force:true});
  const open=openChain(f.repo);assert.equal(open?.medium,1,'a lost output directory is not a resolution');assert.match(open.results.join('\n'),/M1 add ignores strings/);
  f.review(CLEAN);const out=path.join(f.root,'outside','second');
@@ -2053,6 +2059,10 @@ test('#2324: given a Medium left in an output directory outside the record, when
  assert.deepEqual(entries[0].status.review.carried.statusSha256,open.statusSha256);
  assert.equal(carriedProblem(verifyEvidenceChain(entries).initial.items,entries,open),null);
  assert.equal(openChain(f.repo),null);
+ // If the successor proof is lost, the prior record remains available and older evidence cannot bypass it.
+ fs.rmSync(out,{recursive:true,force:true});
+ assert.deepEqual(openChain(f.repo).statusSha256,open.statusSha256);
+ assert.match(carriedProblem(oldPass,oldPass,openChain(f.repo)),/left High 0 and Medium 1 open/);
 });
 test('#2340: a path-limited review preserves previous findings until a review covers the whole change',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
@@ -2100,7 +2110,9 @@ test('#2340: legacy findings carried into a full review stay resolved when reope
  delete status.reviewLedger;
  delete status.branch;
  fs.writeFileSync(file,JSON.stringify(status)+'\n');
- fs.rmSync(ledgerBranchDir(path.dirname(reviewStateDir(f.repo)),'feature'),{recursive:true});
+ const common=path.dirname(reviewStateDir(f.repo)),ledger=ledgerBranchDir(common,'feature');
+ fs.rmSync(ledger,{recursive:true});
+ fs.rmSync(path.join(common,'asc-review-open','expected',path.basename(ledger)),{recursive:true});
  assert.equal(openChain(f.repo)?.medium,1);
  f.review(CLEAN);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'new'))).status,'completed');
@@ -2130,6 +2142,24 @@ test('#2324: a Medium of another branch is not carried, and a review of another 
 });
 // #2340 review M1: a first review taken on a detached HEAD records no branch (status.branch=null) and carries nothing, so
 // only the PR's head branch (merge-check's prBranch, from headRefName) reads what a review of that branch left open.
+test('#2340: a renamed branch keeps the open findings of its former name',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'old-name'))).status,'completed');
+ git(f.repo,'branch','-m','renamed');
+ assert.equal(openChain(f.repo)?.medium,1);
+ f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'new-name'))).status,'completed');
+ assert.equal(openChain(f.repo),null);
+});
+test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'checkout','-q','--detach');
+ assert.equal((await hostReview(f,f.repo,path.join(reviewStateDir(f.repo),'001','review'))).status,'completed');
+ git(f.repo,'checkout','-qb','unrelated','main');f.commit('lib/other.mjs','export const other=1;\n');
+ f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'unrelated-review'))).status,'completed');
+ assert.doesNotMatch(f.launches().at(-1).input,CARRY_SECTION);
+ assert.equal(openChain(f.repo,{head})?.medium,1);
+});
 test('#2340 review M1: given a Medium left open on branch feature, when a first review on a detached HEAD did not carry it, then merge-check refuses it through the PR branch (prBranch) and passes when that branch owes nothing or it was carried',async t=>{
  const {openRecord}=await import('../src/merge-check.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2222,6 +2252,7 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
  const {settleVerifiedReview}=await import('../src/host-session.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD'),old='a'.repeat(64);
+ git(f.repo,'remote','add','origin','https://github.com/o/r.git');
  recordReview({commonDir:path.dirname(reviewStateDir(f.repo)),branch:'feature',review:{
   dir:path.join(f.root,'old'),targetHead:head,files:[path.join(f.root,'old','status.json')],
   statusSha256:[old],high:0,medium:1,results:[INITIAL]}});
@@ -2233,7 +2264,9 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
  const mergeBase=entries[0].status.diff.mergeBase;
  settleVerifiedReview({passed:false,items:[]},entries);
  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase}]},entries);
+ settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'other',repo:'o/r'}]},entries);
+ assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+ settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'feature',repo:'o/r'}]},entries);
  assert.equal(openChain(f.repo),null);
 });
 test('#2340: a re-check retains the scope of its initial review when findings remain',async t=>{
@@ -2277,7 +2310,7 @@ test('#2340 review 5 M1: a split review on a detached HEAD with its output outsi
  await assert.rejects(hostReview(f,f.repo,outside),/detached HEAD/);
  assert.equal(f.launches().length,0);assert.equal(fs.existsSync(outside),false);
 });
-test('#2324: reviews completing at once each keep their own record; only what a review continued or carried is removed; a record that cannot be read stops',async t=>{
+test('#2324: reviews completing at once each keep their own record; a clean review with no proof resolves nothing; a missing record stops',async t=>{
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t),common=path.join(f.repo,'.git'),h=c=>c.repeat(64);
  const review=(c,medium,dir=path.join(f.root,c))=>({dir,targetHead:git(f.repo,'rev-parse','HEAD'),files:[path.join(dir,'status.json')],statusSha256:[h(c)],high:0,medium,results:[`- M1 ${c}\nASC-REVIEW high=0 medium=${medium} low=0\n`]});
@@ -2285,38 +2318,37 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  git(f.repo,'tag','feature');
  assert.deepEqual(openChain(f.repo).statusSha256,[h('a')],'the same-named tag does not change the ledger key');
  git(f.repo,'tag','-d','feature');
- // Two new first reviews that both carried a, completing one after the other: both kept, a removed.
- recordReview({commonDir:common,branch:'feature',review:review('b',1),supersedes:[h('a')]});
- recordReview({commonDir:common,branch:'feature',review:review('c',1),supersedes:[h('a')]});
- assert.deepEqual(readLedger(f.repo,['feature']).map(e=>e.statusSha256[0][0]).sort(),['b','c']);
- // A review that carried nothing removes nothing; a clean re-check of b removes b only.
+ recordReview({commonDir:common,branch:'feature',review:review('c',1)});
  recordReview({commonDir:common,branch:'feature',review:review('d',0)});
- recordReview({commonDir:common,branch:'feature',review:review('e',0),supersedes:[h('b')]});
- const open=openChain(f.repo);assert.deepEqual(open.statusSha256,[h('c')]);
+ assert.deepEqual(readLedger(f.repo,['feature']).map(e=>e.statusSha256[0][0]).sort(),['a','c']);
  // merge-check judges each open review: a first review that carried another one is refused, naming c.
  recordReview({commonDir:common,branch:'feature',review:review('f',1)});
- const both=openChain(f.repo);assert.equal(both.medium,2);assert.equal(both.entries.length,2);
+ const both=openChain(f.repo);assert.equal(both.medium,3);assert.equal(both.entries.length,3);
  const items=[{status:{review:{carried:{statusSha256:[h('f')]}}}}];
- assert(carriedProblem(items,[],both).includes(`(${path.join(f.root,'c')}) left High 0 and Medium 1 open`));
- assert.equal(carriedProblem([{status:{review:{carried:{statusSha256:[h('c'),h('f')]}}}}],[],both),null);
+ assert.match(carriedProblem(items,[],both),/left High 0 and Medium 2 open/);
+ assert(carriedProblem(items,[],both).includes(path.join(f.root,'c')));
+ assert.equal(carriedProblem([{status:{review:{carried:{statusSha256:[h('a'),h('c'),h('f')]}}}}],[],both),null);
  // Fail closed: no first review, or an open review that names no status, is not covered.
- assert.match(carriedProblem([],[],both),/left High 0 and Medium 2 open/);
+ assert.match(carriedProblem([],[],both),/left High 0 and Medium 3 open/);
  assert.match(carriedProblem(items,[{statusSha256:undefined}],{dir:'x',high:0,medium:1,statusSha256:[],entries:[{dir:'x',high:0,medium:1,statusSha256:[]}]}),/\(x\) left High 0 and Medium 1 open/);
  // Another branch's record is not read; a record that is not one stops (it is not "nothing open").
  assert.deepEqual(readLedger(f.repo,['other']),[]);
  const record=readLedger(f.repo,['feature']).find(entry=>entry.statusSha256[0]===h('c'));
- const read=fs.readFileSync;
+ const read=fs.readFileSync,original=read(record.ledgerFile);
  let replaced=false;
  try{
   fs.readFileSync=function(file,...args){
    if(file===record.ledgerFile&&!replaced){
     replaced=true;
-    recordReview({commonDir:common,branch:'feature',review:review('e',1),supersedes:[h('c')]});
+    recordReview({commonDir:common,branch:'feature',review:review('e',1)});
+    fs.rmSync(record.ledgerFile);
    }
    return read.call(fs,file,...args);
   };
   assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/Run the same command again/.test(error.message));
  }finally{fs.readFileSync=read;}
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+ fs.writeFileSync(record.ledgerFile,original);
  assert(openChain(f.repo).statusSha256.includes(h('e')));
  const dir=ledgerBranchDir(common,'feature'),[name]=fs.readdirSync(dir).filter(n=>n.endsWith('.json'));
  fs.writeFileSync(path.join(dir,name),'{');
@@ -2337,7 +2369,7 @@ test('#2324: branch and common Git directory preserve significant trailing white
  assert.deepEqual(readLedger(repo,[branch]).map(entry=>entry.statusSha256),[[hash]]);
  assert.deepEqual(readLedger(repo,['feature']),[]);
  for(const name of ['feature name','feature/.hidden','feature..next','feature/next.lock'])assert.equal(validBranchName(name),false);
- for(const name of [branch,'feature\u2028','feature\u2029','nested/feature'])assert.equal(validBranchName(name),true);
+ for(const name of [branch,'@','feature\u2028','feature\u2029','nested/feature'])assert.equal(validBranchName(name),true);
 });
 // #2324 review M1: the record is written before the status says completed; a review whose record cannot be written is
 // not completed (a single review and every part of a split review), so no usable evidence leaves its Medium unrecorded.

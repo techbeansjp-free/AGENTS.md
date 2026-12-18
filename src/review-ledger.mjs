@@ -6,8 +6,8 @@
  *
  * One file per review that left High or Medium open (its key: the hashes of its status.json files), with a copy of its
  * results, so a lost output directory does not drop the findings. A completed review adds its own file when it leaves
- * High or Medium open, and removes only the files of the reviews it continued (review.previous) or carried
- * (review.carried): two reviews completing at once each add their own file and never write over another's. A file that
+ * High or Medium open, and marks resolved only the reviews it continued (review.previous) or carried
+ * (review.carried), retaining their results and the hashes of the successor evidence: two reviews completing at once each add their own file and never write over another's. A file that
  * cannot be read is not removed and stops the reader: a record that is gone or unreadable is never "resolved".
  * Named branches have separate records. A detached review also records its findings in the common directory, with its
  * reviewed commit and whether it reviewed committed files alone. The reader uses the PR's range to select related
@@ -18,6 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput} from './source-limits.mjs';
+import {loadReviewStatus,verifyEvidenceChain} from './review-evidence.mjs';
 
 export const LEDGER_DIR='asc-review-open',LEDGER_SCHEMA='asc-review-open/v1';
 export const DETACHED_LEDGER=':detached';
@@ -31,7 +32,7 @@ const stop=(code,message)=>Object.assign(Error(message),{code});
 /** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
  * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
 export function validBranchName(value){
- return typeof value==='string'&&value.length>0&&value!=='@'&&value!=='HEAD'&&!value.startsWith('-')&&!value.endsWith('.')&&
+ return typeof value==='string'&&value.length>0&&value!=='HEAD'&&!value.startsWith('-')&&!value.endsWith('.')&&
   !/[\x00-\x20\x7f~^:?*\\]/.test(value)&&!value.includes('[')&&!value.includes('..')&&!value.includes('@{')&&
   value.split('/').every(part=>part&&!part.startsWith('.')&&!part.endsWith('.lock'));
 }
@@ -53,22 +54,39 @@ function commonDirOf(worktree){
 }
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
-const settlement=(gitDir,hashes)=>path.join(gitDir,LEDGER_DIR,'legacy-resolved',`${keyOf(hashes)}.json`);
+const expectedDir=(common,branch)=>path.join(common,LEDGER_DIR,'expected',path.basename(ledgerBranchDir(common,branch)));
+const settlement=(gitDir,hashes)=>path.join(gitDir,LEDGER_DIR,'resolved',keyOf(hashes));
 
-export function recordLegacyResolution(gitDir,hashes){
- const file=settlement(gitDir,hashes);
- fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
- const temp=fs.mkdtempSync(path.join(path.dirname(file),'.write-'));
+export function recordLegacyResolution(gitDir,hashes,proof){
+ if(!proof?.length)return;
+ const dir=settlement(gitDir,hashes),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
+ const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
   const pending=path.join(temp,'resolution.json');
-  fs.writeFileSync(pending,JSON.stringify([...hashes].sort())+'\n',{flag:'wx',mode:0o600});
+  fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence})+'\n',{flag:'wx',mode:0o600});
   fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-export function legacyResolved(gitDir,hashes){
- if(!hashes.length)return false;
- try{return fs.readFileSync(settlement(gitDir,hashes),'utf8')===JSON.stringify([...hashes].sort())+'\n';}
- catch{return false;}
+function resolvedMarker(dir,key){
+ try{
+  return fs.readdirSync(dir).filter(name=>ENTRY_NAME.test(name)).some(name=>{
+   try{
+    const marker=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
+    if(!Array.isArray(marker.hashes)||!marker.hashes.length||!marker.hashes.every(hash=>typeof hash==='string'&&HEX.test(hash))||keyOf(marker.hashes)!==key||!Array.isArray(marker.evidence)||!marker.evidence.length)return false;
+    const entries=loadReviewStatus(marker.evidence.map(item=>item.file));
+    return entries.length===marker.evidence.length&&entries.every((entry,index)=>entry.statusSha256===marker.evidence[index].statusSha256)&&verifyEvidenceChain(entries,{allowOpenLast:true}).ok;
+   }catch{return false;}
+  });
+ }catch{return false;}
+}
+
+export const legacyResolved=(gitDir,hashes)=>hashes.length>0&&resolvedMarker(settlement(gitDir,hashes),keyOf(hashes));
+function resolvedKeys(common){
+ const root=path.join(common,LEDGER_DIR,'resolved');
+ try{return new Set(fs.readdirSync(root).filter(key=>HEX.test(key)&&resolvedMarker(path.join(root,key),key)));}
+ catch{return new Set();}
 }
 
 function entryProblem(entry,branch,name){
@@ -86,6 +104,26 @@ function entryProblem(entry,branch,name){
  return null;
 }
 
+/** Resolve local aliases recorded by Git, without using commit equality as branch identity. */
+export function relatedReviewBranches(worktree,branches){
+ const selected=new Set(branches.filter(validBranchName));
+ if(!selected.size)return [...branches];
+ const refs=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(upstream:remoteref)%00%(push:remoteref)','refs/heads']);
+ if(refs.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the local branch aliases');
+ const groups=refs.stdout.split('\n').filter(Boolean).map(line=>line.split('\0').filter(ref=>ref.startsWith(HEADS_PREFIX)).map(ref=>ref.slice(HEADS_PREFIX.length)));
+ // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
+ const log=gitRun(worktree,['reflog','show','--all','--format=%gs']);
+ if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
+ for(const line of log.stdout.split('\n')){
+  const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/.exec(line);
+  if(match)groups.push([match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)]);
+ }
+ // Renames may be chained. Follow the entire known alias group, including currently absent old names.
+ let size;
+ do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
+ return [...selected];
+}
+
 /**
  * The reviews of these branches that left High or Medium open, each {dir, files, statusSha256, high, medium, results,
  * branch, ledgerFile}, in the order of their files. A directory or file that cannot be read, or a file that is not a
@@ -95,11 +133,14 @@ export function readLedger(worktree,branches,{commonDir}={}){
  const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
  if(!wanted.length)return [];
  if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
- const common=commonDir??commonDirOf(worktree),out=[];
+ const common=commonDir??commonDirOf(worktree),out=[],resolved=resolvedKeys(common);
  for(const branch of wanted){
-  const dir=ledgerBranchDir(common,branch);let names;
+  const dir=ledgerBranchDir(common,branch);let names,expected=[];
+  try{expected=fs.readdirSync(expectedDir(common,branch)).filter(name=>ENTRY_NAME.test(name));}
+  catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE',`The expected review records of ${branch} cannot be read`);}
   try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)).sort();}
-  catch(error){if(error.code==='ENOENT')continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
+  catch(error){if(error.code==='ENOENT'&&!expected.length)continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
+  if(expected.some(name=>!names.includes(name)))throw stop('ASC_CHAIN_BROKEN',`An expected review record of ${branch} is missing; restore it before relying on review evidence`);
   for(const name of names){
    const file=path.join(dir,name);let entry;
    try{entry=JSON.parse(fs.readFileSync(file,'utf8'));}
@@ -109,6 +150,7 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
+   if(resolved.has(keyOf(entry.statusSha256)))continue;
    out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead,committedOnly:entry.committedOnly===true});
   }
  }
@@ -136,11 +178,9 @@ export function readDetachedLedger(worktree,head=null,base=null){
 }
 
 /**
- * After a review of `branch` completed: adds its record when it left High or Medium open, then removes the records of the
- * reviews it continued or carried (`supersedes`, their status hashes; none for a part of a split review). The new record is written first (renamed into
- * place), so a stop between the two leaves more open, never less. A record that cannot be read is left as it is.
+ * Add the durable record of a review that left High or Medium open, before publishing any resolution markers.
  */
-export function recordReview({commonDir,branch,review,supersedes=[]}){
+export function recordReview({commonDir,branch,review}){
  if(!commonDir||!branch)return null;
  if(branch!==DETACHED_LEDGER&&!validBranchName(branch))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
@@ -153,22 +193,22 @@ export function recordReview({commonDir,branch,review,supersedes=[]}){
    results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),...(review.previous?.length?{previous:review.previous}:{})};
   const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});
+  const expected=expectedDir(commonDir,branch);fs.mkdirSync(expected,{recursive:true,mode:0o700});
+  fs.writeFileSync(path.join(expected,own),'',{flag:'a',mode:0o600});
   fs.renameSync(tmp,file);
  }
- removeSuperseded({commonDir,branch,supersedes,keep:own});
  return file;
 }
-/** Removes the records of the reviews named by `supersedes` (each wholly named), except `keep`. A record that cannot be
- * read is left as it is. A split review calls this once, after every part completed (a part records only itself). */
-export function removeSuperseded({commonDir,branch,supersedes=[],keep=null,canRemove=()=>true}){
+/** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
+export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
- if(!commonDir||!branch||!covered.size)return;
+ if(!commonDir||!branch||!covered.size||!proof?.length)return;
  const dir=ledgerBranchDir(commonDir,branch);let names;
- try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)&&n!==keep);}catch(error){if(error.code==='ENOENT')return;throw error;}
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return;throw error;}
  for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))fs.rmSync(path.join(dir,name),{force:true});
+  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof);
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */

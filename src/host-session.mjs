@@ -20,7 +20,8 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution} from './review-ledger.mjs';
+import {originRepository} from './delegation-check.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1129,7 +1130,7 @@ function completeReviewChain(group){
  if(combined.some(({status})=>!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return null;
  const chain=verifyEvidenceChain(combined,{allowOpenLast:true});
  if(!chain.ok)return null;
- return chain.initial.items.every(({status})=>status.diff.mergeBase!==status.targetHead)?chain:null;
+ return chain.initial.items.every(({status})=>status.diff.mergeBase!==status.targetHead)?{...chain,entries:combined}:null;
 }
 function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=null}={}){
  try{
@@ -1137,7 +1138,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))return;
   const [first]=group.map(entry=>entry.status);
   if(group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
-  if(!completeReviewChain(group))return;
+  const verified=completeReviewChain(group);
+  if(!verified)return;
   assertReviewBranch(first.targetDirectory,first.branch);
   const supersedes=supersededBy(first.review).filter(hash=>group.every(({status})=>supersededBy(status.review).includes(hash)));
   const canRemove=entry=>{
@@ -1145,16 +1147,15 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
    const from=first.diff.mergeBase;
    const oldBase=entry.scopeBase;
    if(from===first.targetHead)return false;
-   if(verifiedBase===from)return true;
    if(!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??'')){
     // A review without a known scope cannot establish the actual PR merge base. Keep it open until merge-check
     // validates the whole replacement against GitHub's merge base, including non-default PR targets.
-    return false;
+    return verifiedBase===from;
    }
    return from===oldBase;
   };
-  removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes,canRemove});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove});
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof:verified.entries});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof:verified.entries});
   if(!first.gitDir)return;
   const priorFiles=[...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))];
   const roots=new Map();
@@ -1176,7 +1177,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
    const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
    const statusSha256=legacy.map(entry=>entry.statusSha256);
    if(!canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))continue;
-   recordLegacyResolution(gitDir,statusSha256);
+   recordLegacyResolution(gitDir,statusSha256,verified.entries);
   }
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
@@ -1186,9 +1187,18 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
 export function settleVerifiedReview(result,entries){
  if(!result?.passed||!entries?.length)return;
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
- if(!evidence?.mergeBase)return;
+ if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
  const chain=verifyEvidenceChain(entries);
- if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
+ if(!chain.ok||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase||status.branch!==evidence.prBranch))return;
+ const target=chain.initial.items[0].status.targetDirectory;
+ try{
+  const read=args=>{try{return git(target,args).trim();}catch{return null;}};
+  const matches=gitPathOutput(git(target,['remote'])).split('\n').filter(Boolean).some(remote=>{
+   const origin=originRepository(read,{remote});
+   return origin.host==='github.com'&&origin.repo.toLowerCase()===evidence.repo.toLowerCase();
+  });
+  if(!matches)return;
+ }catch{return;}
  removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedBase:evidence.mergeBase});
 }
 function writeFinalReviewStatus(file,state){
@@ -1202,7 +1212,7 @@ function assertReviewBranch(target,branch){
 }
 async function carriedFindings(target,previous,branch,base=null){
  const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
- return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],base});
+ return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base});
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
