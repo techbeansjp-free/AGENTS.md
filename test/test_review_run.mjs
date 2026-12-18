@@ -2586,8 +2586,11 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
   assert(prReviewBranches(f.repo,'o/r',prBranch).branches.includes('feature'),'the valid receipt allows the actually mapped local branch');
   if(prBranch!=='feature'){
    git(f.repo,'branch','--unset-upstream','feature');
+   const started=performance.now();
    assert.deepEqual(openChain(f.repo).statusSha256,[old],'losing the tracking relationship invalidates the prior resolution receipt');
    assert.throws(()=>prReviewBranches(f.repo,'o/r',prBranch),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/mapping is unknown/.test(error.message),'the former mapped branch is refused without recursive resolution');
+   const elapsed=performance.now()-started;
+   assert(elapsed<15000,`the mapping recheck must finish without recursive Git calls (took ${Math.round(elapsed)}ms)`);
   }
  }
 });
