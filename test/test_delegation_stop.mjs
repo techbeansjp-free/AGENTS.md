@@ -286,8 +286,9 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  const split=(run,at,verdicts,{kind='initial',round=0,previous,indexOf=i=>i}={})=>{
   const root=path.join(f.state,run,'review'),paths=verdicts.map((_,i)=>`p${i+1}`),scopeSha256=sha256(paths.join('\0'));
   fs.rmSync(root,{recursive:true,force:true});
-  verdicts.forEach((verdict,i)=>evidence(path.join(root,`part-0${i+1}`),at,{verdict,kind,round,previous,diff:{paths:[`:(literal)${paths[i]}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[paths[i]],changedPaths:paths.length,split:{id:'s'.repeat(64),index:indexOf(i+1),count:verdicts.length,scopePaths:paths.length,scopeSha256,maxBytes:12000}}}));
-  fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({schema:'asc-host-session-split/v1',status:'completed',parts:verdicts.map((_,i)=>({dir:`part-0${i+1}`}))}));
+  verdicts.forEach((verdict,i)=>evidence(path.join(root,`part-0${i+1}`),at,{verdict,kind,round,previous,diff:{mergeBase:start,paths:[`:(literal)${paths[i]}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[paths[i]],changedPaths:paths.length,split:{id:'s'.repeat(64),index:indexOf(i+1),count:verdicts.length,scopePaths:paths.length,scopeSha256,maxBytes:12000}}}));
+  const total=Object.fromEntries(['high','medium','low'].map(k=>[k,verdicts.reduce((sum,v)=>sum+v[k],0)]));
+  fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({schema:'asc-host-session-split/v1',status:'completed',targetHead:at,split:{id:'s'.repeat(64),count:verdicts.length,scope:{paths:paths.length,sha256:scopeSha256},mergeBase:start},review:{kind,round,verdict:total},parts:verdicts.map((verdict,i)=>({dir:`part-0${i+1}`,status:'completed',paths:1,verdict}))}));
   return root;
  };
  const M={high:0,medium:1,low:0},Z={high:0,medium:0,low:0};
@@ -297,6 +298,11 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  }
  // (CodeRabbit 2nd, independent re-check L1) The re-check of the split review is a run of its own: it resolved that
  // Medium, so it is the verdict in force, and the light verdict of the next fix stands.
+ const broken=path.join(f.state,'005','review','split.json'),original=fs.readFileSync(broken,'utf8');
+ for(const mutation of [index=>({...index,status:'failed'}),index=>({...index,parts:index.parts.map(part=>({...part,verdict:Z}))})]){
+  fs.writeFileSync(broken,JSON.stringify(mutation(JSON.parse(original))));assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','an inconsistent split cannot clear the light gate');
+ }
+ fs.rmSync(broken);assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a lost index cannot clear the light gate');fs.writeFileSync(broken,original);
  const parts=['part-01','part-02'].map(n=>linkTo(path.join(f.state,'005','review',n)));
  const r1=path.join(f.state,'006','review');
  evidence(r1,old,{kind:'remediation',round:1,previous:parts});
