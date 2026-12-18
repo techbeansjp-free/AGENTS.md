@@ -99,15 +99,28 @@ test('retained split indexes cannot contradict the completed preceding or termin
  const next=(outputDir)=>f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:entries.map(entry=>({outputDir:outputDir??path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:f.oldHead}))});
  const later=next(),alias=next(dirs[0]+'/..'),inherited=entry=>({...f.source(entry),targetHead:f.initialHead,committedOnly:true});
  const contains=source=>reviewScopeContains(f.common,source,f.broadBase,f.laterHead);
- for(const source of [old,inherited(later),inherited(alias)])assert.equal(contains(source),true);
+ const mixedRoot=path.join(f.root,'mixed-recheck');fs.mkdirSync(mixedRoot);
+ const mixedId=sha256(JSON.stringify({targetHead:f.initialHead,mergeBase:f.oldHead,scope,parts:plan}));
+ const mixedParts=paths.map((name,offset)=>{
+  const previous=entries.map(entry=>({outputDir:offset===0?path.dirname(entry.file):root,statusSha256:entry.statusSha256,targetHead:f.oldHead}));
+  const review=f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous,paths:plan[offset].paths,covered:[name],changedPaths:2,changedPathsSha256:scope.sha256});
+  const dir=path.join(mixedRoot,`part-0${offset+1}`);fs.mkdirSync(dir);
+  const status={...review.status,outputDir:dir,diff:{...review.status.diff,split:{id:mixedId,index:offset+1,count:2,scopePaths:2,scopeSha256:scope.sha256,maxBytes}}};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),review.result);return {...index.parts[offset],dir:path.basename(dir)};
+ });
+ fs.writeFileSync(path.join(mixedRoot,'split.json'),JSON.stringify({...index,targetHead:f.initialHead,split:{...index.split,id:mixedId,mergeBase:f.oldHead},parts:mixedParts,review:{...index.review,kind:'remediation',round:1}}));
+ const mixedEntries=loadReviewStatus([mixedRoot]);assert.equal(mixedEntries.length,2);assert(mixedEntries.every(entry=>!entry.error));
+ const mixed={...old,dir:mixedRoot,targetHead:f.initialHead,files:mixedEntries.map(entry=>entry.file),statusSha256:mixedEntries.map(entry=>entry.statusSha256),results:mixedEntries.map(entry=>entry.result)};
+ for(const source of [old,inherited(later),inherited(alias),mixed])assert.equal(contains(source),true);
  const badVerdict={high:0,medium:2,low:0},altered={...index,parts:[{...index.parts[0],verdict:badVerdict},index.parts[1]],review:{...index.review,verdict:{high:0,medium:3,low:0}}};
  for(const invalid of [altered,{...index,review:{...index.review,verdict:{...badVerdict,medium:7}}},{...index,status:'failed',review:{...index.review,verdict:null}}]){
-  save(invalid);assert.equal(contains(inherited(later)),false);assert.equal(contains(inherited(alias)),false);
+  save(invalid);assert.equal(contains(old),false);assert.equal(contains(inherited(later)),false);assert.equal(contains(inherited(alias)),false);
  }
  save(index);fs.rmSync(entries[0].file);assert.equal(contains(inherited(later)),true,'genuinely missing status with authenticated result');
+ assert.equal(contains(mixed),true,'root and part links remain equivalent through a durable exact part record');
  save(altered);assert.equal(contains(inherited(later)),false,'missing linked part cannot hide a contradictory parent index');
  save(index);fs.rmSync(dirs[0],{recursive:true});fs.rmSync(dirs[1],{recursive:true});
- assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');
+ assert.equal(contains(old),true);assert.equal(contains(inherited(later)),true,'genuine loss of all parts leaves the durable scope intact');assert.equal(contains(mixed),true);
  save(altered);assert.equal(contains(old),false,'all missing statuses still leave an index that contradicts the durable result');assert.equal(contains(inherited(later)),false);
  save(index);fs.rmSync(indexFile);assert.equal(contains(old),true,'genuine loss of the entire split output retains known committed scope');
 });

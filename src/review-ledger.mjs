@@ -150,6 +150,8 @@ function retainedPartLocation(directory){
 }
 function retainedLink(link,commonDir,branches){
  if(!link||typeof link.outputDir!=='string'||!link.outputDir||typeof link.statusSha256!=='string'||!HEX.test(link.statusSha256)||!validHead(link.targetHead))throw Error('Malformed preceding review link');
+ const unresolved={entry:null,identity:link.outputDir};
+ const identified=(entry,file)=>({entry,identity:entry?.file??file});
  const output=resolveReviewLocation(link.outputDir,{allowMissing:true});
  if(output!==null&&!fs.statSync(output).isDirectory())throw Error('The preceding review output is not a directory');
  const readPart=(file,expectedHash,part)=>{
@@ -163,22 +165,27 @@ function retainedLink(link,commonDir,branches){
   if(split){
    const offset=split.index.parts.findIndex(item=>item.dir===part.name);
    if(offset<0||split.index.targetHead!==link.targetHead)throw Error('The preceding review part is not identified by its retained split index');
-   return split.entries[offset];
+   return identified(split.entries[offset],part.file);
   }
  }
- if(output===null)return null;
+ if(output===null)return unresolved;
  const statusFile=path.join(output,'status.json');
  if(fs.lstatSync(statusFile,{throwIfNoEntry:false})){
   const direct=readPart(statusFile,link.statusSha256);
   if(!direct||direct.status.targetHead!==link.targetHead)throw Error('The preceding review link has a different HEAD');
-  return direct;
+  return identified(direct,statusFile);
  }
  const split=readRetainedSplitIndex(output,(file,row)=>readPart(file,undefined,row),{requireCompleted:true});
- if(!split)return readPart(statusFile,link.statusSha256);
- const candidates=split.entries,matching=candidates.filter(entry=>entry?.statusSha256===link.statusSha256);
- if(matching.length===1&&matching[0].status.targetHead===link.targetHead)return matching[0];
- if(matching.length||candidates.every(Boolean))throw Error('The preceding split link does not identify its retained status');
- return null;
+ if(!split)return identified(readPart(statusFile,link.statusSha256),statusFile);
+ if(split.index.targetHead!==link.targetHead)throw Error('The preceding split link has a different HEAD');
+ const candidates=split.entries.map((entry,index)=>{
+  const file=path.join(output,split.index.parts[index].dir,'status.json');
+  const matches=entry?entry.statusSha256===link.statusSha256:Boolean(retainedResultEvidence(commonDir,branches,file,link.targetHead,link.statusSha256));
+  return matches?identified(entry,file):null;
+ }).filter(Boolean);
+ if(candidates.length===1)return candidates[0];
+ if(candidates.length||split.entries.every(Boolean))throw Error('The preceding split link does not identify its retained status');
+ return unresolved;
 }
 /** An explicitly claimed branchless source keeps its recorded owner if an original predecessor later disappears. */
 function retainedClaimOwner(commonDir,entry,branch){
@@ -262,8 +269,8 @@ function cleanReviewScope(commonDir,open){
   const links=first.review.previous;
   if(!Array.isArray(links)||!links.length||new Set(links.map(link=>link.statusSha256)).size!==links.length)return false;
   const sourceBranches=validBranchName(branch)?relatedReviewBranches(commonDir,[branch]):[DETACHED_LEDGER];
-  const resolveLinks=items=>items.map(link=>({link,entry:retainedLink(link,commonDir,sourceBranches)}));
-  const identity=items=>items.map(({link,entry})=>JSON.stringify([link.statusSha256,link.targetHead,entry?.file??link.outputDir])).sort().join('\n');
+  const resolveLinks=items=>items.map(link=>({link,...retainedLink(link,commonDir,sourceBranches)}));
+  const identity=items=>items.map(({link,identity})=>JSON.stringify([link.statusSha256,link.targetHead,identity])).sort().join('\n');
   const resolved=resolveLinks(links),expectedIdentity=identity(resolved);
   if(group.slice(1).some(({status})=>!Array.isArray(status.review.previous)||identity(resolveLinks(status.review.previous))!==expectedIdentity))return false;
   const previous=resolved.map(({entry})=>entry);
