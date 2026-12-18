@@ -839,7 +839,7 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
 export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots){
  const standalone=!snapshots;snapshots??=new Map();
  const entries=readLedger(worktree,[DETACHED_LEDGER],{snapshots});
- if(!entries.length)return [];
+ if(!entries.length){verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return [];}
  if(head===null){
   const current=gitRun(worktree,['rev-parse','--verify','HEAD']);
   if(current.status!==0)throw stop('ASC_CHAIN_UNREADABLE',`the HEAD of ${worktree} cannot be checked for detached review findings`);

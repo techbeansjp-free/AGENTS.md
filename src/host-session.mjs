@@ -1183,8 +1183,13 @@ function completeReviewChain(group,snapshots=new Map()){
   return {...chain,entries:combined};
  }catch{return null;}
 }
-function completePreviousChain(links,snapshots=new Map()){
- try{return completeReviewChain(linkedReviewGroup(links,{snapshots}),snapshots);}catch{return null;}
+function completePreviousChain(links,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();
+ try{
+  const chain=completeReviewChain(linkedReviewGroup(links,{snapshots}),snapshots);
+  if(chain&&standalone)verifyRetainedSplitSnapshots(snapshots);
+  return chain;
+ }catch{return null;}
 }
 
 function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
