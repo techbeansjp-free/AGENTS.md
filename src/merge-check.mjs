@@ -278,6 +278,7 @@ export function openRecord(targets,statuses=[],notes=[],{prBranch=null,prHead=nu
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const named=statuses.map(status=>status?.branch).filter(branchName);
+  if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
   const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch):null;
   const mapped=mapping?.branches??[];
   if(repo&&prBranch&&named.length&&named.some(branch=>!mapped.includes(branch)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
@@ -350,7 +351,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
  // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
- if(!chain.initial.items.some(entry=>branchName(entry.status?.branch))&&!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
+ if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo});}
@@ -409,7 +410,7 @@ export const stopArea=file=>{
 export function markedLines(text,marker){
  const hits=[];
  for(const line of questionRecordLines(text)){
-  const match=/^[\s>*_#+\-\d.)[\]]*(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
+  const match=/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
   if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
  }
  return hits;

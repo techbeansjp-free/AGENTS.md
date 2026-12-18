@@ -1565,10 +1565,14 @@ test('given a split review whose part no longer matches its record, or whose par
  fs.writeFileSync(indexFile,JSON.stringify({...index,parts:index.parts.slice(1)}));
  assert.equal(reviewRuns(stateOf(f))[0].state,'broken');
  // A split review that did not complete (a part failed): a failed launch, so the next call reviews again. Provisional (仮置き).
+ fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed',parts:index.parts.slice(1)}));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'broken','a failed index must also name retained parts');
  fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
  const [failed]=reviewRuns(stateOf(f));assert.equal(failed.state,'failed');
  // The shape a stopped part leaves: no status.json in its directory (or no directory). Still a failed launch, not broken.
  fs.rmSync(path.join(review,'part-02','status.json'));fs.rmSync(path.join(review,'part-03'),{recursive:true,force:true});
+ assert.equal(reviewRuns(stateOf(f))[0].state,'broken','a retained result without status cannot be ignored');
+ fs.rmSync(path.join(review,'part-02','result.txt'));
  assert.equal(reviewRuns(stateOf(f))[0].state,'failed',reviewRuns(stateOf(f))[0].problem);
  assert.equal(openChain(f.repo),null,'a failed split review owes nothing and stops nothing');
  const next=await f.run(['--request-file',f.requestFile]);assert.equal(next.exitCode,0,next.stdout);
@@ -2145,11 +2149,15 @@ test('#2340: legacy findings carried into a full review stay resolved when reope
  assert.equal((await hostReview(f,f.repo,first)).status,'completed');
  const file=path.join(first,'status.json'),status=JSON.parse(fs.readFileSync(file,'utf8'));
  delete status.reviewLedger;
- delete status.branch;
  fs.writeFileSync(file,JSON.stringify(status)+'\n');
  const common=path.dirname(reviewStateDir(f.repo)),ledger=ledgerBranchDir(common,'feature');
  fs.rmSync(ledger,{recursive:true});
  fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
+ for(const branch of [undefined,'',42]){
+  fs.writeFileSync(file,JSON.stringify({...status,branch})+'\n');
+  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_UNREADABLE');
+ }
+ fs.writeFileSync(file,JSON.stringify(status)+'\n');
  assert.equal(openChain(f.repo)?.medium,1);
  f.review(CLEAN);
  const successor=path.join(f.root,'new');
@@ -2302,6 +2310,15 @@ test('#2340: a detached review remains owed after the same branch amends its HEA
  git(f.repo,'commit','--amend','-m','amended');
  assert.notEqual(git(f.repo,'rev-parse','HEAD'),prior);
  assert.equal(openChain(f.repo)?.medium,1);
+});
+test('#2340: a detached record without launch-time ownership cannot adopt a later branch',async t=>{
+ const {recordReview,readDetachedLedger,DETACHED_LEDGER}=await import('../src/review-ledger.mjs');
+ const f=setup(t),head=git(f.repo,'rev-parse','HEAD');
+ git(f.repo,'branch','other',head);
+ git(f.repo,'commit','--amend','-m','replace original');
+ const current=git(f.repo,'rev-parse','HEAD');assert.notEqual(current,head);
+ recordReview({commonDir:path.dirname(stateOf(f)),branch:DETACHED_LEDGER,review:{dir:'/old',targetHead:head,files:['/old/status.json'],statusSha256:['c'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ assert.throws(()=>readDetachedLedger(f.repo,current,null,['feature']),e=>e.code==='ASC_CHAIN_UNREADABLE');
 });
 test('#2340: a detached review remains visible by reviewed HEAD after its worktree switches branches',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2514,7 +2531,7 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert(partialHashes.length>0,'completed parts kept their own findings');
  // The process may have stopped before publishing the split index.
  fs.unlinkSync(path.join(bad.outputDir,'split.json'));
- for(const part of bad.parts.filter(part=>part.status==='completed'))fs.unlinkSync(path.join(bad.outputDir,part.dir,'status.json'));
+ for(const part of bad.parts.filter(part=>part.status==='completed'))fs.writeFileSync(path.join(bad.outputDir,part.dir,'status.json'),'{}');
  f.review(RESOLVED_ALL);
  const good=await f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',path.join(f.root,'outside','recheck-good')]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
  assert.equal(good.status,'completed',JSON.stringify(good.failure));assert(good.parts.length>1,'split');
@@ -2522,6 +2539,26 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
   assert.deepEqual([...status.review.carried.statusSha256].sort(),[...partialHashes].sort());
  }
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
+});
+
+test('#2340: a completed part of a failed split survives ledger loss and can be resolved',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const root=path.join(stateOf(f),'001','review');
+ const split=await hostReview(f,f.repo,root);assert.equal(split.status,'completed');assert(split.parts.length>1);
+ const indexFile=path.join(root,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
+ const failedFile=path.join(root,index.parts.at(-1).dir,'status.json');
+ fs.writeFileSync(failedFile,JSON.stringify({...JSON.parse(fs.readFileSync(failedFile,'utf8')),status:'failed'}));
+ fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
+ const common=path.dirname(stateOf(f));
+ fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});
+ fs.rmSync(path.join(common,'asc-review-expected'),{recursive:true,force:true});
+ assert.equal(openChain(f.repo)?.medium,split.parts.length-1);
+ fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed',parts:index.parts.slice(-1)}));
+ assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
+ fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
+ f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');
+ assert.equal(openChain(f.repo),null);
 });
 
 test('#2340: a full review in another worktree settles competing completed split reviews',async t=>{

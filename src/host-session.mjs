@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,listedQuestions,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1145,7 +1145,7 @@ function finalStatusText(state){
   if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:Math.max(1,questionCount),result:resultText,raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
   if(!verdict)return text;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
-  recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,
+  recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
    ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:state.detachedBranches??detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
    previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
@@ -1207,17 +1207,28 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
    if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
     roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
   }
+  const branches=relatedReviewBranches(first.targetDirectory,[first.branch]);
+  const owns=entry=>recordedReviewBranch(entry.status,branches)||entry.status.branch===null&&detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,first.diff.mergeBase,branches);
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
-   if(legacy.some(entry=>entryProblem(entry)||(!entry.status.branch&&gitDir!==first.gitDir)|| (entry.status.branch&&!relatedReviewBranches(first.targetDirectory,[first.branch]).includes(entry.status.branch)))||reviewGroupProblem(legacy))continue;
-   if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)))continue;
-   // A completed group may include clean parts, which have no open ledger entry.
-   if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
-   const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
-   const statusSha256=legacy.map(entry=>entry.statusSha256);
-   if(!canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))continue;
-   recordLegacyResolution(gitDir,statusSha256,verified.entries);
+   if(legacy.every(entry=>!entryProblem(entry)&&owns(entry))&&!reviewGroupProblem(legacy)){
+    if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)))continue;
+    if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
+    const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
+    const statusSha256=legacy.map(entry=>entry.statusSha256);
+    if(canRemove({scopeBase,files:legacy.map(entry=>entry.file),statusSha256}))recordLegacyResolution(gitDir,statusSha256,verified.entries);
+    continue;
+   }
+   // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
+   // successor named, and use the same scope and ownership conditions as for a complete review.
+   for(const file of priorFiles.filter(file=>typeof file==='string'&&path.dirname(path.dirname(file))===root)){
+    const [entry]=loadReviewStatus([file]);
+    if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
+    const review=entry.status.review;
+    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completeReviewChain(loadReviewStatus(review.previous.map(link=>link.outputDir)))?.initial.items[0]?.status.diff?.mergeBase;
+    if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],verified.entries);
+   }
   }
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}

@@ -184,15 +184,27 @@ export function unfencedLines(text){
  }
  return lines;
 }
-/** Only visible prose lines can define or resolve a question. */
+/** Records are read only from ordinary prose. Ambiguous Markdown containers are kept out of the record syntax. */
 export function questionRecordLines(text){
  if(typeof text!=='string')return [];
- const lines=[];let hidden=null,quoted=false,codeTicks=0;
- for(const line of unfencedLines(text)){
-  if(!line.trim()){quoted=false;codeTicks=0;}
+ const lines=[];let fence=null,hidden=null,quoted=false,codeTicks=0,htmlBlock=false;
+ for(const line of text.split(/\r?\n/)){
+  // A list may contain a nested fence or quotation. Normalize its container prefixes for detection only;
+  // the caller still receives the original line and matches the record's own syntax.
+  const content=line.replace(/^\s*(?:(?:[-+*]|\d{1,9}[.)]|>)\s+)*/,'');
+  const opening=/^(`{3,}|~{3,})(.*)$/.exec(content);
+  if(fence){
+   if(opening&&opening[1][0]===fence[0]&&opening[1].length>=fence.length&&!opening[2].trim())fence=null;
+   continue;
+  }
+  if(opening&&!codeTicks&&!hidden){fence=opening[1];continue;}
+  if(!line.trim()){quoted=false;codeTicks=0;htmlBlock=false;}
   if(/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*>/.test(line))quoted=true;
+  // General HTML blocks can contain raw text until a blank line. Explicit HTML code, comments, and raw-text
+  // elements also have closing delimiters, retained across blank lines.
+  if(/^<[a-z][\w:-]*(?=[\s/>]|$)/i.test(content)&&!/^<(?:pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/i.test(content))htmlBlock=true;
   const code=codeTicks!==0;
-  for(const ticks of line.matchAll(/`+/g)){
+  if(!hidden&&!quoted&&!htmlBlock)for(const ticks of line.matchAll(/`+/g)){
    if(codeTicks){if(codeTicks===ticks[0].length)codeTicks=0;continue;}
    let backslashes=0;
    for(let index=ticks.index-1;index>=0&&line[index]==='\\';index--)backslashes++;
@@ -201,12 +213,13 @@ export function questionRecordLines(text){
   let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
   for(;;){
    if(hidden){const end=remaining.indexOf(hidden);if(end<0)break;remaining=remaining.slice(end+hidden.length);hidden=null;continue;}
-   const begin=/<!--|<(pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/.exec(remaining);
+   const begin=/<!--|<!\[cdata\[|<\?|<(pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/.exec(remaining);
    if(!begin)break;
-   containsHidden=true;hidden=begin[0]==='<!--'?'-->':`</${begin[1]}>`;
+   containsHidden=true;
+   hidden=begin[0]==='<!--'?'-->':begin[0]==='<![cdata['?']]>':begin[0]==='<?'?'?>':`</${begin[1]}>`;
    remaining=remaining.slice(begin.index+begin[0].length);
   }
-  if(containsHidden||quoted||code||/^(?: {4}| {0,3}\t)/.test(line))continue;
+  if(containsHidden||quoted||htmlBlock||code||/^(?: {4}| {0,3}\t)/.test(line))continue;
   lines.push(line);
  }
  return lines;

@@ -1195,8 +1195,8 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
   assert.equal(status(result,'reviewEvidence'),'fail');assert.match(detail(result,'reviewEvidence'),/branch identifier is missing or invalid/);
  }
  // A branch the evidence names is enough without headRefName: the record is read (readOpen takes it from the statuses).
- const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[null]);
- assert.equal(status(named.result,'reviewEvidence'),'pass',detail(named.result,'reviewEvidence'));
+ const named=run(undefined,{branch:'feature'});assert.deepEqual(named.seen,[]);
+ assert.equal(status(named.result,'reviewEvidence'),'fail',detail(named.result,'reviewEvidence'));
 });
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
  const dir=tempDir('asc-review-status-');
@@ -1431,6 +1431,17 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail');
  const clear=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(clear.status,0,clear.stderr);
  const gitRef=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);};
+ gitRef('branch','--set-upstream-to=origin/other','other');
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('remote','set-url','origin',`gh:${REPO}`);
+ gitRef('config','url.https://github.com/.insteadOf','gh:');
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset','url.https://github.com/.insteadOf');
+ gitRef('remote','set-url','origin','https://github.com/x/r.git');
+ gitRef('config',`url.https://github.com/${REPO}.git.insteadOf`,'https://github.com/x/r.git');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset',`url.https://github.com/${REPO}.git.insteadOf`);
+ gitRef('remote','set-url','origin',`https://github.com/${REPO}.git`);
  gitRef('remote','add','foreign','https://github.com/x/r.git');
  gitRef('update-ref',`refs/remotes/foreign/${w.pr.headRefName}`,head);
  gitRef('branch',`--set-upstream-to=foreign/${w.pr.headRefName}`,w.pr.headRefName);
@@ -1446,6 +1457,8 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  gitRef('config','--add','remote.origin.pushurl','https://github.com/x/r.git');
  assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
  gitRef('config','--unset-all','remote.origin.pushurl');
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('branch','--unset-upstream','other');
  gitRef('update-ref','-d',`refs/heads/${w.pr.headRefName}`);
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail','unknown branch names cannot drop outstanding findings');
  gitRef('update-ref',`refs/heads/${w.pr.headRefName}`,head);

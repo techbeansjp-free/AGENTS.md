@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem} from '../src/review-evidence.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -57,6 +57,23 @@ test('parseVerdict reads question=<n> when present and the old form unchanged',(
  assert.deepEqual(record.questions.ids,['r0-Q1','r0-Q2']);assert.match(record.questions.open,/asc-question <id> 未確認 探した場所: /);
  const recheck={round:1};completeReviewRecord(recheck,'## ASC questions\nQ1 x\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.deepEqual(recheck.questions.ids,['r1-Q1']);
  for(const line of ['ASC-REVIEW high=0 medium=1 low=0 question=0','ASC-REVIEW high=0 medium=1 low=0']){const none={questions:{}};completeReviewRecord(none,`x\n${line}\n`);assert.equal('questions' in none,false,line);}
+});
+test('question records cannot be taken from nested code, escaped code delimiters or quoted HTML',()=>{
+ const record='asc-question-decision r0-Q1 対象外';
+ const hidden=[
+  `- ~~~text\n  ${record}\n  ~~~`,
+  'Example '+String.fromCharCode(92,92,96)+`\n${record}\n`+'`',
+  `- > quoted\n${record}`,
+  `<pre\n>\n${record}\n</pre>`,
+  `<!-- first --> <!-- second\n${record}\n-->`,
+  `<div>\n${record}\n</div>`,
+  `<![CDATA[\n${record}\n]]>`
+ ];
+ for(const body of hidden){
+  assert(!questionRecordLines(body).includes(record),body);
+  assert(questionRecordLines(body+'\n\n'+record).includes(record),body);
+ }
+ assert.deepEqual(questionRecordLines('Note\n'+record),['Note',record]);
 });
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};
