@@ -672,7 +672,7 @@ function reviewChain(specs){
   const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256('a\0b'),coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
-    previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
+    previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
     ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
   const bytes=JSON.stringify(status);
@@ -687,6 +687,13 @@ function evidenceWorld(){
 }
 const withEvidence=(w,entries)=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{}});
 const detail=(result,name)=>result.items.find(i=>i.name===name)?.detail??'';
+
+test('#2340 H12: merge-check rejects an otherwise intact previous link to another output directory',()=>{
+ const proof=reviewChain([{head:REVIEWED,medium:1},{}]);
+ assert.equal(withEvidence(evidenceWorld(),proof).passed,true);
+ proof[1].status.review.previous[0].outputDir='/missing/other-review';
+ const denied=withEvidence(evidenceWorld(),proof);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),/output directory differs/);
+});
 
 test('--review-status: a full review then one re-check with high=0 medium=0 on the PR HEAD passes and derives the reviewed HEAD',()=>{
  const result=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]));
@@ -865,11 +872,11 @@ test('#2310: --review-status accepts a check of base merge resolutions over MAX_
 test('--review-status accepts a first review in parts only when the parts cover every changed path',()=>{
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);
  // The re-check names both parts.
- parts[2].status.review.previous=parts.slice(0,2).map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}));
+ parts[2].status.review.previous=parts.slice(0,2).map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:REVIEWED}));
  assert.equal(withEvidence(evidenceWorld(),parts).passed,true,JSON.stringify(withEvidence(evidenceWorld(),parts).items));
  // Naming one part twice ([A, A]) does not stand for both parts ({A, B}): B's findings were not carried over.
  const twice=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);
- twice[2].status.review.previous=[twice[0],twice[0]].map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}));
+ twice[2].status.review.previous=[twice[0],twice[0]].map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:REVIEWED}));
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/does not name the review given before it/);
  const missing=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],low:0}]);
  assert.match(detail(withEvidence(evidenceWorld(),missing),'reviewEvidence'),/cover 1 of 2 changed paths/);
@@ -932,11 +939,21 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  const linked=path.join(root,'linked');git('worktree','add','-q','--detach',linked,HEAD);
  const common=path.join(repo,'.git'),make=specs=>reviewChain(specs.map((spec,index)=>({head:HEAD,mergeBase:index?REVIEWED:MB,target:repo,gitCommonDir:common,...spec}))),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
  let sequence=0;
- const save=entries=>loadReviewStatus(entries.map(({status,result},index)=>{
-  const dir=path.join(root,`proof-${sequence}-${index}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;
- }));
+ const save=entries=>{
+  const hashes=new Map(),dirs=[];
+  for(const [index,entry] of entries.entries()){
+   const {status,result}=entry,dir=path.join(root,`proof-${sequence}-${index}`),stored=structuredClone(status);
+   stored.review.previous=stored.review.previous.map(link=>{
+    const prior=hashes.get(link.statusSha256);
+    return prior?{...link,statusSha256:prior.hash,outputDir:link.outputDir===prior.original?prior.dir:link.outputDir}:link;
+   });
+   fs.mkdirSync(dir);const content=JSON.stringify(stored);fs.writeFileSync(path.join(dir,'status.json'),content);fs.writeFileSync(path.join(dir,'result.txt'),result);
+   hashes.set(entry.statusSha256,{hash:sha256(content),original:path.dirname(entry.file),dir});dirs.push(dir);
+  }
+  return {proof:loadReviewStatus(dirs),hashes};
+ };
  const resolved=(entries,old,hash=owed,metadata=old,receiptMode=null)=>{
-  sequence++;const proof=save(entries);
+  sequence++;const {proof,hashes}=save(entries);hash=hashes.get(hash)?.hash??hash;
   if(receiptMode){
    const result={mode:'before-merge',passed:true,repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MB,items:[{name:'reviewEvidence',status:'pass',repo:REPO,prBranch:'feature',reviewed:HEAD,mergeBase:MB,statusSha256:proof.map(entry=>entry.statusSha256)}]};
    const receipt=writeEvidence(result,{cwd:repo,reviewStatus:proof}).reviewSettlement;
@@ -967,6 +984,9 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  assert.equal(resolved(recheck,unknown),false,'unknown scope cannot be removed through carry on a re-check');
  assert.equal(resolved(recheck,source),true,'same known scope allows a carried finding on a valid re-check');
  assert.equal(resolved(recheck,unknown,recheck[0].statusSha256),true,'an actual direct predecessor does not require stored scope');
+ const absentLink=make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);
+ absentLink[1].status.review.previous[0].outputDir=path.join(root,'gone');
+ assert.equal(resolved(absentLink,unknown,absentLink[0].statusSha256),false,'a matching hash and HEAD cannot authenticate a missing output location');
  for(const [before,after] of [[HEAD,REVIEWED],[REVIEWED,diverged],[REVIEWED,'9'.repeat(40)]]){
   const invalid=make([{branch:'feature',head:before,medium:1},{branch:'feature',head:after,mergeBase:before}]);
   assert.equal(resolved(invalid,{...source,targetHead:before},invalid[0].statusSha256),false,'reversed, diverged or missing Git commit cannot settle the predecessor');
@@ -1013,6 +1033,7 @@ test('#2340 H6: merge-check rejects manual parts covering a different path set w
  }
  const full=reviewChain([{head:HEAD}]);for(const key of ['changedPaths','changedPathsSha256','coveredPathList'])delete full[0].status.diff[key];
  assert.equal(withEvidence(w,full).passed,true,'unpartitioned legacy evidence has no partial path claim to establish');
+ full[0].status.reviewLedger=true;full[0].status.branch='feature';const modern=withEvidence(w,full);assert.equal(modern.passed,false);assert.match(detail(modern,'reviewEvidence'),/path hash or count differs/);
 });
 
 test('#2340 H13: merge-check accepts a carried review only within the verified initial scope',()=>{
@@ -1039,7 +1060,10 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  const commit=name=>{git('commit','--allow-empty','-qm',name);return git('rev-parse','HEAD');};
  const base=commit('base'),scope=commit('old scope'),oldHead=commit('old review'),head=commit('new review'),later=commit('later');
  git('switch','-qc','other',scope);const diverged=commit('diverged');git('switch','-q','feature');
- const common=path.join(repo,'.git'),owed='f'.repeat(64),old={dir:'/old',statusSha256:[owed],high:0,medium:1,branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ const common=path.join(repo,'.git'),oldDir=path.join(repo,'old-review');fs.mkdirSync(oldDir);
+ const [original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,medium:1}]);
+ const oldStatus=path.join(oldDir,'status.json');fs.writeFileSync(oldStatus,JSON.stringify(original.status));fs.writeFileSync(path.join(oldDir,'result.txt'),original.result);
+ const owed=sha256(fs.readFileSync(oldStatus)),old={dir:oldDir,files:[oldStatus],statusSha256:[owed],high:0,medium:1,branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
  const checked=(open,{start=base,all=true,recheckOnly=false,withRecheck=false,dirtySuccessor=false}={})=>{
   const specs=(recheckOnly||withRecheck)?[{head:oldHead,medium:1},{head,mergeBase:oldHead}]:[{head,paths:['a'],covered:['a']},{head,kind:'initial',round:0,previous:[],paths:['b'],covered:['b']}];
   const entries=reviewChain(specs.map(spec=>({branch:'feature',target:repo,gitCommonDir:common,mergeBase:start,untracked:dirtySuccessor?1:0,...spec})));
@@ -1051,6 +1075,7 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  };
  const widened=checked(old);assert.equal(widened.status,'pass',widened.detail);
  const rechecked=checked(old,{withRecheck:true});assert.equal(rechecked.status,'pass',rechecked.detail);
+ const retained=fs.readFileSync(oldStatus);fs.writeFileSync(oldStatus,JSON.stringify({...original.status,branch:'other'}));const altered=checked(old);assert.equal(altered.status,'fail');fs.writeFileSync(oldStatus,retained);
  for(const [open,options] of [[old,{start:oldHead}],[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
   const refused=checked(open,options);assert.equal(refused.status,'fail',refused.detail);assert.match(refused.detail,/recorded merge base/);
  }

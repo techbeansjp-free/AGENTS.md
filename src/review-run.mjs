@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,sameReviewRepository,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -177,14 +177,14 @@ function splitReview(run){
   let names;try{names=fs.readdirSync(run.outputDir);}catch(error){if(error.code==='ENOENT')return run;throw error;}
   const parts=names.filter(name=>PART_DIR.test(name)).sort().map(name=>path.join(run.outputDir,name));
   const retained=parts.filter(dir=>presence(path.join(dir,'result.txt'))||presence(path.join(dir,'status.json')));
-  if(parts.length&&presence(path.join(run.outputDir,'split-plan.json')))return interruptedSplit(run,parts,indexFile);
+  if(presence(path.join(run.outputDir,'split-plan.json')))return interruptedSplit(run,parts,indexFile);
   if(retained.length)return interruptedSplit(run,retained,indexFile);
   if(presence(path.join(run.outputDir,'result.txt')))return {...run,state:'broken',problem:`${run.outputDir}: result.txt exists but status.json or split.json is missing`};
   return run;
  }
  const index=readJson(indexFile),entries=loadReviewStatus([run.outputDir],{allowIncompleteSplit:true});
  if(entries.length===1&&entries[0].error)return {...run,state:'broken',problem:entries[0].error};
- const parts=entries.map(entry=>path.dirname(entry.file));
+ const parts=entries.map(entry=>path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file);
  // Compare the index with the persisted directory inventory even on an unsuccessful split.
  const listed=new Set(index?.parts?.map(part=>part.dir)??[]);
  if(!['completed','failed'].includes(index?.status)||listed.size!==entries.length||index.split?.count!==entries.length)return {...run,parts,state:'broken',problem:`${indexFile}: inconsistent split inventory`};
@@ -203,13 +203,17 @@ function splitReview(run){
  }
  const present=entries.filter(entry=>entry.status);
  if(present.some(({status,file})=>{const split=status.diff?.split;return !split||status.targetHead!==index.targetHead||status.targetDirectory!==index.targetDirectory||status.diff.mergeBase!==index.split.mergeBase||split.id!==index.split.id||split.count!==index.split.count||split.scopePaths!==index.split.scope?.paths||split.scopeSha256!==index.split.scope?.sha256||path.basename(path.dirname(file))!==`part-${String(split.index).padStart(2,'0')}`;}))return {...run,parts,state:'broken',identityBroken:true,problem:`${indexFile}: retained parts disagree with the split index`};
+ // The raw loader has already checked a present plan against the index and all retained statuses.
+ const needsPlan=presence(path.join(run.outputDir,'split-plan.json'))||index.split?.planSchema!==undefined||present.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
+ const plan=needsPlan&&!done?readInterruptedSplitPlan(run.outputDir,present,parts.filter((dir,i)=>!entries[i].status&&presence(dir))):null;
+ if(needsPlan&&!done&&!plan)return {...run,parts,state:'broken',problem:`${indexFile}: persisted split plan disagrees with retained parts`};
  const identityProblem=present.length?reviewGroupIdentityProblem(present):null;
  if(identityProblem)return {...run,parts,state:'broken',identityBroken:true,problem:identityProblem};
  const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry)&&!unwritten(entry));
  if(untrusted.length)return {...run,parts,state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
  // A failed split is not a complete review. Individually verified completed parts still retain any open findings.
  const failed=entries.find(entry=>entryProblem(entry));
- if(index?.status!=='completed'||failed)return {...run,parts,completedParts:entries.filter(entry=>!entryProblem(entry)),state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
+ if(index?.status!=='completed'||failed)return {...run,parts,completedParts:entries.filter(entry=>!entryProblem(entry)),retryIdentity:splitRetryIdentity(present,plan),state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
  const full=loadReviewStatus([run.outputDir]);
  if(full.some(entry=>entry.error))return {...run,parts,state:'broken',problem:full.map(entry=>entry.error).filter(Boolean).join('; ')};
  const problem=reviewGroupProblem(entries);
@@ -225,18 +229,24 @@ function interruptedSplit(run,parts,indexFile){
  const entries=inventory.filter(entry=>entry.status),blankParts=parts.filter((_,i)=>!inventory[i].status);
  // A blank result published before a status is recoverable only when it belongs to a persisted, exact split plan.
  // A nonempty result or a malformed/unreadable status is never discarded as a failed launch.
- const needsPlan=blankParts.length||presence(path.join(run.outputDir,'split-plan.json'));
+ const needsPlan=blankParts.length||presence(path.join(run.outputDir,'split-plan.json'))||entries.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
  const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts):null;
  if(needsPlan&&!plan)return broken('missing split evidence with retained part results');
  if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
- if(!entries.length)return {...run,parts,completedParts:[],state:'failed',problem:`${indexFile}: interrupted split review before evidence`};
+ if(!entries.length)return {...run,parts,completedParts:[],retryIdentity:splitRetryIdentity([],plan),state:'failed',problem:`${indexFile}: interrupted split review before evidence`};
  const identity=reviewGroupIdentityProblem(entries);if(identity)return broken(identity);
  const split=entries[0].status.diff?.split;
  if(!split||typeof split.id!=='string'||!/^[0-9a-f]{64}$/.test(split.id)||!Number.isSafeInteger(split.count)||split.count<2||!Number.isSafeInteger(split.scopePaths)||split.scopePaths<1||!/^([0-9a-f]{64})$/.test(split.scopeSha256??''))return broken('invalid retained split plan');
  if(entries.some(({status,file})=>{const p=status.diff?.split;return !p||p.id!==split.id||p.count!==split.count||p.scopePaths!==split.scopePaths||p.scopeSha256!==split.scopeSha256||p.maxBytes!==split.maxBytes||!Number.isSafeInteger(p.index)||p.index<1||p.index>p.count||path.basename(path.dirname(file))!==`part-${String(p.index).padStart(2,'0')}`;}))return broken('retained parts do not belong to one split plan');
  const completedParts=entries.filter(entry=>!entryProblem(entry));
  if(!completedParts.length&&!plan)return broken('interrupted split has no trustworthy completed part');
- return {...run,parts,completedParts,state:'failed',problem:`${indexFile}: interrupted split review`};
+ return {...run,parts,completedParts,retryIdentity:splitRetryIdentity(entries,plan),state:'failed',problem:`${indexFile}: interrupted split review`};
+}
+// The retry remains bound to the attempted initial review even if it produced no finding.
+function splitRetryIdentity(entries,plan){
+ const status=entries[0]?.status;
+ if(status&&entries.some(({status})=>status.review?.kind!=='initial'||status.review.round!==0||status.review.previous?.length!==0))return null;
+ return status?{head:status.targetHead,base:status.diff?.mergeBase,branch:status.branch,clean:entries.every(({status})=>status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0)}:plan?{head:plan.targetHead,base:plan.mergeBase,branch:plan.branch,clean:true}:null;
 }
 /** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
 function splitStatus(first,index,outputDir,verdict){
@@ -478,18 +488,16 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
 function partialInitialRetry(runs,open,{head,base,branch}){
- if(!open||!validBranchName(branch))return null;
- const candidates=new Map();
- for(const run of runs.filter(run=>run.state==='failed')){
-  const binding=readJson(path.join(run.dir,BINDING_FILE));
-  if(binding?.schema!==BINDING_SCHEMA)continue;
-  for(const entry of run.completedParts??[]){
-   const status=entry.status;
-   if(status.targetHead===head&&status.branch===branch&&status.diff?.mergeBase===base&&status.diff?.split&&status.review.kind==='initial'&&status.review.round===0&&status.review.previous?.length===0&&status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0)candidates.set(entry.statusSha256,binding);
-  }
+ const candidates=new Set(),bindings=[];
+ const attempts=runs.slice(runs.findLastIndex(usable)+1).filter(run=>run.state==='failed'&&run.retryIdentity);
+ for(const run of attempts){
+  const binding=readJson(path.join(run.dir,BINDING_FILE)),identity=run.retryIdentity;
+  if(binding?.schema!==BINDING_SCHEMA||!validBranchName(branch)||identity.head!==head||identity.branch!==branch||identity.base!==base||!identity.clean)throw chainStop('ASC_CHAIN_UNREADABLE','未完了の分割初回レビューとHEAD・branch・baseまたは元要求の記録が一致しない。Reviewerを起動していない。');
+  bindings.push(binding);
+  for(const entry of run.completedParts??[])candidates.add(entry.statusSha256);
  }
- if(!open.statusSha256.every(hash=>candidates.has(hash)))return null;
- return {head,base,branch,hashes:[...new Set(open.statusSha256)],bindings:open.statusSha256.map(hash=>candidates.get(hash))};
+ if(!bindings.length||open&&!open.statusSha256.every(hash=>candidates.has(hash)))return null;
+ return {head,base,branch,hashes:[...new Set(open?.statusSha256??[])],bindings};
 }
 /** #2324: aggregate each open review once, preserving its evidence identity and scope. */
 function joinOpen(list){
@@ -1419,7 +1427,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
-   initialRetry=partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree)});
+   initialRetry=o.restart&&!open?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree)});
    if(open&&!initialRetry){
    stdout.push('ASC review-run: 先行レビューに未解決の指摘がある。記録のある鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行して全指摘を引き継ぐ。Reviewerを起動していない。');return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
@@ -1439,10 +1447,12 @@ export async function runReviewRun(args,deps={}){
     }
     const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
     const entries=loadReviewStatus(chainStatusFiles(last));
-    const evidence=verifyEvidenceChain(entries,{relatedBranches:relatedReviewBranches});
     const common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
-    const scopeContains=(record,chainBase,initialHead)=>common.status===0&&sameReviewRepository(gitPathOutput(common.stdout),entries)&&reviewScopeContains(gitPathOutput(common.stdout),record,chainBase,initialHead);
-    if(open&&(!evidence.ok||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))){
+    const commonDir=common.status===0?gitPathOutput(common.stdout):null;
+    const evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree);
+    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
+    if(!evidence){stdout.push('ASC review-run: 前回のレビュー鎖のGit履歴と証跡の連結を確認できないため、合格結果を再提示しない。');return stopped();}
+    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
      stdout.push('ASC review-run: 先行レビューに未解決の指摘があるため、前回の合格結果を再提示しない。指摘を確認する。');return stopped();
     }
    }catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}

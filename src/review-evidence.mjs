@@ -134,6 +134,11 @@ export function splitProblem(group){
   if(items.some(item=>!literalCoverageMatches(item.status.diff)))return `${files}: planned literal paths do not match the covered paths`;
   const covered=coveredUnion(items);
   if(covered.length!==first.scopePaths||pathSetHash(covered)!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+  const roots=[...new Set(items.map(item=>path.dirname(path.dirname(item.file))))];
+  if(items.some(item=>item.status.diff.split.planSchema!==undefined)||roots.some(root=>fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
+   if(roots.length!==1)return `${files}: split parts name different persisted plan directories`;
+   try{readSplitPlan(roots[0],items);}catch(error){return error.message;}
+  }
   const segment=segmentProblem(items);if(segment)return segment;
  }
  return null;
@@ -168,7 +173,7 @@ export function reviewGroupIdentityProblem(group){
 export function reviewGroupProblem(group){
  const identity=reviewGroupIdentityProblem(group);if(identity)return identity;
  const kind=group[0].status.review?.kind;
- if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>{const diff=item.status.diff;return diff?.paths?.length||diff?.changedPaths!==undefined||diff?.changedPathsSha256!==undefined||diff?.coveredPathList!==undefined;})))return partsProblem(group,kind);
+ if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>{const diff=item.status.diff;return item.status.reviewLedger===true||diff?.paths?.length||diff?.changedPaths!==undefined||diff?.changedPathsSha256!==undefined||diff?.coveredPathList!==undefined;})))return partsProblem(group,kind);
  return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
@@ -359,7 +364,7 @@ export function previousReviews(dirs,{baseMerges=null}={}){
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
- const problem=reviewGroupProblem(items.map(item=>({file:item.outputDir,status:item.status})));
+ const problem=reviewGroupProblem(items.map(item=>({file:path.join(item.outputDir,'status.json'),status:item.status})));
  if(problem)throw Error(problem);
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
@@ -444,6 +449,12 @@ function adjacentIdentityProblem(before,after,relatedBranches){
  }
  return `${file}: the preceding and following reviews name different branches`;
 }
+function linkNamesEntry(link,entry){
+ if(typeof link.outputDir!=='string'||!path.isAbsolute(link.outputDir)||typeof entry.file!=='string')return false;
+ const canonical=value=>{try{return fs.realpathSync(value);}catch{return path.resolve(value);}};
+ const dir=canonical(path.dirname(entry.file)),given=canonical(link.outputDir);
+ return given===dir||Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE)));
+}
 export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
@@ -461,7 +472,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   const problem=reviewGroupProblem(group.items);if(problem)return fail(problem);
   if(!index)continue;
   const before=groups[index-1],identity=adjacentIdentityProblem(before,group,relatedBranches);if(identity)return fail(identity);
-  const want=new Set(before.items.map(item=>item.statusSha256));
+  const want=new Map(before.items.map(item=>[item.statusSha256,item]));
   // The same table the launch uses (reviewTransitions): what may follow the review given before.
   const open=openOf(before.items.map(item=>item.status.review.verdict)),next=reviewTransitions({kind:before.kind,round:before.round,open});
   for(const item of group.items){
@@ -479,7 +490,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
     if(group.round!==next.recheck.round)return fail(`${item.file}: expected re-check ${next.recheck.round} after ${before.items[0].file}; pass every review in order, first to last`);
    }
    // Each review given before is named once: [A, A] must not stand for {A, B}.
-   if(previous.length!==want.size||new Set(previous.map(link=>link.statusSha256)).size!==previous.length||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash differs)`);
+   if(previous.length!==want.size||new Set(previous.map(link=>link.statusSha256)).size!==previous.length||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead&&linkNamesEntry(link,want.get(link.statusSha256))))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash or output directory differs)`);
    if(item.status.diff?.mergeBase!==before.targetHead)return fail(`${item.file}: its diff does not start at the previous review's HEAD ${before.targetHead}`);
   }
  }
@@ -530,6 +541,47 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
  return `an earlier review of this work (${left.map(one=>one.dir).join(', ')}) left High ${sum('high')} and Medium ${sum('medium')} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in a worktree of this branch (it takes the open findings over) and pass that chain. The carried review must cover the earlier review’s recorded merge base, or have its missing scope verified by merge-check.`;
 }
 
+export const SPLIT_PLAN_FILE='split-plan.json',SPLIT_PLAN_SCHEMA='asc-review-split-plan/v1';
+const literalPath=value=>typeof value==='string'&&value.startsWith(':(literal)')?value.slice(':(literal)'.length):null;
+const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+/** All consumers validate the same persisted plan; genuine pre-plan evidence can have no plan or marker. */
+export function readSplitPlan(root,entries,{required=false,index=null}={}){
+ root=fs.realpathSync(root);
+ const label=path.join(root,SPLIT_PLAN_FILE),fail=message=>{throw Error(`${label}: ${message}`);};
+ const markers=[...entries.map(({status})=>status?.diff?.split?.planSchema),...(index?[index.split?.planSchema]:[])];
+ if(markers.some(value=>value!==undefined&&value!==SPLIT_PLAN_SCHEMA)||markers.some(value=>value!==undefined)&&markers.some(value=>value!==SPLIT_PLAN_SCHEMA))fail('inconsistent or unsupported split plan schema');
+ const stat=fs.lstatSync(label,{throwIfNoEntry:false});
+ if(!stat){if(required||markers.includes(SPLIT_PLAN_SCHEMA))fail('the required persisted split plan is missing');return null;}
+ if(!stat.isFile()||stat.size>4*1024*1024)fail('invalid persisted split plan file');
+ const record=JSON.parse(fs.readFileSync(label,'utf8'));
+ if(!record||typeof record!=='object'||Array.isArray(record))fail('invalid persisted split plan');
+ const {targetDirectory,targetHead,branch,detachedBranches,gitDir,gitCommonDir,base,mergeBase,scope,parts,maxBytes,id}=record;
+ if(record.schema!==SPLIT_PLAN_SCHEMA||record.outputDir!==root||!fullGitSha(targetHead)||!fullGitSha(mergeBase)||branch!==null&&!validBranchName(branch)||!validDetachedBranches(detachedBranches)||[targetDirectory,gitDir,gitCommonDir].some(value=>typeof value!=='string'||!path.isAbsolute(value))||typeof base!=='string'||!base||!scope||Object.keys(scope).length!==2||!Number.isSafeInteger(scope.paths)||scope.paths<1||!statusHash(scope.sha256)||!Array.isArray(parts)||parts.length<2||parts.length>999||!Number.isSafeInteger(maxBytes)||maxBytes<1||id!==sha256(JSON.stringify({targetHead,mergeBase,scope,parts})))fail('invalid persisted split plan identity');
+ const planned=new Map();
+ for(const part of parts){
+  if(!part||Object.keys(part).length!==(part.segment===undefined?1:2)||!Array.isArray(part.paths)||!part.paths.length||!validPathList(part.paths.map(literalPath)))fail('invalid literal paths in the persisted split plan');
+  const segment=part.segment;
+  if(segment!==undefined&&(!segment||typeof segment!=='object'||Array.isArray(segment)||Object.keys(segment).length!==3||!Number.isSafeInteger(segment.index)||!Number.isSafeInteger(segment.count)||segment.index<1||segment.count<1||segment.index>segment.count||!Number.isSafeInteger(segment.limit)||segment.limit<64||part.paths.length!==1))fail('invalid segment in the persisted split plan');
+  for(const name of part.paths.map(literalPath)){if(!planned.has(name))planned.set(name,[]);planned.get(name).push(segment);}
+ }
+ if(planned.size!==scope.paths||pathSetHash([...planned.keys()].sort())!==scope.sha256)fail('persisted split plan path set differs from its scope');
+ for(const pieces of planned.values()){
+  const [first]=pieces;
+  if(first===undefined?pieces.length!==1:pieces.length!==first.count||new Set(pieces.map(piece=>piece?.index)).size!==first.count||pieces.some(piece=>piece?.count!==first.count||piece?.limit!==first.limit))fail('persisted split plan does not contain every segment exactly once');
+ }
+ const names=parts.map((_,offset)=>`part-${String(offset+1).padStart(2,'0')}`),selected=new Set();
+ for(const {file,status} of entries){
+  const dir=fs.realpathSync(path.dirname(file)),name=path.basename(dir),offset=names.indexOf(name),part=parts[offset],split=status?.diff?.split,segment=status?.diff?.segment;
+  if(offset<0||selected.has(name)||dir!==path.join(root,name)||status.targetDirectory!==targetDirectory||status.targetHead!==targetHead||status.gitDir!==gitDir||status.gitCommonDir!==gitCommonDir||status.branch!==branch||detachedSet(status.detachedBranches)!==detachedSet(detachedBranches)||status.diff?.base!==base||status.diff?.mergeBase!==mergeBase||!sameJson(status.diff?.paths,part.paths)||!literalCoverageMatches(status.diff)||split?.id!==id||split.index!==offset+1||split.count!==parts.length||split.scopePaths!==scope.paths||split.scopeSha256!==scope.sha256||split.maxBytes!==maxBytes||segment!==undefined&&(!validSegment(segment)||segment.path!==literalPath(part.paths[0]))||!sameJson(segment===undefined?undefined:segmentPlan(segment),part.segment))fail('the persisted split plan disagrees with the retained part records');
+  selected.add(name);
+ }
+ if(index){
+  const split=index.split;
+  if(index.targetDirectory!==targetDirectory||index.targetHead!==targetHead||split?.id!==id||split.count!==parts.length||split.maxBytes!==maxBytes||split.base!==base||split.mergeBase!==mergeBase||!sameJson(split.scope,scope)||!Array.isArray(index.parts)||index.parts.length!==parts.length||index.parts.some((part,offset)=>part.dir!==names[offset]||part.paths!==parts[offset].paths.length||!sameJson(part.segment,parts[offset].segment)))fail('the persisted split plan disagrees with the split index');
+ }
+ return record;
+}
+
 /** Strict part inventory: an automatic split is one completed review, including its index. */
 function completedSplitProblem(root,index,entries){
  const label=path.join(root,SPLIT_INDEX_FILE),parts=index.parts,split=index.split;
@@ -549,13 +601,7 @@ function completedSplitProblem(root,index,entries){
  const problem=reviewGroupProblem(entries);if(problem)return problem;
  const expectedId=sha256(JSON.stringify({targetHead:index.targetHead,mergeBase:split.mergeBase,scope:{paths:split.scope.paths,sha256:split.scope.sha256},parts:plan}));
  if(split.id!==expectedId)return `${label}: the split id does not match the actual part plan`;
- const preparedFile=path.join(root,'split-plan.json'),preparedStat=fs.lstatSync(preparedFile,{throwIfNoEntry:false});
- if(preparedStat){
-  if(!preparedStat.isFile()||preparedStat.size>4*1024*1024)return `${label}: invalid persisted split plan file`;
-  const prepared=JSON.parse(fs.readFileSync(preparedFile,'utf8')),first=entries[0].status;
-  const expected={schema:'asc-review-split-plan/v1',outputDir:fs.realpathSync(root),targetDirectory:index.targetDirectory,targetHead:index.targetHead,branch:first.branch,gitDir:first.gitDir,gitCommonDir:first.gitCommonDir,base:split.base,mergeBase:split.mergeBase,scope:split.scope,parts:plan,maxBytes:split.maxBytes,id:split.id};
-  if(!prepared||typeof prepared.base!=='string'||!prepared.base||typeof prepared.gitDir!=='string'||!path.isAbsolute(prepared.gitDir)||typeof prepared.gitCommonDir!=='string'||!path.isAbsolute(prepared.gitCommonDir)||!validDetachedBranches(prepared.detachedBranches)||Object.entries(expected).some(([key,value])=>JSON.stringify(prepared[key])!==JSON.stringify(value))||detachedSet(prepared.detachedBranches)!==detachedSet(first.detachedBranches)||entries.some(({status})=>status.diff.base!==prepared.base||status.gitDir!==prepared.gitDir||status.gitCommonDir!==prepared.gitCommonDir))return `${label}: the persisted split plan disagrees with the completed index or part records`;
- }
+ readSplitPlan(root,entries,{index});
  const segment=segmentProblem(entries,{verifyBytes:true});if(segment)return segment;
  const verdict=Object.fromEntries(['high','medium','low'].map(key=>[key,entries.reduce((sum,entry)=>sum+entry.status.review.verdict[key],0)]));
  if(JSON.stringify(verdict)!==JSON.stringify(index.review.verdict))return `${label}: its verdict does not match the parts' verdicts`;
@@ -578,7 +624,9 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
    const index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
    const dirs=expandReviewDirs([root]);
    if(dirs.length===1&&dirs[0]===root)throw Error(`${indexFile} is not the index of a split review`);
-   const entries=dirs.map(readEntry),problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries);
+   const entries=dirs.map(readEntry);
+   if(allowIncompleteSplit)readSplitPlan(root,entries.filter(entry=>entry.status),{index});
+   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries);
    result=problem?[{file:indexFile,error:problem}]:entries;
   }catch(error){result=[{file:indexFile,error:error.message}];}
   cache.set(root,result);return result;
@@ -588,8 +636,8 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   const namedIndex=path.basename(given)===SPLIT_INDEX_FILE,rootIndex=path.join(dir,SPLIT_INDEX_FILE);
   if(namedIndex||fs.existsSync(rootIndex))return splitAt(dir);
   const entry=readEntry(given),root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
-  if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&fs.existsSync(parentIndex)){
-   if(allowIncompleteSplit&&!fs.existsSync(parentIndex))return [entry];
+  if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&(fs.existsSync(parentIndex)||fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
+   if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){try{readSplitPlan(root,[entry]);return [entry];}catch(error){return [{file:entry.file,error:error.message}];}}
    const group=splitAt(root);
    if(group.length===1&&group[0].error)return group;
    return [group.find(item=>path.resolve(item.file)===path.resolve(path.join(dir,'status.json')))||{file:given,error:`${given}: the part is not listed in ${parentIndex}`}];
