@@ -2130,14 +2130,18 @@ test('#2340 H6 and H12: all local split parts must agree before branch filtering
  const successor=statusFile(f,'002'),successorText=fs.readFileSync(successor,'utf8');
  fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});fs.rmSync(path.join(common,'asc-review-expected'),{recursive:true,force:true});
  assert.equal(openChain(f.repo),null,'consistent predecessor and recheck remain resolved');
- // A legacy split with detached associations only on its own status files: first part belongs elsewhere,
- // while the remaining parts owe findings to feature. Every individual association is valid.
+ // A legacy split has no persisted plan recording the original named branch.
+ // First part belongs elsewhere, while the remaining parts owe findings to feature.
+ const planFile=path.join(output,'split-plan.json'),planText=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);
  for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:[index?'feature':'other']}));
  assert.equal(reviewRuns(stateOf(f))[0].state,'broken');
  assert.throws(()=>openChain(f.repo,{head,branches:['feature']}),error=>error.code==='ASC_CHAIN_BROKEN');
  for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:index?['feature','other']:['other','feature']}));
- assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter');
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter in a legacy record');
  assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,entries.length,'consistent detached parts remain owed');
+ fs.writeFileSync(planFile,JSON.stringify({...JSON.parse(planText),branch:null,detachedBranches:['feature','other']}));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter against a consistent persisted plan');
+ fs.writeFileSync(planFile,planText);assert.equal(reviewRuns(stateOf(f))[0].state,'broken','the original named-branch plan contradicts a detached record');
  for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);
  const wrong=JSON.parse(original.at(-1));wrong.diff.mergeBase='9'.repeat(40);fs.writeFileSync(entries.at(-1).file,JSON.stringify(wrong));
  // Even when a later re-check names the altered statuses by their exact actual hashes, its inconsistent
