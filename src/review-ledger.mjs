@@ -44,7 +44,7 @@ export function currentBranch(worktree){
  if(r.status===1)return null;
  throw stop('ASC_CHAIN_UNREADABLE',`the branch of ${worktree} cannot be read (git symbolic-ref: ${String(r.stderr??r.error?.message??'').trim().split('\n')[0]||`exit ${r.status}`}), so whether an earlier review of it left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
 }
-function commonDirOf(worktree){
+export function commonDirOf(worktree){
  const r=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
  const dir=gitPathOutput(r.stdout??'');
  if(r.status!==0||!dir)throw stop('ASC_CHAIN_UNREADABLE',`the Git common directory of ${worktree} cannot be read, so whether an earlier review of its branch left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
@@ -87,6 +87,40 @@ export function reviewRetirementChain(commonDir,entries,worktree=null){
  if(chain.groups.some((group,index)=>index>0&&!reviewAncestor(commonDir,chain.groups[index-1].targetHead,group.targetHead)))return null;
  return chain;
 }
+/** Old ledgers did not always record committedOnly. Recover that fact only from their exact, retained status
+ * hashes in the same repository, never from a marker's unverified assertion or from the current tree. */
+function cleanReviewScope(commonDir,open){
+ if(open.committedOnly===true){
+  // Durable metadata survives missing original outputs, but an exact source status that still exists must not
+  // contradict the repository, committed tree or target from which the record was made.
+  const retained=Array.isArray(open.files)&&Array.isArray(open.statusSha256)?loadReviewStatus(open.files,{allowIncompleteSplit:true}).filter(entry=>open.statusSha256.includes(entry.statusSha256)):[];
+  return !retained.length||sameReviewRepository(commonDir,retained)&&retained.every(({status})=>status.targetHead===open.targetHead&&status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0);
+ }
+ if(open.committedOnly===false||!Array.isArray(open.files)||!Array.isArray(open.statusSha256)||!open.statusSha256.length||open.files.length!==open.statusSha256.length)return false;
+ const entries=loadReviewStatus(open.files,{allowIncompleteSplit:true});
+ if(entries.length!==open.files.length||!sameHashSet(entries.map(entry=>entry.statusSha256),open.statusSha256)||!sameReviewRepository(commonDir,entries)||reviewGroupIdentityProblem(entries))return false;
+ const branch=open.branch===DETACHED_LEDGER?null:open.branch;
+ if(entries.some(({status,result})=>status?.schema!=='asc-host-session/v1'||status.status!=='completed'||status.branch!==branch||status.targetHead!==open.targetHead||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||typeof result!=='string'||sha256(result)!==status.review.resultSha256))return false;
+ const first=entries[0].status;
+ if(first.review.kind==='initial')return first.review.round===0&&first.diff?.mergeBase===open.scopeBase&&entries.every(({status})=>!status.review.previous?.length);
+ // A later review inherits its first full review's scope; resolve every actual predecessor, including manual or
+ // automatic parts. The retained terminal may be incomplete, so verify the complete prefix separately.
+ const prior=linkedReviewGroup(first.review.previous),identity=items=>items.map(entry=>JSON.stringify([entry.statusSha256,fs.realpathSync(entry.file)])).sort().join('\n');
+ if(entries.some(({status})=>identity(linkedReviewGroup(status.review.previous))!==identity(prior)))return false;
+ const prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches}));
+ const chain=reviewRetirementChain(commonDir,prefix,first.targetDirectory);
+ if(!chain||chain.initial.items[0].status.diff.mergeBase!==open.scopeBase||chain.last.targetHead!==first.diff?.mergeBase||!reviewAncestor(commonDir,chain.last.targetHead,open.targetHead))return false;
+ const next=reviewTransitions({kind:chain.last.kind,round:chain.last.round,open:chain.counts.high+chain.counts.medium}),transition=first.review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
+ return !transition.refused&&transition.kind===first.review.kind&&transition.round===first.review.round;
+}
+/** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
+ * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
+export function reviewScopeContains(commonDir,open,chainBase,initialHead){
+ try{
+  if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
+  return reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open);
+ }catch{return false;}
+}
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
 const expectedDir=(common,branch)=>path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,branch)));
@@ -123,7 +157,6 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
     const branch=source.branch===DETACHED_LEDGER?null:source.branch;
     const from=chain.initial.items[0].status.diff?.mergeBase;
     if(!validHead(from)||from===chain.initial.targetHead)return false;
-    if(source.scopeBase!=null&&!carriedScopeMatches(source,from))return false;
     const owner=entries.at(-1).status.branch;
     if(!validBranchName(owner))return false;
     const target=worktree??entries.at(-1).status.targetDirectory;
@@ -134,6 +167,12 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
      const direct=marker.hashes.every(hash=>previous.has(hash));
      // Only an actual adjacent group of the verified chain supplies direct predecessor hashes.
      if(!group.every(item=>marker.hashes.every(hash=>previous.has(hash)||item.status.review.carried?.statusSha256.includes(hash))))return false;
+     if(source.scopeBase!=null&&!carriedScopeMatches(source,from)){
+      // Only a complete first review can enlarge the earlier range. A marker's own metadata does not prove a
+      // clean historical review: when the original record lacks that fact, re-read its exact status evidence.
+      const coverageSource={...source,files:source.files??marker.source?.files,statusSha256:marker.hashes,...(!expected?{committedOnly:undefined}:{})};
+      if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead))return false;
+     }
      if(source.scopeBase==null&&!direct){
       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries);
       if(group[0].status.review.kind!=='initial'||!receipt||!carriedScopeMatches(source,from,{verifiedBase:receipt.mergeBase})||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranches(target,receipt.headRepo,receipt.prBranch).branches.includes(owner))return false;
@@ -466,7 +505,7 @@ export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>t
  for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,verifiedReceipt:verifiedReceipt??null});
+  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,verifiedReceipt:verifiedReceipt??null});
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */

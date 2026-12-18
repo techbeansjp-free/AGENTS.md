@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,sameReviewRepository,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -1440,7 +1440,9 @@ export async function runReviewRun(args,deps={}){
     const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
     const entries=loadReviewStatus(chainStatusFiles(last));
     const evidence=verifyEvidenceChain(entries,{relatedBranches:relatedReviewBranches});
-    if(open&&(!evidence.ok||carriedProblem(evidence.initial.items,entries,open,evidence.groups))){
+    const common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+    const scopeContains=(record,chainBase,initialHead)=>common.status===0&&sameReviewRepository(gitPathOutput(common.stdout),entries)&&reviewScopeContains(gitPathOutput(common.stdout),record,chainBase,initialHead);
+    if(open&&(!evidence.ok||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))){
      stdout.push('ASC review-run: 先行レビューに未解決の指摘があるため、前回の合格結果を再提示しない。指摘を確認する。');return stopped();
     }
    }catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}

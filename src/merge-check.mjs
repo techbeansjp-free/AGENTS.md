@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
@@ -367,7 +367,13 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
- const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase});
+ const scopeContains=(owed,chainBase,reviewHead)=>{
+  try{
+   const common=commonDirOf(chain.initial.items[0].status.targetDirectory);
+   return Boolean(reviewRetirementChain(common,entries))&&reviewScopeContains(common,owed,chainBase,reviewHead);
+  }catch{return false;}
+ };
+ const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  // Each re-check reviewed a descendant of the review before it (host-session checks this when it runs; a status.json
  // written by hand is checked here against GitHub).
