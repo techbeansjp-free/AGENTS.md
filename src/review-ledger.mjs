@@ -205,9 +205,9 @@ export function recordReview({commonDir,branch,review}){
  if(!commonDir||!branch)return null;
  if(branch!==DETACHED_LEDGER&&!validBranchName(branch))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
- fs.mkdirSync(dir,{recursive:true,mode:0o700});
  let file=null;
  if(review.high+review.medium>0){
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
    ...(review.scopeBase?{scopeBase:review.scopeBase}:{}),...(review.committedOnly===true?{committedOnly:true}:{}),

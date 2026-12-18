@@ -5,7 +5,7 @@ import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,writeEvidence} from '../src/merge-evidence.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
-import {riskCheck,verdictLine,saveResult} from '../src/risk-check.mjs';
+import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
 import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
@@ -303,8 +303,11 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
       const stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase});
-      if(open)throw Error(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。独立レビューで指摘を確認する。`);
-      if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));
+      if(open){
+        result.path='normal';
+        result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
+        result.review=reviewLaunch(args[0],args[2]);
+      }else if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));
     }
     // #2179: the rules that come next (stderr, first: a `2>&1 | head` keeps them): the submission (its record and the
     // closing keyword hold with and without a review). On normal the rules of the review launch are in the JSON's `review`.
