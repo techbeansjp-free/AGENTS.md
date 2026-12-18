@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -71,6 +71,11 @@ function commonOfGitDir(gitDir){
  try{return fs.realpathSync(path.resolve(gitDir,gitPathOutput(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))));}
  catch(error){if(error.code!=='ENOENT')throw error;return fs.realpathSync(gitDir);}
 }
+/** Check ancestry inside the actual shared Git directory, even if a linked review worktree has been removed.
+ * Full recorded hashes avoid ref lookup, and replacement objects cannot change the proof's ancestry. */
+function reviewAncestor(commonDir,before,after){
+ return validHead(before)&&validHead(after)&&gitRun(commonDir,['--no-replace-objects','merge-base','--is-ancestor',before,after]).status===0;
+}
 /** The same proof is required before publishing and while reading a retirement marker. */
 export function reviewRetirementChain(commonDir,entries,worktree=null){
  try{commonDir??=commonDirOf(entries[0]?.status.targetDirectory);}catch{return null;}
@@ -78,7 +83,9 @@ export function reviewRetirementChain(commonDir,entries,worktree=null){
  const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(worktree??target,branches)});
  if(!chain.ok)return null;
  const base=chain.initial.items[0].status.diff?.mergeBase;
- return validHead(base)&&base!==chain.initial.targetHead?chain:null;
+ if(base===chain.initial.targetHead||!reviewAncestor(commonDir,base,chain.initial.targetHead))return null;
+ if(chain.groups.some((group,index)=>index>0&&!reviewAncestor(commonDir,chain.groups[index-1].targetHead,group.targetHead)))return null;
+ return chain;
 }
 export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,sha256(`branch\0${branch}`).slice(0,32));
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
@@ -419,28 +426,23 @@ function claimEvidence(common,record){
   }))return null;
  }
 
- const groups=[terminal],seen=new Set(record.statusSha256);
- let group=terminal;
- while(group[0].status.review.kind!=='initial'){
-  const links=group[0].status.review.previous??[];
-  if(!links.length||groups.length>=64||links.some(link=>typeof link.outputDir!=='string'||seen.has(link.statusSha256)))return null;
-  const prior=loadReviewStatus(links.map(link=>link.outputDir));
-  if(prior.some(reviewEntryProblem)||reviewGroupProblem(prior)||!sameHashSet(links.map(link=>link.statusSha256),prior.map(entry=>entry.statusSha256)))return null;
-  const previousHead=prior[0].status.targetHead;
-  if(group.some(({status})=>status.diff?.mergeBase!==previousHead||!sameHashSet((status.review.previous??[]).map(link=>link.statusSha256),prior.map(entry=>entry.statusSha256))||status.review.previous.some(link=>link.targetHead!==previousHead)))return null;
-  if(gitRun(record.targetDirectory,['merge-base','--is-ancestor',previousHead,group[0].status.targetHead]).status!==0)return null;
-  for(const entry of prior)seen.add(entry.statusSha256);
-  groups.unshift(prior);group=prior;
+ let prefix=[],prefixChain=null;
+ if(terminal[0].status.review.kind!=='initial'){
+  const prior=linkedReviewGroup(terminal[0].status.review.previous),previousHead=prior[0].status.targetHead;
+  const identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,fs.realpathSync(entry.file)])).sort().join('\n');
+  if(terminal.some(({status})=>status.diff?.mergeBase!==previousHead||identity(linkedReviewGroup(status.review.previous))!==identity(prior)))return null;
+  prefix=loadReviewStatus(previousReviewChainFiles(prior.map(entry=>entry.file)));
+  prefixChain=verifyEvidenceChain(prefix,{allowOpenLast:true});
+  if(!prefixChain.ok||identity(prefixChain.last.items)!==identity(prior)||prefixChain.groups.some((group,index)=>index>0&&!reviewAncestor(common,prefixChain.groups[index-1].targetHead,group.targetHead))||!reviewAncestor(common,previousHead,terminal[0].status.targetHead))return null;
  }
- const all=groups.flat();
- if(all.some(entry=>!own(entry))||!sameReviewRepository(common,all)||groups[0][0].status.diff?.mergeBase!==record.scopeBase)return null;
+ const all=[...prefix,...terminal],initial=all[0].status;
+ if(all.some(entry=>!own(entry))||!sameReviewRepository(common,all)||initial.diff?.mergeBase!==record.scopeBase||!reviewAncestor(common,initial.targetHead,initial.targetHead)||record.scopeBase!=null&&!reviewAncestor(common,record.scopeBase,initial.targetHead))return null;
  // A complete chain is checked normally. An incomplete terminal group has no full split coverage, so check the
  // complete prefix independently and require every retained terminal part to be a permitted linked successor.
  const incomplete=Boolean(split&&terminal.length<split.count);
  if(!incomplete){if(!verifyEvidenceChain(all,{allowOpenLast:true}).ok)return null;}
- else if(groups.length>1){
-  const prefix=groups.slice(0,-1).flat(),chain=verifyEvidenceChain(prefix,{allowOpenLast:true});if(!chain.ok)return null;
-  const next=reviewTransitions({kind:chain.last.kind,round:chain.last.round,open:chain.counts.high+chain.counts.medium}),review=terminal[0].status.review;
+ else if(prefixChain){
+  const next=reviewTransitions({kind:prefixChain.last.kind,round:prefixChain.last.round,open:prefixChain.counts.high+prefixChain.counts.medium}),review=terminal[0].status.review;
   const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
   if(transition.refused||transition.kind!==review.kind||transition.round!==review.round)return null;
  }
@@ -450,8 +452,8 @@ function claimEvidence(common,record){
 export function claimLegacyReview(worktree,{branch,files,statusSha256,targetHead,scopeBase}){
  const common=commonDirOf(worktree),targetDirectory=fs.realpathSync(worktree),gitDir=fs.realpathSync(gitPathOutput(gitRun(worktree,['rev-parse','--absolute-git-dir']).stdout));
  const record={branch,files,statusSha256,targetHead,scopeBase,targetDirectory,gitDir};
- const entries=claimEvidence(common,record);
- if(!entries||currentBranch(worktree)!==branch||gitRun(worktree,['merge-base','--is-ancestor',targetHead,'HEAD']).status!==0)throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');
+ let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
+ if(!entries||currentBranch(worktree)!==branch||!reviewAncestor(common,targetHead,gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout)))throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');
  for(const hash of statusSha256){
   const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE','This legacy review already has another or unreadable branch claim');
  }

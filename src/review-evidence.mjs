@@ -81,6 +81,11 @@ export function expandReviewDirs(dirs){
 const validPathList=paths=>Array.isArray(paths)&&Array.from(paths).every(name=>typeof name==='string'&&name.length>0&&!name.includes('\0'))&&new Set(paths).size===paths.length;
 const coveredUnion=items=>[...new Set(items.flatMap(item=>item.status.diff.coveredPathList))].sort();
 const pathSetHash=paths=>sha256(paths.join('\0'));
+function literalCoverageMatches(diff){
+ if(!validPathList(diff.paths)||!validPathList(diff.coveredPathList))return false;
+ const literalPaths=diff.paths.map(value=>value.startsWith(':(literal)')?value.slice(':(literal)'.length):null);
+ return validPathList(literalPaths)&&pathSetHash(literalPaths.sort())===pathSetHash([...diff.coveredPathList].sort());
+}
 function segmentPlan(segment){return {index:segment.index,count:segment.count,limit:segment.limit};}
 function validSegment(segment){
  return segment&&typeof segment==='object'&&!Array.isArray(segment)&&typeof segment.path==='string'&&segment.path.length>0&&!segment.path.includes('\0')&&
@@ -128,6 +133,7 @@ export function splitProblem(group){
   if(items.some(item=>item.status.diff.split.count!==first.count||item.status.diff.split.scopePaths!==first.scopePaths||item.status.diff.split.scopeSha256!==first.scopeSha256)||new Set(indices).size!==indices.length)return `${files}: the parts of one split review do not agree (count, path set or a part given twice)`;
   if(indices.length!==first.count||indices.some(index=>!Number.isSafeInteger(index)||index<1||index>first.count))return `${files}: ${indices.length} of the ${first.count} parts of a split review are given; pass the review's output directory (all its parts)`;
   if(items.some(item=>!validPathList(item.status.diff.coveredPathList)))return `${files}: the split review has an invalid covered path list`;
+  if(items.some(item=>!literalCoverageMatches(item.status.diff)))return `${files}: planned literal paths do not match the covered paths`;
   const covered=coveredUnion(items);
   if(covered.length!==first.scopePaths||pathSetHash(covered)!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
   const segment=segmentProblem(items);if(segment)return segment;
@@ -724,8 +730,8 @@ export function coverage(group){
  const covered=coveredUnion(group);
  if(covered.length!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.length} of ${diffs[0].changedPaths} changed paths`;
  const expected=diffs[0].changedPathsSha256;
- if(expected===undefined&&group.some(item=>item.status.reviewLedger===true))return `${files}: the review has no recorded changed path-set hash`;
- if(expected!==undefined&&(!statusHash(expected)||pathSetHash(covered)!==expected))return `${files}: the covered path list does not match the recorded changed path-set hash`;
+ if(expected===undefined)return `${files}: the review has no recorded changed path-set hash`;
+ if(!statusHash(expected)||pathSetHash(covered)!==expected)return `${files}: the covered path list does not match the recorded changed path-set hash`;
  return null;
 }
 
@@ -950,6 +956,13 @@ function completedSplitProblem(root,index,entries){
  const problem=reviewGroupProblem(entries);if(problem)return problem;
  const expectedId=sha256(JSON.stringify({targetHead:index.targetHead,mergeBase:split.mergeBase,scope:{paths:split.scope.paths,sha256:split.scope.sha256},parts:plan}));
  if(split.id!==expectedId)return `${label}: the split id does not match the actual part plan`;
+ const preparedFile=path.join(root,'split-plan.json'),preparedStat=fs.lstatSync(preparedFile,{throwIfNoEntry:false});
+ if(preparedStat){
+  if(!preparedStat.isFile()||preparedStat.size>4*1024*1024)return `${label}: invalid persisted split plan file`;
+  const prepared=JSON.parse(fs.readFileSync(preparedFile,'utf8')),first=entries[0].status;
+  const expected={schema:'asc-review-split-plan/v1',outputDir:fs.realpathSync(root),targetDirectory:index.targetDirectory,targetHead:index.targetHead,branch:first.branch,gitDir:first.gitDir,gitCommonDir:first.gitCommonDir,base:split.base,mergeBase:split.mergeBase,scope:split.scope,parts:plan,maxBytes:split.maxBytes,id:split.id};
+  if(!prepared||typeof prepared.base!=='string'||!prepared.base||typeof prepared.gitDir!=='string'||!path.isAbsolute(prepared.gitDir)||typeof prepared.gitCommonDir!=='string'||!path.isAbsolute(prepared.gitCommonDir)||!validDetachedBranches(prepared.detachedBranches)||Object.entries(expected).some(([key,value])=>JSON.stringify(prepared[key])!==JSON.stringify(value))||detachedSet(prepared.detachedBranches)!==detachedSet(first.detachedBranches)||entries.some(({status})=>status.diff.base!==prepared.base||status.gitDir!==prepared.gitDir||status.gitCommonDir!==prepared.gitCommonDir))return `${label}: the persisted split plan disagrees with the completed index or part records`;
+ }
  const segment=segmentProblem(entries,{verifyBytes:true});if(segment)return segment;
  const verdicts=entries.map(entry=>entry.status.review.verdict);
  const keys=['high','medium','low',...(verdicts.some(verdict=>verdict.question!==undefined)?['question']:[])];
@@ -992,4 +1005,52 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false}={}){
   }
   return [entry];
  });
+}
+
+/** Resolve every previous link against its exact persisted output, then validate the complete review group. */
+export function linkedReviewGroup(links){
+ if(!Array.isArray(links)||!links.length||links.some(link=>typeof link?.outputDir!=='string'||!link.outputDir||!statusHash(link.statusSha256)||!fullGitSha(link.targetHead))||new Set(links.map(link=>link.statusSha256)).size!==links.length)throw Error('The preceding review has missing, malformed or duplicated links');
+ const entries=links.map(link=>{
+  const candidates=loadReviewStatus([link.outputDir]);
+  for(const candidate of candidates){const problem=entryProblem(candidate);if(problem)throw Error(problem);}
+  const matching=candidates.filter(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead);
+  if(matching.length!==1)throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
+  return matching[0];
+ });
+ if(new Set(entries.map(entry=>fs.realpathSync(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
+ const problem=reviewGroupProblem(entries);if(problem)throw Error(problem);
+ return entries;
+}
+
+/** Read the complete ordered generations of a review chain, including all parts of manual first reviews and automatic
+ * splits. A changed, unreadable, missing, duplicated or cyclic link cannot be silently truncated into a valid chain. */
+export function previousReviewChainFiles(dirs,{relatedBranches=null}={}){
+ let group=loadReviewStatus(dirs),groups=[],seen=new Set(),seenFiles=new Set();
+ for(;;){
+  if(!group.length||groups.length>=64)throw Error('The review chain has no complete group or is beyond its supported length');
+  for(const entry of group){
+   const problem=entryProblem(entry);if(problem)throw Error(problem);
+   const file=fs.realpathSync(entry.file);
+   if(!statusHash(entry.statusSha256)||seen.has(entry.statusSha256)||seenFiles.has(file))throw Error('The review chain repeats a status.json (a duplicate or cycle)');
+   seen.add(entry.statusSha256);seenFiles.add(file);
+  }
+  const problem=reviewGroupProblem(group);if(problem)throw Error(problem);
+  groups.unshift(group);
+  if(group[0].status.review.kind==='initial')break;
+  const previous=linkedReviewGroup(group[0].status.review.previous),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,fs.realpathSync(entry.file)])).sort().join('\n');
+  const wanted=identity(previous);
+  for(const entry of group.slice(1))if(identity(linkedReviewGroup(entry.status.review.previous))!==wanted)throw Error(`${entry.file}: the preceding review links disagree with the other parts`);
+  group=previous;
+ }
+ const chain=verifyEvidenceChain(groups.flat(),{allowOpenLast:true,relatedBranches});
+ if(!chain.ok)throw Error(chain.reason);
+ const files=[];
+ for(const entries of groups){
+  for(const entry of entries){
+   const file=fs.realpathSync(entry.file),root=path.dirname(path.dirname(file));
+   const output=entry.status.diff?.split&&fs.existsSync(path.join(root,SPLIT_INDEX_FILE))?root:file;
+   if(!files.includes(output))files.push(output);
+  }
+ }
+ return files;
 }

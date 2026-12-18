@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,validDetachedBranches,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionResponseProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionResponseProblem,questionOccurrences,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1148,8 +1148,7 @@ function finalStatusText(state){
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
-  const previous=(state.review.previous??[]).map(link=>link.outputDir);
-  const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
+  const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completePreviousChain(state.review.previous)?.initial.items[0]?.status.diff?.mergeBase;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),occurrences=questionOccurrences(resultText),missing=Math.max(0,(verdict?.question??0)-occurrences);
   const questionCount=occurrences+(missing?1:0);
@@ -1170,21 +1169,17 @@ function finalStatusText(state){
  }
 }
 function completeReviewChain(group){
- const groups=[group],seen=new Set();
- while(group[0]?.status?.review?.kind!=='initial'){
-  const links=group[0]?.status?.review?.previous??[];
-  if(!links.length||groups.length>=64||links.some(link=>!link?.outputDir||seen.has(link.statusSha256)))return null;
-  for(const link of links)seen.add(link.statusSha256);
-  group=loadReviewStatus(links.map(link=>link.outputDir));
-  if(group.some(entry=>entryProblem(entry)))return null;
-  groups.unshift(group);
- }
- const combined=groups.flat();
- if(combined.some(({status})=>!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return null;
- const chain=reviewRetirementChain(combined[0]?.status.gitCommonDir,combined);
- if(!chain)return null;
- return chain.initial.items.every(({status})=>status.diff.mergeBase!==status.targetHead)?{...chain,entries:combined}:null;
+ try{
+  const paths=previousReviewChainFiles(group.map(entry=>entry.file),{relatedBranches:relatedReviewBranches});
+  const combined=loadReviewStatus(paths),chain=reviewRetirementChain(combined[0]?.status.gitCommonDir,combined);
+  if(!chain||chain.last.items.length!==group.length||group.some(entry=>!chain.last.items.some(current=>current.statusSha256===entry.statusSha256&&fs.realpathSync(current.file)===fs.realpathSync(entry.file))))return null;
+  return {...chain,entries:combined};
+ }catch{return null;}
 }
+function completePreviousChain(links){
+ try{return completeReviewChain(linkedReviewGroup(links));}catch{return null;}
+}
+
 function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null}={}){
  try{
   const group=entries??loadReviewStatus([outputDir]);
@@ -1240,7 +1235,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     const [entry]=loadReviewStatus([file],{allowIncompleteSplit:true});
     if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
     const review=entry.status.review;
-    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completeReviewChain(loadReviewStatus(review.previous.map(link=>link.outputDir)))?.initial.items[0]?.status.diff?.mergeBase;
+    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous)?.initial.items[0]?.status.diff?.mergeBase;
     if(canRemove({scopeBase,files:[file],statusSha256:[entry.statusSha256]}))recordLegacyResolution(gitDir,[entry.statusSha256],proof,undefined,{branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,verifiedReceipt});
    }
   }

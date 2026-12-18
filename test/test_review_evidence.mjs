@@ -473,7 +473,7 @@ test('withoutRemediationNote: only the recorded line, before the verdict or befo
 // review limited to some paths has all its parts, as merge-check takes them.
 test('reviewGroupProblem: one review passes; the parts of a split pass only all together, at one HEAD',()=>{
  const H='a'.repeat(40),scope=['p1','p2'],scopeSha256=createHash('sha256').update(scope.join('\0')).digest('hex');
- const part=(i,{head=H,index=i}={})=>({file:`/r/part-0${i}/status.json`,status:{targetHead:head,review:{kind:'initial',round:0},diff:{paths:[`p${i}`],changedPathsSha256:scopeSha256,coveredPathList:[`p${i}`],changedPaths:2,split:{id:'s',index,count:2,scopePaths:2,scopeSha256}}}});
+ const part=(i,{head=H,index=i}={})=>({file:`/r/part-0${i}/status.json`,status:{targetHead:head,review:{kind:'initial',round:0},diff:{paths:[`:(literal)p${i}`],changedPathsSha256:scopeSha256,coveredPathList:[`p${i}`],changedPaths:2,split:{id:'s',index,count:2,scopePaths:2,scopeSha256}}}});
  assert.equal(reviewGroupProblem([{file:'/r/status.json',status:{targetHead:H,review:{kind:'initial',round:0},diff:{paths:[]}}}]),null);
  assert.equal(reviewGroupProblem([part(1),part(2)]),null);
  assert.match(reviewGroupProblem([part(1)]),/cover 1 of 2|1 of the 2 parts/);
@@ -486,7 +486,7 @@ test('review evidence rejects forged initial links and mismatched identities or 
  const head='a'.repeat(40),base='b'.repeat(40),nextHead='c'.repeat(64),scope=['p1','p2'],scopeSha256=sha256(scope.join('\0'));
  const make=(i,{kind='initial',round=0,targetHead=head,mergeBase=base,branch=null,detachedBranches=['feature','other'],previous=[],medium=1}={})=>{
   const result=`ASC-REVIEW high=0 medium=${medium} low=0\n`,status={schema:'asc-host-session/v1',status:'completed',targetHead,branch,detachedBranches,
-   diff:{mergeBase,paths:[`p${i}`],changedPathsSha256:scopeSha256,coveredPathList:[`p${i}`],changedPaths:2,split:{id:`${round}`,index:i,count:2,scopePaths:2,scopeSha256}},
+   diff:{mergeBase,paths:[`:(literal)p${i}`],changedPathsSha256:scopeSha256,coveredPathList:[`p${i}`],changedPaths:2,split:{id:`${round}`,index:i,count:2,scopePaths:2,scopeSha256}},
    review:{schema:'asc-review-evidence/v1',kind,round,previous,worktree:{tracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
   return {file:`/review/${round}/${i}/status.json`,status,statusSha256:sha256(JSON.stringify(status)),result};
  };
@@ -579,7 +579,7 @@ test('manual review coverage compares the exact sorted path union with the produ
  assert.match(reviewGroupProblem([part('a',['a']),part('b',['b\0c'])]),/invalid covered path/);
  assert.match(reviewGroupProblem([part('a',['a','a']),part('b',['b'])]),/invalid covered path/);
  const legacy=[part('a',['a']),part('b',['b'])];for(const item of legacy)delete item.status.diff.changedPathsSha256;
- assert.equal(reviewGroupProblem(legacy),null,'legacy records without a path-set hash retain count and valid paths');
+ assert.match(reviewGroupProblem(legacy),/no recorded changed path-set hash/,'count-only evidence cannot establish the path set');
  legacy[0].status.reviewLedger=true;legacy[0].status.branch='feature';legacy[1].status.branch='feature';
  assert.match(reviewGroupProblem(legacy),/no recorded changed path-set hash/);
  const full=part('full',['a','c']);full.status.diff.paths=[];assert.match(reviewGroupProblem([full]),/path-set hash/);
@@ -590,19 +590,26 @@ test('automatic segment evidence matches index, plan id and the reassembled orig
  const head='a'.repeat(40),base='b'.repeat(40),name='huge.txt',scope={paths:1,sha256:sha256(name)},pieces=['a'.repeat(60)+'\n','b'.repeat(60)+'\n'];
  const whole=pieces.join(''),wholeSha256=sha256(whole),wholeBytes=Buffer.byteLength(whole),result='ASC-REVIEW high=0 medium=0 low=0\n';
  const dirs=pieces.map((_,i)=>{const dir=path.join(root,`part-0${i+1}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;});
- const create=({segments=[{index:1,count:2,limit:64},{index:2,count:2,limit:64}],indexSegments=segments,wholeHashes=[wholeSha256,wholeSha256],patches=pieces,overrideId=null}={})=>{
-  const parts=indexSegments.map(segment=>({paths:[`:(literal)${name}`],segment})),id=overrideId??sha256(JSON.stringify({targetHead:head,mergeBase:base,scope,parts}));
+ const create=({segments=[{index:1,count:2,limit:64},{index:2,count:2,limit:64}],indexSegments=segments,wholeHashes=[wholeSha256,wholeSha256],patches=pieces,overrideId=null,plannedName=name,persistedPlan=false,alterPersisted=null}={})=>{
+  const parts=indexSegments.map(segment=>({paths:[`:(literal)${plannedName}`],segment})),id=overrideId??sha256(JSON.stringify({targetHead:head,mergeBase:base,scope,parts}));
   for(const [i,dir] of dirs.entries()){
    const segment={path:name,...segments[i],wholeSha256:wholeHashes[i],wholeBytes};
    const patch=`### segment ${segment.index} of ${segment.count} of the diff of ${JSON.stringify(name)} (whole diff sha256 ${segment.wholeSha256}, ${wholeBytes} bytes; the other segments are in the other parts of this review)\n${patches[i]}`;
    fs.writeFileSync(path.join(dir,'diff.patch'),patch);
-   const status={schema:'asc-host-session/v1',status:'completed',targetHead:head,targetDirectory:root,branch:'feature',diff:{mergeBase:base,paths:[`:(literal)${name}`],changedPaths:1,changedPathsSha256:scope.sha256,coveredPathList:[name],split:{id,index:i+1,count:2,scopePaths:1,scopeSha256:scope.sha256,maxBytes:12000},segment,file:'diff.patch',bytes:Buffer.byteLength(patch),sha256:sha256(patch)},review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+   const status={schema:'asc-host-session/v1',status:'completed',targetHead:head,targetDirectory:root,branch:'feature',gitDir:path.join(root,'.git'),gitCommonDir:path.join(root,'.git'),diff:{base,mergeBase:base,paths:[`:(literal)${plannedName}`],changedPaths:1,changedPathsSha256:scope.sha256,coveredPathList:[name],split:{id,index:i+1,count:2,scopePaths:1,scopeSha256:scope.sha256,maxBytes:12000},segment,file:'diff.patch',bytes:Buffer.byteLength(patch),sha256:sha256(patch)},review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
    fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));
   }
-  const index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id,count:2,maxBytes:12000,mergeBase:base,scope},parts:dirs.map((dir,i)=>({dir:path.basename(dir),paths:1,segment:indexSegments[i],status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
+  const index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id,count:2,maxBytes:12000,base,mergeBase:base,scope},parts:dirs.map((dir,i)=>({dir:path.basename(dir),paths:1,segment:indexSegments[i],status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
   fs.writeFileSync(path.join(root,'split.json'),JSON.stringify(index));
+  const planFile=path.join(root,'split-plan.json');
+  fs.rmSync(planFile,{force:true});
+  if(persistedPlan){
+   const prepared={schema:'asc-review-split-plan/v1',outputDir:fs.realpathSync(root),targetDirectory:root,targetHead:head,branch:'feature',gitDir:path.join(root,'.git'),gitCommonDir:path.join(root,'.git'),base,mergeBase:base,scope,parts,maxBytes:12000,id};
+   fs.writeFileSync(planFile,JSON.stringify(alterPersisted?alterPersisted(prepared):prepared));
+  }
  };
  create();for(const paths of [[root],dirs]){const verified=verifyEvidenceChain(loadReviewStatus(paths));assert.equal(verified.ok,true,verified.reason);}
+ create({persistedPlan:true});assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,true,'persisted and completed plans agree');
  const two=[{index:1,count:2,limit:64},{index:2,count:2,limit:64}],duplicate=[two[0],two[0]],missing=[{...two[0],count:3},{...two[1],count:3}];
  for(const [options,why] of [
   [{segments:duplicate,indexSegments:two},/segment disagrees with the index/],
@@ -610,7 +617,9 @@ test('automatic segment evidence matches index, plan id and the reassembled orig
   [{segments:missing},/each diff segment exactly once/],
   [{wholeHashes:[wholeSha256,'f'.repeat(64)]},/same whole diff identity/],
   [{patches:[pieces[0],pieces[0]]},/joined diff segments do not match/],
-  [{overrideId:'e'.repeat(64)},/split id does not match/]
+  [{overrideId:'e'.repeat(64)},/split id does not match/],
+  [{plannedName:'wrong.txt'},/planned literal paths do not match/],
+  [{persistedPlan:true,alterPersisted:p=>({...p,parts:[...p.parts].reverse()})},/persisted split plan disagrees/]
  ]){
   create(options);const entries=loadReviewStatus([root]);assert.match(entries[0].error,why);
   assert.match(loadReviewStatus([dirs[0]])[0].error,why,'individual part cannot bypass invalid segments');
