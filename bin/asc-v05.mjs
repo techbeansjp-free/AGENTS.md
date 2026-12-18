@@ -288,7 +288,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     let result,reviewStatus;const reviewSnapshots=new Map();
     try{
       reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
-      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatus?{reviewStatus,reviewSnapshots}:{})});
+      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
       verifyRetainedSplitSnapshots(reviewSnapshots);
     }
     catch(error){revokeEvidence(args);throw error;}
