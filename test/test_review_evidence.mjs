@@ -453,6 +453,15 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert.match(questionCountProblem(malformed,{high:0,medium:0,low:0,question:1}),/without a Q<n> label/);
  assert.equal(questionCountProblem(malformed.replace('- missing','- **Q2** missing'),{high:0,medium:0,low:0,question:2}),null);
  assert.equal(questionCountProblem('## ASC questions\nなし。\n## ASC findings\n',{high:0,medium:0,low:0,question:0}),null);
+ const verdict='ASC-REVIEW high=0 medium=0 low=0 question=1',count={high:0,medium:0,low:0,question:1};
+ for(const unlabelled of ['- `other()` has another reach',' Independent paragraph','- [A caller](https://example.org) has another reach']){
+  const text=`## ASC questions\n- Q1 First reach\n\n${unlabelled}\n## ASC findings\n${verdict}`;
+  assert.equal(questionOccurrences(text),2,text);assert.match(questionCountProblem(text,count),/without a Q<n> label/,text);
+ }
+ for(const ending of [verdict,`**${verdict}**`,`\`${verdict}\``,`\`\`\`\n${verdict}\n\`\`\``]){
+  const text=`## ASC questions\n- **Q1** First reach\n  - Checked caller\n  - Missing test\n\n  Further explanation.\n\n${ending}`;
+  assert.equal(questionOccurrences(text),1,text);assert.equal(questionCountProblem(text,count),null,text);
+ }
 });
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};

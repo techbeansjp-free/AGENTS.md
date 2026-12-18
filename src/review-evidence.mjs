@@ -293,17 +293,19 @@ function markdownSource(text,{htmlPolicy=false}={}){
  const source=htmlPolicy?original.replace(/<\/(pre|script|style|textarea)[ \t]+>/gi,'</$1>'):original;
  const lines=original.split('\n'),starts=[];let offset=0;
  for(const line of source.split('\n')){starts.push(offset);offset+=line.length+1;}
- const tokens=[],prose=[];let outside=0,block=0;
+ const tokens=[],prose=[],entryStarts=new Set();let outside=0,block=0,listDepth=0;
  for(const [event,token] of postprocess(parse().document().write(preprocess()(source,undefined,true)))){
   const change=event==='enter'?1:-1;
   if(!PROSE_WRAPPERS.has(token.type))outside+=change;
   if(PROSE_BLOCK.has(token.type))block+=change;
+  if(token.type==='listOrdered'||token.type==='listUnordered')listDepth+=change;
   if(event==='enter'){
+   if((token.type==='listItemPrefix'&&listDepth===1)||(token.type==='paragraph'&&listDepth===0))entryStarts.add(token.start.line-1);
    tokens.push(token);
    if(token.type==='data'&&outside===0&&block>0)prose.push(token);
   }
  }
- return {source,lines,starts,tokens,prose};
+ return {source,lines,starts,tokens,prose,entryStarts};
 }
 function tokenLastLine(token){return token.end.line-(token.end.column===1&&token.end.line>token.start.line?1:0);}
 /** Difference arrays keep nested block quotes from repeatedly scanning all their contained lines. */
@@ -414,7 +416,7 @@ function questionHeadingStarts(markdown){
 /** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ. */
 function questionLines(text){
  if(typeof text!=='string')return [];
- const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts}=markdown;
+ const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts}=markdown;
  const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']);
  const htmlFlow=coveredLines(markdown,['htmlFlow']);
  const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']),headings=questionHeadingStarts(markdown);
@@ -426,7 +428,6 @@ function questionLines(text){
  });
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
  const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
- const entryStarts=new Set(markdown.tokens.filter(token=>token.type==='listItemPrefix'||(token.type==='paragraph'&&token.start.column===1)).map(token=>token.start.line-1));
  const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0;
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
@@ -438,7 +439,9 @@ function questionLines(text){
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
-  if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){if(heading)accepted.push({line,heading,record:false});continue;}
+  if(excluded||insideHtml(state)||htmlFlow[index]){if(heading)accepted.push({line,index,heading,record:false});continue;}
+  const entryStart=entryStarts.has(index);
+  if(inline[index]){if(heading||entryStart)accepted.push({line,index,heading,record:false,entryStart});continue;}
   const inUnmatched=unmatched!==0;
   // Even when a list interrupts an unfinished inline span, ASC does not treat its subsequent apparent record as an
   // authorization. Only literal backtick runs (not escapes or real code spans) can open this conservative guard.
@@ -447,7 +450,7 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
-  if(record||heading)accepted.push({line,heading,record,entryStart:entryStarts.has(index)});
+  if(record||heading||entryStart)accepted.push({line,index,heading,record,entryStart:entryStart&&!inUnmatched});
  }
  return accepted;
 }
@@ -462,14 +465,14 @@ export function reviewTimestamp(value){
 
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
- const questions=[];let inside=false;
- for(const {line,heading,record,entryStart} of questionLines(text)){
+ const questions=[],verdictAt=parseVerdict(text)?verdictLineIndex(String(text).split(/\r\n?|\n/g)):-1;let inside=false;
+ for(const {line,index,heading,record,entryStart} of questionLines(text)){
+  if(verdictAt>=0&&index>=verdictAt)break;
   if(heading){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
-  if(!inside||!record)continue;
-  if(line.startsWith(REMEDIATION_NOTE_MARK)||line.startsWith('ASC-REVIEW ')){inside=false;continue;}
-  const match=/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+  if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
+  const match=record&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(match)questions.push({number:Number(match[1]),line});
-  else if(entryStart&&/^ {0,3}\S/.test(line)&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
+  else if(entryStart&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
  return questions;
 }
