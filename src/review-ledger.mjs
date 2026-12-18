@@ -608,7 +608,7 @@ function ledgerInventory(common,branches=null){
  const keys=branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key)).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null}={}){
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,snapshots=new Map()}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
@@ -628,7 +628,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null}={}
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
-  if(readLedger(worktree,[name]).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+  if(readLedger(worktree,[name],{snapshots}).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -647,6 +647,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null}={}
   if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
  }
  if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
 

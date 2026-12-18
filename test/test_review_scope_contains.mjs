@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER} from '../src/review-ledger.mjs';
+import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER,prReviewBranches} from '../src/review-ledger.mjs';
 
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -270,6 +270,18 @@ test('resolution markers keep findings open when split evidence changes during s
  try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index during the last ledger inventory remains open');assert.equal(visits,3);}
  finally{atEnd.mock.restore();save(index);}
  assert(ledgerResolved(f.repo,source.statusSha256,source));assert.deepEqual(readLedger(f.repo,['feature']),[]);
+ f.git('remote','add','origin','https://github.com/o/r.git');f.git('branch','pr-target');
+ let scans=0;const count=t.mock.method(fs,'readdirSync',(directory,...args)=>{if(String(directory)===expected)scans++;return list(directory,...args);});
+ try{assert.deepEqual(prReviewBranches(f.repo,'o/r','pr-target').branches,['pr-target']);assert(scans>3);}
+ finally{count.mock.restore();}
+ let finalVisit=0;const mapping=t.mock.method(fs,'readdirSync',(directory,...args)=>{
+  if(String(directory)===expected&&++finalVisit===scans)fs.unlinkSync(indexFile);
+  return list(directory,...args);
+ });
+ try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(finalVisit,scans);}
+ finally{mapping.mock.restore();save(index);}
+ const mappingSnapshots=new Map();assert.deepEqual(prReviewBranches(f.repo,'o/r','pr-target',{snapshots:mappingSnapshots}).branches,['pr-target']);
+ fs.unlinkSync(indexFile);assert.throws(()=>verifyRetainedSplitSnapshots(mappingSnapshots),/index changed during validation/);save(index);
 });
 
 test('a consistent ledger read refuses a publication that changes its inventory',t=>{

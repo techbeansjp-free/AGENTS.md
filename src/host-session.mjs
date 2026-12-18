@@ -1183,13 +1183,13 @@ function completeReviewChain(group,snapshots=new Map()){
   return {...chain,entries:combined};
  }catch{return null;}
 }
-function completePreviousChain(links){
- try{const snapshots=new Map();return completeReviewChain(linkedReviewGroup(links,{snapshots}),snapshots);}catch{return null;}
+function completePreviousChain(links,snapshots=new Map()){
+ try{return completeReviewChain(linkedReviewGroup(links,{snapshots}),snapshots);}catch{return null;}
 }
 
-function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null}={}){
+function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
  try{
-  const snapshots=new Map(),group=entries??loadReviewStatus([outputDir],{snapshots});
+  const group=entries??loadReviewStatus([outputDir],{snapshots});
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return;
   const [first]=group.map(entry=>entry.status);
   if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
@@ -1208,12 +1208,13 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    const from=verified.initial.items[0].status.diff.mergeBase;
    if(entry.statusSha256.every(hash=>preceding.has(hash)))return entry.scopeBase==null||carriedScopeMatches(entry,from);
    // A known narrower committed scope may be replaced only by an actual full initial review carrying every hash.
-   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead))return true;
+   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots))return true;
    // Unknown scope can be replaced only by an initial full review checked against the PR's actual merge base.
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove,proof,verifiedReceipt});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove,proof,verifiedReceipt});
+  const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch]))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
   if(!first.gitDir)return;
   const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
   const roots=new Map();
@@ -1229,28 +1230,28 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256):null);
   const owns=entry=>entry.status.branch!==null?branches.includes(ownedBranch(entry)):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches);
   for(const [root,gitDir] of roots){
-   const legacy=loadReviewStatus([root],{allowIncompleteSplit:true});
+   const legacy=loadReviewStatus([root],{allowIncompleteSplit:true,snapshots});
    const present=legacy.filter(entry=>entry.status);
    if(present.length&&reviewGroupIdentityProblem(present))continue;
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
-   if(legacy.every(entry=>!entryProblem(entry)&&owns(entry))&&!reviewGroupProblem(legacy)){
+   if(legacy.every(entry=>!entryProblem(entry)&&owns(entry))&&!reviewGroupProblem(legacy,{snapshots})){
     if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)&&!initialCarried.has(entry.statusSha256)))continue;
     if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
-    const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
+    const scopeBase=completeReviewChain(legacy,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
     const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,results:legacy.map(entry=>entry.result),verifiedReceipt};
-    if(canRemove(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
+    if(verifiedRemoval(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
     continue;
    }
    // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
    // successor named, and use the same scope and ownership conditions as for a complete review.
    for(const file of priorFiles.filter(file=>typeof file==='string'&&path.dirname(path.dirname(file))===root)){
-    const [entry]=loadReviewStatus([file],{allowIncompleteSplit:true});
+    const [entry]=loadReviewStatus([file],{allowIncompleteSplit:true,snapshots});
     if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
     const review=entry.status.review;
-    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous)?.initial.items[0]?.status.diff?.mergeBase;
+    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],results:[entry.result],verifiedReceipt};
-    if(canRemove(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
+    if(verifiedRemoval(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
    }
   }
  }
@@ -1258,21 +1259,21 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
 }
 /** Persist the resolution of carried findings whose previous review had no known PR scope.
  * The caller is the successful merge-check CLI, after its remote checks and local evidence validation. */
-export function settleVerifiedReview(result,entries){
+export function settleVerifiedReview(result,entries,snapshots=new Map()){
  if(!result?.passed||!entries?.length)return;
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
- const chain=reviewRetirementChain(common,entries,target);
+ const chain=reviewRetirementChain(common,entries,target,snapshots);
  if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
  try{
-  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase});
+  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});
   if(entries.some(({status})=>!mapping.branches.includes(status.branch)))return;
  }catch{return;}
- removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries});
+ removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
