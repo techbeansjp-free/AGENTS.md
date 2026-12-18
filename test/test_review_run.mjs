@@ -2488,6 +2488,18 @@ test('same-HEAD replay refuses a changed terminal review even if the chain itsel
  }
  const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.equal(f.launches().length,launches);
 });
+test('same-HEAD submission refuses a changed but valid split index and accepts its restoration',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const initial=await f.run(['--request-file',f.requestFile]);assert.equal(initial.exitCode,0,initial.stdout);assert.match(initial.stderr,/許可されたDraft PR提出/);
+ const review=path.join(stateOf(f),'001','review'),file=path.join(review,'split.json'),original=fs.readFileSync(file),launches=f.launches().length;
+ assert(loadReviewStatus([review]).length>1);
+ const denied=await f.run([],{riskCheck:(worktree,base)=>{
+  const checked=riskCheck(worktree,base);fs.writeFileSync(file,JSON.stringify({...JSON.parse(original),name:'changed split description'}));
+  assert(loadReviewStatus([review]).every(entry=>!entry.error),'the changed index still describes a complete valid review');return checked;
+ }});
+ assert.equal(denied.exitCode,2,denied.stdout);assert.match(denied.stdout,/合格記録の判定または証跡の一致/);assert(!denied.stderr.includes('merge-check'));
+ fs.writeFileSync(file,original);const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.match(stable.stderr,/許可されたDraft PR提出/);assert.equal(f.launches().length,launches);
+});
 test('submission output is held until the exact verified evidence is still valid after rendering',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');const low='## ASC findings\n- L1 naming\nASC-REVIEW high=0 medium=0 low=1\n';f.review(low);
  const file=statusFile(f,'001'),resultFile=path.join(path.dirname(file),'result.txt'),diffFile=path.join(path.dirname(file),'diff.patch'),read=fs.readFileSync;
