@@ -16,10 +16,10 @@ function fixture(t){
  const broadBase=commit('broad base'),oldBase=commit('old base'),oldHead=commit('old review'),initialHead=commit('broad review'),laterHead=commit('fixed'),future=commit('later work');
  git('switch','-qc','diverged',oldBase);const other=commit('diverged');git('switch','-q','feature');
  const common=path.join(repo,'.git');let id=0;
- const write=(head,base,{directory=repo,gitDir=common,branch='feature',tracked=0,untracked=0,kind='initial',round=0,previous=[],carried,paths=[],covered=[],medium=1,changedPaths=covered.length,changedPathsSha256=sha256(covered.join('\0'))}={})=>{
+ const write=(head,base,{directory=repo,gitDir=common,branch='feature',detachedBranches,tracked=0,untracked=0,kind='initial',round=0,previous=[],carried,paths=[],covered=[],medium=1,changedPaths=covered.length,changedPathsSha256=sha256(covered.join('\0'))}={})=>{
   const dir=path.join(root,`evidence-${++id}`);fs.mkdirSync(dir);
   const result=`ASC-REVIEW high=0 medium=${medium} low=0\n`;
-  const status={schema:'asc-host-session/v1',status:'completed',outputDir:dir,targetDirectory:directory,gitDir,gitCommonDir:gitDir,branch,targetHead:head,diff:{mergeBase:base,paths,coveredPathList:covered,changedPaths,changedPathsSha256},review:{schema:'asc-review-evidence/v1',kind,round,base:'main',previous,worktree:{tracked,untracked},verdict:parseVerdict(result),resultSha256:sha256(result),...(carried?{carried}:{})}};
+  const status={schema:'asc-host-session/v1',status:'completed',outputDir:dir,targetDirectory:directory,gitDir,gitCommonDir:gitDir,branch,...(detachedBranches===undefined?{}:{detachedBranches}),targetHead:head,diff:{mergeBase:base,paths,coveredPathList:covered,changedPaths,changedPathsSha256},review:{schema:'asc-review-evidence/v1',kind,round,base:'main',previous,worktree:{tracked,untracked},verdict:parseVerdict(result),resultSha256:sha256(result),...(carried?{carried}:{})}};
   fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);
   return loadReviewStatus([dir])[0];
  };
@@ -32,6 +32,11 @@ test('a verified broader initial scope contains only committed ancestors in its 
  assert.equal(reviewScopeContains(f.common,source,f.broadBase,f.initialHead),true,'exact old clean status recovers missing committed-only metadata');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.broadBase,f.initialHead),true);
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:false},f.broadBase,f.initialHead),false);
+ assert.equal(reviewScopeContains(f.common,{...source,results:['ASC-REVIEW high=0 medium=0 low=0\n'],committedOnly:true},f.broadBase,f.initialHead),false,'retained result must agree with the durable record');
+ const detached=f.write(f.oldHead,f.oldBase,{branch:null,detachedBranches:['feature','other']});
+ const detachedSource={...f.source(detached),branch:null,detachedBranches:['other','feature'],committedOnly:true};
+ assert.equal(reviewScopeContains(f.common,detachedSource,f.broadBase,f.initialHead),true,'association order does not matter');
+ assert.equal(reviewScopeContains(f.common,{...detachedSource,detachedBranches:['feature']},f.broadBase,f.initialHead),false,'retained associations must agree with the durable record');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.oldHead,f.initialHead),false,'narrower scope');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.broadBase,f.other),false,'divergent target');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,targetHead:f.future},f.broadBase,f.initialHead),false,'newer findings cannot be retired by an older review');
@@ -52,8 +57,8 @@ test('a verified broader initial scope contains only committed ancestors in its 
  assert.equal(reviewScopeContains(f.common,{...f.source(foreignStatus),committedOnly:true},f.broadBase,f.initialHead),false,'retained exact evidence cannot contradict durable repository metadata');
  const missing=path.join(f.root,'gone','status.json');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[missing]},f.broadBase,f.initialHead),true,'known clean metadata survives unavailable original outputs');
- assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[old.file,missing],statusSha256:[old.statusSha256,'a'.repeat(64)]},f.broadBase,f.initialHead),true,'known clean metadata survives partial output loss with consistent retained evidence');
- assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[foreignStatus.file,missing],statusSha256:[foreignStatus.statusSha256,'a'.repeat(64)]},f.broadBase,f.initialHead),false,'partial output loss cannot hide a retained foreign source');
+ assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[old.file,missing],statusSha256:[old.statusSha256,'a'.repeat(64)],results:[old.result,old.result]},f.broadBase,f.initialHead),true,'known clean metadata survives partial output loss with consistent retained evidence');
+ assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[foreignStatus.file,missing],statusSha256:[foreignStatus.statusSha256,'a'.repeat(64)],results:[foreignStatus.result,old.result]},f.broadBase,f.initialHead),false,'partial output loss cannot hide a retained foreign source');
  fs.writeFileSync(old.file,JSON.stringify({...old.status,branch:'other'}));
  assert.equal(reviewScopeContains(f.common,source,f.broadBase,f.initialHead),false,'modified old status cannot establish clean scope');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.broadBase,f.initialHead),false,'known clean does not bypass retained status hashes');
