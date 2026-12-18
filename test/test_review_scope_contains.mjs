@@ -137,6 +137,11 @@ test('broader full initial carry is retired after a recheck and remains bound to
  assert.deepEqual(readLedger(f.repo,['feature']),[],'shared marker reuses the widened initial proof across a later recheck');
  recordLegacyResolution(f.common,source.statusSha256,proof,undefined,source);
  assert.equal(legacyResolved(f.common,source.statusSha256,{branch:'feature',scopeBase:f.oldBase,targetHead:f.oldHead},f.repo),true,'legacy marker can recover the retained exact clean source evidence');
+ const linked=path.join(f.root,'receipt-worktree');f.git('worktree','add','-q','--detach',linked,f.initialHead);
+ const linkedGit=path.join(f.common,'worktrees','receipt-worktree'),commonFile=path.join(linkedGit,'commondir');
+ fs.writeFileSync(commonFile,fs.readFileSync(commonFile,'utf8').replace(/\r?\n$/,'\r\n'));
+ recordLegacyResolution(linkedGit,source.statusSha256,proof,undefined,source);
+ assert.equal(legacyResolved(linkedGit,source.statusSha256,{branch:'feature',scopeBase:f.oldBase,targetHead:f.oldHead},f.repo),true,'legacy resolution uses the actual common directory named by its CRLF reference');
  // A noncarrying part or a later carry without an initial carry must leave that earlier scope open.
  const second=f.write(f.oldHead,f.oldBase),other=f.source(second),otherCarry={statusSha256:other.statusSha256,high:0,medium:1};
  const one=f.write(f.initialHead,f.broadBase,{paths:['a'],covered:['a'],changedPaths:2,changedPathsSha256:sha256('a\0b'),carried:otherCarry}),two=part('b',false);
