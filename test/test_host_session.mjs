@@ -1510,6 +1510,15 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
 });
+test('recovery preserves individual duplicate question occurrences and identifies missing question text',async t=>{
+ const f=recheckFixture(t);
+ const invalid=await f.review('## ASC questions\nQ1 First reach\nQ1 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',{diffBase:f.branch});
+ const missing=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=2\n',{diffBase:f.branch});
+ assert.equal(invalid.result.status,'completed');assert.equal(missing.result.status,'completed');
+ const next=await f.review('ASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch});
+ const chain=verifyEvidenceChain(loadReviewStatus([next.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.equal(chain.questions.length,3);assert(next.sent.includes('First reach')&&next.sent.includes('Second reach')&&next.sent.includes('ASC recovery question: the verdict reported 2 question(s) whose text is absent'));
+});
 test('host-session options: --in-scope-question repeats, needs --previous-review and an id of the form r<round>-Q<n>',()=>{
  const base=['claude','.','--name','n','--prompt-file','p'];
  assert.deepEqual(sessionOptions([...base,'--previous-review','/o','--in-scope-question','r0-Q1','--in-scope-question','r0.2-Q3']).inScopeQuestions,['r0-Q1','r0.2-Q3']);

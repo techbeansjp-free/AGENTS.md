@@ -95,12 +95,14 @@ export function questionRecordsInRange(worktree,head,base,branches=[]){
   if(modern.includes(target))for(const name of names(path.join(root,'question-evidence',target))){
    const file=path.join(root,'question-evidence',target,name),record=JSON.parse(fs.readFileSync(file,'utf8'));
    record.raisedAt??=fs.statSync(file).mtime.toISOString();
-   if(record.head!==target||!HEX.test(record.source??'')||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch)))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
+   if(record.head!==target||!HEX.test(record.source??'')||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch))||(record.detachedBranches!==undefined&&(!Array.isArray(record.detachedBranches)||!record.detachedBranches.every(validBranchName))))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
    if(record.branch!==null&&branches.includes(record.branch)){
     // A named branch retains its questions across rebases, except reviews already contained by the base.
     if(base&&target!==head){const inBase=gitRun(worktree,['merge-base','--is-ancestor',target,base]);if(inBase.status===0)continue;}
     records.push(record);
-   }else if((record.branch===null||!branches.length)&&inside(target))records.push(record);
+   }else if(record.branch===null){
+    if(detachedReviewRelevant(worktree,{targetHead:target,detachedBranches:record.detachedBranches,committedOnly:true},head,base,branches))records.push(record);
+   }else if(!branches.length&&inside(target))records.push(record);
   }
  }
  return records;

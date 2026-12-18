@@ -191,14 +191,20 @@ export function questionRecordLines(text){
  for(const line of text.split(/\r?\n/)){
   // A list may contain a nested fence or quotation. Normalize its container prefixes for detection only;
   // the caller still receives the original line and matches the record's own syntax.
-  const content=line.replace(/^\s*(?:(?:[-+*]|\d{1,9}[.)]|>)\s+)*/,'');
-  const opening=/^(`{3,}|~{3,})(.*)$/.exec(content);
+  const prefix=/^\s*(?:(?:[-+*]|\d{1,9}[.)]|>)\s+)*/.exec(line)[0];
+  const content=line.slice(prefix.length),opening=/^(`{3,}|~{3,})(.*)$/.exec(content);
+  const quoteDepth=(prefix.match(/>/g)??[]).length,listContainer=/[-+*]|\d[.)]/.test(prefix);
   if(fence){
-   if(opening&&opening[1][0]===fence[0]&&opening[1].length>=fence.length&&!opening[2].trim())fence=null;
+   // Closing syntax is determined by the opening container, never by stripping an arbitrary prefix.
+   const indent=/^ */.exec(line)[0].length;
+   const raw=/^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+   const close=fence.quoteDepth||fence.listContainer?opening&&!opening[2].trim()&&quoteDepth===fence.quoteDepth&&!listContainer&&indent>=fence.indent:raw;
+   if(close&&opening&&opening[1][0]===fence.mark[0]&&opening[1].length>=fence.mark.length)fence=null;
    continue;
   }
-  if(opening&&!codeTicks&&!hidden){fence=opening[1];continue;}
-  if(!line.trim()){quoted=false;codeTicks=0;htmlBlock=false;}
+  // A block fence interrupts the preceding paragraph even if its inline backtick span was unfinished.
+  if(opening&&!hidden){fence={mark:opening[1],quoteDepth,listContainer,indent:quoteDepth?0:listContainer?prefix.length:0};codeTicks=0;continue;}
+  if(!line.trim()||/^ {0,3}#{1,6}\s/.test(line)){quoted=false;codeTicks=0;htmlBlock=false;}
   if(/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*>/.test(line))quoted=true;
   // General HTML blocks can contain raw text until a blank line. Explicit HTML code, comments, and raw-text
   // elements also have closing delimiters, retained across blank lines.
@@ -244,6 +250,8 @@ function questionNumbers(text){
  return ids;
 }
 export const listedQuestions=text=>new Set(questionNumbers(text)).size;
+// Recovery tracks each actual question occurrence, including repeated labels, without inventing omitted IDs.
+export const questionOccurrences=text=>questionNumbers(text).length;
 /**
  * Check that explicit question labels and the verdict agree, so merge-check never invents an ID for a different question.
  */

@@ -56,6 +56,17 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  }).filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
+// A retry of an unusable question result at the identical HEAD may carry exactly the findings from that failed attempt.
+// No approval to restart a different unresolved chain is inferred from a retry.
+function invalidQuestionRetryHashes(run,worktree,head){
+ if(run?.state!=='failed'||!head)return [];
+ const entries=loadReviewStatus([run.outputDir]);
+ const completed=entries.filter(entry=>entry.status?.status==='completed'&&entry.status.review?.verdict);
+ const branch=currentBranch(worktree);
+ if(!completed.length||!completed.some(entry=>questionCountProblem(entry.result,entry.status.review.verdict)))return [];
+ if(completed.some(entry=>entry.status.targetHead!==head||entry.status.branch!==branch||typeof entry.result!=='string'||sha256Of(entry.result)!==entry.status.review.resultSha256))return [];
+ return completed.map(entry=>entry.statusSha256);
+}
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';
@@ -1281,7 +1292,8 @@ export async function runReviewRun(args,deps={}){
  // A --restart is a full first review (a record may have held an open finding nobody can read now; split review part-03
  // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
  // after the commit cannot take light, so neither does the test plan before it.
- const forcedFull=Boolean(o.restart);
+ const retryHashes=o.restart?[]:invalidQuestionRetryHashes(runs.at(-1),worktree,git(worktree,['rev-parse','--verify','HEAD']));
+ const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
   const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull});
   stdout.push(...c.lines);
@@ -1299,7 +1311,7 @@ export async function runReviewRun(args,deps={}){
   return stopped();
  }
  if(!recheck){
-  try{if(openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase})){
+  try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});if(open&&!open.statusSha256.every(hash=>retryHashes.includes(hash))){
    stdout.push('ASC review-run: 先行レビューに未解決の指摘がある。記録のある鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行して全指摘を引き継ぐ。Reviewerを起動していない。');return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
  }
@@ -1310,7 +1322,7 @@ export async function runReviewRun(args,deps={}){
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- if(last&&last.status.targetHead===r.head){
+ if(last&&last.status.targetHead===r.head&&!retryHashes.length){
   if(submittable(last.status)){
    try{
     if(last.status.branch!==currentBranch(worktree)){
@@ -1605,7 +1617,7 @@ export async function runReviewRun(args,deps={}){
  let state;
  try{
   const options=sessionOptions(hsArgs);
-  options.refuseCarriedInitial=true;
+  options.refuseCarriedInitial=true;options.allowedRetryHashes=retryHashes;
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the

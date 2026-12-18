@@ -62,6 +62,8 @@ test('question records cannot be taken from nested code, escaped code delimiters
  const record='asc-question-decision r0-Q1 対象外';
  const hidden=[
   `- ~~~text\n  ${record}\n  ~~~`,
+  'Example ```\n```\n'+record+'\n```',
+  '```text\n> ```\n'+record+'\n```',
   'Example '+String.fromCharCode(92,92,96)+`\n${record}\n`+'`',
   `- > quoted\n${record}`,
   `<pre\n>\n${record}\n</pre>`,
@@ -74,6 +76,7 @@ test('question records cannot be taken from nested code, escaped code delimiters
   assert(questionRecordLines(body+'\n\n'+record).includes(record),body);
  }
  assert.deepEqual(questionRecordLines('Note\n'+record),['Note',record]);
+ assert(questionRecordLines('> quote\n## ASC questions\nQ1 Reach').includes('Q1 Reach'));
 });
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};

@@ -176,16 +176,16 @@ test('a catalogue that does not match the verdict sends the parent to result.txt
   assert.match(findingLines({...status,review:{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0}}},'## ASC findings\n- A: resolved\nASC-REVIEW high=0 medium=1 low=0')[0],/数が判定行と合わない/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-for(const [label,fixture] of [['single',setup],['split',splitSetup]])test(`review-run rejects a question count mismatch (${label}) and retries without dropping the question`,async t=>{
+for(const [label,fixture] of [['single',setup],['split',splitSetup]])for(const medium of [0,1])test(`review-run rejects a question count mismatch (${label}, medium=${medium}) and retries without dropping the question`,async t=>{
  const f=fixture(t);fs.writeFileSync(f.requestFile,'原文');
- f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ f.review(`## ASC questions\nQ1 Check reach\n## ASC findings\n${medium?'M1 retained finding\n':''}ASC-REVIEW high=0 medium=${medium} low=0 question=0\n`);
  const first=await f.run(['--request-file',f.requestFile]);
  assert.equal(first.exitCode,2,first.stdout);assert.doesNotMatch(first.stdout,/次: 指摘なし/);
  f.review('ASC-REVIEW high=0 medium=0 low=0\n');
  const retry=first.stdout.split('\n').find(line=>line.includes('上の原因を直した後に'));
  assert(retry,first.stdout);
  const again=await runReviewRun(commandWords(retry),f.deps);
- assert.equal(again.exitCode,0,again.stdout);assert(f.launches().at(-1).input.includes('Q1 Check reach'));
+ assert.equal(again.exitCode,0,again.stdout);assert(f.launches().at(-1).input.includes('Q1 Check reach'));if(medium)assert(f.launches().at(-1).input.includes('M1 retained finding'));
 });
 test('review-run passes an in-scope question to the next committed review',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
@@ -2300,6 +2300,16 @@ test('#2340: a detached worktree refuses a re-check before launching any part',a
  git(detached,'switch','-q','-c','unrelated');
  await assert.rejects(f.deps.runHostSession(options),/must continue on the branch named by the previous review/);
  assert.equal(f.launches().length,launched);
+});
+test('questions recorded on a detached HEAD remain owed by its original branch after amend',async t=>{
+ const {questionRecordsInRange}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Retain question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ git(f.repo,'checkout','-q','--detach');
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ git(f.repo,'switch','-q','feature');const old=git(f.repo,'rev-parse','HEAD');git(f.repo,'commit','--amend','-m','amended question');
+ const head=git(f.repo,'rev-parse','HEAD');assert.notEqual(head,old);
+ const records=questionRecordsInRange(f.repo,head,git(f.repo,'merge-base','main','HEAD'),['feature']);
+ assert.equal(records.length,1);assert.match(records[0].result,/Retain question/);
 });
 test('#2340: a detached review remains owed after the same branch amends its HEAD',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);

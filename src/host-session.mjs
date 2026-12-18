@@ -21,7 +21,7 @@ import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,listedQuestions,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1141,8 +1141,12 @@ function finalStatusText(state){
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const previous=(state.review.previous??[]).map(link=>link.outputDir);
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
-  const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),questionCount=Math.max(verdict?.question??0,listedQuestions(resultText));
-  if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:Math.max(1,questionCount),result:resultText,raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
+  const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),occurrences=questionOccurrences(resultText),missing=Math.max(0,(verdict?.question??0)-occurrences);
+  const questionCount=occurrences+(missing?1:0);
+  // Preserve actual question occurrences even with duplicate labels. Missing question text is an explicit evidence
+  // defect to disposition as a whole, never a series of invented Q labels.
+  const questionResult=missing?`${resultText}\nASC recovery question: the verdict reported ${missing} question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence.\n`:resultText;
+  if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:questionCount,result:questionResult,...(state.branch===null?{detachedBranches:state.detachedBranches??[]}:{}),raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
   if(!verdict)return text;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
@@ -1631,7 +1635,7 @@ export async function runHostSession(options){
  // take what runSplitReview read before any part), so nothing of it is carried.
  const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous,branch,diff?.record.mergeBase):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
- if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
+ if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous):[];
  const carriedText=(carried?carriedSection(carried):'')+(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):'');
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead,carriedQuestions}):null;
@@ -1852,7 +1856,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase):null;
  const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous):[];
- if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
+ if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
  const count=plan.parts.length,startedAt=new Date().toISOString();
