@@ -364,13 +364,29 @@ function proseRecordStarts(markdown){
  // Keep empty/punctuation-only lines for callers that track prose boundaries; they cannot name a record.
  return lines.map((line,index)=>visible[index]===1||offsets[index]===starts[index]+line.length);
 }
-/** Records must begin in ordinary prose. CommonMark handles all block/quote/list and inline code boundaries. */
-export function questionRecordLines(text){
+// A visible level-one or level-two heading ends a question section even when its text contains inline markup.
+// Record eligibility is intentionally narrower: only ordinary prose can supply the explicit section label or a record.
+function questionHeadingStarts(markdown){
+ const headings=new Uint8Array(markdown.lines.length);
+ for(const token of markdown.tokens){
+  const index=token.start.line-1;
+  if(token.type==='atxHeading'){
+   const marks=/^ {0,3}(#{1,2})(?:[ \t]|$)/.exec(markdown.lines[index]);
+   if(marks)headings[index]=marks[1].length;
+  }else if(token.type==='setextHeading'){
+   const underline=/^ {0,3}([=-])\1*[ \t]*$/.exec(markdown.lines[tokenLastLine(token)-1]);
+   if(underline)headings[index]=underline[1]==='='?1:2;
+  }
+ }
+ return headings;
+}
+/** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ. */
+function questionLines(text){
  if(typeof text!=='string')return [];
  const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts}=markdown;
  const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']);
  const htmlFlow=coveredLines(markdown,['htmlFlow']);
- const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']);
+ const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']),headings=questionHeadingStarts(markdown);
  const inline=coveredLines(markdown,['codeText'],token=>{
   // A marker cannot begin inside inline code, including a code-wrapped first word after list/emphasis syntax.
   // Code after ordinary prose on the same line remains an ordinary record (e.g. a question naming a function).
@@ -384,12 +400,13 @@ export function questionRecordLines(text){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
   if(containers[index])continue;
   let excluded=insideHtml(state);
+  const heading=excluded||htmlFlow[index]?0:headings[index];
   // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
   // raw delimiter or unfinished tag may consume plain source; otherwise inspect actual HTML tokens exclusively.
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
-  if(excluded||insideHtml(state)||htmlFlow[index]||inline[index])continue;
+  if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){if(heading)accepted.push({line,heading,record:false});continue;}
   const inUnmatched=unmatched!==0;
   // Even when a list interrupts an unfinished inline span, ASC does not treat its subsequent apparent record as an
   // authorization. Only literal backtick runs (not escapes or real code spans) can open this conservative guard.
@@ -397,10 +414,12 @@ export function questionRecordLines(text){
    if(unmatched===run[0].length)unmatched=0;
    else if(!unmatched)unmatched=run[0].length;
   }
-  if(!inUnmatched&&visible[index])accepted.push(line);
+  const record=!inUnmatched&&visible[index];
+  if(record||heading)accepted.push({line,heading,record});
  }
  return accepted;
 }
+export function questionRecordLines(text){return questionLines(text).filter(item=>item.record).map(item=>item.line);}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
@@ -412,9 +431,9 @@ export function reviewTimestamp(value){
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
  const questions=[];let inside=false;
- for(const line of questionRecordLines(text)){
-  if(/^ {0,3}#{1,2}[ \t]/.test(line)){inside=/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
-  const match=inside&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+ for(const {line,heading,record} of questionLines(text)){
+  if(heading){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
+  const match=inside&&record&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(match)questions.push({number:Number(match[1]),line});
  }
  return questions;

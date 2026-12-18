@@ -442,6 +442,19 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert(questionCountProblem('no questions\n',{high:0,medium:0,low:0,question:1}));
  assert(questionCountProblem('## ASC questions\nQ1 a\nQ1 b\n',{high:0,medium:0,low:0,question:1}));
 });
+test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
+ const count={high:0,medium:0,low:0,question:1};
+ for(const heading of ['## [Related details](https://example.org)','# `Related details`','## ![Related](image.png)','## **Related**','## <em>Related</em>','Related details\n---------------','Related details\n===============']){
+  const text=`## ASC questions\nQ1 Check reach\n\n${heading}\nQ2 example outside the question section\n`;
+  assert.equal(questionCountProblem(text,count),null,heading);
+ }
+ for(const hidden of ['> ## [Related](https://example.org)','```\n## Related\n```','<!--\n## Related\n-->','<div>\n## Related\n</div>','[ref]: https://example.org "\n    ## Related\n"']){
+  const text=`## ASC questions\nQ1 Check reach\n\n${hidden}\n\nQ2 Check another reach\n`;
+  assert.equal(questionCountProblem(text,{...count,question:2}),null,hidden);
+ }
+ assert.equal(questionCountProblem('## [ASC questions](https://example.org)\nQ1 Not an explicit question section',{...count,question:0}),null);
+ assert.equal(questionCountProblem('## ASC questions\nQ1 Check reach\n### [Related detail](https://example.org)\nQ2 Still within the section',{...count,question:2}),null);
+});
 // #2179 independent review L1: one function gives the lines outside fenced code to every reader of free text.
 test('unfencedLines drops fenced lines, closing only on the same mark at least as long',()=>{
  assert.deepEqual(unfencedLines('a\n```\nb\n~~~\nc\n```\nd\n````md\ne\n```\nf\n````\ng'),['a','d','g']);
