@@ -35,6 +35,12 @@ ASCでは次の契約を維持する。
 
 レビュー時の作業branchを特定できることが再確認の条件。detached HEAD または旧版のbranch記録が無いレビューから続ける場合は、作業branchを選び、判断者の承認を得た新しい初回レビューで以前の未解決の指摘を引き継ぐ。
 
+旧版のbranch記録が無い場合は、判断者の承認を得た後、元のworktreeで作業branchをcheckoutし、`host-session … --diff-base <base> --claim-legacy-review <status.jsonの完全SHA-256>`で初回レビューを行う。分割レビューでは、保持された完了partの全てのhashを`--claim-legacy-review`で繰り返し指定する。ASCは元の証跡とrepository・worktreeの帰属、HEADの祖先関係を照合し、元のファイルを保持したままそのbranchに未解決の指摘を記録する。帰属を確認できない場合は起動しない。
+
+以前の指摘を引き継いだレビューがその指摘を解決する条件は、以前と同じ差分起点を確認できる場合、実在する前回レビューへの連結を検証できる場合、または差分起点が不明な旧記録を取り込んだ全体の初回レビューについて`merge-check`がPRの実際のmerge baseと証跡を照合して合格した場合である。最後の場合、ASCはrepository・PR・HEAD・base・証跡hashを結び付けた合格記録を保持し、後で解決状態を読むときにも照合する。
+
+`review-run`の分割レビューが途中で失敗した場合は、記録が示す同じHEAD・branchの完了partの指摘を保持したまま、案内された同じ引数で再試行する。HEAD・branchが変わった場合や別の未解決レビューがある場合は、通常の承認と是正の手順に従う。
+
 ## 質問の処置
 
 質問は、Reviewerが到達の根拠を示せなかった入力である（結果の`## ASC questions`の`Q1`・`Q2`…、判定行の`question=<n>`）。質問が0件のPRには、この節は当たらない。

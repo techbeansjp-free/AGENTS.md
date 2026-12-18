@@ -475,6 +475,20 @@ test('review evidence rejects forged initial links and mismatched identities or 
  ]){
   const chain=verifyEvidenceChain([...first,second[0],bad]);assert.equal(chain.ok,false);assert.match(chain.reason,why);
  }
+ const withIdentity=(entry,fields)=>({...entry,status:{...entry.status,...fields}});
+ const located=first.map(entry=>withIdentity(entry,{targetDirectory:'/one',gitDir:'/one/.git',gitCommonDir:'/common'}));
+ const otherPart=withIdentity(located[1],{gitCommonDir:'/other-common'});
+ assert.match(reviewGroupProblem([located[0],otherPart]),/one worktree\/repository/);
+ const linked=second.map(entry=>withIdentity(entry,{targetDirectory:'/two',gitDir:'/common/worktrees/two',gitCommonDir:'/common'}));
+ assert.equal(verifyEvidenceChain([...located,...linked]).ok,true,'linked worktrees of the same common repository are allowed');
+ assert.match(verifyEvidenceChain([...located,...linked.map(entry=>withIdentity(entry,{gitCommonDir:'/unrelated'}))]).reason,/different repositories/);
+ const named=located.map(entry=>withIdentity(entry,{branch:'feature'})),renamed=linked.map(entry=>withIdentity(entry,{branch:'renamed'}));
+ assert.match(verifyEvidenceChain([...named,...renamed]).reason,/different branches/);
+ assert.equal(verifyEvidenceChain([...named,...renamed],{relatedBranches:(worktree,branches)=>worktree==='/two'&&branches[0]==='feature'?['feature','renamed']:[]}).ok,true);
+ const wrongCount=withIdentity(first[1],{diff:{...first[1].status.diff,changedPaths:3}});
+ assert.match(reviewGroupProblem([first[0],wrongCount]),/different changes/);
+ const wrongScope=withIdentity(first[1],{diff:{...first[1].status.diff,split:{...first[1].status.diff.split,scopePaths:3}}});
+ assert.match(reviewGroupProblem([first[0],wrongScope]),/do not agree/);
  const initial=make(1);initial.status.branch=undefined;initial.status.detachedBranches=undefined;delete initial.status.diff.mergeBase;
  assert.equal(entryProblem(initial),null,'older evidence without branch metadata or scope is still readable');
  assert(validDetachedBranches(undefined));assert(validDetachedBranches([]));assert(!validDetachedBranches([null]));
@@ -482,6 +496,35 @@ test('review evidence rejects forged initial links and mismatched identities or 
  assert.match(reviewGroupIdentityProblem([initial,explicitEmpty]),/detached branch associations/);
  delete explicitEmpty.status.detachedBranches;assert.equal(reviewGroupIdentityProblem([initial,explicitEmpty]),null);
  explicitEmpty.status.diff.mergeBase=base;assert.match(reviewGroupIdentityProblem([initial,explicitEmpty]),/diff merge base/);
+});
+
+test('automatic split evidence requires the completed index even when individual parts are specified',t=>{
+ const root=tempDir('asc-index-proof-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const head='a'.repeat(40),base='b'.repeat(40),scope=['a','b'],scopeSha256=sha256(scope.join('\0')),result='ASC-REVIEW high=0 medium=0 low=0\n';
+ const dirs=scope.map((file,i)=>{const dir=path.join(root,`part-0${i+1}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'result.txt'),result);
+  const status={schema:'asc-host-session/v1',status:'completed',targetHead:head,targetDirectory:root,branch:'feature',diff:{mergeBase:base,paths:[file],changedPaths:2,changedPathsSha256:scopeSha256,coveredPathList:[file],split:{id:'split',index:i+1,count:2,scopePaths:2,scopeSha256}},review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));return dir;
+ });
+ const file=path.join(root,'split.json'),index={schema:'asc-host-session-split/v1',status:'completed',targetHead:head,targetDirectory:root,split:{id:'split',count:2,mergeBase:base,scope:{paths:2,sha256:scopeSha256}},parts:dirs.map(dir=>({dir:path.basename(dir),paths:1,status:'completed',verdict:parseVerdict(result)})),review:{kind:'initial',round:0,verdict:parseVerdict(result)}};
+ const write=value=>fs.writeFileSync(file,JSON.stringify(value));write(index);
+ for(const paths of [[root],dirs,[path.join(dirs[0],'status.json'),path.join(dirs[1],'status.json')]])assert.equal(verifyEvidenceChain(loadReviewStatus(paths)).ok,true);
+ assert.equal(previousReviews([root]).round,1);
+ // The question count is optional for older parts, but when one part reports it the index must sum it exactly.
+ const firstFile=path.join(dirs[0],'status.json'),firstResult=path.join(dirs[0],'result.txt'),original=fs.readFileSync(firstFile,'utf8');
+ const questionText='## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',questionVerdict=parseVerdict(questionText),first=JSON.parse(original);
+ fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,verdict:questionVerdict,resultSha256:sha256(questionText)}}));fs.writeFileSync(firstResult,questionText);
+ const questionIndex={...index,parts:[{...index.parts[0],verdict:questionVerdict},index.parts[1]],review:{...index.review,verdict:questionVerdict}};
+ write(questionIndex);const validQuestions=verifyEvidenceChain(loadReviewStatus([root]));assert.equal(validQuestions.ok,true,validQuestions.reason);assert.equal(validQuestions.questions.length,1);
+ write({...questionIndex,review:{...questionIndex.review,verdict:{...questionVerdict,question:2}}});assert(loadReviewStatus([dirs[1]])[0].error,'incorrect aggregate question count invalidates any part');
+ fs.writeFileSync(firstFile,original);fs.writeFileSync(firstResult,result);write(index);
+ for(const changed of [{...index,status:'failed'},{...index,parts:[index.parts[0]]},{...index,parts:[index.parts[0],{...index.parts[1],verdict:{high:0,medium:1,low:0}}]},{...index,split:{...index.split,scope:{...index.split.scope,paths:3}}}]){
+  write(changed);for(const paths of [[root],dirs,[dirs[0]]])assert(loadReviewStatus(paths).some(entry=>entry.error),JSON.stringify(changed));
+ }
+ write(index);const second=path.join(dirs[1],'status.json'),kept=fs.readFileSync(second,'utf8');fs.unlinkSync(second);
+ assert(loadReviewStatus([dirs[0]])[0].error,'individual part cannot bypass missing sibling');
+ fs.writeFileSync(second,kept);fs.unlinkSync(file);
+ assert(loadReviewStatus([dirs[0]])[0].error,'automatic split metadata requires an index');
+ assert.equal(loadReviewStatus([dirs[0]],{allowIncompleteSplit:true})[0].status.status,'completed','local recovery may read the durable part');
 });
 
 // (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000
