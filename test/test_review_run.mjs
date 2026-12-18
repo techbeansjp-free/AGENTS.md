@@ -901,7 +901,7 @@ test('A-H2, B-M1, A-M9: a record that is there and cannot be trusted is neither 
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1);assert(!stopped.stdout.includes('path=light'),'not ended as light');
  const printed=/: (node \S+ review-run .*--restart)$/m.exec(stopped.stdout);assert(printed,stopped.stdout);
  // (split review part-03 M1) The printed command, as printed, while the broken record is there: refused (it may hold the
- // Medium), with no run directory and no --restart mark. The record moved out after checking it, the same command runs.
+ // Medium), with no run directory and no --restart mark. Moving a broken local record does not erase the shared findings.
  const words=commandWords(`: ${printed[1]}`);
  f.review(CLEAN);
  const kept2=await runReviewRun([...words,'--request-file',f.requestFile],{...f.deps,riskCheck:light});
@@ -909,7 +909,8 @@ test('A-H2, B-M1, A-M9: a record that is there and cannot be trusted is neither 
  assert.match(kept2.stdout,/そのままでは新しい初回からのやり直し（--restart）も受け付けない/);
  fs.renameSync(path.join(stateOf(f),'001'),path.join(f.root,'moved-001'));
  const again=await runReviewRun([...words,'--request-file',f.requestFile],{...f.deps,riskCheck:light});
- assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（初回）$/m);
+ assert.equal(again.exitCode,2,again.stdout);assert.equal(f.launches().length,1);assert.match(again.stdout,/共有のレビュー記録に未解決/);
+ const repaired=await hostReview(f,f.repo,path.join(f.root,'new-full-review'));assert.equal(repaired.status,'completed');assert.equal(openChain(f.repo),null);
  // A-H2 (same kind): the binding of a chain this command made cannot be read: the re-check does not go on without it.
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
  assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);
