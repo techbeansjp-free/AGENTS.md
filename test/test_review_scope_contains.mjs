@@ -10,7 +10,7 @@ import {reviewScopeContains,recordReview,readLedger,removeSuperseded,recordLegac
 function fixture(t){
  const root=tempDir('asc-review-coverage-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
- const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const git=(...args)=>{const r=spawnSync('git',['-C',repo,'-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false',...args],{encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  git('init','-q','-b','feature');git('config','user.email','t@example.com');git('config','user.name','t');
  const commit=name=>{git('commit','--allow-empty','-qm',name);return git('rev-parse','HEAD');};
  const broadBase=commit('broad base'),oldBase=commit('old base'),oldHead=commit('old review'),initialHead=commit('broad review'),laterHead=commit('fixed'),future=commit('later work');

@@ -1273,15 +1273,13 @@ function assertReviewBranch(target,branch){
  if(currentBranch(target)!==branch)throw Error('Target branch changed during review');
 }
 function carriedQuestionRecords(target,head,base,branch,previous,detachedBranches=[]){
- const records=questionRecordsInRange(target,head,base,reviewQuestionBranches(target,branch,detachedBranches));
- const seen=new Set();let group=previous?.items??[];
- for(let depth=0;group.length&&depth<64;depth++){
-  const first=group[0].status;
-  for(const item of group){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
-  if(first.review.kind==='initial')break;
-  group=loadReviewStatus((first.review.previous??[]).map(link=>link.outputDir));
-  if(group.some(entry=>entryProblem(entry)))throw Error('Cannot read earlier question evidence');
- }
+ // A remediation diff starts at its preceding HEAD, but question ownership spans the full first review of the PR.
+ const earlier=previous?loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:relatedReviewBranches})):[];
+ const questionBase=previous?earlier[0]?.status.diff?.mergeBase??null:base;
+ // Older reviews without a recorded full scope cannot exclude any question as already in the base.
+ const records=questionRecordsInRange(target,head,questionBase,reviewQuestionBranches(target,branch,detachedBranches));
+ const seen=new Set();
+ for(const item of earlier){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
  const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(record=>({source:record.source,count:record.count??1,result:record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.',raisedAt:record.raisedAt??null}));
  if(Buffer.byteLength(JSON.stringify(carried))>262144)throw Error('Earlier question evidence exceeds the review request limit');
  return carried;

@@ -5,11 +5,12 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {prReviewBranches,questionRecordsInRange,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
  const repo=tempDir('asc-question-mapping-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
- const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
- git('init','-q','-b','main');git('config','user.email','t@example.com');git('config','user.name','t');git('remote','add','origin','https://github.com/o/r.git');
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...ISOLATED_GIT_ARGS,...args],{encoding:'utf8',env:isolatedGitEnv()});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.email','t@example.com');git('config','user.name','t');git('config','commit.gpgsign','false');git('remote','add','origin','https://github.com/o/r.git');
  const commit=name=>{git('commit','--allow-empty','-m',name);return git('rev-parse','HEAD');};
  const base=commit('base');
  const record=(head,branch,source,extra={})=>rememberQuestionHead(path.join(repo,'.git'),head,source.repeat(64),branch,{count:1,result:'Q1 reach',committedOnly:true,...extra});
@@ -59,4 +60,24 @@ test('H2: legacy question markers are scoped to the PR range and must remain reg
  assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']),[{head:asked,source:null}]);
  const marker=path.join(common,'asc-review-open','question-heads',asked);fs.rmSync(marker);fs.mkdirSync(marker);
  assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,['local-topic']),error=>error.code==='ASC_CHAIN_BROKEN');
+});
+
+
+test('question publication is atomic and recoverable when its original write is interrupted',t=>{
+ const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('question');
+ const link=fs.linkSync;t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('interrupted publication'),{code:'EIO'});});
+ assert.throws(()=>f.record(head,'local-topic','a'),/interrupted publication/);
+ assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']),[]);
+ fs.linkSync=link;f.record(head,'local-topic','a');
+ assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']).map(record=>record.source),['a'.repeat(64)]);
+});
+
+test('a new question after branch mapping invalidates its earlier snapshot and a write during reading is detected',t=>{
+ const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('question');f.tracks('published-topic',head);f.record(head,'local-topic','a');
+ const mapping=f.map(head);f.record(head,'local-topic','b');
+ assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapping.branches,{expectedInventory:mapping.questionInventory}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ const mapped=f.map(head);const read=fs.readFileSync;let published=false;
+ t.mock.method(fs,'readFileSync',function(file,...args){if(!published&&String(file).endsWith(`${'a'.repeat(64)}.json`)){published=true;f.record(head,'local-topic','c');}return read.call(fs,file,...args);});
+ assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapped.branches,{expectedInventory:mapped.questionInventory}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.equal(published,true);assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,3);
 });

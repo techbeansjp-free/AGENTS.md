@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,claimDetachedReviewQuestion,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -449,13 +449,18 @@ const RESTART_MARK='restart';
 // (CodeRabbit 4th on 4098d42f9) What the chain owes is not decided while the record says it two ways: the call stops
 // (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
+/** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
+export function reviewQuestionsAtHead(worktree,head,base){
+ const branch=currentBranch(worktree),associations=branch===null?detachedBranchesAt(worktree,head):[];
+ return questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations));
+}
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
 export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[]}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree)];selected=relatedReviewBranches(worktree,selected);}catch(error){branchError=error;}
- const runs=reviewRuns(stateDir).filter(run=>relevantReviewRun(worktree,run,selected,head,base));
+ const allRuns=reviewRuns(stateDir),runs=allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree);
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
@@ -519,6 +524,12 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   if(entry.status.branch===undefined&&!legacyReviewClaim(worktree,record.statusSha256))throw chainStop('ASC_CHAIN_UNREADABLE','An earlier partial review has no recorded branch identity; restore its original full review group before claiming');
   record.branch=branchForLegacy(record,entry.status);
   if(record.branch===null||selected.includes(record.branch))local.push(record);
+  }
+ }
+ if(legacyClaims.some(hash=>!claimed.has(hash))&&!legacyOnly){
+  const branch=currentBranch(worktree);
+  for(const run of allRuns.filter(usable))for(const entry of loadReviewStatus(run.parts??[run.outputDir])){
+   if(legacyClaims.includes(entry.statusSha256)&&!claimed.has(entry.statusSha256)&&claimDetachedReviewQuestion(worktree,entry,branch))claimed.add(entry.statusSha256);
   }
  }
  if(legacyClaims.some(hash=>!claimed.has(hash)))throw chainStop('ASC_CHAIN_UNREADABLE','An explicit legacy claim does not identify an open review in this worktree');
@@ -1532,7 +1543,7 @@ export async function runReviewRun(args,deps={}){
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[]):branches;
-   const records=questionRecordsInRange(worktree,r.head,r.mergeBase,questionBranches);
+   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches);
    if(questionCoverageProblem(records,entries,evidence))return '先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。';
    return null;
   }catch(error){return error.message;}
@@ -1558,13 +1569,14 @@ export async function runReviewRun(args,deps={}){
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
-  let open;
-  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});}
+  let open,questions;
+  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});questions=reviewQuestionsAtHead(worktree,r.head,r.mergeBase);}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
    return stopped();
   }
+  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
   if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved}))stderr.push(LIGHT_UNRECORDED(stateDir));

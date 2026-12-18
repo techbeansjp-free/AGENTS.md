@@ -324,7 +324,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
  let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
- if(questionRecordsInRange(worktree,head,mergeBase,branches).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
@@ -381,8 +381,8 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(readOpen===openRecord){
   try{
    const worktree=chain.initial.items[0].status.targetDirectory;
-   const branches=prBranch?prReviewBranches(worktree,headRepo,prBranch,{head,base:mergeBase}).branches:[];
-   const records=questionRecordsInRange(worktree,head,mergeBase,branches);
+   const mapping=prBranch?prReviewBranches(worktree,headRepo,prBranch,{head,base:mergeBase}):null;
+   const records=questionRecordsInRange(worktree,head,mergeBase,mapping?.branches??[],{expectedInventory:mapping?.questionInventory??null});
    const missing=questionCoverageProblem(records,entries,chain);
    if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
   }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
