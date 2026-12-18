@@ -898,7 +898,7 @@ test('questions: a base merge resolution gives its questions identifiers distinc
 });
 test('questions: nested automatic and manual parts retain distinct identifiers',()=>{
  const id='f'.repeat(64),question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
- const parts=reviewChain(['a','b','c'].map((file,index)=>({head:HEAD,kind:'initial',round:0,previous:[],mergeBase:MB,changedPaths:3,paths:[file],covered:[file],result:question,...(index<2?{split:{id,index:index+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}}:{})})));
+ const parts=reviewChain(['a','b','c'].map((file,index)=>({head:HEAD,kind:'initial',round:0,previous:[],mergeBase:MB,changedPaths:3,paths:[index<2?`:(literal)${file}`:file],covered:[file],result:question,...(index<2?{split:{id,index:index+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}}:{})})));
  const chain=verifyEvidenceChain(parts);assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>q.id),[`r0.1-${id}-Q1`,`r0.2-${id}-Q1`,'r0.3-Q1']);
 });
@@ -988,7 +988,7 @@ test('questions: every part of a split re-check must have been asked',()=>{
  const answer=[[0,1,'r0-Q1']];
  const build=second=>reviewChain([
   {head:REVIEWED,result:'ASC-REVIEW high=0 medium=1 low=0 question=1\n'},
-  ...['a','b'].map((p,i)=>({round:1,covered:[p],inScope:i===0||second?answer:undefined,
+  ...['a','b'].map((p,i)=>({round:1,paths:[`:(literal)${p}`],covered:[p],inScope:i===0||second?answer:undefined,
    split:{id:'split',index:i+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}})),
  ]);
  const body='asc-question r0-Q1 対象内';
