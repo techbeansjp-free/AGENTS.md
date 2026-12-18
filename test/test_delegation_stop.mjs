@@ -248,6 +248,8 @@ test('review stop: a worktree whose admin gitdir is relative (worktree.useRelati
  fs.writeFileSync(path.join(admin,'gitdir'),`${path.relative(admin,path.join(f.wt,'.git'))}\n`);
  const d=reviewStopDecision(f.stopInput(),f.options);
  assert.equal(d?.decision,'block');assert(d.reason.includes(`review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+ fs.writeFileSync(path.join(admin,'gitdir'),`${path.relative(admin,path.join(f.wt,'.git'))}\r\n`);
+ const crlf=reviewStopDecision(f.stopInput(),f.options);assert.equal(crlf?.decision,'block');assert(crlf.reason.includes(head.slice(0,12)));
 });
 
 /** A host-session output directory with evidence merge-check would take: status.json and the result.txt it hashes. */
