@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reviewGroupProblem} from '../src/review-evidence.mjs';
+import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -84,6 +84,11 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  const part=status(ok);part.diff={...part.diff,paths:['a'],coveredPathList:['a']};
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
+ const head='a'.repeat(40),forged={...status(ok),review:{...status(ok).review,previous:[{statusSha256:'b'.repeat(64),targetHead:head}]}};
+ assert.throws(()=>previousReviews([write('forged-initial',forged,ok)]),/first review must not name previous reviews/);
+ assert.throws(()=>previousReviews([write('array-head',{...status(ok),targetHead:[head]},ok)]),/no Git target HEAD/);
+ const splitStatus=(part,branch)=>({...status(ok),branch,diff:{paths:[part],changedPaths:2,changedPathsSha256:'h',coveredPathList:[part],mergeBase:'b'.repeat(40)}});
+ assert.throws(()=>previousReviews([write('branch-a',splitStatus('a','feature'),ok),write('branch-b',splitStatus('b','other'),ok)]),/recorded branch/);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
 });
 // #2247 (2026-12-11): the re-check gets the whole previous result. Narrowing it to the part from the findings heading
@@ -143,6 +148,49 @@ test('reviewGroupProblem: one review passes; the parts of a split pass only all 
  assert.match(reviewGroupProblem([part(1),part(2,{index:1})]),/do not agree/);
  assert.match(reviewGroupProblem([part(1),part(2,{head:'b'.repeat(40)})]),/one review at one HEAD/);
  assert.equal(reviewGroupProblem([]),'no review');
+});
+
+test('review evidence rejects forged initial links and mismatched identities or scopes in any split group',()=>{
+ const head='a'.repeat(40),base='b'.repeat(40),nextHead='c'.repeat(64),scope=['p1','p2'],scopeSha256=sha256(scope.join('\0'));
+ const make=(i,{kind='initial',round=0,targetHead=head,mergeBase=base,branch=null,detachedBranches=['feature','other'],previous=[],medium=1}={})=>{
+  const result=`ASC-REVIEW high=0 medium=${medium} low=0\n`,status={schema:'asc-host-session/v1',status:'completed',targetHead,branch,detachedBranches,
+   diff:{mergeBase,paths:[`p${i}`],changedPathsSha256:'h',coveredPathList:[`p${i}`],changedPaths:2,split:{id:`${round}`,index:i,count:2,scopePaths:2,scopeSha256}},
+   review:{schema:'asc-review-evidence/v1',kind,round,previous,worktree:{tracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+  return {file:`/review/${round}/${i}/status.json`,status,statusSha256:sha256(JSON.stringify(status)),result};
+ };
+ const first=[make(1),make(2,{detachedBranches:['other','feature']})];
+ const links=first.map(item=>({statusSha256:item.statusSha256,targetHead:head}));
+ const recheck=(i,overrides={})=>make(i,{kind:'remediation',round:1,targetHead:nextHead,mergeBase:head,medium:0,previous:links,...overrides});
+ const second=[recheck(1),recheck(2)];
+ assert.equal(reviewGroupIdentityProblem(first),null,'association order is not identity');
+ assert.equal(verifyEvidenceChain([...first,...second]).ok,true,'the next review correctly starts at the preceding HEAD rather than the original merge base');
+ for(const [bad,why] of [
+  [make(2,{detachedBranches:['other']}),/detached branch associations/],
+  [make(2,{detachedBranches:['feature',null]}),/malformed detached branch associations/],
+  [make(2,{branch:'feature'}),/recorded branch/],
+  [make(2,{mergeBase:'d'.repeat(40)}),/diff merge base/],
+  [make(2,{targetHead:[head]}),/no Git target HEAD/],
+  [make(2,{mergeBase:[base]}),/not a full Git SHA/],
+  [make(2,{previous:[{statusSha256:'f'.repeat(64),targetHead:base}]}),/first review must not name previous reviews/]
+ ]){
+  const chain=verifyEvidenceChain([first[0],bad],{allowOpenLast:true});assert.equal(chain.ok,false);assert.match(chain.reason,why);
+ }
+ for(const [bad,why] of [
+  [recheck(2,{detachedBranches:['other']}),/detached branch associations/],
+  [recheck(2,{mergeBase:base}),/diff merge base/],
+  [recheck(2,{previous:[{statusSha256:links[0].statusSha256,targetHead:[head]},links[1]]}),/previous reviews.*malformed/],
+  [recheck(2,{previous:[{...links[0],statusSha256:[links[0].statusSha256]},links[1]]}),/previous reviews.*malformed/],
+  [recheck(2,{previous:[links[0],{...links[1],statusSha256:'f'.repeat(64)}]}),/does not name the review given before it/]
+ ]){
+  const chain=verifyEvidenceChain([...first,second[0],bad]);assert.equal(chain.ok,false);assert.match(chain.reason,why);
+ }
+ const initial=make(1);initial.status.branch=undefined;initial.status.detachedBranches=undefined;delete initial.status.diff.mergeBase;
+ assert.equal(entryProblem(initial),null,'older evidence without branch metadata or scope is still readable');
+ assert(validDetachedBranches(undefined));assert(validDetachedBranches([]));assert(!validDetachedBranches([null]));
+ const explicitEmpty=make(2,{detachedBranches:[]});delete explicitEmpty.status.branch;delete explicitEmpty.status.diff.mergeBase;
+ assert.match(reviewGroupIdentityProblem([initial,explicitEmpty]),/detached branch associations/);
+ delete explicitEmpty.status.detachedBranches;assert.equal(reviewGroupIdentityProblem([initial,explicitEmpty]),null);
+ explicitEmpty.status.diff.mergeBase=base;assert.match(reviewGroupIdentityProblem([initial,explicitEmpty]),/diff merge base/);
 });
 
 // (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000
