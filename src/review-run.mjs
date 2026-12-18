@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -1073,10 +1073,10 @@ export function nextStep(status){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
-  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所をすべて直し':'High・Mediumと同じ種類の箇所をすべて直し、Lowは既定どおり記録に残し';
-  return `次: ${what}${CLASS_FIX}、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
+  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し、Lowは既定どおり記録に残し';
+  return `次: ${what}${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
- if(v.question>0){
+ if(v.question>0||status.review.carriedQuestions?.length){
   const low=v.low>0?'LowはPRに記録し、認可の過剰な許可の指摘は判断者へ報告する。':'';
   return `次: result.txt の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として直し、編集後の test・commit・再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
@@ -1098,6 +1098,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[]}){
  out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review)}）`);
  if(v.question>0&&v.high+v.medium>0)out.push('質問もPRに記録し、対象内として直した質問のidを --in-scope-question <id> で再確認へ渡す。');
  let text='';try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
+ for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
  out.push(...findingLines(status,text));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
  out.push(nextStep(status));
@@ -1117,7 +1118,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[]}){
 }
 // The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
 // with one open goes to the decision maker, not to a PR (independent review L2).
-const submittable=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium+(v.question??0)===0;};
+const submittable=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium+(v.question??0)===0&&!status.review.carriedQuestions?.length;};
 
 const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'').trim();
 
@@ -1301,7 +1302,9 @@ export async function runReviewRun(args,deps={}){
     }
    }catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   }
-  stdout.push(...completedLines(last.status,{cmd,run:last,again:true,notes:runNotes(last)}));
+  const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
+  const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
+  stdout.push(...completedLines(last.status,{cmd:nextCmd,run:last,again:true,notes:runNotes(last)}));
   if(submittable(last.status))stderr.push(actionRules('reviewed'));
   return done(0);
  }

@@ -56,11 +56,11 @@ const questionFile=(gitDir,head)=>{
  return path.join(gitDir,LEDGER_DIR,'question-heads',head);
 };
 
-export function rememberQuestionHead(commonDir,head,source=null,branch=null){
+export function rememberQuestionHead(commonDir,head,source=null,branch=null,details={}){
  const original=questionFile(commonDir,head);
  const file=source?path.join(commonDir,LEDGER_DIR,'question-evidence',head,`${source}.json`):original;
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
- try{fs.writeFileSync(file,source?JSON.stringify({head,source,branch})+'\n':head+'\n',{flag:'wx',mode:0o600});}
+ try{fs.writeFileSync(file,source?JSON.stringify({head,source,branch,...details})+'\n':head+'\n',{flag:'wx',mode:0o600});}
  catch(error){if(error.code!=='EEXIST')throw error;}
 }
 export function hasReviewQuestions(worktree,heads){
@@ -91,12 +91,16 @@ export function questionRecordsInRange(worktree,head,base,branches=[]){
   return inBase.status!==0;
  };
  for(const target of new Set([...legacy,...modern])){
-  if(!inside(target))continue;
-  if(legacy.includes(target))records.push({head:target,source:null});
+  if(legacy.includes(target)&&inside(target))records.push({head:target,source:null});
   if(modern.includes(target))for(const name of names(path.join(root,'question-evidence',target))){
-   const record=JSON.parse(fs.readFileSync(path.join(root,'question-evidence',target,name),'utf8'));
+   const file=path.join(root,'question-evidence',target,name),record=JSON.parse(fs.readFileSync(file,'utf8'));
+   record.raisedAt??=fs.statSync(file).mtime.toISOString();
    if(record.head!==target||!HEX.test(record.source??'')||name!==`${record.source}.json`||(record.branch!==null&&!validBranchName(record.branch)))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
-   if(record.branch===null||!branches.length||branches.includes(record.branch))records.push(record);
+   if(record.branch!==null&&branches.includes(record.branch)){
+    // A named branch retains its questions across rebases, except reviews already contained by the base.
+    if(base&&target!==head){const inBase=gitRun(worktree,['merge-base','--is-ancestor',target,base]);if(inBase.status===0)continue;}
+    records.push(record);
+   }else if((record.branch===null||!branches.length)&&inside(target))records.push(record);
   }
  }
  return records;

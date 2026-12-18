@@ -133,6 +133,13 @@ export function questionIdsForDiff(round,count,diff,part=null,phase=null){
  const split=diff?.split,nested=split&&split.scopePaths<diff.changedPaths;
  return questionIds(round,count,split?.index??part,nested?split.id:phase);
 }
+export const carriedQuestionId=(source,n)=>`r0-${source}-Q${n}`;
+export function carriedQuestionEntries(review){
+ const entries=review?.carriedQuestions??[];
+ if(!Array.isArray(entries)||entries.some(q=>!q||typeof q.source!=='string'||!/^[a-f0-9]{64}$/.test(q.source)||!Number.isSafeInteger(q.count)||q.count<1||q.count>9999||typeof q.result!=='string'||(q.raisedAt!==null&&!Number.isFinite(reviewTimestamp(q.raisedAt)))))throw Error('Malformed carried question evidence');
+ if(new Set(entries.map(q=>q.source)).size!==entries.length)throw Error('Duplicate carried question evidence');
+ return entries;
+}
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 export const QUESTIONS_HEADING='## ASC questions';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
@@ -161,7 +168,7 @@ export function unfencedLines(text){
  const lines=[];let fence=null;
  for(const line of String(text??'').split(/\r?\n/)){
   const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
+  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}(?:`{3,}|~{3,})\s*$/.test(line))fence=null;continue;}
   if(open){fence=open[1];continue;}
   lines.push(line);
  }
@@ -169,17 +176,30 @@ export function unfencedLines(text){
 }
 /** Only visible prose lines can define or resolve a question. */
 export function questionRecordLines(text){
+ if(typeof text!=='string')return [];
  const lines=[];let hidden=null;
  for(const line of unfencedLines(text)){
-  const lower=line.toLowerCase();
-  if(hidden){if(lower.includes(hidden))hidden=null;continue;}
-  const begin=/<!--|<(pre|code)(?:[\s>])/.exec(lower);
-  if(begin){const end=begin[0]==='<!--'?'-->':`</${begin[1]}>`;if(!lower.slice(begin.index+begin[0].length).includes(end))hidden=end;continue;}
-  if(/^(?: {4}| {0,3}\t| {0,3}>)/.test(line))continue;
+  let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
+  for(;;){
+   if(hidden){const end=remaining.indexOf(hidden);if(end<0)break;remaining=remaining.slice(end+hidden.length);hidden=null;continue;}
+   const begin=/<!--|<(pre|code)(?:[\s>])/.exec(remaining);
+   if(!begin)break;
+   containsHidden=true;hidden=begin[0]==='<!--'?'-->':`</${begin[1]}>`;
+   remaining=remaining.slice(begin.index+begin[0].length);
+  }
+  if(containsHidden||/^(?: {4}| {0,3}\t| {0,3}>)/.test(line))continue;
   lines.push(line);
  }
  return lines;
 }
+/** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
+export function reviewTimestamp(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
+ const ms=Date.parse(value);if(!Number.isFinite(ms))return NaN;
+ const canonical=value.replace(/(?:\.(\d{1,3}))?Z$/,(_,fraction)=>'.'+(fraction??'').padEnd(3,'0')+'Z');
+ return new Date(ms).toISOString()===canonical?ms:NaN;
+}
+
 /** The number of distinct question ids (a line starting with Q<n>) a result lists under its ## ASC questions heading. */
 function questionNumbers(text){
  const ids=[];let inside=false;
@@ -346,13 +366,14 @@ export function readReviewOutput(dir){
  * The review record host-session writes to status.json at preparation. The verdict and the result hash are filled in
  * when the result is saved. `previous` names the earlier review by the hash of its status.json.
  */
-export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[],targetHead=null}){
+export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[],targetHead=null,carriedQuestions=[]}){
  // #2306: `resolution` (the base commit and the merges, newest first) makes it a check of base merge resolutions;
  // merge-check reads the same merges from GitHub.
  const prior=previous[0];
  const phase=resolution?targetHead:prior?.status?.review?.questionPhase??(prior?.status?.review?.kind===MERGE_RESOLUTION_KIND?prior.targetHead:null);
  return {schema:REVIEW_EVIDENCE_SCHEMA,kind:resolution?MERGE_RESOLUTION_KIND:previous.length?'remediation':'initial',round,base:base??null,
   ...(phase?{questionPhase:phase}:{}),
+  ...(carriedQuestions.length?{carriedQuestions}:{}),
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
   ...(resolution?{resolution:{baseCommit:resolution.baseCommit,merges:resolution.merges}}:{}),
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
@@ -447,6 +468,10 @@ function inScopeQuestions(items,ids){
   for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIdsForDiff(round,item.status.review.verdict.question??0,item.status.diff,group.length>1?part+1:null,phase).entries()){
    if(known.has(id))throw Error(`${item.outputDir}: question ${id} names more than one review; obtain a full review of the current HEAD`);
    known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step>0,item});
+  }
+  for(const q of carriedQuestionEntries(group[0].status.review))for(let n=1;n<=q.count;n++){
+   const id=carriedQuestionId(q.source,n);
+   if(!known.has(id))known.set(id,{id,statusSha256:q.source,question:n,outputDir:group[0].outputDir,earlier:step>0,item:{...group[0],result:q.result}});
   }
   if(group[0].status.review.kind==='initial')break;
   const links=group[0].status.review.previous;
@@ -578,6 +603,16 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
    const q={id,group:index,file:item.file,source:item.statusSha256,raisedAt:item.status.finishedAt??item.status.completedAt??null,askedBy:[]};
    questions.push(q);byKey.set(`${item.statusSha256}#${n+1}`,q);
   }
+  try{
+   const carried=carriedQuestionEntries(group.items[0].status.review);
+   if(group.items.some(item=>JSON.stringify(carriedQuestionEntries(item.status.review))!==JSON.stringify(carried)))return fail('Parts disagree on carried questions');
+   for(const record of carried)for(let n=1;n<=record.count;n++){
+    const key=`${record.source}#${n}`;if(byKey.has(key))continue;
+    const id=carriedQuestionId(record.source,n),q={id,group:index,file:group.items[0].file,source:record.source,raisedAt:record.raisedAt,askedBy:[],carried:true};
+    if(questionNames.has(id))return fail(`Duplicate carried question ${id}`);
+    questionNames.add(id);questions.push(q);byKey.set(key,q);
+   }
+  }catch(error){return fail(error.message);}
   const askedByGroup=new Map();
   for(const item of group.items){
    const asked=item.status.review.inScopeQuestions;
@@ -597,10 +632,10 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
   }
   const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0;
   for(const q of questions.filter(q=>q.group<index&&!askedByGroup.has(q))){
-   if(group.items.some(item=>questionRecordLines(item.result).some(line=>line.trim()===`- ${q.id}: unresolved`)))q.askedBy.push({group:index,clean:false,endedAt:null});
+   if(group.items.some(item=>questionRecordLines(item.result).some(line=>line.trim().startsWith(`- ${q.id}: unresolved`))))q.askedBy.push({group:index,clean:false,endedAt:null});
   }
   for(const [q,items] of askedByGroup){
-   const ended=items.map(({status})=>Date.parse(status.finishedAt??status.completedAt??''));
+   const ended=items.map(({status})=>reviewTimestamp(status.finishedAt??status.completedAt??''));
    const answered=items.every(item=>{
     const prefix=`- ${q.id}:`;
     const replies=questionRecordLines(item.result).filter(line=>line.trim().startsWith(prefix));

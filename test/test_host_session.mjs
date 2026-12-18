@@ -829,10 +829,10 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  assert(cli.stderr.includes(`: ${prepared.request}\n`),cli.stderr);assert.match(cli.stderr,/一字も変えずに/);
  // #2179 (rv5 L3): the prepared form of the last line names the request to give the Agent tool and status.json.
  assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: prepared request=${summaryValue(prepared.request)} status=${summaryValue(path.join(prepared.outputDir,'status.json'))}`);
- assert(cli.stderr.includes(`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(prepared.outputDir)} --agent-id `),cli.stderr);
+ assert(cli.stderr.includes(`node ${shellArg(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${shellArg(prepared.outputDir)} --agent-id `),cli.stderr);
  // #2179: the reviewer's result carries the same --complete command, to run before a fix commit, as a line before the
  // verdict line; the verdict format stays the last instruction, and a result with both lines still has its verdict.
- const command=`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(result.outputDir)} --agent-id <Agentツールが返したagentId>`;
+ const command=`node ${shellArg(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${shellArg(result.outputDir)} --agent-id <Agentツールが返したagentId>`;
  const note=request.indexOf('\n\n## ASC record note\n'),noteLine=request.split('\n').find(line=>line.startsWith('ASCの記録：'));
  assert(note>request.indexOf(patch)&&note<request.indexOf('\n\n## ASC review result format\n')&&request.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),'The note comes after the diff and before the verdict format');
  assert(noteLine.endsWith(`: ${command}`)&&noteLine.includes('是正の編集より前に')&&noteLine.includes(`--previous-review ${JSON.stringify(result.outputDir)}`),noteLine);
@@ -1495,6 +1495,20 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  assert.equal('inScopeQuestions' in forgot.status.review,false);
  await assert.rejects(g.review('x',{previousReviews:[forgot.outputDir],inScopeQuestions:['r0-Q1']}),/Nothing was committed since the previous review/);
 });
+test('an invalid question verdict remains an obligation after a fresh review',async t=>{
+ const f=recheckFixture(t);
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(invalid.result.status,'completed');
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256;
+ const next=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(next.result.status,'completed');
+ assert(next.sent.includes('Q1 check reach'));
+ const chain=verifyEvidenceChain(loadReviewStatus([next.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>[q.id,q.source]),[[`r0-${source}-Q1`,source]]);
+ f.commit('marker.txt','FIXED Q1\n');
+ const checked=await f.review(`- r0-${source}-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[`r0-${source}-Q1`]});
+ const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
+});
 test('host-session options: --in-scope-question repeats, needs --previous-review and an id of the form r<round>-Q<n>',()=>{
  const base=['claude','.','--name','n','--prompt-file','p'];
  assert.deepEqual(sessionOptions([...base,'--previous-review','/o','--in-scope-question','r0-Q1','--in-scope-question','r0.2-Q3']).inScopeQuestions,['r0-Q1','r0.2-Q3']);
@@ -2018,7 +2032,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with
  // --in-scope-question); after re-check 2 it goes to the decision owner.
  const one=remediationNote(state(1,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
- assert(one.startsWith(`${MARK}${questionNote(1,1)}届いた質問を直したら、同じ検証を通してcommitしてから最後の再確認をする: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --prompt-file'),one);
+ assert(one.startsWith(`${MARK}${questionNote(1,1)}残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。届いた質問を直したら、同じ検証を通してcommitしてから最後の再確認をする: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --prompt-file'),one);
  assert.equal(remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs'),`${MARK}${questionNote(2,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts
  // only an asked re-check without them); after a clean one, none is carried.

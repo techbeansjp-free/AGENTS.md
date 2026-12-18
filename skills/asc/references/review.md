@@ -50,6 +50,7 @@ idは`r<回>-Q<n>`とする（初回は`r0`、再確認は`r1`・`r2`。`--diff-
 projectが未確認を残したmergeを認める場合は、マージ先branchの`.agent-skill-chain/review-evidence.json`に`"allowUnconfirmedQuestions": true`を足す（例：`{"required": false, "allowUnconfirmedQuestions": true}`。baseから読むため、PRの中で足しても効かない）。金額・移行・認可・セキュリティ・信頼境界・データ削除に関わるpath名（`billing`・`migration`・`authz`・`security`・`trustBoundary`・`dataDeletion`等）があるときや、レビューにpathの一覧が無いときは、判断者の記録が要る。指摘を質問にできるかは、レビューで処理の内容を見て判断する。
 
 host-session が自動で分割した場合、質問の組番号は分割記録の順で決まる。base の取込みの解消を確認したレビューと、その後の再確認では、取込みの解消を確認した HEAD が質問のIDに入る。質問を出した各レビューが終わった後、その判断の行と `asc-question-source <id> <質問を出したstatus.jsonのSHA-256>` を記録する。PR本文にこの行を書き、判断コメントにも同じコメントの行頭にこの行を書く。SHA-256は `merge-check` の `questions.sources` から確認できる。
+以前のレビューをやり直す場合に引き継いだ質問は `r0-<発行元のstatus SHA-256>-Q<n>` のIDで処置を記録し、同じ発行元を `asc-question-source` に書く。
 
 ## 認可を変える差分
 

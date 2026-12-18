@@ -20,8 +20,8 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,recordLegacyResolution,relatedReviewBranches,prReviewBranches,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,listedQuestions,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -866,7 +866,7 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  return {...done(text),responseSource:'final-text',model:last.message.model??null};
 }
 const CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
-const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(outputDir)} --agent-id <Agentツールが返したagentId>`;
+const completeCommand=(cli,outputDir)=>`node ${shellArg(cli)} host-session claude-subagent --complete ${shellArg(outputDir)} --agent-id <Agentツールが返したagentId>`;
 // #2179: the step after a prepared request, printed by the CLI (stderr) where the parent reads the result. Trials gave the
 // subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete. The
 // model: in the #2179 bench 5 of 6 parents chose opus for route 1, whose authentication failure moved them here, and every
@@ -1016,7 +1016,8 @@ export function remediationNote(state,cli=ascCli()){
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
  // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
  if(!state.split?.questionIds&&questionCountProblem(state.resultText,verdict))return `${REMEDIATION_NOTE_MARK}結果の## ASC questionsに挙げた質問と判定行のquestion=が一致せず、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
- if(found===0&&!lowOnly&&!asked&&!lastLow)return null;
+ const inherited=review.carriedQuestions??[];
+ if(found===0&&!lowOnly&&!asked&&!lastLow&&!inherited.length)return null;
  // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
  // has a High would say no re-check is needed. Only the joined result of the split review (runSplitReview, index 0)
  // carries the line, from the summed verdict.
@@ -1029,7 +1030,9 @@ export function remediationNote(state,cli=ascCli()){
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。`:'';
- const head=`${REMEDIATION_NOTE_MARK}${question}`;
+ const inheritedNote=inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
+ if(!found&&!lowOnly&&!asked&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
+ const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&asked?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
  if(lastLow&&!asked)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
@@ -1131,14 +1134,16 @@ export function withRemediationNote(text,state,cli=ascCli()){
  */
 function finalStatusText(state){
  const verdict=state.review?.verdict;
- if(state.status!=='completed'||!verdict||!state.gitDir||!('branch' in state))return JSON.stringify(state,null,2)+'\n';
+ if(state.status!=='completed'||!state.review||!state.gitDir||!('branch' in state))return JSON.stringify(state,null,2)+'\n';
  try{
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const previous=(state.review.previous??[]).map(link=>link.outputDir);
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
-  if(verdict.question>0)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch);
+  const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),questionCount=Math.max(verdict?.question??0,listedQuestions(resultText));
+  if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:Math.max(1,questionCount),result:resultText,raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
+  if(!verdict)return text;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
@@ -1239,6 +1244,20 @@ function writeFinalReviewStatus(file,state){
 }
 function assertReviewBranch(target,branch){
  if(currentBranch(target)!==branch)throw Error('Target branch changed during review');
+}
+function carriedQuestionRecords(target,head,base,branch,previous){
+ const records=questionRecordsInRange(target,head,base,branch?relatedReviewBranches(target,[branch]):[]);
+ const seen=new Set();let group=previous?.items??[];
+ for(let depth=0;group.length&&depth<64;depth++){
+  const first=group[0].status;
+  for(const item of group){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
+  if(first.review.kind==='initial')break;
+  group=loadReviewStatus((first.review.previous??[]).map(link=>link.outputDir));
+  if(group.some(entry=>entryProblem(entry)))throw Error('Cannot read earlier question evidence');
+ }
+ const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(record=>({source:record.source,count:record.count??1,result:record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.',raisedAt:record.raisedAt??null}));
+ if(Buffer.byteLength(JSON.stringify(carried))>262144)throw Error('Earlier question evidence exceeds the review request limit');
+ return carried;
 }
 async function carriedFindings(target,previous,branch,base=null){
  const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
@@ -1600,8 +1619,9 @@ export async function runHostSession(options){
  const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous,branch,diff?.record.mergeBase):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
- const carriedText=carried?carriedSection(carried):'';
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead}):null;
+ const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous):[];
+ const carriedText=(carried?carriedSection(carried):'')+(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):'');
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead,carriedQuestions}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1818,6 +1838,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase):null;
+ const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous):[];
  if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
@@ -1836,7 +1857,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
   const record={id,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,branch,targetHead}});}
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,branch,targetHead}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'?state.review?.verdict??null:null);

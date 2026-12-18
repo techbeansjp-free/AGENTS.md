@@ -731,6 +731,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
 const asking=(first,second=0,spec={})=>reviewChain([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0 question=${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=0 question=${second}\n`,finishedAt:'2026-12-10T00:00:00Z',...(first?{inScope:[[0,1,'r0-Q1']]}:{}),...spec}]);
 function questions(body,entries=asking(2),change=()=>{},{bind=true}={}){
  const w=evidenceWorld(),log=[];w.pr.body=body;w.branch={protected:false,commit:{sha:MAIN}};change(w);
+ w.pr.comments={totalCount:w.issues[7].comments};
  if(bind){
   const records=verifyEvidenceChain(entries).questions??[];
   const sourceLines=records.map(q=>`asc-question-source ${q.id} ${q.source}`).join('\n');
@@ -797,7 +798,7 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  const open=questions(BOTH);
  assert.equal(open.result.passed,false);assert.equal(open.found.status,'fail');
  assert.match(open.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); the decision owner records, for each, one line in a PR comment: "asc-question-decision <id> 対象内".*"asc-question-decision <id> 対象外".*"asc-question-decision <id> 保留".*A merge grant, also a standing one, is not consent.*"allowUnconfirmedQuestions": true/);
- assert.deepEqual(open.found.undecided,['r0-Q2']);assert(open.read(`repos/${REPO}/issues/7/comments`));
+ assert.deepEqual(open.found.undecided,['r0-Q2']);assert(!open.read(`repos/${REPO}/issues/7/comments`)); // the PR reports zero comments
  // The decision owner's line in a PR comment: 対象外 and 保留 let the merge pass; 保留 stays counted.
  const out=questions(BOTH,asking(2),withComments(comment(1,'確認した。\nasc-question-decision r0-Q2 対象外')));
  assert.equal(out.result.passed,true,JSON.stringify(out.found));assert.deepEqual(out.found.decisions,[{id:'r0-Q2',decision:'対象外',by:'u',at:'2026-12-09T00:00:00.000Z',where:'comment 1'}]);
@@ -820,13 +821,13 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  const newest=withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-12T00:00:00Z'),comment(2,'asc-question-decision r0-Q2 対象外','MEMBER','2026-12-11T00:00:00Z'));
  assert.equal(questions(BOTH,asking(2),newest).result.passed,false);
  // A comment by someone outside the repository, a line in code, an unknown value or another id decides nothing.
- for(const [text,association,why] of [['asc-question-decision r0-Q2 対象外','NONE',/author association NONE/],['asc-question-decision r0-Q2 対象外','CONTRIBUTOR',/author association/],['asc-question-decision r0-Q2 ok','OWNER',/not "asc-question-decision <id> /],['asc-question-decision r0-Q1 対象外','OWNER',/r0-Q1 is not an unconfirmed question/]]){
+ for(const [text,association,why] of [['asc-question-decision r0-Q2 対象外','NONE',/author association NONE/],['asc-question-decision r0-Q2 対象外','CONTRIBUTOR',/author association/],['asc-question-decision r0-Q2 ok','OWNER',/not "asc-question-decision <id> /]]){
   const r=questions(BOTH,asking(2),withComments(comment(1,text,association)));
   assert.equal(r.result.passed,false,text);assert.deepEqual(r.found.undecided,['r0-Q2']);assert.match(r.found.ignored[0].why,why);
  }
  assert.equal(questions(BOTH,asking(2),withComments(comment(1,'```\nasc-question-decision r0-Q2 対象外\n```'))).result.passed,false);
  // Comments that cannot be read are not read as no decision made: unreadable, not a pass.
- const unreadable=questions(BOTH,asking(2),w=>{w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
+ const unreadable=questions(BOTH,asking(2),w=>{w.issues[7].comments=1;w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
  assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
 });
 test('questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths',()=>{
