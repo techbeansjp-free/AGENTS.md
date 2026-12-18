@@ -941,6 +941,15 @@ test('H9: the same HEAD is not shown as reviewed when the record is gone or chan
  assert.equal(f.launches().length,1);
 });
 
+test('#2340 H12: a clean same-HEAD result cannot replay with a reverse Git review scope',async t=>{
+ const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const head=git(f.repo,'rev-parse','HEAD');
+ f.commit('src/api/route.mjs','export const route=2;\n');const descendant=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','--hard',head);
+ const file=statusFile(f,'001'),original=fs.readFileSync(file,'utf8'),status=JSON.parse(original);status.diff.mergeBase=descendant;fs.writeFileSync(file,JSON.stringify(status)+'\n');
+ const replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert(!replay.stdout.includes('ASC-REVIEW'));assert.equal(f.launches().length,1);
+ fs.writeFileSync(file,original);assert.equal((await f.run([])).exitCode,0,'restoring actual ancestor scope permits replay');
+});
+
 test('M1: --authorization-read counts only after this command showed the rules for this worktree, and a failed launch does not hand it on',async t=>{
  const f=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
  fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
@@ -2260,23 +2269,25 @@ test('#2340 H6 and H12: all local split parts must agree before branch filtering
  // A legacy split has no persisted plan recording the original named branch.
  // First part belongs elsewhere, while the remaining parts owe findings to feature.
  const planFile=path.join(output,'split-plan.json'),planText=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);
- for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:[index?'feature':'other']}));
+ const indexFile=path.join(output,'split.json'),indexText=fs.readFileSync(indexFile,'utf8'),legacyIndex=JSON.parse(indexText);delete legacyIndex.split.planSchema;fs.writeFileSync(indexFile,JSON.stringify(legacyIndex));
+ const legacy=entries.map(entry=>{const status=structuredClone(entry.status);delete status.diff.split.planSchema;return status;});
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...legacy[index],branch:null,detachedBranches:[index?'feature':'other']}));
  assert.equal(reviewRuns(stateOf(f))[0].state,'broken');
  assert.throws(()=>openChain(f.repo,{head,branches:['feature']}),error=>error.code==='ASC_CHAIN_BROKEN');
- for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:index?['feature','other']:['other','feature']}));
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...legacy[index],branch:null,detachedBranches:index?['feature','other']:['other','feature']}));
  assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter in a legacy record');
  assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,entries.length,'consistent detached parts remain owed');
  fs.writeFileSync(planFile,JSON.stringify({...JSON.parse(planText),branch:null,detachedBranches:['feature','other']}));
  assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter against a consistent persisted plan');
  fs.writeFileSync(planFile,planText);assert.equal(reviewRuns(stateOf(f))[0].state,'broken','the original named-branch plan contradicts a detached record');
- for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);fs.writeFileSync(indexFile,indexText);
  const wrong=JSON.parse(original.at(-1));wrong.diff.mergeBase='9'.repeat(40);fs.writeFileSync(entries.at(-1).file,JSON.stringify(wrong));
  // Even when a later re-check names the altered statuses by their exact actual hashes, its inconsistent
   // initial scope cannot prove that those earlier findings have been resolved.
- const altered=loadReviewStatus([output],{allowIncompleteSplit:true}),later=JSON.parse(successorText);
+ const altered=entries.map(entry=>({...entry,statusSha256:sha256(fs.readFileSync(entry.file,'utf8'))})),later=JSON.parse(successorText);
  later.review.previous=later.review.previous.map(link=>({...link,statusSha256:altered.find(entry=>path.dirname(entry.file)===link.outputDir).statusSha256}));
  fs.writeFileSync(successor,JSON.stringify(later));
- assert.equal(verifyEvidenceChain([...altered,...loadReviewStatus([successor])]).ok,false);
+ assert.equal(verifyEvidenceChain([...loadReviewStatus([output]),...loadReviewStatus([successor])]).ok,false);
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
  for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);fs.writeFileSync(successor,successorText);
  assert.equal(openChain(f.repo),null,'restoring consistent scope restores verified chain resolution');
@@ -2419,9 +2430,11 @@ test('#2340 H15: explicitly claimed partial legacy recheck keeps its valid prede
  const result=await f.run([],{runHostSession:options=>runHostSession({...options,executable:flaky,diffMaxBytes:12000})});assert.equal(result.exitCode,2,result.stdout);
  const firstFile=statusFile(f,'001'),first=JSON.parse(fs.readFileSync(firstFile,'utf8'));delete first.branch;delete first.reviewLedger;fs.writeFileSync(firstFile,JSON.stringify(first)+'\n');
  const firstHash=loadReviewStatus([firstFile])[0].statusSha256,root=path.join(stateOf(f),'002','review'),parts=loadReviewStatus([root],{allowIncompleteSplit:true});
- const hashes=[firstHash];for(const entry of parts){if(!entry.status)continue;const status=entry.status;delete status.branch;delete status.reviewLedger;status.review.previous[0].statusSha256=firstHash;
+ const hashes=[firstHash];for(const entry of parts){if(!entry.status)continue;const status=entry.status;delete status.branch;delete status.reviewLedger;delete status.diff.split.planSchema;status.review.previous[0].statusSha256=firstHash;
   const bytes=JSON.stringify(status)+'\n';fs.writeFileSync(entry.file,bytes);if(status.status==='completed')hashes.push(sha256(bytes));}
  assert(hashes.length>1);const common=path.dirname(stateOf(f));for(const name of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(common,name),{recursive:true,force:true});
+ assert.throws(()=>openChain(f.repo,{legacyClaims:hashes}),error=>error.code==='ASC_CHAIN_BROKEN');
+ fs.unlinkSync(path.join(root,'split-plan.json'));const indexFile=path.join(root,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));delete index.split.planSchema;fs.writeFileSync(indexFile,JSON.stringify(index)+'\n');
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
  const claimed=openChain(f.repo,{legacyClaims:hashes});assert.deepEqual(claimed.statusSha256.sort(),hashes.sort());assert.equal(claimed.medium,hashes.length);
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);
@@ -2992,6 +3005,10 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  const plan=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(planFile,plan);
  fs.writeFileSync(blank,'unverified result');assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.truncateSync(blank,0);
+ const launched=f.launches().length;const verify=()=>{assert.fail('mismatched retry must stop before verification');};
+ fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);fs.writeFileSync(f.requestFile,'原文');
+ const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/other.mjs','export const other=true;\n');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'reset','--hard',head);
+ git(f.repo,'switch','-q','-c','other');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'switch','-q','feature');assert.equal(f.launches().length,launched);
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
 });
 test('#2340 H14: a persisted split with only terminal failed attempts can retry without any completed part',async t=>{
@@ -3000,6 +3017,17 @@ test('#2340 H14: a persisted split with only terminal failed attempts can retry 
  const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
+});
+test('#2340 H14: a failed split with clean completed parts still binds the original request',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const flaky=path.join(f.root,'flaky-clean'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
+ writeNodeExecutable(flaky,source.replace(" fs.appendFileSync("," if(input.includes('export const b0=')){process.exit(1); }\n fs.appendFileSync("),0o700);
+ const failed=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:flaky,diffMaxBytes:12000})});assert.equal(failed.exitCode,2,failed.stdout);
+ const root=path.join(stateOf(f),'001','review'),planFile=path.join(root,'split-plan.json'),plan=fs.readFileSync(planFile,'utf8');
+ const attempt=reviewRuns(stateOf(f))[0];assert.equal(attempt.state,'failed',attempt.problem);assert(attempt.completedParts.length>0);assert.equal(openChain(f.repo),null);
+ fs.writeFileSync(planFile,'{}');assert.equal(reviewRuns(stateOf(f))[0].state,'broken');fs.writeFileSync(planFile,plan);
+ const launched=f.launches().length;fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:()=>assert.fail('mismatched retry must stop before verification')})).exitCode,2);assert.equal(f.launches().length,launched);
+ fs.writeFileSync(f.requestFile,'原文');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);assert.equal(openChain(f.repo),null);
 });
 test('#2340 H14: a killed host process retains completed parts beside a planned blank part',{skip:process.platform==='win32'},async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);

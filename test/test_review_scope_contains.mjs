@@ -37,6 +37,14 @@ test('a verified broader initial scope contains only committed ancestors in its 
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,targetHead:f.future},f.broadBase,f.initialHead),false,'newer findings cannot be retired by an older review');
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,targetHead:'f'.repeat(40)},f.broadBase,f.initialHead),false,'unknown Git commit');
  assert.equal(reviewScopeContains(f.common,{...source,scopeBase:undefined},f.broadBase,f.initialHead),false,'unknown scope needs merge-check proof instead');
+ assert.equal(reviewScopeContains(f.common,{...source,scopeBase:f.oldHead,committedOnly:true},f.oldBase,f.initialHead),false,'retained initial status contradicts the durable scope');
+ const otherBranch=f.write(f.oldHead,f.oldBase,{branch:'other'});
+ assert.equal(reviewScopeContains(f.common,{...f.source(otherBranch),committedOnly:true},f.broadBase,f.initialHead),false,'retained exact status contradicts durable owner');
+ const previous={outputDir:path.dirname(old.file),statusSha256:old.statusSha256,targetHead:f.oldHead};
+ const later=f.write(f.initialHead,f.oldHead,{kind:'remediation',round:1,previous:[previous]});
+ const inherited={...f.source(later),targetHead:f.initialHead,committedOnly:true};
+ assert.equal(reviewScopeContains(f.common,inherited,f.broadBase,f.laterHead),true,'retained recheck inherits the actual full initial scope');
+ assert.equal(reviewScopeContains(f.common,{...inherited,scopeBase:f.oldHead},f.oldBase,f.laterHead),false,'retained recheck cannot claim its own diff base as initial scope');
  const dirty=f.write(f.oldHead,f.oldBase,{untracked:1});assert.equal(reviewScopeContains(f.common,f.source(dirty),f.broadBase,f.initialHead),false);
  const foreign=path.join(f.root,'foreign');f.git('clone','-q','--no-hardlinks',f.repo,foreign);
  const foreignStatus=f.write(f.oldHead,f.oldBase,{directory:foreign,gitDir:path.join(foreign,'.git')});
@@ -48,6 +56,7 @@ test('a verified broader initial scope contains only committed ancestors in its 
  assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true,files:[foreignStatus.file,missing],statusSha256:[foreignStatus.statusSha256,'a'.repeat(64)]},f.broadBase,f.initialHead),false,'partial output loss cannot hide a retained foreign source');
  fs.writeFileSync(old.file,JSON.stringify({...old.status,branch:'other'}));
  assert.equal(reviewScopeContains(f.common,source,f.broadBase,f.initialHead),false,'modified old status cannot establish clean scope');
+ assert.equal(reviewScopeContains(f.common,{...source,committedOnly:true},f.broadBase,f.initialHead),false,'known clean does not bypass retained status hashes');
 });
 
 test('broader full initial carry is retired after a recheck and remains bound to the old status proof',t=>{
