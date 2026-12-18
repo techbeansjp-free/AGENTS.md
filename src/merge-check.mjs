@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,reviewLocationProblem,resolveReviewLocation} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,reviewLocationProblem,resolveReviewLocation,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -270,7 +270,7 @@ export function openRecord(targets,statuses=[],notes=[],options={}){
  if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
- return openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase});
+ return openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots:options.snapshots});
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
@@ -313,7 +313,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null}={
 const failRecord=message=>{throw Error(message);};
 /** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
 const branchName=value=>validBranchName(value)?value:null;
-function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
+function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots){
  const failed=detail=>item('openFindings','fail',detail);
  if(!prBranch)return failed(UNKNOWN_BRANCH);
  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
@@ -337,10 +337,10 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase){
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch)});
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots});
   if(owes)open.push(owes);
  }
- open.push(...readDetachedLedger(worktree,head,mergeBase,branches),...readLedger(worktree,branches));
+ open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
  return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
 }
 const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
@@ -371,7 +371,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
- try{open=readOpen(entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo});}
+ try{open=readOpen(entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo,snapshots});}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
@@ -379,7 +379,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  const scopeContains=(owed,chainBase,reviewHead)=>{
   try{
    const common=commonDirOf(chain.initial.items[0].status.targetDirectory);
-   return Boolean(reviewRetirementChain(common,entries))&&reviewScopeContains(common,owed,chainBase,reviewHead);
+   return Boolean(reviewRetirementChain(common,entries,null,snapshots))&&reviewScopeContains(common,owed,chainBase,reviewHead,snapshots);
   }catch{return false;}
  };
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});
@@ -672,6 +672,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  */
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
+ const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
@@ -717,13 +718,13 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
-   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase);
+   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots);
   }));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
    let evidence=null;
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,options.reviewSnapshots));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
@@ -754,6 +755,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
   items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
+ }
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){
+  const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
+  if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),

@@ -259,7 +259,7 @@ test('resolution markers keep findings open when split evidence changes during s
   if(String(directory)===expected&&++visits===3)fs.unlinkSync(indexFile);
   return list(directory,...args);
  });
- try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index before the ledger read finishes remains open');assert(visits>=3);}
+ try{assert.equal(readLedger(f.repo,['feature']).length,1,'a resolution that loses its index during the last ledger inventory remains open');assert.equal(visits,3);}
  finally{atEnd.mock.restore();save(index);}
  assert(ledgerResolved(f.repo,source.statusSha256,source));assert.deepEqual(readLedger(f.repo,['feature']),[]);
 });

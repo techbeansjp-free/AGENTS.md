@@ -2178,6 +2178,14 @@ test('#2340 H6 and H12: all local split parts must agree before branch filtering
  const successor=statusFile(f,'002'),successorText=fs.readFileSync(successor,'utf8');
  fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});fs.rmSync(path.join(common,'asc-review-expected'),{recursive:true,force:true});
  assert.equal(openChain(f.repo),null,'consistent predecessor and recheck remain resolved');
+ const {ledgerBranchDir}=await import('../src/review-ledger.mjs'),retiredIndex=path.join(output,'split.json'),retiredBytes=fs.readFileSync(retiredIndex),list=fs.readdirSync;let removed=false;
+ const duringAggregation=t.mock.method(fs,'readdirSync',(dir,...args)=>{
+  if(!removed&&String(dir)===ledgerBranchDir(common,'feature')){removed=true;fs.unlinkSync(retiredIndex);}
+  return list(dir,...args);
+ });
+ try{assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(removed,true);}
+ finally{duringAggregation.mock.restore();fs.writeFileSync(retiredIndex,retiredBytes);}
+ assert.equal(openChain(f.repo),null,'stable legacy chain remains resolved after restoring its split evidence');
  // A legacy split has no persisted plan recording the original named branch.
  // First part belongs elsewhere, while the remaining parts owe findings to feature.
  const planFile=path.join(output,'split-plan.json'),planText=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);

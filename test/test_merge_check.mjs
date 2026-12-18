@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
-import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup,readReviewSplitSnapshot} from '../src/review-evidence.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
@@ -1075,6 +1075,20 @@ test('#2340 H13: merge-check accepts a carried review only within the verified i
  parts[1].status.review.carried={statusSha256:[owed],high:0,medium:1};assert.equal(checked(parts,entry).passed,true);
  const recheck=reviewChain([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);recheck[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
  assert.equal(checked(recheck,entry).passed,true);assert.equal(checked(recheck,{...entry,scopeBase:undefined}).passed,false,'unknown scope must be verified on a full initial review');
+});
+
+test('merge-check retains the snapshots from open-finding checks until its final judgement',t=>{
+ const root=tempDir('asc-merge-snapshot-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const index=path.join(root,'split.json'),bytes=JSON.stringify({schema:'asc-host-session-split/v1',targetHead:HEAD});
+ const execute=change=>{
+  fs.writeFileSync(index,bytes);const w=evidenceWorld(),run=runner(w),entries=reviewChain([{head:REVIEWED,medium:1},{}]);let checked=false,changed=false;
+  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{sleep:()=>{},runner:args=>{
+   if(checked&&change&&!changed){fs.unlinkSync(index);changed=true;}return run(args);
+  },readOpen:(_targets,_statuses,_notes,{snapshots})=>{readReviewSplitSnapshot(root,snapshots);checked=true;return null;}});
+  assert(checked);if(change)assert(changed);return result;
+ };
+ assert.equal(execute(false).passed,true);
+ const denied=execute(true);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),/index changed during validation/);
 });
 
 test('#2340: merge-check permits only a fully carried committed scope contained in the initial review',t=>{
