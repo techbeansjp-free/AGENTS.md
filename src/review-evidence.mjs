@@ -106,21 +106,19 @@ function validSegment(segment){
   Number.isSafeInteger(segment.index)&&segment.index>=1&&Number.isSafeInteger(segment.count)&&segment.count>=1&&segment.index<=segment.count&&
   Number.isSafeInteger(segment.limit)&&segment.limit>=64&&statusHash(segment.wholeSha256)&&Number.isSafeInteger(segment.wholeBytes)&&segment.wholeBytes>0;
 }
-function retainedSegmentPiece({file:statusFile,status},{allowMissing=false}={}){
+function retainedSegmentPiece({file:statusFile,status},{allowMissing=false,snapshots}={}){
  const diff=status.diff,s=diff.segment,patchFile=path.join(path.dirname(statusFile),'diff.patch');
  const header=Buffer.from(`### segment ${s.index} of ${s.count} of the diff of ${JSON.stringify(s.path)} (whole diff sha256 ${s.wholeSha256}, ${s.wholeBytes} bytes; the other segments are in the other parts of this review)\n`);
  let patch;try{
-  const stat=fs.lstatSync(patchFile,{throwIfNoEntry:false});
-  if(!stat&&allowMissing)return {piece:null};
-  if(stat&&!stat.isFile())return {problem:`${statusFile}: the diff segment is not a regular file`};
-  patch=fs.readFileSync(patchFile);
+  patch=readReviewEvidenceFile(patchFile,snapshots,{allowMissing});
+  if(patch===null)return {piece:null};
  }catch(error){return {problem:`${statusFile}: cannot read diff segment (${error.code??error.message})`};}
  if(diff.file!=='diff.patch'||diff.bytes!==patch.length||diff.sha256!==sha256(patch)||!patch.subarray(0,header.length).equals(header))return {problem:`${statusFile}: diff segment bytes or header do not match the review record`};
  const piece=patch.subarray(header.length);if(!piece.length||piece.length>s.limit)return {problem:`${statusFile}: diff segment is empty or over its recorded limit`};
  return {piece};
 }
 /** A segmented path is covered only by all of its distinct pieces, not by its path name alone. */
-function segmentProblem(items,{verifyBytes=false,allowMissingBytes=false}={}){
+function segmentProblem(items,{verifyBytes=false,allowMissingBytes=false,snapshots}={}){
  const groups=new Map();
  for(const item of items){
   const diff=item.status.diff,segment=diff.segment;
@@ -134,7 +132,7 @@ function segmentProblem(items,{verifyBytes=false,allowMissingBytes=false}={}){
   if(!verifyBytes)continue;
   const digest=createHash('sha256');let bytes=0,missing=false;
   for(const item of [...parts].sort((a,b)=>a.status.diff.segment.index-b.status.diff.segment.index)){
-   const {piece,problem}=retainedSegmentPiece(item,{allowMissing:allowMissingBytes});if(problem)return problem;
+   const {piece,problem}=retainedSegmentPiece(item,{allowMissing:allowMissingBytes,snapshots});if(problem)return problem;
    if(piece===null){missing=true;continue;}
    bytes+=piece.length;digest.update(piece);
   }
@@ -668,12 +666,12 @@ export function mergeResolutionSection({previous,merges,base,baseSideDiff=''}){
 }
 
 /** Read one output directory's status.json and result.txt for a re-check or for merge-check. */
-export function readReviewOutput(dir){
+export function readReviewOutput(dir,snapshots){
  let statusFile=dir;
- let bytes;try{statusFile=path.join(resolveReviewLocation(absoluteReviewPath(dir)),'status.json');bytes=fs.readFileSync(statusFile);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
+ let bytes;try{statusFile=path.join(resolveReviewLocation(absoluteReviewPath(dir)),'status.json');bytes=readReviewEvidenceFile(statusFile,snapshots);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
  let status;try{status=JSON.parse(bytes.toString('utf8'));}catch{throw Error(`Review status ${statusFile} is not JSON`);}
  if(!status||typeof status!=='object'||Array.isArray(status))throw Error(`Review status ${statusFile} is not a JSON object`);
- let result=null;try{result=fs.readFileSync(path.join(path.dirname(statusFile),'result.txt'),'utf8');}catch{/* absent: checked by the caller */}
+ const result=readReviewEvidenceFile(path.join(path.dirname(statusFile),'result.txt'),snapshots,{allowMissing:true})?.toString('utf8')??null;
  return {file:statusFile,status,statusSha256:sha256(bytes),result};
 }
 
@@ -1108,8 +1106,30 @@ function verifySplitIndexUnchanged(root,snapshot){
  const current=splitIndexSnapshot(root);
  if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
 }
+/** Capture the bytes actually used by a decision, including explicitly permitted absence. */
+export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
+ const parent=resolveReviewLocation(path.dirname(file),{allowMissing:true});
+ file=parent===null?file:path.join(parent,path.basename(file));
+ const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+ if(stat&&!stat.isFile())throw Error(`${file}: the review evidence is not a regular file`);
+ const bytes=stat?fs.readFileSync(file):null;
+ if(bytes===null&&!allowMissing)throw Error(`${file}: the review evidence is missing`);
+ if(snapshots){
+  const fileHash=bytes===null?null:sha256(bytes),previous=snapshots.get(file);
+  if(previous&&previous.fileHash!==fileHash)throw Error(`${file}: the retained review evidence changed during validation`);
+  snapshots.set(file,{fileHash});
+ }
+ return bytes;
+}
 export function verifyRetainedSplitSnapshots(snapshots){
- for(const [root,{plan,index}] of snapshots){verifySplitPlanUnchanged(root,plan);verifySplitIndexUnchanged(root,index);}
+ for(const [location,snapshot] of snapshots){
+  if('fileHash' in snapshot){
+   const bytes=readReviewEvidenceFile(location,undefined,{allowMissing:true});
+   if((bytes===null?null:sha256(bytes))!==snapshot.fileHash)throw Error(`${location}: the retained review evidence changed during validation`);
+   continue;
+  }
+  verifySplitPlanUnchanged(location,snapshot.plan);verifySplitIndexUnchanged(location,snapshot.index);
+ }
 }
 /** Capture the split metadata once for a judgement; repeated readers verify and reuse that capture. */
 export function readReviewSplitSnapshot(root,snapshots){
@@ -1200,15 +1220,15 @@ function indexedPartProblem(root,index,offset,entry){
  if((part.segment===undefined)!==(segment===undefined)||segment!==undefined&&(!validSegment(segment)||!sameJson(part.segment,segmentPlan(segment))))return `${label}: ${part.dir} diff segment disagrees with the index`;
  return null;
 }
-function completedSplitCoverageProblem(root,index,entries,{verifyBytes=true,allowMissingBytes=false,planSnapshot}={}){
+function completedSplitCoverageProblem(root,index,entries,{verifyBytes=true,allowMissingBytes=false,planSnapshot,snapshots}={}){
  const problem=reviewGroupProblem(entries,{planSnapshot});if(problem)return problem;
  const split=index.split,parts=entries.map(({status:s})=>({paths:s.diff.paths,...(s.diff.segment===undefined?{}:{segment:segmentPlan(s.diff.segment)})}));
  const expectedId=sha256(JSON.stringify({targetHead:index.targetHead,mergeBase:split.mergeBase,scope:{paths:split.scope.paths,sha256:split.scope.sha256},parts}));
  if(split.id!==expectedId)return `${path.join(root,SPLIT_INDEX_FILE)}: the split id does not match the actual part plan`;
- return segmentProblem(entries,{verifyBytes,allowMissingBytes});
+ return segmentProblem(entries,{verifyBytes,allowMissingBytes,snapshots});
 }
 /** Strict part inventory: an automatic split is one completed review, including its index. */
-function completedSplitProblem(root,index,entries,planSnapshot){
+function completedSplitProblem(root,index,entries,planSnapshot,snapshots){
  const shape=splitIndexStructureProblem(root,index,{requireCompleted:true});if(shape)return shape;
  for(const [offset,entry] of entries.entries()){
   const problem=entryProblem(entry)??indexedPartProblem(root,index,offset,entry);if(problem)return problem;
@@ -1216,7 +1236,7 @@ function completedSplitProblem(root,index,entries,planSnapshot){
  const ownsSnapshot=planSnapshot===undefined;
  if(ownsSnapshot)planSnapshot=splitPlanSnapshot(root);
  validateSplitPlan(root,entries,{index},planSnapshot);
- const problem=completedSplitCoverageProblem(root,index,entries,{planSnapshot});
+ const problem=completedSplitCoverageProblem(root,index,entries,{planSnapshot,snapshots});
  if(ownsSnapshot)verifySplitPlanUnchanged(root,planSnapshot);
  return problem;
 }
@@ -1242,20 +1262,20 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,val
  if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
  if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
   const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
-  const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot});
+  const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot,snapshots):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot,snapshots});
   if(problem)throw Error(problem);
  }else for(const entry of present){
   if(entry.status.diff?.segment===undefined)continue;
-  const {problem}=retainedSegmentPiece(entry,{allowMissing:true});if(problem)throw Error(problem);
+  const {problem}=retainedSegmentPiece(entry,{allowMissing:true,snapshots});if(problem)throw Error(problem);
  }
  verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
  return {index,entries};
 }
 
-function readEntry(given){
+function readEntry(given,snapshots){
  const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
  if(dir!==given&&path.basename(given)!=='status.json')return {file:given,error:`${given}: pass a host-session output directory or its status.json`};
- try{return readReviewOutput(dir);}catch(error){return {file:given,error:error.message};}
+ try{return readReviewOutput(dir,snapshots);}catch(error){return {file:given,error:error.message};}
 }
 /** Every external evidence load checks the index, even if callers name a part individually. Incomplete inventory is
  * reserved for review-run recovery; it never establishes a completed review or a settlement proof. */
@@ -1269,9 +1289,9 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
    const {index:indexSnapshot,plan:planSnapshot}=readReviewSplitSnapshot(root,snapshots);
    if(!indexSnapshot||fs.existsSync(path.join(root,'status.json')))throw Error(`${indexFile} is not the index of a split review`);
    const {index}=indexSnapshot,dirs=splitDirectories(root,index);
-   const entries=dirs.map(readEntry);
+   const entries=dirs.map(dir=>readEntry(dir,snapshots));
    if(allowIncompleteSplit)validateSplitPlan(root,entries.filter(entry=>entry.status),{index},planSnapshot);
-   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries,planSnapshot);
+   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries,planSnapshot,snapshots);
    verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
    result=problem?[{file:indexFile,error:problem}]:entries;
   }catch(error){result=[{file:indexFile,error:error.message}];}
@@ -1303,7 +1323,7 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
   if(PART_DIR.test(path.basename(dir))){
    try{recoverySnapshot=readReviewSplitSnapshot(root,snapshots);}catch(error){return [{file:given,error:error.message}];}
   }
-  const entry=readEntry(given);
+  const entry=readEntry(given,snapshots);
   if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&(fs.existsSync(parentIndex)||fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
    if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){
     try{
