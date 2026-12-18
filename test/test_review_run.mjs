@@ -2687,6 +2687,19 @@ test('#2340: a detached worktree refuses a re-check before launching any part',a
  await assert.rejects(f.deps.runHostSession(options),/must continue on the branch named by the previous review/);
  assert.equal(f.launches().length,launched);
 });
+test('#2301 M19: unassociated detached HEAD completes and replays its questions without adopting another branch',async t=>{
+ const {questionRecordsInRange,reviewQuestionBranches}=await import('../src/review-ledger.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Named branch question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const named=path.join(f.root,'named-review');
+ assert.equal((await hostReview(f,f.repo,named)).status,'completed');const namedSource=loadReviewStatus([named])[0].statusSha256;
+ git(f.repo,'checkout','-q','--detach');f.commit('lib/detached.mjs','export const detached=true;\n');const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
+ assert.deepEqual(reviewQuestionBranches(f.repo,null,[]),[null]);assert.deepEqual(questionRecordsInRange(f.repo,head,base,[null]),[],'an unrelated named branch question is not adopted by detached ancestry');
+ f.review('## ASC questions\nQ1 Detached question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const args=['--request-file',f.requestFile];
+ const first=await f.run(args);assert.equal(first.exitCode,0,first.stdout);const own=loadReviewStatus([statusFile(f,'001')])[0];assert.deepEqual(own.status.detachedBranches,[]);assert.equal(own.status.branch,null);
+ assert(first.stdout.includes(`asc-question-source r0-Q1 ${own.statusSha256}`));assert(!first.stdout.includes(namedSource));assert.equal(first.stderr,'');
+ const launches=f.launches().length,again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert(again.stdout.includes(`asc-question-source r0-Q1 ${own.statusSha256}`));assert.equal(f.launches().length,launches);
+ f.review(CLEAN);const carried=await f.run([...args,'--restart']);assert.equal(carried.exitCode,0,carried.stdout);assert(carried.stdout.includes(`asc-question-source r0-${own.statusSha256}-Q1 ${own.statusSha256}`));assert(!carried.stdout.includes(namedSource));assert.equal(carried.stderr,'');
+ const after=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert(replay.stdout.includes(own.statusSha256));assert.equal(f.launches().length,after);
+});
 test('questions recorded on a detached HEAD remain owed by its original branch after amend',async t=>{
  const {questionRecordsInRange}=await import('../src/review-ledger.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Retain question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');

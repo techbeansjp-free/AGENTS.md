@@ -39,7 +39,7 @@ import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -1531,7 +1531,7 @@ export async function runReviewRun(args,deps={}){
    if(!evidence)return 'レビュー鎖のGit履歴と証跡の連結を確認できないため、提出案内を出さない。';
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
-   const questionBranches=branch===null?relatedReviewBranches(worktree,run.status.detachedBranches??[]):branches;
+   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[]):branches;
    const records=questionRecordsInRange(worktree,r.head,r.mergeBase,questionBranches);
    if(questionCoverageProblem(records,entries,evidence))return '先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。';
    return null;

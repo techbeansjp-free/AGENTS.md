@@ -345,6 +345,10 @@ function questionInBase(worktree,target,head,base,committedOnly=true){
  // Keep a known owner's question whenever Git cannot establish that its committed scope is in the base.
  return committedOnly&&validHead(base)&&target!==head&&gitRun(worktree,['merge-base','--is-ancestor',target,base]).status===0;
 }
+/** Preserve the exact detached HEAD identity alongside any named associations and their verified aliases. */
+export function reviewQuestionBranches(worktree,branch,detachedBranches=[]){
+ return branch===null?[...relatedReviewBranches(worktree,detachedBranches),null]:relatedReviewBranches(worktree,[branch]);
+}
 /** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
 export function questionRecordsInRange(worktree,head,base,branches=[]){
  const {legacy,records}=questionLedger(commonDirOf(worktree));
