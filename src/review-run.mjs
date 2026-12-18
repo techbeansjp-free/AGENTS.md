@@ -552,7 +552,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
   if(!identity)continue;
   const binding=readJson(path.join(run.dir,BINDING_FILE));
   if(binding?.schema!==BINDING_SCHEMA||!validBranchName(branch)||identity.head!==head||identity.branch!==branch||identity.base!==base||!identity.clean)throw chainStop('ASC_CHAIN_UNREADABLE','未完了の初回レビューとHEAD・branch・baseまたは元要求の記録が一致しない。Reviewerを起動していない。');
-  bindings.push(binding);
+  bindings.push({binding,requestFile:path.join(run.dir,'request.md')});
   for(const entry of [...(run.completedParts??[]),...questionEntries])if(!entryProblem(entry)||questionHashes.includes(entry.statusSha256))candidates.add(entry.statusSha256);
  }
  if(!bindings.length||open&&!open.statusSha256.every(hash=>candidates.has(hash)))return null;
@@ -1150,13 +1150,17 @@ const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
 export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
 const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
-export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[]}){
+function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,requestFile}){
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
  parts.push(...added);
  if(issue)parts.push(`### Issue #${issueNumber}（gh issue viewの本文。commentは含まない）`,'',`title: ${issue.title??''}`,`url: ${issue.url??''}`,'',issue.body,'');
  // #2179: an Issue the parent named and gh could not read is said, not dropped: the Reviewer knows what it was not given.
  if(issueUnread)parts.push(`### Issue #${issueNumber}（本文なし）`,'',issueUnreadNote(issueNumber,issueUnread),'');
+ return parts;
+}
+export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[]}){
+ const parts=originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile});
  parts.push('## 対象',`worktree: ${worktree}`,`base: ${base}（merge-base ${mergeBase}）`,`HEAD: ${head}`,'',
   '## risk-checkの判定（ASCの機械判定。独立レビューが要る理由。見る点の手掛かり）',bullets(reasons.map(r=>String(r).replace(/\s+/g,' ').slice(0,400)),'- （理由なし）'),'',
   '## 実行した検証（ASCがこの呼出しの中で実行した結果）',bullets(verified,'- （記載なし。検証の結果は未確認として扱う）'),'',
@@ -1733,7 +1737,18 @@ export async function runReviewRun(args,deps={}){
  // it, so it runs here (host-session's gate reads HEAD and would run nothing).
  // #2179 (astra A-M2, B-H3): how the chain was verified is in its binding (test: the parent's command, or null), read with
  // the binding itself (a binding that cannot be read stopped above), so a lost command is never "nothing to run".
- if(initialRetry&&initialRetry.bindings.some(binding=>String(binding.issue??'')!==String(issueNumber??'')||binding.base!==base||binding.requestFile!==(o.requestFile!==undefined?digest(original):null)||binding.session?.start!==(o.requestFile===undefined&&identified?.ok?identified.startDigest:undefined))){
+ const requestSource=recheck?null:originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel}).join('\n');
+ const requestSha256=requestSource===null?null:sha256Of(requestSource);
+ if(initialRetry&&initialRetry.bindings.some(({binding,requestFile})=>{
+  if(String(binding.issue??'')!==String(issueNumber??'')||binding.base!==base||binding.requestFile!==(o.requestFile!==undefined?digest(original):null)||binding.session?.start!==(o.requestFile===undefined&&identified?.ok?identified.startDigest:undefined))return true;
+  if(binding.requestSha256!==undefined)return binding.requestSha256!==requestSha256;
+  // Older initial bindings lack the exact source hash. Only the original persisted request itself can establish it.
+  try{
+   const old=fs.readFileSync(requestFile,'utf8'),boundary=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}\n`;
+   const offset=old.indexOf(boundary);
+   return offset<0||offset!==old.lastIndexOf(boundary)||old.slice(0,offset)!==requestSource;
+  }catch{return true;}
+ })){
   stdout.push('ASC review-run: 未完了の分割初回レビューと元要求が一致しない。Reviewerを起動していない。');return stopped();
  }
  const storedTest=typeof bound?.test==='string'&&bound.test?bound.test:null;
@@ -1761,7 +1776,7 @@ export async function runReviewRun(args,deps={}){
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
- if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestFile:o.requestFile!==undefined?digest(original):null,
+ if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
   session:o.requestFile===undefined&&identified?.ok?{start:identified.startDigest}:null,at:seenAt,
   // (CodeRabbit on #2313) How sure the verification was and what ran are kept apart: a command whose output showed no count
   // (no-evidence) is still the chain's command, run again before each re-check.

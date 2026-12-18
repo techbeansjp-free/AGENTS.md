@@ -3051,6 +3051,26 @@ test('#2340 H14: a persisted split with only terminal failed attempts can retry 
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
 });
+test('#2340 H14: an interrupted Issue review binds the actual title, URL and body before verification',async t=>{
+ const f=splitSetup(t);f.review(CLEAN);
+ const issue={title:'元の題名',url:'https://example.test/42',body:'元の受入条件の全文。'},ghIssue=()=>issue,args=['--issue','42'];
+ const bad=await f.run(args,{ghIssue,runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+ const runDir=path.join(stateOf(f),'001'),root=path.join(runDir,'review'),bindingFile=path.join(runDir,'binding.json'),bound=JSON.parse(fs.readFileSync(bindingFile,'utf8'));
+ fs.unlinkSync(path.join(root,'split.json'));assert.equal(reviewRuns(stateOf(f))[0].state,'failed');assert.equal(openChain(f.repo),null);assert.match(bound.requestSha256,/^[0-9a-f]{64}$/);
+ const launched=f.launches().length,verify=()=>assert.fail('mismatched Issue retry must stop before verification');
+ for(const changed of [{...issue,body:'別の受入条件。'},{...issue,title:'別の題名'},{...issue,url:'https://example.test/changed'}]){
+  const retry=await f.run(args,{ghIssue:()=>changed,runVerification:verify});assert.equal(retry.exitCode,2,retry.stdout);assert.match(retry.stdout,/元要求が一致しない/);
+ }
+ assert.equal((await f.run(['--issue','43'],{ghIssue,runVerification:verify})).exitCode,2);
+ let verified=false;const same=await f.run(args,{ghIssue,runVerification:()=>{verified=true;return {ok:false,message:'verification probe'};}});assert.equal(same.exitCode,2);assert(verified,'the unchanged Issue reaches verification');
+ // Legacy first bindings can be recovered only against their retained original request, never the Issue number alone.
+ delete bound.requestSha256;fs.writeFileSync(bindingFile,JSON.stringify(bound));
+ assert.equal((await f.run(args,{ghIssue:()=>({...issue,body:'違う本文'}),runVerification:verify})).exitCode,2);
+ const requestFile=path.join(runDir,'request.md'),request=fs.readFileSync(requestFile,'utf8');fs.unlinkSync(requestFile);
+ assert.equal((await f.run(args,{ghIssue,runVerification:verify})).exitCode,2);assert.equal(f.launches().length,launched);
+ fs.writeFileSync(requestFile,request);const good=await f.run(args,{ghIssue});assert.equal(good.exitCode,0,good.stdout);assert.equal(openChain(f.repo),null);
+ assert(f.launches().slice(launched).every(call=>call.input.includes(issue.body)&&call.input.includes(issue.title)&&call.input.includes(issue.url)));
+});
 test('#2340 H14: a failed split with clean completed parts still binds the original request',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const flaky=path.join(f.root,'flaky-clean'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');

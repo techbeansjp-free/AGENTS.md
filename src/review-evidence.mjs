@@ -828,10 +828,15 @@ function adjacentIdentityProblem(before,after,relatedBranches){
 }
 function linkNamesEntry(link,entry){
  if(typeof link.outputDir!=='string'||!path.isAbsolute(link.outputDir)||typeof entry.file!=='string')return false;
- const canonical=value=>{try{return fs.realpathSync(value);}catch{return path.resolve(value);}};
- const dir=canonical(path.dirname(entry.file)),given=canonical(link.outputDir);
- return given===dir||Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE)));
+ try{
+  // Native traversal resolves each component in the filesystem. JS realpath/path.resolve can normalize a missing
+  // directory followed by '..' into an existing path, which does not prove an actual previous output exists.
+  const file=fs.realpathSync.native(entry.file),dir=fs.realpathSync.native(path.dirname(entry.file)),given=fs.realpathSync.native(link.outputDir);
+  if(given===dir)return fs.realpathSync.native(path.join(given,'status.json'))===file;
+  return Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE))&&fs.realpathSync.native(path.join(given,path.basename(dir),'status.json'))===file);
+ }catch{return false;}
 }
+
 export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
@@ -1093,7 +1098,7 @@ export function linkedReviewGroup(links){
   const candidates=loadReviewStatus([link.outputDir]);
   for(const candidate of candidates){const problem=entryProblem(candidate);if(problem)throw Error(problem);}
   const matching=candidates.filter(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead);
-  if(matching.length!==1)throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
+  if(matching.length!==1||!linkNamesEntry(link,matching[0]))throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
   return matching[0];
  });
  if(new Set(entries.map(entry=>fs.realpathSync(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');

@@ -132,7 +132,14 @@ function retainedClaimOwner(commonDir,entry,branch){
 function cleanReviewScope(commonDir,open){
  const knownClean=open.committedOnly===true;
  if(open.committedOnly===false||!Array.isArray(open.files)||!Array.isArray(open.statusSha256)||!open.statusSha256.length||open.files.length!==open.statusSha256.length||new Set(open.statusSha256).size!==open.statusSha256.length||open.files.some(file=>typeof file!=='string'||path.basename(file)!=='status.json')||open.statusSha256.some(hash=>typeof hash!=='string'||!HEX.test(hash)))return false;
+ if(open.results!==undefined&&(!Array.isArray(open.results)||open.results.length!==open.statusSha256.length||open.results.some(result=>typeof result!=='string')))return false;
+ const associations=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
+ if(!validDetachedBranches(open.detachedBranches))return false;
  let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index])),missing=group.some(entry=>entry===null);
+ if(group.some((entry,index)=>entry&&(
+  open.results!==undefined&&sha256(open.results[index])!==entry.status.review?.resultSha256||
+  !validDetachedBranches(entry.status.detachedBranches)||associations(entry.status.detachedBranches)!==associations(open.detachedBranches)
+ )))return false;
  group=group.filter(Boolean);
  if(!group.length)return knownClean;
  const branch=open.branch===DETACHED_LEDGER?null:open.branch,terminal=group;
@@ -299,7 +306,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir){
       // clean historical review: when the original record lacks that fact, re-read its exact status evidence.
       const original=Array.isArray(source.files)&&Array.isArray(source.statusSha256)?source:marker.source;
       if(!original||!Array.isArray(original.statusSha256)||!sameHashSet(original.statusSha256,marker.hashes))return false;
-      const coverageSource={...source,files:original.files,statusSha256:original.statusSha256,...(!expected?{committedOnly:undefined}:{})};
+      const coverageSource={...source,files:original.files,statusSha256:original.statusSha256,results:original.results,...(!expected?{committedOnly:undefined}:{})};
       if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead))return false;
      }
      if(source.scopeBase==null&&!direct){
@@ -653,7 +660,7 @@ export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>t
  for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,verifiedReceipt:verifiedReceipt??null});
+  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null});
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */

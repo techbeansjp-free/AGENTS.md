@@ -515,13 +515,15 @@ test('reviewGroupProblem: one review passes; the parts of a split pass only all 
  assert.equal(reviewGroupProblem([]),'no review');
 });
 
-test('review evidence rejects forged initial links and mismatched identities or scopes in any split group',()=>{
+test('review evidence rejects forged initial links and mismatched identities or scopes in any split group',t=>{
+ const root=tempDir('asc-review-identity-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const head='a'.repeat(40),base='b'.repeat(40),nextHead='c'.repeat(64),scope=['p1','p2'],scopeSha256=sha256(scope.join('\0'));
  const make=(i,{kind='initial',round=0,targetHead=head,mergeBase=base,branch=null,detachedBranches=['feature','other'],previous=[],medium=1}={})=>{
   const result=`ASC-REVIEW high=0 medium=${medium} low=0\n`,status={schema:'asc-host-session/v1',status:'completed',targetHead,branch,detachedBranches,
    diff:{mergeBase,paths:[`:(literal)p${i}`],changedPathsSha256:scopeSha256,coveredPathList:[`p${i}`],changedPaths:2,split:{id:`${round}`,index:i,count:2,scopePaths:2,scopeSha256}},
    review:{schema:'asc-review-evidence/v1',kind,round,previous,worktree:{tracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
-  return {file:`/review/${round}/${i}/status.json`,status,statusSha256:sha256(JSON.stringify(status)),result};
+  const dir=path.join(root,String(round),String(i));fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'status.json');fs.writeFileSync(file,JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);
+  return {file,status,statusSha256:sha256(JSON.stringify(status)),result};
  };
  const first=[make(1),make(2,{detachedBranches:['other','feature']})];
  const links=first.map(item=>({outputDir:path.dirname(item.file),statusSha256:item.statusSha256,targetHead:head}));
@@ -529,6 +531,8 @@ test('review evidence rejects forged initial links and mismatched identities or 
  const second=[recheck(1),recheck(2)];
  assert.equal(reviewGroupIdentityProblem(first),null,'association order is not identity');
  assert.equal(verifyEvidenceChain([...first,...second]).ok,true,'the next review correctly starts at the preceding HEAD rather than the original merge base');
+ fs.mkdirSync(path.join(links[1].outputDir,'existing'));const alias={...links[1],outputDir:links[1].outputDir+'/existing/..'};
+ assert.equal(verifyEvidenceChain([...first,second[0],recheck(2,{previous:[links[0],alias]})]).ok,true,'a genuinely traversable equivalent path identifies the same status');
  assert.match(verifyEvidenceChain([first[0],first[0],first[1],...second]).reason,/given more than once/);
  for(const [bad,why] of [
   [make(2,{detachedBranches:['other']}),/detached branch associations/],
@@ -547,7 +551,8 @@ test('review evidence rejects forged initial links and mismatched identities or 
   [recheck(2,{previous:[{statusSha256:links[0].statusSha256,targetHead:[head]},links[1]]}),/previous reviews.*malformed/],
   [recheck(2,{previous:[{...links[0],statusSha256:[links[0].statusSha256]},links[1]]}),/previous reviews.*malformed/],
   [recheck(2,{previous:[links[0],{...links[1],statusSha256:'f'.repeat(64)}]}),/does not name the review given before it/],
-  [recheck(2,{previous:[links[0],{...links[1],outputDir:'/nonexistent'}]}),/output directory differs/]
+  [recheck(2,{previous:[links[0],{...links[1],outputDir:'/nonexistent'}]}),/output directory differs/],
+  [recheck(2,{previous:[links[0],{...links[1],outputDir:links[1].outputDir+'/nonexistent/..'}]}),/output directory differs/]
  ]){
   const chain=verifyEvidenceChain([...first,second[0],bad]);assert.equal(chain.ok,false);assert.match(chain.reason,why);
  }

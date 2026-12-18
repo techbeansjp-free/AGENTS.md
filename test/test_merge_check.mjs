@@ -2,12 +2,13 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea} from '../src/merge-check.mjs';
-import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup} from '../src/review-evidence.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch} from '../src/review-ledger.mjs';
+import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -665,8 +666,9 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // (CodeRabbit 4th on 4098d42f9) The worktree the reviews ran in: merge-check reads its record of earlier reviews and fails
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
 const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
+const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.rmSync(REVIEW_FIXTURES,{recursive:true,force:true}));
 function reviewChain(specs){
- const entries=[];
+ const entries=[],root=fs.mkdtempSync(path.join(REVIEW_FIXTURES,'chain-'));
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   const accepted=spec.answers===false?[]:Array.isArray(spec.inScope)?spec.inScope.map(([, , id])=>id):Array.isArray(spec.inScopeRaw)?spec.inScopeRaw.map(q=>q?.id).filter(Boolean):[];
@@ -688,7 +690,8 @@ function reviewChain(specs){
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
 
   const bytes=JSON.stringify(status);
-  entries.push({file:`/reviews/${index}/status.json`,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
+  const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
+  entries.push({file,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
  return entries;
 }
@@ -703,8 +706,11 @@ const detail=(result,name)=>result.items.find(i=>i.name===name)?.detail??'';
 test('#2340 H12: merge-check rejects an otherwise intact previous link to another output directory',()=>{
  const proof=reviewChain([{head:REVIEWED,medium:1},{}]);
  assert.equal(withEvidence(evidenceWorld(),proof).passed,true);
- proof[1].status.review.previous[0].outputDir='/missing/other-review';
- const denied=withEvidence(evidenceWorld(),proof);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),/output directory differs/);
+ const previous=proof[1].status.review.previous[0],dir=previous.outputDir;fs.mkdirSync(path.join(dir,'existing'));
+ previous.outputDir=dir+'/existing/..';assert.equal(withEvidence(evidenceWorld(),proof).passed,true);
+ for(const outputDir of ['/missing/other-review',dir+'/missing/..']){
+  previous.outputDir=outputDir;const denied=withEvidence(evidenceWorld(),proof);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),/output directory differs/);
+ }
 });
 
 test('--review-status: a full review then one re-check with high=0 medium=0 on the PR HEAD passes and derives the reviewed HEAD',()=>{
@@ -843,11 +849,13 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  const fixed=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',both),plain=questions('Relates to #1',asking(0));
  assert.equal(fixed.result.passed,true,JSON.stringify(fixed.found));assert.equal(fixed.found.status,'pass');assert.equal(fixed.result.ghCalls,plain.result.ghCalls);assert.equal(plain.found,undefined);
  // #2179 independent review M1: a later re-check that was not asked about r0-Q2 confirms nothing of it.
- const unasked=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n');
- assert.equal(unasked.result.passed,false);assert.match(unasked.found.detail,/^r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium; fix it with its test, commit, and run the re-check that confirms it: host-session \.\.\. --previous-review "?\/reviews\/1"? --in-scope-question r0-Q2 /);
+ const unaskedEntries=asking(2),unasked=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',unaskedEntries);
+ assert.equal(unasked.result.passed,false);assert.match(unasked.found.detail,/^r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium; fix it with its test, commit, and run the re-check that confirms it:/);
+ assert(unasked.found.detail.includes(`host-session ... --previous-review ${shellArg(path.dirname(unaskedEntries[1].file))} --in-scope-question r0-Q2 `));
  // A question the last review raised and the parent found reachable: the next re-check is asked about it.
- const late=questions('asc-question r1-Q1 対象内\n',asking(0,1));
- assert.equal(late.result.passed,false);assert.match(late.found.detail,/r1-Q1 is 対象内, a Medium, and no re-check that was asked about it .*--previous-review "?\/reviews\/1"? --in-scope-question r1-Q1/);
+ const lateEntries=asking(0,1),late=questions('asc-question r1-Q1 対象内\n',lateEntries);
+ assert.equal(late.result.passed,false);assert.match(late.found.detail,/r1-Q1 is 対象内, a Medium, and no re-check that was asked about it /);
+ assert(late.found.detail.includes(`--previous-review ${shellArg(path.dirname(lateEntries[1].file))} --in-scope-question r1-Q1`));
  // One unconfirmed question without a decision: the count leads the reason, which says what the decision owner records.
  const open=questions(BOTH);
  assert.equal(open.result.passed,false);assert.equal(open.found.status,'fail');
@@ -1022,7 +1030,7 @@ test('questions: a re-check\'s record of the questions it was asked about is mat
  // Questions a Reviewer listed but did not count (no question= in the verdict line) do not escape the check.
  const uncounted=reviewChain([{head:REVIEWED,result:'## ASC questions\nQ1 x\n## ASC findings\n- M1 y\nASC-REVIEW high=0 medium=1 low=0\n'},{}]);
  const escaped=questions('Relates to #1',uncounted);
- assert.equal(escaped.result.passed,false);assert.match(detail(escaped.result,'reviewEvidence'),/\/reviews\/0\/status\.json: result\.txt lists 1 question\(s\) \(Q<n>\) under ## ASC questions, and its verdict line counts none/);
+ assert.equal(escaped.result.passed,false);assert(detail(escaped.result,'reviewEvidence').includes(`${uncounted[0].file}: result.txt lists 1 question(s) (Q<n>) under ## ASC questions, and its verdict line counts none`));
 });
 test('questions: every part of a split re-check must have been asked',()=>{
  const answer=[[0,1,'r0-Q1']];
@@ -1083,8 +1091,8 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  assert.equal(mergeCheck({...base,reviewed:null,light:true},{runner:runner(light),sleep:()=>{}}).items.some(i=>i.name==='reviewEvidence'),false);
 });
 test('--review-status fails remaining High or Medium with the next step, a broken or partial chain and tampered evidence',()=>{
- const remaining=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{medium:1}]));
- assert.equal(remaining.passed,false);assert.match(detail(remaining,'reviewEvidence'),/medium=1; fix all findings together, then run one re-check: host-session \.\.\. --previous-review \/reviews\/1/);
+ const remainingChain=reviewChain([{head:REVIEWED,high:1},{medium:1}]),remaining=withEvidence(evidenceWorld(),remainingChain);
+ assert.equal(remaining.passed,false);assert(detail(remaining,'reviewEvidence').includes(`medium=1; fix all findings together, then run one re-check: host-session ... --previous-review ${shellArg(path.dirname(remainingChain[1].file))}`));
  const second=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{high:1}]));
  assert.match(detail(second,'reviewEvidence'),/two re-checks are done: stop and report the remaining findings to the decision owner/);
  const chain=reviewChain([{head:REVIEWED,high:1},{low:1}]);
@@ -1102,13 +1110,13 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  assert.match(detail(withEvidence(evidenceWorld(),dirty),'reviewEvidence'),/uncommitted changes to tracked files/);
  // Every review in the chain needs its verdict line and a clean tracked tree, not only the last one.
  const silentFirst=reviewChain([{head:REVIEWED,result:'findings without a verdict\n'},{low:0}]);
- assert.match(detail(withEvidence(evidenceWorld(),silentFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: no verdict line/);
+ assert(detail(withEvidence(evidenceWorld(),silentFirst),'reviewEvidence').includes(`${silentFirst[0].file}: no verdict line`));
  const dirtyFirst=reviewChain([{head:REVIEWED,high:1,tracked:1},{low:0}]);
- assert.match(detail(withEvidence(evidenceWorld(),dirtyFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: the review included uncommitted changes/);
+ assert(detail(withEvidence(evidenceWorld(),dirtyFirst),'reviewEvidence').includes(`${dirtyFirst[0].file}: the review included uncommitted changes`));
  // A record without the working tree state (or with a malformed one) is not taken as clean.
  for(const worktree of [undefined,{},{tracked:'0'}]){
   const blank=reviewChain([{head:REVIEWED,high:1},{low:0}]);blank[1].status.review.worktree=worktree;
-  assert.match(detail(withEvidence(evidenceWorld(),blank),'reviewEvidence'),/\/reviews\/1\/status\.json: the review record has no working tree state/,JSON.stringify(worktree));
+  assert(detail(withEvidence(evidenceWorld(),blank),'reviewEvidence').includes(`${blank[1].file}: the review record has no working tree state`),JSON.stringify(worktree));
  }
  // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check, and a
  // re-check whose diff does not start at the previous review's HEAD.
@@ -1317,6 +1325,18 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
   const invalid=make([{branch:'feature',head:before,medium:1},{branch:'feature',head:after,mergeBase:before}]);
   assert.equal(resolved(invalid,{...source,targetHead:before},invalid[0].statusSha256),false,'reversed, diverged or missing Git commit cannot settle the predecessor');
  }
+ // Native filesystem traversal must agree for direct proof, chain validation and both marker readers.
+ sequence++;let real=save(make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}])).proof;
+ const prior=real[0],successor=real[1],dir=path.dirname(prior.file);fs.mkdirSync(path.join(dir,'existing'));
+ for(const [suffix,accepted] of [['existing',true],['missing',false]]){
+  const status=structuredClone(successor.status),previous=status.review.previous[0];previous.outputDir=dir+'/'+suffix+'/..';fs.writeFileSync(successor.file,JSON.stringify(status));
+  real=loadReviewStatus([prior.file,successor.file]);
+  assert.equal(verifyEvidenceChain(real).ok,accepted);assert.equal(Boolean(reviewRetirementChain(common,real,repo)),accepted);
+  if(accepted)assert.equal(linkedReviewGroup([previous])[0].statusSha256,prior.statusSha256);else assert.throws(()=>linkedReviewGroup([previous]));
+  recordLegacyResolution(common,[prior.statusSha256],real,'resolved',source);recordLegacyResolution(common,[prior.statusSha256],real,undefined,source);
+  assert.equal(ledgerResolved(repo,[prior.statusSha256],source),accepted);assert.equal(legacyResolved(common,[prior.statusSha256],source,repo),accepted);
+  fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});
+ }
  const same=make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature',head:REVIEWED,mergeBase:REVIEWED}]);
  assert.equal(resolved(same,unknown,same[0].statusSha256),true,'same actual HEAD remains valid');
  const linkedGit=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();
@@ -1444,15 +1464,12 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
  assert.equal(status(named.result,'reviewEvidence'),'fail',detail(named.result,'reviewEvidence'));
 });
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
- const dir=tempDir('asc-review-status-');
- const files=reviewChain([{head:REVIEWED,high:1},{low:1}]).map((entry,index)=>{
-  const out=path.join(dir,`r${index}`);fs.mkdirSync(out);fs.writeFileSync(path.join(out,'status.json'),JSON.stringify(entry.status));fs.writeFileSync(path.join(out,'result.txt'),entry.result);return path.join(out,'status.json');
- });
+ const chain=reviewChain([{head:REVIEWED,high:1},{low:1}]),files=chain.map(entry=>entry.file),dir=path.dirname(path.dirname(files[0]));
  const loaded=loadReviewStatus([files[0],path.dirname(files[1]),path.join(dir,'missing','status.json')]);
- assert.deepEqual(loaded.slice(0,2).map(e=>e.statusSha256),reviewChain([{head:REVIEWED,high:1},{low:1}]).map(e=>e.statusSha256));
+ assert.deepEqual(loaded.slice(0,2).map(e=>e.statusSha256),chain.map(e=>e.statusSha256));
  assert.match(loaded[2].error,/Cannot read review status/);
  // Another file name is refused rather than judged by the status.json beside it.
- const copy=path.join(dir,'r1','copy.json');fs.copyFileSync(files[0],copy);
+ const copy=path.join(path.dirname(files[1]),'copy.json');fs.copyFileSync(files[0],copy);
  assert.match(loadReviewStatus([copy])[0].error,/pass a host-session output directory or its status\.json/);
  const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(both.status,0);assert.match(both.stderr,/mutually exclusive/);

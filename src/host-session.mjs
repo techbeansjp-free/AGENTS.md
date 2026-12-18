@@ -1231,7 +1231,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
     const scopeBase=completeReviewChain(legacy)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
-    const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,verifiedReceipt};
+    const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,results:legacy.map(entry=>entry.result),verifiedReceipt};
     if(canRemove(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
     continue;
    }
@@ -1242,7 +1242,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
     const review=entry.status.review;
     const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous)?.initial.items[0]?.status.diff?.mergeBase;
-    const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],verifiedReceipt};
+    const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],results:[entry.result],verifiedReceipt};
     if(canRemove(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
    }
   }
