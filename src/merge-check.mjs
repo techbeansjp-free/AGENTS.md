@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,reviewLocationProblem,resolveReviewLocation,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,reviewLocationProblem,resolveReviewLocation,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -299,7 +299,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,sn
  // now when the record is older) and the PR's head branch: a review of the same work in another worktree or output
  // directory is owed too, another branch's is not.
  try{
-  const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target)];
+  const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   const named=statuses.map(status=>status?.branch).filter(branchName);
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
@@ -332,6 +332,8 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots)
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
+ const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
+ retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,snapshots);}catch(error){return failed(error.message);}
  const branches=mapping.branches;
  const open=[];
@@ -362,7 +364,7 @@ function recordGitDir(outputDir){
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
 function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map()){
- const chain=verifyEvidenceChain(entries,{relatedBranches:relatedReviewBranches,snapshots});
+ const chain=verifyEvidenceChain(entries,{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
  // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
