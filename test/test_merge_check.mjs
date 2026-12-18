@@ -1746,12 +1746,14 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
+  save();const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
   for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping']]){
-   save();fs.rmSync(flag,{force:true});const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
+   save();fs.rmSync(flag,{force:true});
    const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
    assert.deepEqual(receipts(),before,'a failed publication cannot leave a historical settlement receipt');
   }
+  save();const restored=execute(args);assert.equal(restored.status,0,restored.stderr+restored.stdout);assert.equal(hook(),null);
  }
  save();git('checkout','-q','--detach');
  const [detached]=reviewChain([{head,mergeBase:baseSha,branch:null,target:root,gitDir:common,gitCommonDir:common}]);
