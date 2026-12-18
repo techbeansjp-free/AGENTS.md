@@ -226,7 +226,8 @@ test('#2301 M11: a restarted invalid review can retry twice, but cannot authoriz
  const before=f.launches().length;
  const race=await f.run(args,{riskCheck:(w,b)=>{f.commit('lib/race.mjs','export const race=1;\n');return riskCheck(w,b);}});
  assert.equal(race.exitCode,2,race.stdout);assert.equal(f.launches().length,before);assert.match(race.stdout,/再試行を確認したHEADまたはbranchが変わった/);
- const changed=await f.run(args);assert.equal(changed.exitCode,2);assert.equal(f.launches().length,before);
+ const retry=race.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,race.stdout);
+ const changed=await runReviewRun(commandWords(retry),f.deps);assert.equal(changed.exitCode,2);assert.equal(f.launches().length,before);
 });
 test('review-run passes an in-scope question to the next committed review',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
@@ -676,7 +677,8 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts: the single/split retry tests execute this additional output command.
- assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,7,'the retryLine sites');
+ // M11: the retry snapshot's HEAD/branch race is covered by the restarted invalid-review test above.
+ assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,8,'the retryLine sites');
  const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
