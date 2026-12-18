@@ -924,7 +924,13 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
  assert.equal(spawnSync('git',['init','-q','-b','feature',repo]).status,0);
  assert.equal(spawnSync('git',['-C',repo,'remote','add','origin',`https://github.com/${REPO}.git`]).status,0);
- const common=path.join(repo,'.git'),make=specs=>reviewChain(specs.map(spec=>({target:repo,gitCommonDir:common,...spec}))),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
+ const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ git('config','user.email','t@example.com');git('config','user.name','t');
+ const commit=name=>{git('commit','--allow-empty','-qm',name);return git('rev-parse','HEAD');};
+ const MB=commit('base'),REVIEWED=commit('initial'),HEAD=commit('remediation');
+ git('switch','-qc','other',MB);const diverged=commit('unrelated');git('switch','-q','feature');
+ const linked=path.join(root,'linked');git('worktree','add','-q','--detach',linked,HEAD);
+ const common=path.join(repo,'.git'),make=specs=>reviewChain(specs.map((spec,index)=>({head:HEAD,mergeBase:index?REVIEWED:MB,target:repo,gitCommonDir:common,...spec}))),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
  let sequence=0;
  const save=entries=>loadReviewStatus(entries.map(({status,result},index)=>{
   const dir=path.join(root,`proof-${sequence}-${index}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;
@@ -932,7 +938,7 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  const resolved=(entries,old,hash=owed,metadata=old,receiptMode=null)=>{
   sequence++;const proof=save(entries);
   if(receiptMode){
-   const result={mode:'before-merge',passed:true,repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MAIN,items:[{name:'reviewEvidence',status:'pass',repo:REPO,prBranch:'feature',reviewed:HEAD,mergeBase:MB,statusSha256:proof.map(entry=>entry.statusSha256)}]};
+   const result={mode:'before-merge',passed:true,repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MB,items:[{name:'reviewEvidence',status:'pass',repo:REPO,prBranch:'feature',reviewed:HEAD,mergeBase:MB,statusSha256:proof.map(entry=>entry.statusSha256)}]};
    const receipt=writeEvidence(result,{cwd:repo,reviewStatus:proof}).reviewSettlement;
    assert(receipt,'a verified review receipt must be persisted');metadata={...metadata,verifiedReceipt:receipt};
    if(receiptMode==='tampered')fs.appendFileSync(path.join(common,'asc-merge-check','review-settlements',`${receipt}.json`),'changed');
@@ -961,6 +967,15 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  assert.equal(resolved(recheck,unknown),false,'unknown scope cannot be removed through carry on a re-check');
  assert.equal(resolved(recheck,source),true,'same known scope allows a carried finding on a valid re-check');
  assert.equal(resolved(recheck,unknown,recheck[0].statusSha256),true,'an actual direct predecessor does not require stored scope');
+ for(const [before,after] of [[HEAD,REVIEWED],[REVIEWED,diverged],[REVIEWED,'9'.repeat(40)]]){
+  const invalid=make([{branch:'feature',head:before,medium:1},{branch:'feature',head:after,mergeBase:before}]);
+  assert.equal(resolved(invalid,{...source,targetHead:before},invalid[0].statusSha256),false,'reversed, diverged or missing Git commit cannot settle the predecessor');
+ }
+ const same=make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature',head:REVIEWED,mergeBase:REVIEWED}]);
+ assert.equal(resolved(same,unknown,same[0].statusSha256),true,'same actual HEAD remains valid');
+ const linkedGit=spawnSync('git',['-C',linked,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();
+ const linkedChain=make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature',target:linked,gitDir:linkedGit}]);
+ assert.equal(resolved(linkedChain,unknown,linkedChain[0].statusSha256),true,'descendant reviewed in another linked worktree remains valid');
  assert.equal(resolved(parts(),unknown),false,'unknown scope needs a verified full replacement');
  assert.equal(resolved(parts(),unknown,owed,{...unknown,verifiedBase:MB}),false,'a marker cannot verify its own unknown scope');
  assert.equal(resolved(parts(),unknown,owed,unknown,'verified'),true);
@@ -992,6 +1007,12 @@ test('#2340 H6: merge-check rejects manual parts covering a different path set w
  const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a']},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second]}]);
  assert.equal(withEvidence(w,parts('b')).passed,true);
  const wrong=withEvidence(w,parts('c'));assert.equal(wrong.passed,false);assert.match(detail(wrong,'reviewEvidence'),/path-set hash/);
+ for(const second of ['b','c']){
+  const missing=parts(second);for(const entry of missing)delete entry.status.diff.changedPathsSha256;
+  const denied=withEvidence(w,missing);assert.equal(denied.passed,false);assert.match(detail(denied,'reviewEvidence'),/no recorded changed path-set hash/);
+ }
+ const full=reviewChain([{head:HEAD}]);for(const key of ['changedPaths','changedPathsSha256','coveredPathList'])delete full[0].status.diff[key];
+ assert.equal(withEvidence(w,full).passed,true,'unpartitioned legacy evidence has no partial path claim to establish');
 });
 
 test('#2340 H13: merge-check accepts a carried review only within the verified initial scope',()=>{

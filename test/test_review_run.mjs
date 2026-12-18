@@ -974,14 +974,18 @@ test('split review part-03 M1: --restart refuses a chain with a broken record (n
  assert.equal(ok.exitCode,0,ok.stdout);assert.equal(h.launches().length,2);assert.match(ok.stdout,/（初回）$/m);
 });
 
-test('A-M3: the chain for merge-check holds every link back to the first review, past the re-check limit, and ends on a cycle',t=>{
+test('A-M3: the chain for merge-check holds every valid generation past the re-check limit and rejects a cycle',t=>{
  const root=tempDir('asc-review-chain-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const dir=n=>path.join(root,String(n));
- for(let n=1;n<=5;n++){fs.mkdirSync(dir(n));fs.writeFileSync(path.join(dir(n),'status.json'),JSON.stringify({review:{previous:n>1?[{outputDir:dir(n-1)}]:[]}}));}
- const read=n=>JSON.parse(fs.readFileSync(path.join(dir(n),'status.json'),'utf8'));
- assert.deepEqual(chainStatusFiles({outputDir:dir(5),status:read(5)}),[1,2,3,4,5].map(n=>path.join(dir(n),'status.json')),'first review, two re-checks, two checks of base merges');
- fs.writeFileSync(path.join(dir(1),'status.json'),JSON.stringify({review:{previous:[{outputDir:dir(5)}]}}));
- assert.equal(chainStatusFiles({outputDir:dir(5),status:read(5)}).length,5,'a cycle is walked once');
+ const dir=n=>path.join(root,String(n)),head=n=>String(n).repeat(40),files=[];
+ for(let n=1;n<=5;n++){
+  fs.mkdirSync(dir(n));const medium=n<3?1:0,result=`ASC-REVIEW high=0 medium=${medium} low=0\n`,file=path.join(dir(n),'status.json');
+  const previous=n>1?[{outputDir:dir(n-1),statusSha256:sha256(fs.readFileSync(files.at(-1),'utf8')),targetHead:head(n-1)}]:[];
+  const status={schema:'asc-host-session/v1',status:'completed',targetDirectory:root,targetHead:head(n),branch:'feature',outputDir:dir(n),diff:{mergeBase:head(n-1)},review:{schema:'asc-review-evidence/v1',kind:n===1?'initial':n<=3?'remediation':'merge-resolution',round:n<=3?n-1:0,previous,worktree:{tracked:0,untracked:0},verdict:{high:0,medium,low:0},resultSha256:sha256(result)}};
+  fs.writeFileSync(file,JSON.stringify(status));fs.writeFileSync(path.join(dir(n),'result.txt'),result);files.push(file);
+ }
+ assert.deepEqual(chainStatusFiles({outputDir:dir(5)}),files.map(file=>fs.realpathSync(file)),'first review, two re-checks, two checks of base merges');
+ const first=JSON.parse(fs.readFileSync(files[0],'utf8'));first.review.previous=[{outputDir:dir(5),statusSha256:sha256(fs.readFileSync(files[4],'utf8')),targetHead:head(5)}];fs.writeFileSync(files[0],JSON.stringify(first));
+ assert.throws(()=>chainStatusFiles({outputDir:dir(5)}),/first review must not name previous reviews|does not name .*as it is now/);
 });
 
 test('A-H3: the base is the one worktree-create recorded; a --base that starts later is refused, the same start in other words passes',async t=>{
@@ -2255,6 +2259,27 @@ test('#2340 H15: explicitly claiming a valid branchless recheck preserves the en
  assert.equal(openChain(f.repo).medium,1);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);
 });
+test('#2340 H15: a branchless recheck of manual initial parts can be assigned through all exact links',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.commit('lib/extra.mjs','export const extra=1;\n');
+ const firstDirs=['lib/calc.mjs','lib/extra.mjs'].map((_,i)=>path.join(f.root,`manual-${i}`));
+ for(const [i,file] of ['lib/calc.mjs','lib/extra.mjs'].entries()){
+  f.review(i===0?CLEAN:INITIAL);const state=await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--diff-path',file,'--output-dir',firstDirs[i]]));assert.equal(state.status,'completed',JSON.stringify(state.failure));
+ }
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+b;\n');f.review(INITIAL);
+ const terminal=path.join(stateOf(f),'001','review');const state=await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',firstDirs[0],'--previous-review',firstDirs[1],'--output-dir',terminal]));assert.equal(state.status,'completed',JSON.stringify(state.failure));
+ const firstFiles=firstDirs.map(dir=>path.join(dir,'status.json')),lastFile=path.join(terminal,'status.json');
+ for(const file of firstFiles){const status=JSON.parse(fs.readFileSync(file,'utf8'));delete status.branch;delete status.reviewLedger;fs.writeFileSync(file,JSON.stringify(status)+'\n');}
+ const last=JSON.parse(fs.readFileSync(lastFile,'utf8'));delete last.branch;delete last.reviewLedger;
+ for(const link of last.review.previous)link.statusSha256=sha256(fs.readFileSync(path.join(link.outputDir,'status.json'),'utf8'));
+ const bytes=JSON.stringify(last)+'\n';fs.writeFileSync(lastFile,bytes);
+ const common=path.dirname(stateOf(f));for(const name of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(common,name),{recursive:true,force:true});
+ assert.deepEqual(chainStatusFiles({outputDir:terminal}),[...firstFiles,lastFile].map(file=>fs.realpathSync(file)));
+ assert.equal(verifyEvidenceChain(loadReviewStatus([...firstFiles,lastFile]),{allowOpenLast:true}).ok,true);
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ const claimed=openChain(f.repo,{legacyClaims:[sha256(bytes)]});assert.equal(claimed.medium,1);assert.equal(claimed.entries[0].scopeBase,git(f.repo,'merge-base','main','HEAD'));
+ f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(lastFile,'utf8'),bytes);
+});
 test('#2340 H15: explicitly claimed partial legacy recheck keeps its valid predecessor and open part hashes',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
  for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60));
@@ -2546,6 +2571,15 @@ test('#2340: a re-check retains the scope of its initial review when findings re
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'full'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
+test('#2340 H13: overlapping split ledger counts must match every part result',async t=>{
+ const {readLedger}=await import('../src/review-ledger.mjs');const {openRecord}=await import('../src/merge-check.mjs');
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const local=openChain(f.repo);assert(local.medium>1);const part=readLedger(f.repo,['feature'])[0],kept=fs.readFileSync(part.ledgerFile,'utf8');
+ const broken={...JSON.parse(kept),high:1};fs.writeFileSync(part.ledgerFile,JSON.stringify(broken));
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN'&&/finding counts disagree/.test(error.message));
+ assert.throws(()=>openRecord([f.repo],[],[],{prBranch:'feature'}),/finding counts disagree/);
+ fs.writeFileSync(part.ledgerFile,kept);assert.equal(openChain(f.repo)?.medium,local.medium);
+});
 test('#2340 H13: durable scope survives a missing local predecessor and rejects a contradictory copy',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
  const {readLedger}=await import('../src/review-ledger.mjs');
@@ -2761,6 +2795,28 @@ test('#2340 H14: failed initial split retries carry findings at the same HEAD in
  }
 });
 
+test('#2340 H14: a process killed before any split result can safely retry its persisted plan',{skip:process.platform==='win32'},async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const script=path.join(f.root,'interrupt-before-result.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
+ fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
+ const open=fs.openSync;fs.openSync=function(file,...args){const fd=open.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-01','result.txt'))){
+ const status=path.join(path.dirname(file),'status.json'),plan=path.join(path.dirname(path.dirname(file)),'split-plan.json');if(JSON.parse(fs.readFileSync(status,'utf8')).status!=='running'||!fs.existsSync(plan))throw Error('review identity must be published before output');process.kill(process.pid,'SIGKILL');}return fd;};
+ await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(path.join(f.root,'claude'))},diffMaxBytes:12000})});`);
+ const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ const root=path.join(stateOf(f),'001','review'),blank=path.join(root,'part-01','result.txt'),planFile=path.join(root,'split-plan.json');
+ assert.equal(fs.statSync(blank).size,0);assert(!fs.existsSync(path.join(root,'split.json')));
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
+ const plan=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(planFile,plan);
+ fs.writeFileSync(blank,'unverified result');assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.truncateSync(blank,0);
+ f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
+});
+test('#2340 H14: a persisted split with only terminal failed attempts can retry without any completed part',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+ const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
+ f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
+});
 test('#2340 H14: a killed host process retains completed parts beside a planned blank part',{skip:process.platform==='win32'},async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  for(const name of ['f','g','h','i','j','k','l','m'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));

@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,parseVerdict,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,parseVerdict,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -225,7 +225,9 @@ function interruptedSplit(run,parts,indexFile){
  const entries=inventory.filter(entry=>entry.status),blankParts=parts.filter((_,i)=>!inventory[i].status);
  // A blank result published before a status is recoverable only when it belongs to a persisted, exact split plan.
  // A nonempty result or a malformed/unreadable status is never discarded as a failed launch.
- if((blankParts.length||presence(path.join(run.outputDir,'split-plan.json')))&&!readInterruptedSplitPlan(run.outputDir,entries,blankParts))return broken('missing split evidence with retained part results');
+ const needsPlan=blankParts.length||presence(path.join(run.outputDir,'split-plan.json'));
+ const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts):null;
+ if(needsPlan&&!plan)return broken('missing split evidence with retained part results');
  if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
  if(!entries.length)return {...run,parts,completedParts:[],state:'failed',problem:`${indexFile}: interrupted split review before evidence`};
  const identity=reviewGroupIdentityProblem(entries);if(identity)return broken(identity);
@@ -233,7 +235,7 @@ function interruptedSplit(run,parts,indexFile){
  if(!split||typeof split.id!=='string'||!/^[0-9a-f]{64}$/.test(split.id)||!Number.isSafeInteger(split.count)||split.count<2||!Number.isSafeInteger(split.scopePaths)||split.scopePaths<1||!/^([0-9a-f]{64})$/.test(split.scopeSha256??''))return broken('invalid retained split plan');
  if(entries.some(({status,file})=>{const p=status.diff?.split;return !p||p.id!==split.id||p.count!==split.count||p.scopePaths!==split.scopePaths||p.scopeSha256!==split.scopeSha256||p.maxBytes!==split.maxBytes||!Number.isSafeInteger(p.index)||p.index<1||p.index>p.count||path.basename(path.dirname(file))!==`part-${String(p.index).padStart(2,'0')}`;}))return broken('retained parts do not belong to one split plan');
  const completedParts=entries.filter(entry=>!entryProblem(entry));
- if(!completedParts.length)return broken('interrupted split has no trustworthy completed part');
+ if(!completedParts.length&&!plan)return broken('interrupted split has no trustworthy completed part');
  return {...run,parts,completedParts,state:'failed',problem:`${indexFile}: interrupted split review`};
 }
 /** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
@@ -274,7 +276,8 @@ function verifiedLinks(runs,worktree){
  if(commonResult.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE','The Git common directory cannot be established for review retirement');
  const common=gitPathOutput(commonResult.stdout);
  for(const run of runs.filter(run=>usable(run)&&run.status.review.kind!=='initial')){
-  const entries=loadReviewStatus(chainStatusFiles(run)),chain=reviewRetirementChain(common,entries,worktree);
+  let entries;try{entries=loadReviewStatus(chainStatusFiles(run));}catch{continue;}
+  const chain=reviewRetirementChain(common,entries,worktree);
   if(!chain)continue;
   for(const entry of entries.slice(0,-chain.last.items.length))linked.add(entry.statusSha256);
  }
@@ -286,9 +289,12 @@ function resolutionSource(run){
  if(!status)return null;
  let scopeBase=status.review?.kind==='initial'?status.diff?.mergeBase:undefined;
  const previous=status.review?.previous;
- if(!scopeBase&&Array.isArray(previous)&&previous.length&&typeof previous[0]?.outputDir==='string'){
-  const entries=loadReviewStatus(chainStatusFiles({outputDir:previous[0].outputDir})),chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:relatedReviewBranches});
-  if(chain.ok&&chain.last.items.length===previous.length&&new Set(previous.map(link=>link.statusSha256)).size===previous.length&&previous.every(link=>chain.last.items.some(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead)))scopeBase=chain.initial.items[0].status.diff?.mergeBase;
+ if(!scopeBase&&Array.isArray(previous)&&previous.length){
+  try{
+   const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:relatedReviewBranches});
+   const chain=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+   if(chain.ok&&status.diff?.mergeBase===chain.last.targetHead)scopeBase=chain.initial.items[0].status.diff?.mergeBase;
+  }catch{/* An unreadable predecessor cannot establish scope. Durable evidence may still supply it. */}
  }
  const clean=status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0;
  return {branch:status.branch,targetHead:status.targetHead,scopeBase,detachedBranches:status.detachedBranches,committedOnly:scopeBase?clean:clean?undefined:false};
@@ -347,19 +353,10 @@ const twinProblem=([a,b])=>`2 re-checks of the same review (${a.outputDir}, ${b.
 // not judged here.
 function linkProblem(run){
  if(run.status?.review?.kind==='initial')return null;
- const groups=chainStatusFiles(run).map(file=>loadReviewStatus([file])),why=reason=>`the chain of reviews it continues cannot be used: ${reason}`;
- for(const group of groups){
-  for(const entry of group){const problem=entryProblem(entry);if(problem)return why(problem);}
-  const problem=reviewGroupProblem(group);if(problem)return why(problem);
- }
- if(groups[0]?.[0]?.status?.review?.kind!=='initial')return why(`${groups[0]?.[0]?.file??run.outputDir}: the links do not reach the first review (an earlier status.json is missing or unreadable)`);
- for(let i=1;i<groups.length;i++){
-  const want=new Set(groups[i-1].map(entry=>entry.statusSha256));
-  for(const entry of groups[i]){const links=entry.status.review.previous??[];if(links.length!==want.size||!links.every(link=>want.has(link?.statusSha256)))return why(`${entry.file} does not name ${groups[i-1].map(e=>e.file).join(', ')} as it is now`);}
- }
- const verified=verifyEvidenceChain(groups.flat(),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
- return verified.ok?null:why(verified.reason);
+ try{chainStatusFiles(run);return null;}
+ catch(error){return `the chain of reviews it continues cannot be used: ${error.message}`;}
 }
+
 /** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
  * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
  * newest. A --restart ends the older chain once it completed (a usable run, returned here first); the mark of one that
@@ -502,6 +499,11 @@ function joinOpen(list){
  const equal=(key,a,b)=>key==='detachedBranches'||key==='previous'?JSON.stringify([...a].sort())===JSON.stringify([...b].sort()):a===b;
  const metadata=['scopeBase','targetHead','branch','committedOnly','detachedBranches','previous'];
  for(const original of list){
+  const hashes=original.statusSha256,results=original.results;
+  if(!Array.isArray(hashes)||!hashes.length||new Set(hashes).size!==hashes.length||!Array.isArray(results)||results.length!==hashes.length||!hashes.every(hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)))throw chainStop('ASC_CHAIN_BROKEN','Open review record has no exact result per status hash');
+  const verdicts=results.map(result=>typeof result==='string'?parseVerdict(result):null);
+  if(verdicts.some(v=>!v||!Number.isSafeInteger(v.high)||!Number.isSafeInteger(v.medium)||v.high<0||v.medium<0))throw chainStop('ASC_CHAIN_BROKEN','Open review record contains an unusable result verdict');
+  if(['high','medium'].some(key=>!Number.isSafeInteger(original[key])||original[key]!==verdicts.reduce((sum,v)=>sum+v[key],0)))throw chainStop('ASC_CHAIN_BROKEN','Open review record finding counts disagree with its original results');
   let record={...original,branch:original.branch===DETACHED_LEDGER?null:original.branch,scopeBase:original.scopeBase??undefined,committedOnly:original.ledgerFile&&original.committedOnly!==true?undefined:original.committedOnly};
   for(let i=entries.length-1;i>=0;i--){
    const prior=entries[i],overlap=prior.statusSha256.filter(hash=>record.statusSha256.includes(hash));
@@ -530,26 +532,10 @@ function joinOpen(list){
  * to the first review (a check of base merge resolutions adds links past the re-check limit), each once. A review is its
  * status.json, or the output directory of a split review (merge-check takes it as all its parts); a link to one part of a
  * split review is the split review. */
-const CHAIN_MAX=64;
 export function chainStatusFiles(run){
- const files=[],seen=new Set();let dir=run.outputDir;
- while(dir&&files.length<CHAIN_MAX){
-  const at=reviewAt(dir);
-  if(!at||seen.has(at.root))break;
-  seen.add(at.root);files.unshift(at.file);
-  dir=at.status?.review?.previous?.[0]?.outputDir;
- }
- return files;
+ return previousReviewChainFiles([run.outputDir],{relatedBranches:relatedReviewBranches});
 }
-/** The review an output directory is (or is a part of): {root, file (what merge-check is given), status (whose links
- * lead back)}, or null. */
-function reviewAt(dir){
- const splitRoot=d=>!fs.existsSync(path.join(d,'status.json'))&&fs.existsSync(path.join(d,SPLIT_INDEX_FILE));
- const root=PART_DIR.test(path.basename(dir))&&splitRoot(path.dirname(dir))?path.dirname(dir):dir;
- if(!splitRoot(root)){const status=readJson(path.join(root,'status.json'));return status?{root,file:path.join(root,'status.json'),status}:null;}
- const first=readJson(path.join(root,SPLIT_INDEX_FILE))?.parts?.[0]?.dir;
- return {root,file:root,status:PART_DIR.test(String(first))?readJson(path.join(root,first,'status.json')):null};
-}
+
 const PART_DIR=/^part-\d{2,3}$/;
 
 const RUN_TRIES=100;
@@ -1768,14 +1754,20 @@ export async function runReviewRun(args,deps={}){
   if(!limit&&!lowLast)stdout.push(retryLine(cmd));
   return done(1);
  }
- if(state.status!=='completed'){
+ const judged=state.status==='completed'?judgeRun(runDir):null;
+ let chainProblem=null;
+ if(judged&&state.review?.verdict){
+  if(judged.state!=='ok')chainProblem=judged.problem??judged.state;
+  else try{chainStatusFiles(judged);}catch(error){chainProblem=error.message;}
+ }
+ if(state.status!=='completed'||chainProblem){
   // What stopped the launch, for the Stop hook (a missing login or version is not a review the parent skipped).
   try{fs.writeFileSync(path.join(stateDir,FAILED_FILE),JSON.stringify({head:r.head,cause:state.failure?.cause??null})+'\n',{mode:0o600});}catch{/* not recorded */}
-  stdout.push(failureLines(state),retryLine(cmd),hostSessionSummary(state));
+  stdout.push(chainProblem?`ASC review-run: レビュー記録を合格に使えない（${oneLine(chainProblem,600)}）。`:failureLines(state),retryLine(cmd),hostSessionSummary(state));
   return done(2);
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
- const judged=judgeRun(runDir),run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified)}));
  if(submittable(state))stderr.push(actionRules('reviewed'));
  return done(state.review?.verdict?0:2);
