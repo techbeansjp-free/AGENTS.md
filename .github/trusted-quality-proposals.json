@@ -968,6 +968,41 @@
           "afterSha256": "aea92132c4cbeb263e6ac2bf6c183b5d81737f179f21efdc5863739672f0f470"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-REVIEW-MARKDOWN-PARSER-001",
+      "status": "staged",
+      "fromVersion": 38,
+      "toVersion": 39,
+      "owner": "repository maintainer (owner decision on 2026-12-18: 事前登録PRの作成・マージ・通常リリースを許可)",
+      "rationale": "Issue #2179 / PR #2301: 質問証跡のMarkdown構文判定をCommonMark準拠のmicromark 4.0.3に変更する。esbuild 0.28.2を開発時に固定し、自己完結バンドルと依存ライセンスの2ファイルを配布inventoryへ追加する。package.jsonのfilesとdevDependencies、package-lock.json、qualityContractVersion 38→39を承認対象とする。再現可能な生成物照合、隔離配布版の導入、既存の拒否・許可ケースを回帰テストで検証する。scripts・runtime npm dependencies・Nodeの下限・validator・必須CI・merge条件は維持する。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "0d773a25c1dca5b642de38a25863469846eabcae0d6f2e001a4a663ea16a5ab3",
+          "afterSha256": "10cc44b3a3a222ce8d977b942c10354147676c257bebce6468fb30d98688d357"
+        },
+        {
+          "kind": "file",
+          "name": "package-lock.json",
+          "beforeSha256": "a631043260eb8d68b271e36af13a741a00bd95d62c5a0ab13398bc57f5401126",
+          "afterSha256": "2ced888cee74552078be58dce6a3755e0ecb3ee9f442a8e5cee6c71a30f7f6a5"
+        },
+        {
+          "kind": "packageField",
+          "name": "devDependencies",
+          "beforeSha256": "81683b424573dbd3b08c6c7e6b4197a93c95a4a6698f82767dfffc91d4797bbc",
+          "afterSha256": "08518a51f7f55a3bafe8efe0312a0936f2d3a5b8d6df04005c76a4c1b734f0fe"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "aea92132c4cbeb263e6ac2bf6c183b5d81737f179f21efdc5863739672f0f470",
+          "afterSha256": "0b918943df0962bc7a1824c0555a389347b4febdc7cf9d1254406d80ce44e3f9"
+        }
+      ]
     }
   ]
 }
