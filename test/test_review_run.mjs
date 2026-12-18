@@ -2117,11 +2117,23 @@ test('#2340: legacy findings carried into a full review stay resolved when reope
  assert.equal(openChain(f.repo)?.medium,1);
  f.review(CLEAN);
  const successor=path.join(f.root,'new');
- assert.equal((await hostReview(f,f.repo,successor)).status,'completed');
+ const rename=fs.renameSync;let markerObserved=false;
+ try{
+  fs.renameSync=function(from,to){
+   if(typeof to==='string'&&to.includes('legacy-resolved-v2')&&!markerObserved){
+    markerObserved=true;assert.equal(openChain(f.repo)?.medium,1,'the old record remains owed until the marker is published');
+   }
+   return rename.call(fs,from,to);
+  };
+  assert.equal((await hostReview(f,f.repo,successor)).status,'completed');
+ }finally{fs.renameSync=rename;}
+ assert.equal(markerObserved,true);
  assert.equal(openChain(f.repo),null);
  assert.equal((await hostReview(f,f.repo,path.join(reviewStateDir(f.repo),'002','review'))).status,'completed');
  fs.rmSync(successor,{recursive:true,force:true});
  assert.equal(openChain(f.repo)?.medium,1,'a newer clean local review cannot hide a legacy finding whose resolution proof is gone');
+ fs.unlinkSync(path.join(first,'result.txt'));
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN','an unreadable older legacy result cannot disappear behind a new pass');
 });
 test('#2324: given a split review outside the record with a Medium in each part, then a new first review carries every part, and its clean result resolves it',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2159,6 +2171,17 @@ test('#2340: a renamed branch keeps the open findings of its former name',async 
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'new-name'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
+test('#2340: a finding published during verification stops an unapproved fresh review',async t=>{
+ const {recordReview}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const result=await f.run(['--request-file',f.requestFile],{runVerification:args=>{
+  const verified=runVerification(args);
+  recordReview({commonDir:path.dirname(reviewStateDir(f.repo)),branch:'feature',review:{dir:'/concurrent',targetHead:git(f.repo,'rev-parse','HEAD'),files:['/concurrent/status.json'],statusSha256:['a'.repeat(64)],high:0,medium:1,results:[INITIAL]}});
+  return verified;
+ }});
+ assert.equal(result.exitCode,2,result.stdout);assert.equal(f.launches().length,0);
+ assert.equal(openChain(f.repo)?.medium,1);
+});
 test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'checkout','-q','--detach');
@@ -2167,6 +2190,8 @@ test('#2340: a detached review in the same worktree does not carry onto an unrel
  f.review(CLEAN);assert.equal((await hostReview(f,f.repo,path.join(f.root,'unrelated-review'))).status,'completed');
  assert.doesNotMatch(f.launches().at(-1).input,CARRY_SECTION);
  assert.equal(openChain(f.repo,{head})?.medium,1);
+ const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(restarted.exitCode,0,restarted.stdout);
 });
 test('#2340 review M1: given a Medium left open on branch feature, when a first review on a detached HEAD did not carry it, then merge-check refuses it through the PR branch (prBranch) and passes when that branch owes nothing or it was carried',async t=>{
  const {openRecord}=await import('../src/merge-check.mjs');
@@ -2322,7 +2347,18 @@ test('#2324: reviews completing at once each keep their own record; a clean revi
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t),common=path.join(f.repo,'.git'),h=c=>c.repeat(64);
  const review=(c,medium,dir=path.join(f.root,c))=>({dir,targetHead:git(f.repo,'rev-parse','HEAD'),files:[path.join(dir,'status.json')],statusSha256:[h(c)],high:0,medium,results:[`- M1 ${c}\nASC-REVIEW high=0 medium=${medium} low=0\n`]});
- recordReview({commonDir:common,branch:'feature',review:review('a',1)});
+ const rename=fs.renameSync;let publishing=false;
+ try{
+  fs.renameSync=function(from,to){
+   if(!publishing&&typeof to==='string'&&to.endsWith('.json')&&to.includes('asc-review-open')){
+    publishing=true;
+    assert.throws(()=>readLedger(f.repo,['feature']),error=>error.code==='ASC_CHAIN_UNREADABLE');
+   }
+   return rename.call(fs,from,to);
+  };
+  recordReview({commonDir:common,branch:'feature',review:review('a',1)});
+ }finally{fs.renameSync=rename;}
+ assert.equal(publishing,true);
  git(f.repo,'tag','feature');
  assert.deepEqual(openChain(f.repo).statusSha256,[h('a')],'the same-named tag does not change the ledger key');
  git(f.repo,'tag','-d','feature');
@@ -2430,6 +2466,8 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert(before.statusSha256.every(hash=>afterFailure.statusSha256.includes(hash)),'the earlier record is still owed');
  const partialHashes=afterFailure.statusSha256.filter(hash=>!before.statusSha256.includes(hash));
  assert(partialHashes.length>0,'completed parts kept their own findings');
+ // The process may have stopped before publishing the split index.
+ fs.unlinkSync(path.join(bad.outputDir,'split.json'));
  f.review(RESOLVED_ALL);
  const good=await f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',path.join(f.root,'outside','recheck-good')]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
  assert.equal(good.status,'completed',JSON.stringify(good.failure));assert(good.parts.length>1,'split');

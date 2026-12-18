@@ -1148,6 +1148,15 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const upstream=spawnSync('git',['-C',root,'branch',`--set-upstream-to=origin/${w.pr.headRefName}`,'other'],{encoding:'utf8'});assert.equal(upstream.status,0,upstream.stderr);
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail');
  const clear=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(clear.status,0,clear.stderr);
+ const gitRef=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);};
+ gitRef('remote','add','foreign','https://github.com/x/r.git');
+ gitRef('update-ref',`refs/remotes/foreign/${w.pr.headRefName}`,head);
+ gitRef('branch',`--set-upstream-to=foreign/${w.pr.headRefName}`,w.pr.headRefName);
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('branch','--unset-upstream',w.pr.headRefName);
+ gitRef('update-ref','-d',`refs/heads/${w.pr.headRefName}`);
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail','unknown branch names cannot drop outstanding findings');
+ gitRef('update-ref',`refs/heads/${w.pr.headRefName}`,head);
  recordReview({commonDir:path.join(root,'.git'),branch:w.pr.headRefName,review:{dir:'/reviews/first',targetHead:head,files:['/reviews/first/status.json'],
   statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  const outstanding=run(REPO,'7',...full);
