@@ -843,7 +843,7 @@ test('M1: --authorization-read counts only after this command showed the rules f
  assert.equal(launched.exitCode,0,launched.stdout);assert.equal(f.launches().length,1);
  // The mark of a run that did not complete is not taken for the chain.
  const g=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
- fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
+ fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
  assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,2);
  assert.equal((await g.run(['--request-file',g.requestFile,'--authorization-read'])).exitCode,0);
  const state=reviewStateDir(g.repo);fs.rmSync(path.join(state,'authorization-shown'));
