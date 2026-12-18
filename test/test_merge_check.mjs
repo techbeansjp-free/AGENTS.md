@@ -668,7 +668,7 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.rmSync(REVIEW_FIXTURES,{recursive:true,force:true}));
 function reviewChain(specs){
- const entries=[],root=fs.mkdtempSync(path.join(REVIEW_FIXTURES,'chain-'));
+ const entries=[],root=tempDir('chain-',REVIEW_FIXTURES);
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   const accepted=spec.answers===false?[]:Array.isArray(spec.inScope)?spec.inScope.map(([, , id])=>id):Array.isArray(spec.inScopeRaw)?spec.inScopeRaw.map(q=>q?.id).filter(Boolean):[];
