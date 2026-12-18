@@ -729,7 +729,7 @@ function inScopeQuestions(items,ids){
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */
 export function coverage(group){
  const diffs=group.map(item=>item.status.diff),files=group.map(item=>item.file).join(', ');
- if(diffs.some(diff=>!diff))return `${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
+ if(diffs.some(diff=>!diff))return group.length===1?`${files}: the first review recorded no base or diff scope; run a full review with host-session --diff-base <base>`:`${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
  if(new Set(diffs.map(diff=>diff.changedPathsSha256)).size!==1||diffs.some(diff=>diff.changedPaths!==diffs[0].changedPaths)||!Number.isSafeInteger(diffs[0].changedPaths)||diffs[0].changedPaths<0)return `${files}: the parts were taken from different changes (path hash or count differs)`;
  if(diffs.some(diff=>!validPathList(diff.coveredPathList)))return `${files}: the review has an invalid covered path list`;
  const covered=coveredUnion(group);

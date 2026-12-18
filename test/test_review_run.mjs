@@ -1702,6 +1702,9 @@ test('given a split review whose part no longer matches its record, or whose par
  fs.rmSync(path.join(review,'part-02','status.json'));fs.rmSync(path.join(review,'part-03'),{recursive:true,force:true});
  assert.equal(reviewRuns(stateOf(f))[0].state,'broken','a retained result without status cannot be ignored');
  fs.rmSync(path.join(review,'part-02','result.txt'));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'broken','nonempty artifacts of a launched part without its status cannot be ignored');
+ // A genuinely unstarted part has only empty artifacts allowed by the persisted plan.
+ fs.rmSync(path.join(review,'part-02'),{recursive:true});fs.mkdirSync(path.join(review,'part-02'));
  assert.equal(reviewRuns(stateOf(f))[0].state,'failed',reviewRuns(stateOf(f))[0].problem);
  assert.equal(openChain(f.repo),null,'a failed split review owes nothing and stops nothing');
  const next=await f.run(['--request-file',f.requestFile]);assert.equal(next.exitCode,0,next.stdout);

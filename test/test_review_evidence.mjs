@@ -586,6 +586,11 @@ test('manual review coverage compares the exact sorted path union with the produ
  const full=part('full',['a','c']);full.status.diff.paths=[];assert.match(reviewGroupProblem([full]),/path-set hash/);
  const old=part('full',['a','b']);old.status.diff={paths:[]};assert.equal(reviewGroupProblem([old]),null);
  old.status.reviewLedger=true;old.status.branch='feature';assert.match(reviewGroupProblem([old]),/path hash or count differs/);
+ delete old.status.diff;assert.match(reviewGroupProblem([old]),/first review recorded no base or diff scope/);
+ delete old.status.reviewLedger;assert.equal(reviewGroupProblem([old]),null,'older full review without a diff record retains compatibility');
+ assert.equal(reviewGroupProblem([part('full',['a','b'])]),null);
+ const first=part('a',['a']),second=part('b',['b']);delete first.status.diff;delete second.status.diff;
+ assert.match(reviewGroupProblem([first,second]),/review in several parts needs the diff record of each part/);
 });
 
 test('automatic segment evidence matches index, plan id and the reassembled original diff',t=>{
