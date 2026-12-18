@@ -953,7 +953,7 @@ test('independent review M1: a broken newer record does not let --restart drop t
 // the mark of a --restart that did not complete clears nothing; with no broken record and nothing open it restarts.
 test('split review part-03 M1: --restart refuses a chain with a broken record (not JSON, hash, EACCES) and after a failed --restart; a clean chain restarts',async t=>{
  const unreadable=process.platform!=='win32'&&process.getuid?.()!==0;
- const breaks={json:f=>fs.writeFileSync(statusFile(f),'{broken'),hash:f=>fs.appendFileSync(path.join(stateOf(f),'001','review','result.txt'),'\nedited after the fact\n'),...(unreadable?{eacces:f=>fs.chmodSync(path.join(stateOf(f),'001','review'),0o000)}:{})};
+ const breaks={missing:f=>fs.unlinkSync(statusFile(f)),json:f=>fs.writeFileSync(statusFile(f),'{broken'),hash:f=>fs.appendFileSync(path.join(stateOf(f),'001','review','result.txt'),'\nedited after the fact\n'),...(unreadable?{eacces:f=>fs.chmodSync(path.join(stateOf(f),'001','review'),0o000)}:{})};
  for(const [kind,breakIt] of Object.entries(breaks)){
   // The first review left a Medium; its record breaks; nothing older is usable.
   const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2058,6 +2058,14 @@ test('#2324: given a Medium left open in one worktree, when the branch is review
  assert.match(carriedProblem(withoutCarried(entries),entries,open),/left High 0 and Medium 1 open, and the evidence neither continues that chain nor took those findings over/);
  assert.equal(openRecord([w2],entries.map(entry=>entry.status),[]),null,'the clean review that carried it resolved it');
 });
+test('#2340: surviving worktree review remains owed when the shared ledger is lost',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ git(f.repo,'checkout','-q','--detach');const w2=path.join(f.root,'w2');git(f.repo,'worktree','add','-q',w2,'feature');
+ fs.rmSync(path.join(f.repo,'.git','asc-review-open'),{recursive:true,force:true});
+ fs.rmSync(path.join(f.repo,'.git','asc-review-expected'),{recursive:true,force:true});
+ assert.equal(openChain(w2)?.medium,1);
+});
 test('#2324: given a Medium left in an output directory outside the record, when that directory is gone, then it is still owed and carried, not resolved',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const prior=path.join(f.root,'prior-clean');assert.equal((await hostReview(f,f.repo,prior)).status,'completed');
@@ -2180,7 +2188,7 @@ test('#2324: a Medium of another branch is not carried, and a review of another 
 // only the PR's head branch (merge-check's prBranch, from headRefName) reads what a review of that branch left open.
 test('#2340: a renamed branch keeps the open findings of its former name',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
- assert.equal((await hostReview(f,f.repo,path.join(f.root,'old-name'))).status,'completed');
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  git(f.repo,'branch','-m','renamed');
  assert.equal(openChain(f.repo)?.medium,1);
  f.review(CLEAN);
@@ -2272,6 +2280,16 @@ test('#2340: a detached worktree refuses a re-check before launching any part',a
  git(detached,'switch','-q','-c','unrelated');
  await assert.rejects(f.deps.runHostSession(options),/must continue on the branch named by the previous review/);
  assert.equal(f.launches().length,launched);
+});
+test('#2340: a detached review remains owed after the same branch amends its HEAD',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ git(f.repo,'checkout','-q','--detach');
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ git(f.repo,'switch','-q','feature');
+ const prior=git(f.repo,'rev-parse','HEAD');
+ git(f.repo,'commit','--amend','-m','amended');
+ assert.notEqual(git(f.repo,'rev-parse','HEAD'),prior);
+ assert.equal(openChain(f.repo)?.medium,1);
 });
 test('#2340: a detached review remains visible by reviewed HEAD after its worktree switches branches',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2484,6 +2502,7 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert(partialHashes.length>0,'completed parts kept their own findings');
  // The process may have stopped before publishing the split index.
  fs.unlinkSync(path.join(bad.outputDir,'split.json'));
+ for(const part of bad.parts.filter(part=>part.status==='completed'))fs.unlinkSync(path.join(bad.outputDir,part.dir,'status.json'));
  f.review(RESOLVED_ALL);
  const good=await f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',path.join(f.root,'outside','recheck-good')]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
  assert.equal(good.status,'completed',JSON.stringify(good.failure));assert(good.parts.length>1,'split');

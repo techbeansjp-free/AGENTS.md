@@ -28,7 +28,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -1419,7 +1419,10 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const prRef=spawnSync('git',['-C',root,'update-ref',`refs/heads/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(prRef.status,0,prRef.stderr);
  recordReview({commonDir:path.join(root,'.git'),branch:'other',review:{dir:'/reviews/other',targetHead:head,files:['/reviews/other/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
- assert.equal(run(REPO,'7',...full).status,0,'findings on another named branch at the same commit are independent');
+ assert.equal(run(REPO,'7',...full).status,2,'a branch with unknown mapping cannot hide findings');
+ const independent=spawnSync('git',['-C',root,'update-ref','refs/remotes/origin/other',head],{encoding:'utf8'});assert.equal(independent.status,0,independent.stderr);
+ const otherUpstream=spawnSync('git',['-C',root,'branch','--set-upstream-to=origin/other','other'],{encoding:'utf8'});assert.equal(otherUpstream.status,0,otherUpstream.stderr);
+ assert.equal(run(REPO,'7',...full).status,0,'findings on an explicitly independent branch at the same commit are independent');
  const lightArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
  // Explicit tracking of the PR ref makes the differently named local branch relevant.
@@ -1433,6 +1436,16 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  gitRef('branch',`--set-upstream-to=foreign/${w.pr.headRefName}`,w.pr.headRefName);
  assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
  gitRef('branch','--unset-upstream',w.pr.headRefName);
+ gitRef('config',`branch.${w.pr.headRefName}.pushRemote`,'foreign');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset',`branch.${w.pr.headRefName}.pushRemote`);
+ gitRef('remote','set-url','--push','origin','https://github.com/x/r.git');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset','remote.origin.pushurl');
+ gitRef('config','--add','remote.origin.pushurl',`https://github.com/${REPO}.git`);
+ gitRef('config','--add','remote.origin.pushurl','https://github.com/x/r.git');
+ assert.notEqual(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
+ gitRef('config','--unset-all','remote.origin.pushurl');
  gitRef('update-ref','-d',`refs/heads/${w.pr.headRefName}`);
  assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail','unknown branch names cannot drop outstanding findings');
  gitRef('update-ref',`refs/heads/${w.pr.headRefName}`,head);
