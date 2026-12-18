@@ -2,6 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {recordReview} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -464,6 +465,15 @@ test('risk-check CLI: the decision is the first stdout line, the whole result a 
  }finally{fs.rmSync(path.dirname(jsonFile),{recursive:true,force:true});}
 }));
 
+test('risk-check CLI: an otherwise light change with open review findings returns the normal review launch',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
+ const head=r.git('rev-parse','HEAD').trim();
+ recordReview({commonDir:path.join(r.dir,'.git'),branch:'feat',review:{dir:'/earlier',targetHead:head,files:['/earlier/status.json'],statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ const result=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.equal(result.status,2,result.stderr+result.stdout);
+ assert.match(result.stdout,/^ASC risk-check: path=normal/);
+ const decision=JSON.parse(result.stdout.slice(result.stdout.indexOf('\n')));
+ assert.match(decision.reasons.join(' '),/Medium 1/);assert(decision.review.includes(REVIEW_REQUEST_BRIEF));
+}));
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
  const l=p.stdout.split('\n')[0];assert.equal(p.stderr,'');assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);

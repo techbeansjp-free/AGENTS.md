@@ -3,10 +3,10 @@ import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
-import {revokeEvidence,writeEvidence} from '../src/merge-evidence.mjs';
-import {loadReviewStatus} from '../src/review-evidence.mjs';
-import {riskCheck,verdictLine,saveResult} from '../src/risk-check.mjs';
-import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED} from '../src/review-run.mjs';
+import {revokeEvidence,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
+import {loadReviewStatus,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
+import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
@@ -93,7 +93,7 @@ import {restartGoal} from '../src/goal-restart.mjs';
 import {runIssues} from '../src/issue-run.mjs';
 /** Linux distribution candidate. Unsupported operations stop; never invoke v0.4 implicitly. */
 import fs from 'node:fs';
-import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote} from '../src/host-session.mjs';
+import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,settleVerifiedReview} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
 import {executionHost} from '../src/execution-host.mjs';
 import {probeNativeSandbox} from '../src/native-probe.mjs';
@@ -126,7 +126,7 @@ try {
     args.shift();
   }
   const nativeHelp={
-    'host-session':'host-session <claude|codex> <project-directory> --name <内容> [--model <model>（codexは必須）] --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)...] [--executable <path>] [--rename-model <claude-model>] [--ephemeral] [--timeout-ms <ms>] [--expect-head <完全SHA>] [--expect-clean] [--json]\nhost-session claude-subagent <project-directory> --name <内容> --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)...] [--json]（Gitの対象では--diff-baseか--previous-review必須）\nhost-session claude-subagent --complete <output-dir> --agent-id <id> [--json]\nclaudeのReviewerのモデルはopusで、--modelは省けます。強い系統の別名（fable等）は通し、弱い・不明な--modelと版の付いたID（古い世代でありうる）はopusへ上げます。codexは--model必須です。claudeのReviewerはprompt cacheを、利用者がCLAUDE_CODE_PROMPT_CACHE_TTLを設定していればその値、無ければ5分のTTLで書きます。指定directoryをレビュー対象とし、Claude Codeは対象から、CodexはGitではrepository rootから命名して起動、成功後に済へ改名します。結果は改名とは別に保存。--diff-baseでbaseとの合流点からの差分（未commit・未追跡を含む）を依頼に付け、diff.patchとsha256をstatus.jsonに残します（256KiB超はclaude・codexでは自動で組に分けて並列に起動し、出力先のsplit.jsonに組を記録。--previous-review・merge-checkには出力先を1つ渡せば全組として照合し、判定は合算。claude-subagentは起動前に停止し--diff-pathで分割）。claude・claude-subagentではGitの対象に--diff-baseが必須です（--previous-reviewのときは不要）。Gitの対象では依頼の末尾に重要度の基準と判定行（ASC-REVIEW high=<n> medium=<n> low=<n>）の指示を付け、初回では指摘ごとに同じ種類の別の箇所を挙げさせます。status.jsonのreviewに、初回か再確認か（kind・round）、前回のstatus.jsonのhash、result.txtのhash、判定、作業treeの清浄さを残し、完了時に差分と作業treeが起動時から変わっていればfailedにします。是正の後の再確認は--previous-review <前回の出力先>で行い、前回のHEADが今のHEADの祖先であることを確かめ、前回の指摘（result.txt）・前回のHEADからの是正差分（baseのmergeが挟まれば是正が触れたpathだけ）・範囲の規則を依頼に付けます。前回が最後の再確認でHigh・Mediumが無い、または再確認を2回行った後は、起動せずに止めます。差分が権限の判断を書いた行を変える場合と、risk-checkと同じくcommit済みの変更したfileの全文が認可を名指す場合（そのpathをstatus.jsonのauthorizationPathsに残す）は、review.mdの認可を変える差分の節を依頼に付けます。その差分の初回レビューを指摘ありで記録した結果（completed）には、最後のfield authorizationRemediationに、重要度の表記によらず過剰な許可を直す規則（review.mdの3つの段落）を付けます。claude-subagentはHostを起動せず（--model等は不要）、親セッションの場所と配布したClaude Codeサブエージェント定義を照合してrequest.mdを書き、status preparedでexit 0。サブエージェントの終了後に host-session claude-subagent --complete <output-dir> --agent-id <id> で、Claude Codeのサブエージェントの記録から応答をresult.txtへ写し、HEADと差分を照合してcompletedかfailedを記録します（completedでは、PRに残す経路2の記録をreview.mdから出します）。失敗はexit 2で、原因と対処をfailureに出します（経路2へ進める原因では、経路2を使わない場合の規則もreview.mdから添えます）。',
+    'host-session':'host-session <claude|codex> <project-directory> --name <内容> [--model <model>（codexは必須）] --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)...] [--executable <path>] [--rename-model <claude-model>] [--ephemeral] [--timeout-ms <ms>] [--expect-head <完全SHA>] [--expect-clean] [--claim-legacy-review <status.json SHA-256>]... [--json]\nhost-session claude-subagent <project-directory> --name <内容> --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)...] [--claim-legacy-review <status.json SHA-256>]... [--json]（Gitの対象では--diff-baseか--previous-review必須）\nhost-session claude-subagent --complete <output-dir> --agent-id <id> [--json]\nclaudeのReviewerのモデルはopusで、--modelは省けます。強い系統の別名（fable等）は通し、弱い・不明な--modelと版の付いたID（古い世代でありうる）はopusへ上げます。codexは--model必須です。claudeのReviewerはprompt cacheを、利用者がCLAUDE_CODE_PROMPT_CACHE_TTLを設定していればその値、無ければ5分のTTLで書きます。指定directoryをレビュー対象とし、Claude Codeは対象から、CodexはGitではrepository rootから命名して起動、成功後に済へ改名します。結果は改名とは別に保存。--diff-baseでbaseとの合流点からの差分（未commit・未追跡を含む）を依頼に付け、diff.patchとsha256をstatus.jsonに残します（256KiB超はclaude・codexでは自動で組に分けて並列に起動し、出力先のsplit.jsonに組を記録。--previous-review・merge-checkには出力先を1つ渡せば全組として照合し、判定は合算。claude-subagentは起動前に停止し--diff-pathで分割）。claude・claude-subagentではGitの対象に--diff-baseが必須です（--previous-reviewのときは不要）。Gitの対象では依頼の末尾に重要度の基準と判定行（ASC-REVIEW high=<n> medium=<n> low=<n>）の指示を付け、初回では指摘ごとに同じ種類の別の箇所を挙げさせます。status.jsonのreviewに、初回か再確認か（kind・round）、前回のstatus.jsonのhash、result.txtのhash、判定、作業treeの清浄さを残し、完了時に差分と作業treeが起動時から変わっていればfailedにします。是正の後の再確認は--previous-review <前回の出力先>で行い、前回のHEADが今のHEADの祖先であることを確かめ、前回の指摘（result.txt）・前回のHEADからの是正差分（baseのmergeが挟まれば是正が触れたpathだけ）・範囲の規則を依頼に付けます。前回が最後の再確認でHigh・Mediumが無い、または再確認を2回行った後は、起動せずに止めます。差分が権限の判断を書いた行を変える場合と、risk-checkと同じくcommit済みの変更したfileの全文が認可を名指す場合（そのpathをstatus.jsonのauthorizationPathsに残す）は、review.mdの認可を変える差分の節を依頼に付けます。その差分の初回レビューを指摘ありで記録した結果（completed）には、最後のfield authorizationRemediationに、重要度の表記によらず過剰な許可を直す規則（review.mdの3つの段落）を付けます。claude-subagentはHostを起動せず（--model等は不要）、親セッションの場所と配布したClaude Codeサブエージェント定義を照合してrequest.mdを書き、status preparedでexit 0。サブエージェントの終了後に host-session claude-subagent --complete <output-dir> --agent-id <id> で、Claude Codeのサブエージェントの記録から応答をresult.txtへ写し、HEADと差分を照合してcompletedかfailedを記録します（completedでは、PRに残す経路2の記録をreview.mdから出します）。失敗はexit 2で、原因と対処をfailureに出します（経路2へ進める原因では、経路2を使わない場合の規則もreview.mdから添えます）。',
     start:'start <project-directory> [--path <changed-path>]...\n作業場所・規約参照を確認します（非Gitも可、Agent起動なし）。',
     'worktree-create':'worktree-create <repo-root> <issue> <type> <slug> <base> [--path <changed-path>]...\n既存Git checkoutのrootを指定します（.worktrees自体ではありません）。その配下の.worktreesへ専用worktreeを作成します。type: feature|fix|refactor|test|docs|chore。baseは明示指定し、既存branch・作業場所は上書きしません。結果は1行のJSONで、startは作ったworktreeでのstart（--pathは同じ意味）の結果のうち、案内（guidance）とプロジェクト規約（context。選ばれた規約があるときだけauthority）です（全体は`start <worktree>`が出します）。作成の後にstartを別に実行する必要はありません。nextは次に実行するcommandです。Claude Codeでは、編集と同じBashの末尾に続ける`review-run <worktree> --pre-commit`（commitの前のtest）→`git commit`→`review-run`の鎖です（事前のtestを省かない）。それ以外のHostでは、変更をcommitした後に実行するrisk-checkです。worktreeの起点を記録できなかったときは、nextを出さずにoriginErrorで理由と対処を示し、exit 2で終わります。CLAUDE.mdかAGENTS.mdにv2の読む契機の塊があるprojectでは、JSONの後のstderrに「ASCの入口の規則」（hookの登録を確かめられたClaude Code）か、`asc` Skillを呼ぶ案内（それ以外）を出します（v05/USAGE.mdの「ASCを読む契機」）。',
     'worktree-verify':'worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]\n現在のHost権限で検証します。repo外のowner契約にintent・allowedPaths・commands（argv配列の配列）を指定します。検証失敗はexit 2。',
@@ -285,19 +285,34 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result;
-    try{result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatusPaths?{reviewStatus:loadReviewStatus(reviewStatusPaths)}:{})});}
+    let result,reviewStatus;const reviewSnapshots=new Map();
+    try{
+      reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
+      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
+      verifyRetainedSplitSnapshots(reviewSnapshots);
+    }
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
-    if(!parsed.afterMerge){const e=writeEvidence(result);result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+    try{
+      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+      if(result.passed&&reviewStatus)settleVerifiedReview(result,reviewStatus,reviewSnapshots);
+      verifyRetainedSplitSnapshots(reviewSnapshots);
+    }catch(error){revokeEvidence(args);revokeReviewSettlement(result.mergeEvidence);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);
     // #2179 (astra A-H7): a light verdict is recorded where the Stop hook reads it (as review-run does), so the hook
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
-    if(result.path==='light'&&!result.uncommitted&&result.head){const stateDir=reviewStateDir(args[0]);if(!stateDir||!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));}
+    if(result.path==='light'&&!result.uncommitted&&result.head){
+      const stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase});
+      if(open){
+        result.path='normal';
+        result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
+        result.review=reviewLaunch(args[0],args[2]);
+      }else if(!recordLight(stateDir,{head:result.head,base:args[2],mergeBase:result.mergeBase}))process.stderr.write(LIGHT_UNRECORDED(stateDir));
+    }
     // #2179: the rules that come next (stderr, first: a `2>&1 | head` keeps them): the submission (its record and the
     // closing keyword hold with and without a review). On normal the rules of the review launch are in the JSON's `review`.
     const kind=result.uncommitted?null:result.path==='normal'?'review':result.path==='light'?'submit':null;

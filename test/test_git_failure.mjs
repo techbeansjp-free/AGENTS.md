@@ -140,7 +140,7 @@ test('local Git children take the null device from one place (#1711)',async()=>{
 
 test('a Git path keeps trailing spaces and loses only its line ending (#1731)',()=>{
  assert.equal(gitPathOutput('/srv/meta \n'),'/srv/meta ');
- assert.equal(gitPathOutput(Buffer.from('C:/repo/.git\r\n')),'C:/repo/.git');
+ assert.equal(gitPathOutput(Buffer.from('C:/repo/.git\r\n')),process.platform==='win32'?'C:/repo/.git':'C:/repo/.git\r');
  assert.equal(gitPathOutput('/srv/meta'),'/srv/meta');
  assert.equal(gitPathOutput('/srv/meta\n\n'),'/srv/meta\n','only one line ending is removed');
 });

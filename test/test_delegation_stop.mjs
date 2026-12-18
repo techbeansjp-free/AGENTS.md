@@ -183,14 +183,15 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
 import {reviewStopDecision,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {REVIEW_EVIDENCE_SCHEMA,sha256,verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
-import {recordOrigin,reviewStateDir,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
+import {recordOrigin,reviewStateDir,openChain,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
+import {recordLegacyResolution} from '../src/review-ledger.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 
-function reviewFixture(t){
+function reviewFixture(t,{separate=false}={}){
  const root=tempDir('asc-review-stop-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=fs.realpathSync(root)+'/repo';fs.mkdirSync(repo);
  const g=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
- g(repo,'init','-q','-b','main');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g(repo,'add','.');g(repo,'commit','-qm','base');
+ g(repo,'init','-q','-b','main',...(separate?['--separate-git-dir',path.join(root,'git admin ')]:[]));fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g(repo,'add','.');g(repo,'commit','-qm','base');
  const wt=path.join(repo,'.worktrees','w1');g(repo,'worktree','add','-q','-b','fix/1-x',wt,'main');
  const sid='0123abcd-session';
  recordOrigin(wt,{base:'main',issue:1,sessionId:sid,now:1000});
@@ -235,6 +236,11 @@ test('review stop: with many linked worktrees (others\' and other sessions\'), t
  assert.equal(d?.decision,'block');assert(d.reason.includes(`（このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
 });
 
+test('review stop: a separate Git common directory ending in whitespace identifies the actual worktree',{skip:process.platform==='win32'},t=>{
+ const f=reviewFixture(t,{separate:true});const head=f.commit();
+ const decision=reviewStopDecision(f.stopInput(),f.options);assert.equal(decision?.decision,'block');assert(decision.reason.includes(head.slice(0,12)));
+});
+
 test('review stop: a worktree whose admin gitdir is relative (worktree.useRelativePaths) is still found (CodeRabbit 2nd)',t=>{
  const f=reviewFixture(t);const head=f.commit();
  // Git writes the admin directory's gitdir relative to that directory with worktree.useRelativePaths=true.
@@ -242,14 +248,16 @@ test('review stop: a worktree whose admin gitdir is relative (worktree.useRelati
  fs.writeFileSync(path.join(admin,'gitdir'),`${path.relative(admin,path.join(f.wt,'.git'))}\n`);
  const d=reviewStopDecision(f.stopInput(),f.options);
  assert.equal(d?.decision,'block');assert(d.reason.includes(`review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+ fs.writeFileSync(path.join(admin,'gitdir'),`${path.relative(admin,path.join(f.wt,'.git'))}\r\n`);
+ const crlf=reviewStopDecision(f.stopInput(),f.options);assert.equal(crlf?.decision,'block');assert(crlf.reason.includes(head.slice(0,12)));
 });
 
 /** A host-session output directory with evidence merge-check would take: status.json and the result.txt it hashes. */
-function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result,previous}={}){
+function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result,previous,carried,identity={}}={}){
  fs.mkdirSync(dir,{recursive:true});
  const text=result??`## ASC findings\nNone.\nASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}\n`;
  fs.writeFileSync(path.join(dir,'result.txt'),text);
- fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status,targetHead:head,...(diff?{diff}:{}),review:{schema:REVIEW_EVIDENCE_SCHEMA,kind,round,verdict,resultSha256:sha256(text),worktree:{tracked:0},...(previous?{previous}:{})}}));
+ fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status,targetHead:head,...identity,...(diff?{diff}:{}),review:{schema:REVIEW_EVIDENCE_SCHEMA,kind,round,verdict,resultSha256:sha256(text),worktree:{tracked:0,untracked:0},...(previous?{previous}:{}),...(carried?{carried}:{})}}));
 }
 /** The link a re-check keeps to a review before it (host-session's reviewRecord). */
 const linkTo=dir=>{const bytes=fs.readFileSync(path.join(dir,'status.json'));return {outputDir:dir,statusSha256:sha256(bytes),targetHead:JSON.parse(bytes).targetHead};};
@@ -265,29 +273,33 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  light({head,base:'HEAD~1',mergeBase:old});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','light for a part of the work');
  light({head,base:'main'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a light record without its merge base');
  fs.rmSync(path.join(f.state,LIGHT_FILE));
+ const identity={branch:'fix/1-x',gitDir:path.dirname(f.state),gitCommonDir:path.join(f.repo,'.git'),targetDirectory:f.wt};
+ const review=(dir,at,options={})=>evidence(dir,at,{diff:{mergeBase:options.previous?.[0]?.targetHead??start},...options,identity});
  const run=path.join(f.state,'001','review');
- evidence(run,head);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a completed review of this HEAD');
- evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a review of an older HEAD');
- evidence(run,head,{status:'failed'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a failed run is no review');
- evidence(run,head,{result:'no verdict line\n',verdict:null});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a run without a verdict is no review');
+ review(run,head);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a completed review of this HEAD');
+ review(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a review of an older HEAD');
+ review(run,head,{status:'failed'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a failed run is no review');
+ review(run,head,{result:'no verdict line\n',verdict:null});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a run without a verdict is no review');
  // (astra B-M1) status.json alone is not evidence: without the result it hashes, or with another verdict than the result's.
  fs.writeFileSync(path.join(run,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:head,review:{verdict:{high:0,medium:0,low:0}}}));
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a status.json that merge-check would refuse');
- evidence(run,head,{verdict:{high:0,medium:1,low:0}});
+ review(run,head,{verdict:{high:0,medium:1,low:0}});
  const status=JSON.parse(fs.readFileSync(path.join(run,'status.json'),'utf8'));status.review.verdict={high:0,medium:0,low:0};fs.writeFileSync(path.join(run,'status.json'),JSON.stringify(status));
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a verdict edited in status.json');
  // (astra B-H5) A Medium left open by the first review, then a fix that is light: the light verdict does not end the work.
- evidence(run,old,{verdict:{high:0,medium:1,low:0}});light({head,base:'main',mergeBase:start});
+ review(run,old,{verdict:{high:0,medium:1,low:0}});light({head,base:'main',mergeBase:start});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check is still owed');
- evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'nothing open: the light verdict of the fix stands');
+ review(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'nothing open: the light verdict of the fix stands');
  // (CodeRabbit on 16956f325) The newest review host-session split in parts (<run>/review: split.json and part-NN): a
  // Medium in any part of it is still open, whichever part is listed last.
  fs.rmSync(path.join(f.state,'001'),{recursive:true});
  const split=(run,at,verdicts,{kind='initial',round=0,previous,indexOf=i=>i}={})=>{
   const root=path.join(f.state,run,'review'),paths=verdicts.map((_,i)=>`p${i+1}`),scopeSha256=sha256(paths.join('\0'));
+  const scope={paths:paths.length,sha256:scopeSha256},planned=paths.map(p=>({paths:[`:(literal)${p}`]})),id=sha256(JSON.stringify({targetHead:at,mergeBase:start,scope,parts:planned}));
   fs.rmSync(root,{recursive:true,force:true});
-  verdicts.forEach((verdict,i)=>evidence(path.join(root,`part-0${i+1}`),at,{verdict,kind,round,previous,diff:{paths:[`:(literal)${paths[i]}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[paths[i]],changedPaths:paths.length,split:{id:'s'.repeat(64),index:indexOf(i+1),count:verdicts.length,scopePaths:paths.length,scopeSha256,maxBytes:12000}}}));
-  fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({schema:'asc-host-session-split/v1',status:'completed',parts:verdicts.map((_,i)=>({dir:`part-0${i+1}`}))}));
+  verdicts.forEach((verdict,i)=>review(path.join(root,`part-0${i+1}`),at,{verdict,kind,round,previous,diff:{mergeBase:start,paths:[`:(literal)${paths[i]}`],changedPathsSha256:scopeSha256,coveredPathList:[paths[i]],changedPaths:paths.length,split:{id,index:indexOf(i+1),count:verdicts.length,scopePaths:paths.length,scopeSha256,maxBytes:12000}}}));
+  const total=Object.fromEntries(['high','medium','low'].map(k=>[k,verdicts.reduce((sum,v)=>sum+v[k],0)]));
+  fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({schema:'asc-host-session-split/v1',status:'completed',targetHead:at,targetDirectory:f.wt,split:{id,count:verdicts.length,scope,mergeBase:start,maxBytes:12000},review:{kind,round,verdict:total},parts:verdicts.map((verdict,i)=>({dir:`part-0${i+1}`,status:'completed',paths:1,verdict}))}));
   return root;
  };
  const M={high:0,medium:1,low:0},Z={high:0,medium:0,low:0};
@@ -297,16 +309,23 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  }
  // (CodeRabbit 2nd, independent re-check L1) The re-check of the split review is a run of its own: it resolved that
  // Medium, so it is the verdict in force, and the light verdict of the next fix stands.
+ const broken=path.join(f.state,'005','review','split.json'),original=fs.readFileSync(broken,'utf8');
+ for(const mutation of [index=>({...index,status:'failed'}),index=>({...index,parts:index.parts.map(part=>({...part,verdict:Z}))})]){
+  fs.writeFileSync(broken,JSON.stringify(mutation(JSON.parse(original))));assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','an inconsistent split cannot clear the light gate');
+ }
+ fs.rmSync(broken);assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a lost index cannot clear the light gate');fs.writeFileSync(broken,original);
  const parts=['part-01','part-02'].map(n=>linkTo(path.join(f.state,'005','review',n)));
  const r1=path.join(f.state,'006','review');
- evidence(r1,old,{kind:'remediation',round:1,previous:parts});
+ review(r1,old,{kind:'remediation',round:1,previous:parts});
+ const linked=verifyEvidenceChain(loadReviewStatus([path.join(f.state,'005','review'),r1]),{allowOpenLast:true});assert(linked.ok,linked.reason);
+ assert.equal(openChain(f.wt,{head,base:start}),null,'the shared ledger resolves the earlier split findings');
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the re-check resolved the Medium of the parts');
- evidence(r1,old,{kind:'remediation',round:1,verdict:M,previous:parts});
+ review(r1,old,{kind:'remediation',round:1,verdict:M,previous:parts});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check left a Medium');
  // (astra・Fable on 970122229, M2) A re-check whose links are malformed ({} or an object with a length) is no record: the
  // hook still stops for the parts' Medium (no TypeError that would let the stop pass), and merge-check refuses it.
  for(const previous of [{},{length:2}]){
-  evidence(r1,old,{kind:'remediation',round:1,previous});
+  review(r1,old,{kind:'remediation',round:1,previous});
   assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',JSON.stringify(previous));
   const chain=verifyEvidenceChain(loadReviewStatus([path.join(f.state,'005','review'),r1]));
   assert.equal(chain.ok,false);assert.match(chain.reason,/review\.previous\) are malformed/);
@@ -314,7 +333,19 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  fs.rmSync(path.join(f.state,'006'),{recursive:true});
  split('005',old,[{high:0,medium:0,low:1},Z]);
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'no part of the newest review left a High or Medium');
- fs.rmSync(path.join(f.state,'005'),{recursive:true});
+ // A real failed split can have an outstanding completed part. The same resolution proof used by review-run clears it.
+ const failedRoot=split('005',old,[M,Z]),failedIndex=path.join(failedRoot,'split.json');
+ const failedPart=path.join(failedRoot,'part-02','status.json'),failedStatus=JSON.parse(fs.readFileSync(failedPart));
+ failedStatus.status='failed';failedStatus.review.verdict=null;fs.writeFileSync(failedPart,JSON.stringify(failedStatus));
+ const failedPlan=JSON.parse(fs.readFileSync(failedIndex));failedPlan.status='failed';failedPlan.review.verdict=null;
+ failedPlan.parts[1].status='failed';failedPlan.parts[1].verdict=null;fs.writeFileSync(failedIndex,JSON.stringify(failedPlan));
+ const retained=path.join(failedRoot,'part-01','status.json'),retainedHash=linkTo(path.dirname(retained)).statusSha256;
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','the completed Medium of the failed split is owed');
+ const successor=path.join(f.state,'006','review');review(successor,old,{carried:{statusSha256:[retainedHash],files:[retained],high:0,medium:1}});
+ recordLegacyResolution(path.dirname(f.state),[retainedHash],loadReviewStatus([successor]),undefined,{branch:identity.branch,targetHead:old,scopeBase:start,committedOnly:true});
+ assert.equal(openChain(f.wt,{head,base:start}),null);
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a verified complete replacement settles the failed split before the light verdict');
+ fs.rmSync(path.join(f.state,'005'),{recursive:true});fs.rmSync(path.join(f.state,'006'),{recursive:true});
  fs.rmSync(path.join(f.state,LIGHT_FILE));
  // (astra C-M3) A split review of HEAD: one part of two is not a review of the change; both are.
  const root=split('002',head,[Z,Z]);
@@ -390,6 +421,9 @@ test('review stop: the registered command starts Node only where an origin recor
  // (CodeRabbit on 16956f325) A project directory that is itself a linked worktree (.git is a file): the records are
  // under the common Git directory, which the shell reads from the gitdir line.
  assert.equal(shell(f.wt,f.stopInput()),true,'a linked worktree of a repository with an origin record');
+ const separate=reviewFixture(t,{separate:true});separate.commit();assert.equal(shell(separate.repo,separate.stopInput()),true,'a separate common Git directory ends in whitespace');
+ const separateReference=path.join(separate.repo,'.git');fs.writeFileSync(separateReference,fs.readFileSync(separateReference,'utf8').replace(/\r?\n$/,'\r\n'));
+ assert.equal(shell(separate.repo,separate.stopInput()),true,'the same separate reference with CRLF');
  const bare=path.join(f.root,'bare');fs.mkdirSync(bare);f.g(bare,'init','-q','-b','main');fs.writeFileSync(path.join(bare,'a'),'a');f.g(bare,'add','.');f.g(bare,'commit','-qm','a');
  const linked=path.join(f.root,'linked');f.g(bare,'worktree','add','-q','-b','x',linked,'main');
  assert.equal(shell(bare,f.stopInput()),false,'a main checkout whose worktrees have no origin record');

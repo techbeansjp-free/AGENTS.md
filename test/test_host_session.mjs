@@ -970,6 +970,18 @@ test('claude-subagent --complete: the response comes from the subagent record, w
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',cliDir,'--agent-id',cliAgent,'--json'],{encoding:'utf8',env});
  assert.equal(cli.status,0,cli.stdout+cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'completed');
 });
+test('claude-subagent completion requires the prepared Git review identity before publishing open findings',async t=>{
+ for(const fields of [[],['branch','gitCommonDir'],['gitCommonDir'],['gitDir']]){
+  const f=subagentFixture(t);f.install(f.primary);
+  const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{text:'M1 retained finding.\nASC-REVIEW high=0 medium=1 low=0'});
+  const file=path.join(prepared.outputDir,'status.json'),record=JSON.parse(fs.readFileSync(file,'utf8'));
+  for(const field of fields)delete record[field];fs.writeFileSync(file,JSON.stringify(record));
+  const done=await runHostSession({complete:true,outputDir:prepared.outputDir,agentId,configDirectory:f.configDirectory});
+  if(fields.length){assert.equal(done.status,'failed');assert.equal(done.failure.cause,'review-ledger');}
+  else{assert.equal(done.status,'completed',done.error);assert.equal(done.reviewLedger,true);}
+ }
+});
+
 // #2179 (independent review M1, L1): a --complete whose save of status.json fails gets the note for an error after the
 // start, not "stopped before launch". A preloaded module makes the n-th write of status.json fail (as a full disk would;
 // file modes do not stop root). After the first save fails, status.json still says prepared, and the same --complete

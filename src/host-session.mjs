@@ -20,15 +20,17 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,reviewScopeContains,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
+import {readReviewSettlement} from './merge-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--json]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--json]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--json] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
@@ -41,7 +43,7 @@ export function sessionOptions(args){
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
- const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
+ const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],legacyClaims:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
@@ -52,10 +54,11 @@ export function sessionOptions(args){
   // file made since its check (untracked: HEAD does not change) is not reviewed as verified. A direct launch that reviews
   // uncommitted changes on purpose does not give it.
   if(args[i]==='--expect-clean'){if(options.expectClean)throw Error(`host-session option --expect-clean is a duplicate: give it once. ${usage(options.host)}`);options.expectClean=true;continue;}
-  if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
+  if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--claim-legacy-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
   if(args[i]==='--previous-review'){options.previousReviews.push(args[++i]);continue;}
+  if(args[i]==='--claim-legacy-review'){options.legacyClaims.push(args[++i]);continue;}
   const key=names[args[i]];
   // #2179: a parent passed the request text as --prompt; the error names the argument and the form that works.
   if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${usage(options.host)}`);
@@ -82,6 +85,8 @@ export function sessionOptions(args){
  if(options.expectHead!==undefined&&!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.expectHead))throw Error('Invalid expect-head: give the full commit SHA of the HEAD to review');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
+ if(options.legacyClaims.some(hash=>!/^[a-f0-9]{64}$/.test(hash))||new Set(options.legacyClaims).size!==options.legacyClaims.length)throw Error('Invalid or repeated claim-legacy-review status hash');
+ if(options.legacyClaims.length&&options.previousReviews.length)throw Error('--claim-legacy-review requires a new full review, not --previous-review');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
  // #2179: 2 of 8 bench re-checks first failed on --diff-base, and one redid the whole review with it instead. A --diff-base
  // alone is left out with a note (the run is the same); --diff-path would split the re-check, so it is still refused.
@@ -989,7 +994,7 @@ export function probeWorktree({review,targetDirectory,targetHead},verdict){
 function reviewRunDirectory(target,outputDir){
  if(typeof target!=='string'||typeof outputDir!=='string')return false;
  try{
-  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(git(target,['rev-parse','--absolute-git-dir']).trim(),'asc-review'));
+  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),'asc-review'));
   return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
@@ -1022,6 +1027,7 @@ export function remediationNote(state,cli=ascCli()){
  const rule=`${review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し'}${CLASS_FIX}`;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ if(state.branch===null)return `${head}レビュー時に作業ブランチが確定していないため、判断者へ報告する。作業ブランチをチェックアウトし、許可を得て変更全体の新しい初回レビューを行う（未解決の指摘を引き継ぐ）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
  const stem=review.round?own.replace(/-recheck\d+$/,''):own;
@@ -1045,7 +1051,7 @@ export function remediationNote(state,cli=ascCli()){
  // re-checked by the same review-run, in the chain of commitChain (x2179i): the test, the Host's own commit, the re-check.
  // (CodeRabbit 3rd on 970122229) The Reviewer is Claude Code here, so the command says so: outside Claude Code review-run
  // asks for --host claude.
- const viaReviewRun=state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
+ const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
  if(viaReviewRun){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
@@ -1053,6 +1059,7 @@ export function remediationNote(state,cli=ascCli()){
   return `${head}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
  }
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const branchNote=state.branch===null?'同じworktreeでこの修正のブランチをチェックアウトしてから、':'';
  const root=state.split?null:probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
@@ -1067,9 +1074,9 @@ export function remediationNote(state,cli=ascCli()){
  // A part sees only its own diff, so it cannot tell whether the whole change touches authorization (#2315).
  let authz=true;if(lowOnly&&!state.split&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
- if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
+ if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ return `${head}${branchNote}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
@@ -1083,6 +1090,159 @@ export function withRemediationNote(text,state,cli=ascCli()){
   if(JSON.stringify(parseVerdict(candidate))===verdict){if(state.review)state.review.remediationNoteSha256=sha256(note);return candidate;}
  }
  return text;
+}
+/**
+ * #2324: the last status.json of a review, after the branch's record of open findings (review-ledger.mjs) took it: its
+ * own record when it left High or Medium open (the hash of this very text, with a copy of result.txt).
+ * The record is written before the status says completed, so no completed review is missing
+ * from it (a stop between the two leaves a record of a review that never completed: more owed, never less). A part of a
+ * split review is recorded as its own review: a re-check names every part, and a new first review carries them all.
+ * A record that cannot be written fails the review.
+ */
+function finalStatusText(state){
+ const verdict=state.review?.verdict;
+ if(state.status!=='completed'||!verdict)return JSON.stringify(state,null,2)+'\n';
+ try{
+  if(!state.gitDir||!state.gitCommonDir||!('branch' in state)||state.branch!==null&&!validBranchName(state.branch)||!sameReviewRepository(state.gitCommonDir,[{status:state}]))throw Error('The prepared Git review does not establish its repository, worktree and branch ownership; prepare a new review in the current version');
+  assertReviewBranch(state.targetDirectory,state.branch);
+  const text=JSON.stringify(state,null,2)+'\n';
+  const file=path.join(state.outputDir,'status.json');
+  // Old records are removed only after the new status is durable enough to be read by the evidence checker.
+  const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completePreviousChain(state.review.previous)?.initial.items[0]?.status.diff?.mergeBase;
+  const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
+  const recorded=recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
+   ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:state.detachedBranches??detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
+   statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
+   previous:(state.review.previous??[]).map(link=>link.statusSha256)}});
+  if(verdict.high+verdict.medium>0&&!recorded)throw Error('The outstanding review findings could not be recorded');
+  return text;
+ }catch(error){
+  delete state.reviewLedger;state.status='failed';state.error=`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
+  state.failure={cause:'review-ledger',action:state.error};
+  return JSON.stringify(state,null,2)+'\n';
+ }
+}
+function completeReviewChain(group,snapshots=new Map()){
+ try{
+ const paths=previousReviewChainFiles(group.map(entry=>entry.file),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
+  const combined=loadReviewStatus(paths,{snapshots}),chain=reviewRetirementChain(combined[0]?.status.gitCommonDir,combined,null,snapshots);
+  if(!chain||chain.last.items.length!==group.length||group.some(entry=>!chain.last.items.some(current=>current.statusSha256===entry.statusSha256&&fs.realpathSync(current.file)===fs.realpathSync(entry.file))))return null;
+  return {...chain,entries:combined};
+ }catch{return null;}
+}
+function completePreviousChain(links,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();
+ try{
+  const chain=completeReviewChain(linkedReviewGroup(links,{snapshots}),snapshots);
+  if(chain&&standalone)verifyRetainedSplitSnapshots(snapshots);
+  return chain;
+ }catch{return null;}
+}
+
+function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
+ try{
+  const group=entries??loadReviewStatus([outputDir],{snapshots});
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return;
+  const [first]=group.map(entry=>entry.status);
+  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
+  const verified=completeReviewChain(group,snapshots);
+  if(!verified)return;
+  if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
+  const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
+  if(verifiedReceipt&&!receipt)return;
+  const previousParts=verified.groups.at(-2)?.parts??0;
+  const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
+  const initial=verified.initial.items;
+  const initialCarried=new Set((initial[0].status.review.carried?.statusSha256??[]).filter(hash=>initial.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
+  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash)));
+  const canRemove=entry=>{
+   if(!entry.statusSha256.length||!entry.statusSha256.every(hash=>supersedes.includes(hash)))return false;
+   const from=verified.initial.items[0].status.diff.mergeBase;
+   if(entry.statusSha256.every(hash=>preceding.has(hash)))return entry.scopeBase==null||carriedScopeMatches(entry,from);
+   // A known narrower committed scope may be replaced only by an actual full initial review carrying every hash.
+   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots))return true;
+   // Unknown scope can be replaced only by an initial full review checked against the PR's actual merge base.
+   return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
+  };
+  const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
+  if(!first.gitDir)return;
+  const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
+  const roots=new Map();
+  for(const file of priorFiles){
+   if(typeof file!=='string'||path.basename(file)!=='status.json')continue;
+   const commonParts=path.relative(first.gitCommonDir,file).split(path.sep);
+   const gitDir=commonParts[0]==='worktrees'&&commonParts[1]?path.join(first.gitCommonDir,...commonParts.slice(0,2)):first.gitCommonDir;
+   const relative=path.relative(path.join(gitDir,'asc-review'),file).split(path.sep);
+   if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
+    roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
+  }
+  const branches=relatedReviewBranches(first.targetDirectory,[first.branch],snapshots);
+  const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256,snapshots):null);
+  const owns=entry=>entry.status.branch!==null?branches.includes(ownedBranch(entry)):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches,snapshots);
+  for(const [root,gitDir] of roots){
+   const legacy=loadReviewStatus([root],{allowIncompleteSplit:true,snapshots});
+   const present=legacy.filter(entry=>entry.status);
+   if(present.length&&reviewGroupIdentityProblem(present))continue;
+   const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
+   if(legacy.every(entry=>!entryProblem(entry)&&owns(entry))&&!reviewGroupProblem(legacy,{snapshots})){
+    if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)&&!initialCarried.has(entry.statusSha256)))continue;
+    if(legacy.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0&&!supersedes.includes(entry.statusSha256)))continue;
+    const scopeBase=completeReviewChain(legacy,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
+    const statusSha256=legacy.map(entry=>entry.statusSha256);
+    const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,results:legacy.map(entry=>entry.result),verifiedReceipt};
+    if(verifiedRemoval(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
+    continue;
+   }
+   // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
+   // successor named, and use the same scope and ownership conditions as for a complete review.
+   for(const file of priorFiles.filter(file=>typeof file==='string'&&path.dirname(path.dirname(file))===root)){
+    const [entry]=loadReviewStatus([file],{allowIncompleteSplit:true,snapshots});
+    if(!entry||entryProblem(entry)||!entry.status.diff?.split||!supersedes.includes(entry.statusSha256)||!owns(entry))continue;
+    const review=entry.status.review;
+    const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
+    const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],results:[entry.result],verifiedReceipt};
+    if(verifiedRemoval(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
+   }
+  }
+ }
+ catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
+}
+/** Persist the resolution of carried findings whose previous review had no known PR scope.
+ * The caller is the successful merge-check CLI, after its remote checks and local evidence validation. */
+export function settleVerifiedReview(result,entries,snapshots=new Map()){
+ if(!result?.passed||!entries?.length)return;
+ const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
+ if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
+ const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
+ const chain=reviewRetirementChain(common,entries,target,snapshots);
+ if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
+ const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
+ const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
+ if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
+ const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,snapshots);
+ if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
+ removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
+}
+function writeFinalReviewStatus(file,state){
+ if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
+ withAuthorizationRemediation(state);
+ fs.writeFileSync(file,finalStatusText(state),{mode:0o600});
+ if(state.status==='completed'&&!state.split&&state.review)removeCompletedReviewPredecessors(state.outputDir);
+}
+function assertReviewBranch(target,branch){
+ if(currentBranch(target)!==branch)throw Error('Target branch changed during review');
+}
+// A retry remains bound to the original HEAD, named branch and actual merge base, even with no retained findings.
+function assertInitialRetry(options,target,base){
+ if(options.retryInitialHashes===undefined)return;
+ const head=git(target,['rev-parse','--verify','HEAD']).trim();
+ if(head!==options.expectHead||currentBranch(target)!==options.retryInitialBranch||git(target,['merge-base',base,head]).trim()!==options.retryInitialBase)throw Error('The HEAD, branch or merge base of the incomplete review changed. Nothing was launched');
+}
+async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
+ const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
+ return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -1107,13 +1267,14 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   completeReviewRecord(state.review,response);
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
+  if(state.review&&'branch' in state)assertReviewBranch(state.targetDirectory,state.branch);
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   // ASC's re-check line only on a completed run: a failed one cannot be continued with --previous-review.
   const resultText=withRemediationNote(response,state);
   if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
+ state.completedAt=new Date().toISOString();writeFinalReviewStatus(statusFile,state);
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1314,6 +1475,26 @@ const outputDirExists=(dir,cause)=>Error(`EEXIST: the output directory already e
 const outputParentNotDirectory=(dir,cause)=>Error(`The parent of --output-dir is not a directory: ${path.dirname(path.resolve(dir))}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause});
 /** The request note of a re-check whose declared test the gate could not confirm (recheckTestGate: `unconfirmed`). */
 const unconfirmedTestNote=(targetHead,why)=>`\n## ASC verification of this HEAD\nASC ran the declared test of HEAD ${targetHead} before this re-check, and its result is not confirmed (${why}). A passed verification named elsewhere in this request is of an earlier HEAD: treat the verification of this HEAD as unconfirmed.\n`;
+/** The real path of a path that may not exist yet: its nearest existing parent resolved, the rest appended. */
+function realPathAhead(file){
+ let at=path.resolve(file);const rest=[];
+ while(!fs.existsSync(at)){const up=path.dirname(at);if(up===at)break;rest.unshift(path.basename(at));at=up;}
+ let real;try{real=fs.realpathSync(at);}catch{real=at;}
+ return path.join(real,...rest);
+}
+/**
+ * #2340 review 5 M1: throws unless the output directory is a run of the worktree's review-run record
+ * (<git-dir>/asc-review/<NNN>/review, or a part under it), the only place a review on a detached HEAD is read again.
+ */
+async function detachedOutsideRecord(targetDirectory,outputDir,part){
+ const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
+ const root=part?part.root:outputDir;
+ const rel=root===undefined||!stateDir?null:path.relative(realPathAhead(stateDir),realPathAhead(root));
+ const parts=rel===null||path.isAbsolute(rel)?[]:rel.split(path.sep);
+ const inside=parts.length===2&&/^\d{3,9}$/.test(parts[0])&&parts[1]==='review';
+ if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
+ throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${targetDirectory} switch <branch> (or git -C ${targetDirectory} checkout <branch>); or run it through review-run, which writes inside the record`);
+}
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
  // #2315: one part of a review host-session split (runSplitReview): its paths (or segment) and record are given.
@@ -1325,6 +1506,19 @@ export async function runHostSession(options){
  // #2179 (CodeRabbit 2nd on #2313): a caller that verified one HEAD (review-run: risk-check and the test) names it, and
  // a commit since then is not reviewed as if it had been verified. Before any output.
  if(options.expectHead!==undefined&&targetHead!==options.expectHead)throw Error(`The target HEAD ${targetHead??'(not a Git target)'} is not the HEAD ${options.expectHead} given with --expect-head (a commit since it was verified). Nothing was launched; verify the new HEAD and run again`);
+ // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates; read before any
+ // output (a Git query that fails stops the launch here).
+ const branch=targetHead?currentBranch(targetDirectory):null;
+ if(options.retryInitialHashes!==undefined&&(!Array.isArray(options.retryInitialHashes)||options.retryInitialHashes.some(hash=>typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))||!validBranchName(options.retryInitialBranch)||typeof options.retryInitialBase!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(options.retryInitialBase)))throw Error('Invalid incomplete review retry evidence');
+ if(options.retryInitialHashes!==undefined&&(branch!==options.retryInitialBranch||options.expectHead!==targetHead))throw Error('The HEAD or branch of the incomplete review changed. Nothing was launched');
+ if(options.legacyClaims?.length&&(!targetHead||!branch||options.previousReviews?.length))throw Error('--claim-legacy-review requires a named Git branch and a new full review');
+ const detachedBranches=targetHead&&branch===null?(part?.detachedBranches??detachedBranchesAt(targetDirectory,targetHead)):null;
+ if(part&&(branch!==part.branch||targetHead!==part.targetHead))throw Error('Target branch or HEAD changed during split review');
+ // #2340 review 5 M1: a detached HEAD has no branch record, so a review there is kept only in the worktree's review-run
+ // record (<git-dir>/asc-review/<NNN>/review). One whose output is elsewhere (--output-dir outside it, a new directory
+ // without --output-dir, or a split review there) would leave its High and Medium where no later review or merge-check
+ // reads them: it is refused before anything is written or launched.
+ if(targetHead&&branch===null)await detachedOutsideRecord(targetDirectory,options.outputDir,part);
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
  // its permission profile and keeps the primary checkout as the thread cwd for listing. A subagent runs in the
  // parent's session, whose directory is normally the primary checkout.
@@ -1340,9 +1534,21 @@ export async function runHostSession(options){
  // These checks, like diff errors, stop before any output.
  const previousDirs=options.previousReviews??[];
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
+ if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
- const previous=previousDirs.length?previousReviews(previousDirs,{baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base})}):null;
+ const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
+ if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
+  throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
+ if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
+ if(previous&&previous.items[0].status.review.kind!=='initial'){
+  const prior=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots}),{snapshots});
+  const chain=verifyEvidenceChain(prior,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
+  if(!chain.ok||!sameReviewRepository(gitCommonDir,prior)||!reviewChainAncestry(gitCommonDir,chain))throw Error('The complete preceding review chain cannot be established in this Git repository. Nothing was launched');
+ }
+ if(previous?.items.some(item=>!relatedReviewBranches(targetDirectory,[branch],snapshots).includes(item.status.branch)))
+  throw Error('A re-check must continue on the branch named by the previous review so its findings remain available to later worktrees. Nothing was launched');
+ verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
@@ -1363,8 +1569,9 @@ export async function runHostSession(options){
    throw error;
   }
  };
- const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,maxBytes,testDone,gateNote});
+ const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote});
  let diff;try{diff=makeDiff();}catch(error){if(error.splitReview)return split(false);throw error;}
+ if(options.retryInitialHashes!==undefined&&diff?.record.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  let worktree=targetHead?worktreeState(targetDirectory):null;
  const unclean=(state,when)=>Error(`The target worktree has ${state.tracked} uncommitted tracked and ${state.untracked} untracked file(s) ${when}, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
  if(options.expectClean&&(!worktree||worktree.tracked+worktree.untracked>0))throw unclean(worktree??{tracked:0,untracked:0},'when the diff was taken');
@@ -1402,8 +1609,9 @@ export async function runHostSession(options){
  // read once for all of them (splitPart.carried), so every part carries the same findings.
  // The review being made is not in the record yet (read before its output directory is made; a split review's parts
  // take what runSplitReview read before any part), so nothing of it is carried.
- const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
+ const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous,branch,diff?.record.mergeBase,options.legacyClaims):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
+ if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.retryInitialHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
@@ -1443,13 +1651,15 @@ export async function runHostSession(options){
  // (CodeRabbit 5th on cddaf73c3) The tree the request was made from is the tree launched: with --expect-clean, a file
  // made since the diff was taken (after the re-check's test too) stops the launch before any output.
  if(options.expectClean){const now=worktreeState(targetDirectory);if(now.tracked+now.untracked>0||now.tracked!==worktree.tracked||now.untracked!==worktree.untracked||(diff&&makeDiff()?.record.sha256!==diff.record.sha256))throw unclean(now,'just before the launch (changed since the diff was taken)');}
+ if(review)assertReviewBranch(targetDirectory,branch);
+ assertInitialRetry(options,targetDirectory,diffBase);
  const parent=path.dirname(path.resolve(options.outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(options.outputDir,error);}
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
  catch(error){if(error.code!=='EEXIST')throw error;throw outputDirExists(options.outputDir,error);}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
- const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
+ const files={};
  const write=(name,data)=>fs.writeSync(files[name],data);
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  // #2315: the review this part belongs to (its output directory names the whole review in the re-check command), and
@@ -1459,13 +1669,15 @@ export async function runHostSession(options){
  if(review)state.promptFile=path.resolve(options.promptFile);
  // (CodeRabbit 5th on cddaf73c3) The Git directory of the reviewed worktree, so merge-check reads the record of that
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
- if(targetHead){const gitDir=git(targetDirectory,['rev-parse','--absolute-git-dir']).trim();try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
+ if(targetHead){const gitDir=gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']));try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
+ // #2324: the branch whose record of open findings (review-ledger.mjs) this review reads and updates, and merge-check reads.
+ if(review&&targetHead){state.branch=branch;state.gitCommonDir=gitCommonDir;if(branch===null)state.detachedBranches=detachedBranches;}
  // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
  if(review&&!subagent){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
- if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
+ if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;
@@ -1477,6 +1689,10 @@ export async function runHostSession(options){
  // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after
  // status.json was written and maybe after the launch: startedError marks it for the CLI.
  try{try{
+  // Publish the part identity before any output file exists or a child can start. A stopped process leaves a
+  // running status, not an unexplained result file. The split plan was published before this directory.
+  for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
+  if(diff)fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});
   if(subagent){
    // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
@@ -1503,6 +1719,8 @@ export async function runHostSession(options){
    state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=promptCacheTtl;save();
    const reviewEnv={...parentEnv,CLAUDE_CODE_PROMPT_CACHE_TTL:promptCacheTtl};
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
+   if(review)assertReviewBranch(targetDirectory,branch);
+   assertInitialRetry(options,targetDirectory,diffBase);
    const result=await command(executable,args,{cwd,input:request,timeout,env:reviewEnv,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
    // The result is read before the exit status, so that a failed or cut run still records its models and reasons.
@@ -1543,6 +1761,8 @@ export async function runHostSession(options){
    const active=response.activePermissionProfile;
    if(active?.id!==state.permissionProfile||active.extends!=null)throw Error('Codex did not apply the review permission profile');
    if(!ephemeral){await rpc.call('thread/name/set',{threadId:state.sessionId,name:state.name});state.naming='started';save();}
+   if(review)assertReviewBranch(targetDirectory,branch);
+   assertInitialRetry(options,targetDirectory,diffBase);
    const started=await rpc.call('turn/start',{threadId:state.sessionId,input:[{type:'text',text:request}],approvalPolicy:'never',permissions:state.permissionProfile});
    const completed=await rpc.wait(message=>message.method==='turn/completed'&&message.params?.threadId===state.sessionId&&message.params?.turn?.id===started.turn.id);
    if(completed.params.turn.status!=='completed')throw Error(`Codex turn ${completed.params.turn.status}`);
@@ -1552,6 +1772,7 @@ export async function runHostSession(options){
    if(!ephemeral){try{await rpc.call('thread/name/set',{threadId:state.sessionId,name:`済: ${state.name}`});state.naming='completed';}catch(error){state.naming='failed';state.renameError=error.message;}}
   }
   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session (final check after naming)');
+  if(review)assertReviewBranch(targetDirectory,branch);
   // The Reviewer read the files, not only HEAD: a change made to them during the run (and undone later) would leave a
   // result that no longer matches the recorded tree. The subagent route makes the same check at --complete.
   if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
@@ -1565,7 +1786,7 @@ export async function runHostSession(options){
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();try{writeFinalReviewStatus(path.join(outputDir,'status.json'),state);}finally{for(const fd of Object.values(files))fs.closeSync(fd);}}
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1595,7 +1816,34 @@ function partTokens(dir){
  }
  return null;
 }
-async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,maxBytes,testDone,gateNote=''}){
+/** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
+ * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
+export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
+ try{
+  root=fs.realpathSync(root);
+  const record=readSplitPlan(root,entries,{required:true,snapshots});
+  const {targetDirectory,gitDir,gitCommonDir,parts}=record;
+  const location=sessionLocation(targetDirectory);
+  if(location.targetDirectory!==targetDirectory||location.gitCommonDir!==gitCommonDir||fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))!==gitDir)return null;
+  const names=parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`),nameOf=value=>path.basename(path.basename(value)==='status.json'?path.dirname(value):value);
+  const selected=new Set(entries.map(({file})=>nameOf(file)));
+  for(const value of blankParts){
+   const name=nameOf(value),dir=path.join(root,name);
+   if(!names.includes(name)||selected.has(name)||fs.realpathSync(dir)!==dir||fs.lstatSync(path.join(dir,'status.json'),{throwIfNoEntry:false}))return null;
+   for(const child of fs.readdirSync(dir)){
+    if(!['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr','request.md'].includes(child))return null;
+    const info=fs.lstatSync(path.join(dir,child));if(!info.isFile()||info.size!==0)return null;
+   }
+   selected.add(name);
+  }
+  const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
+  if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
+  verifyRetainedSplitSnapshots(snapshots);
+  return record;
+ }catch{return null;}
+}
+
+async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
  if(options.expectClean&&before.tracked+before.untracked>0)throw Error(`The target worktree has ${before.tracked} uncommitted tracked and ${before.untracked} untracked file(s) when the diff was taken, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
@@ -1614,13 +1862,17 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
- const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
+ const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
+ if(options.retryInitialHashes!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
+ const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;
+ if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.retryInitialHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
- const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
  const count=plan.parts.length,startedAt=new Date().toISOString();
  const id=sha256(JSON.stringify({targetHead,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts}));
  let outputDir=options.outputDir??path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review');
+ assertReviewBranch(targetDirectory,branch);
+ assertInitialRetry(options,targetDirectory,diffBase);
  const parent=path.dirname(path.resolve(outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(outputDir,error);}
@@ -1628,11 +1880,14 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  catch(error){if(error.code!=='EEXIST')throw error;throw outputDirExists(outputDir,error);}
  outputDir=fs.realpathSync(path.resolve(outputDir));
  const names=plan.parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`);
+ const gitDir=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']))),{gitCommonDir}=sessionLocation(targetDirectory);
+ const prepared={schema:SPLIT_PLAN_SCHEMA,outputDir,targetDirectory,targetHead,branch,...(branch===null?{detachedBranches}:{}),gitDir,gitCommonDir,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts,maxBytes,id};
+ fs.writeFileSync(path.join(outputDir,SPLIT_PLAN_FILE),JSON.stringify(prepared)+'\n',{flag:'wx',mode:0o600});
  process.stderr.write(`ASC: the review diff (${plan.bytes} bytes) is over the ${maxBytes}-byte limit of one request; host-session runs it as ${count} parts (${Math.min(count,REVIEW_SPLIT_CONCURRENCY)} at once) in ${outputDir}. Pass ${outputDir} as one review to --previous-review and merge-check --review-status.\n`);
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
-  const record={id,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried}});}
+  const record={id,planSchema:SPLIT_PLAN_SCHEMA,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'?state.review?.verdict??null:null);
@@ -1642,7 +1897,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const failure=splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
-  split:{id,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
+  split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
   ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{})};
  // The joined result: each part's result under its heading, then one re-check line for the whole review and the summed verdict.
  const read=dir=>{try{return fs.readFileSync(path.join(dir,'result.txt'),'utf8').trim();}catch{return '';}};
@@ -1654,6 +1909,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   text+=`\n${line}\n`;
  }
  fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
+ // #2324 (review N1): every part completed, so the split review now replaces what it continued or carried. A failure here
+ // leaves more owed, never less: the review stays usable and the stop is said.
  fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
+ if(completed&&verdict)removeCompletedReviewPredecessors(outputDir);
  return state;
 }

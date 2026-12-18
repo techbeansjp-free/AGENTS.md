@@ -7,8 +7,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {validBranchName} from './source-limits.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
+const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const fullGitSha=value=>typeof value==='string'&&SHA.test(value);
+const statusHash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+const validCount=value=>Number.isSafeInteger(value)&&value>=0;
+const validReviewLocation=value=>typeof value==='string'&&path.isAbsolute(value)&&!value.includes('\0');
+/** Older reviews may omit the untracked count; every supplied count must be a nonnegative safe integer. */
+export const validReviewWorktreeCounts=worktree=>Boolean(worktree)&&typeof worktree==='object'&&!Array.isArray(worktree)&&validCount(worktree.tracked)&&(worktree.untracked===undefined||validCount(worktree.untracked));
+/** Missing associations are allowed for older records; any recorded association must be a valid branch name. */
+export const validDetachedBranches=branches=>branches===undefined||Array.isArray(branches)&&Array.from(branches).every(validBranchName);
+const detachedSet=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
+function reviewIdentityProblem(status,file){
+ if(!fullGitSha(status?.targetHead))return `${file}: the review has no Git target HEAD`;
+ if(status.branch!==null&&(status.branch!==undefined||status.reviewLedger===true)&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
+ if(!validDetachedBranches(status.detachedBranches))return `${file}: malformed detached branch associations`;
+ if(status.diff?.mergeBase!==undefined&&!fullGitSha(status.diff.mergeBase))return `${file}: its diff merge base is not a full Git SHA`;
+ if(status.diff?.segment!==undefined){
+  const {segment,split,coveredPathList}=status.diff;
+  if(!split)return `${file}: a diff segment has no enclosing split review`;
+  if(!validSegment(segment)||!validPathList(coveredPathList)||coveredPathList.length!==1||coveredPathList[0]!==segment.path)return `${file}: malformed diff segment or segment path`;
+ }
+ return reviewLocationProblem(status,file);
+}
+/** Current ledger-backed reviews must retain their exact repository and worktree identities. */
+export function reviewLocationProblem(status,file){
+ for(const field of ['targetDirectory','gitDir','gitCommonDir'])if((status?.reviewLedger===true||status?.[field]!==undefined)&&!validReviewLocation(status[field]))return `${file}: its ${field} is missing or invalid`;
+ return null;
+}
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
 export const MAX_RECHECKS=2;
 /**
@@ -50,26 +78,93 @@ export function expandReviewDirs(dirs){
  return dirs.flatMap(dir=>{
   if(fs.existsSync(path.join(dir,'status.json'))||!fs.existsSync(path.join(dir,SPLIT_INDEX_FILE)))return [dir];
   let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
-  if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(index.parts)||!index.parts.length||!index.parts.every(part=>PART_DIR.test(String(part?.dir))))throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not the index of a split review`);
-  return index.parts.map(part=>path.join(dir,part.dir));
+  return splitDirectories(dir,index);
  });
+}
+function splitDirectories(root,index){
+ if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(index.parts)||!index.parts.length||!index.parts.every(part=>typeof part?.dir==='string'&&PART_DIR.test(part.dir)))throw Error(`${path.join(root,SPLIT_INDEX_FILE)} is not the index of a split review`);
+ return index.parts.map(part=>path.join(root,part.dir));
+}
+// Git's --name-only -z output is sorted and deduplicated by the producer. Keep the names exactly as recorded
+// (spaces, newlines and Unicode are valid), and reject a NUL that could collide with the path-set delimiter.
+const validPathList=paths=>Array.isArray(paths)&&Array.from(paths).every(name=>typeof name==='string'&&name.length>0&&!name.includes('\0'))&&new Set(paths).size===paths.length;
+const coveredUnion=items=>[...new Set(items.flatMap(item=>item.status.diff.coveredPathList))].sort();
+const pathSetHash=paths=>sha256(paths.join('\0'));
+function literalCoverageMatches(diff){
+ if(!validPathList(diff.paths)||!validPathList(diff.coveredPathList))return false;
+ const literalPaths=diff.paths.map(value=>value.startsWith(':(literal)')?value.slice(':(literal)'.length):null);
+ return validPathList(literalPaths)&&pathSetHash(literalPaths.sort())===pathSetHash([...diff.coveredPathList].sort());
+}
+function segmentPlan(segment){return {index:segment.index,count:segment.count,limit:segment.limit};}
+function validPlanSegment(segment){
+ return Boolean(segment)&&typeof segment==='object'&&!Array.isArray(segment)&&Object.keys(segment).length===3&&Number.isSafeInteger(segment.index)&&Number.isSafeInteger(segment.count)&&segment.index>=1&&segment.count>=1&&segment.index<=segment.count&&Number.isSafeInteger(segment.limit)&&segment.limit>=64;
+}
+function validSegment(segment){
+ return segment&&typeof segment==='object'&&!Array.isArray(segment)&&typeof segment.path==='string'&&segment.path.length>0&&!segment.path.includes('\0')&&
+  Number.isSafeInteger(segment.index)&&segment.index>=1&&Number.isSafeInteger(segment.count)&&segment.count>=1&&segment.index<=segment.count&&
+  Number.isSafeInteger(segment.limit)&&segment.limit>=64&&statusHash(segment.wholeSha256)&&Number.isSafeInteger(segment.wholeBytes)&&segment.wholeBytes>0;
+}
+function retainedSegmentPiece({file:statusFile,status},{allowMissing=false,snapshots}={}){
+ const diff=status.diff,s=diff.segment,patchFile=path.join(path.dirname(statusFile),'diff.patch');
+ const header=Buffer.from(`### segment ${s.index} of ${s.count} of the diff of ${JSON.stringify(s.path)} (whole diff sha256 ${s.wholeSha256}, ${s.wholeBytes} bytes; the other segments are in the other parts of this review)\n`);
+ let patch;try{
+  patch=readReviewEvidenceFile(patchFile,snapshots,{allowMissing});
+  if(patch===null)return {piece:null};
+ }catch(error){return {problem:`${statusFile}: cannot read diff segment (${error.code??error.message})`};}
+ if(diff.file!=='diff.patch'||diff.bytes!==patch.length||diff.sha256!==sha256(patch)||!patch.subarray(0,header.length).equals(header))return {problem:`${statusFile}: diff segment bytes or header do not match the review record`};
+ const piece=patch.subarray(header.length);if(!piece.length||piece.length>s.limit)return {problem:`${statusFile}: diff segment is empty or over its recorded limit`};
+ return {piece};
+}
+/** A segmented path is covered only by all of its distinct pieces, not by its path name alone. */
+function segmentProblem(items,{verifyBytes=false,allowMissingBytes=false,snapshots}={}){
+ const groups=new Map();
+ for(const item of items){
+  const diff=item.status.diff,segment=diff.segment;
+  if(segment===undefined)continue;
+  if(!validSegment(segment)||diff.coveredPathList.length!==1||diff.coveredPathList[0]!==segment.path)return `${item.file}: malformed diff segment or segment path`;
+  if(!groups.has(segment.path))groups.set(segment.path,[]);groups.get(segment.path).push(item);
+ }
+ for(const [file,parts] of groups){
+  const first=parts[0].status.diff.segment,indices=new Set(parts.map(item=>item.status.diff.segment.index));
+  if(parts.length!==first.count||indices.size!==first.count||parts.some(({status})=>['count','limit','wholeSha256','wholeBytes'].some(key=>status.diff.segment[key]!==first[key]))||items.some(({status})=>status.diff.segment===undefined&&status.diff.coveredPathList.includes(file)))return `${file}: the split review does not contain each diff segment exactly once with the same whole diff identity`;
+  if(!verifyBytes)continue;
+  const digest=createHash('sha256');let bytes=0,missing=false;
+  for(const item of [...parts].sort((a,b)=>a.status.diff.segment.index-b.status.diff.segment.index)){
+   const {piece,problem}=retainedSegmentPiece(item,{allowMissing:allowMissingBytes,snapshots});if(problem)return problem;
+   if(piece===null){missing=true;continue;}
+   bytes+=piece.length;digest.update(piece);
+  }
+  if(!missing&&(bytes!==first.wholeBytes||digest.digest('hex')!==first.wholeSha256))return `${file}: joined diff segments do not match the recorded whole diff hash and byte count`;
+ }
+ return null;
 }
 /**
  * #2315: the parts of one split review (diff.split on each) must all be there: one id, every index from 1 to the count
  * once, and together the path set the split recorded (its count and hash). Items without diff.split are not checked
  * here. The reason if not, else null.
  */
-export function splitProblem(group){
+export function splitProblem(group,{planSnapshot,snapshots}={}){
  const ids=new Map();
  for(const item of group){const split=item.status.diff?.split;if(!split)continue;if(!ids.has(split.id))ids.set(split.id,[]);ids.get(split.id).push(item);}
  for(const items of ids.values()){
   const files=items.map(item=>item.file).join(', '),[first]=items.map(item=>item.status.diff.split);
-  if(!Number.isSafeInteger(first.count)||first.count<1)return `${files}: the split record has no part count`;
+  if(!Number.isSafeInteger(first.count)||first.count<1||!Number.isSafeInteger(first.scopePaths)||first.scopePaths<0)return `${files}: the split record has no part count`;
   const indices=items.map(item=>item.status.diff.split.index);
-  if(items.some(item=>item.status.diff.split.count!==first.count||item.status.diff.split.scopeSha256!==first.scopeSha256)||new Set(indices).size!==indices.length)return `${files}: the parts of one split review do not agree (count, path set or a part given twice)`;
+  if(items.some(item=>item.status.diff.split.count!==first.count||item.status.diff.split.scopePaths!==first.scopePaths||item.status.diff.split.scopeSha256!==first.scopeSha256)||new Set(indices).size!==indices.length)return `${files}: the parts of one split review do not agree (count, path set or a part given twice)`;
   if(indices.length!==first.count||indices.some(index=>!Number.isSafeInteger(index)||index<1||index>first.count))return `${files}: ${indices.length} of the ${first.count} parts of a split review are given; pass the review's output directory (all its parts)`;
-  const covered=[...new Set(items.flatMap(item=>item.status.diff.coveredPathList??[]))].sort();
-  if(covered.length!==first.scopePaths||sha256(covered.join('\0'))!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+  if(items.some(item=>!validPathList(item.status.diff.coveredPathList)))return `${files}: the split review has an invalid covered path list`;
+  if(items.some(item=>!literalCoverageMatches(item.status.diff)))return `${files}: planned literal paths do not match the covered paths`;
+  const covered=coveredUnion(items);
+  if(covered.length!==first.scopePaths||pathSetHash(covered)!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+  const roots=[...new Set(items.map(item=>path.dirname(path.dirname(item.file))))];
+  if(planSnapshot!==undefined||items.some(item=>item.status.diff.split.planSchema!==undefined)||roots.some(root=>fs.existsSync(path.join(root,SPLIT_PLAN_FILE))||snapshots&&(snapshots.has(root)||fs.existsSync(path.join(root,SPLIT_INDEX_FILE))))){
+   if(roots.length!==1)return `${files}: split parts name different persisted plan directories`;
+   try{
+    if(planSnapshot===undefined)readSplitPlan(roots[0],items,{snapshots});
+    else validateSplitPlan(roots[0],items,{},planSnapshot);
+   }catch(error){return error.message;}
+  }
+  const segment=segmentProblem(items);if(segment)return segment;
  }
  return null;
 }
@@ -78,10 +173,10 @@ export function splitProblem(group){
  * all be there; a re-check (or a check of base merges) in parts is only a split run of host-session, whose parts cover
  * the paths ASC chose for it.
  */
-export function partsProblem(group,kind){
- if(kind==='initial')return coverage(group)??splitProblem(group);
+export function partsProblem(group,kind,options={}){
+ if(kind==='initial')return coverage(group)??splitProblem(group,options);
  if(!group.every(item=>item.status.diff?.split)||new Set(group.map(item=>item.status.diff.split.id)).size!==1)return `${group.map(item=>item.file).join(', ')}: a re-check is one host-session run (or the parts of one run it split); pass each review once, in order`;
- return splitProblem(group);
+ return splitProblem(group,options);
 }
 /**
  * #2179: the reviews loaded from one output directory (loadReviewStatus of one path: one review, or the parts of a review
@@ -89,11 +184,25 @@ export function partsProblem(group,kind){
  * to some paths must have all its parts (partsProblem); one plain review needs nothing more. The reason if not, else
  * null. Shared by review-run and the Stop hook, so both judge a run by what merge-check takes.
  */
-export function reviewGroupProblem(group){
+function sameReviewLocation(left,right){
+ if(left===right)return true;
+ try{return resolveReviewLocation(left)===resolveReviewLocation(right);}catch{return false;}
+}
+export function reviewGroupIdentityProblem(group){
  if(!group.length)return 'no review';
- const [first]=group,kind=first.status?.review?.kind;
- if(group.some(item=>item.status?.targetHead!==first.status?.targetHead||item.status?.review?.kind!==kind||item.status?.review?.round!==first.status?.review?.round))return `${group.map(item=>item.file).join(', ')}: the parts are not one review at one HEAD`;
- if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>item.status.diff?.paths?.length)))return partsProblem(group,kind);
+ for(const {status,file} of group){const problem=reviewIdentityProblem(status,file);if(problem)return problem;}
+ const [first]=group,kind=first.status.review?.kind,files=group.map(item=>item.file).join(', '),associations=detachedSet(first.status.detachedBranches);
+ if(group.some(item=>['targetDirectory','gitDir','gitCommonDir'].some(field=>!sameReviewLocation(item.status[field],first.status[field]))))return `${files}: the review does not name one worktree/repository (targetDirectory, gitDir, gitCommonDir)`;
+ if(group.some(item=>item.status.targetHead!==first.status.targetHead||item.status.review?.kind!==kind||item.status.review?.round!==first.status.review?.round))return `${files}: the parts are not one review at one HEAD`;
+ if(group.some(item=>item.status.branch!==first.status.branch||detachedSet(item.status.detachedBranches)!==associations))return `${files}: the parts do not agree on the recorded branch or detached branch associations`;
+ if(group.some(item=>item.status.diff?.mergeBase!==first.status.diff?.mergeBase))return `${files}: the parts do not agree on the diff merge base`;
+ if(group.some(item=>item.status.diff?.changedPaths!==first.status.diff?.changedPaths||item.status.diff?.changedPathsSha256!==first.status.diff?.changedPathsSha256))return `${files}: the parts were taken from different changes (path hash or count differs)`;
+ return null;
+}
+export function reviewGroupProblem(group,options={}){
+ const identity=reviewGroupIdentityProblem(group);if(identity)return identity;
+ const kind=group[0].status.review?.kind;
+ if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>{const diff=item.status.diff;return item.status.reviewLedger===true||diff?.paths?.length||diff?.changedPaths!==undefined||diff?.changedPathsSha256!==undefined||diff?.coveredPathList!==undefined;})))return partsProblem(group,kind,options);
  return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
@@ -221,12 +330,12 @@ export function mergeResolutionSection({previous,merges,base,baseSideDiff=''}){
 }
 
 /** Read one output directory's status.json and result.txt for a re-check or for merge-check. */
-export function readReviewOutput(dir){
- const statusFile=path.join(dir,'status.json');
- let bytes;try{bytes=fs.readFileSync(statusFile);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
+export function readReviewOutput(dir,snapshots){
+ let statusFile=dir;
+ let bytes;try{statusFile=path.join(resolveReviewLocation(absoluteReviewPath(dir)),'status.json');bytes=readReviewEvidenceFile(statusFile,snapshots);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
  let status;try{status=JSON.parse(bytes.toString('utf8'));}catch{throw Error(`Review status ${statusFile} is not JSON`);}
  if(!status||typeof status!=='object'||Array.isArray(status))throw Error(`Review status ${statusFile} is not a JSON object`);
- let result=null;try{result=fs.readFileSync(path.join(path.dirname(statusFile),'result.txt'),'utf8');}catch{/* absent: checked by the caller */}
+ const result=readReviewEvidenceFile(path.join(path.dirname(statusFile),'result.txt'),snapshots,{allowMissing:true})?.toString('utf8')??null;
  return {file:statusFile,status,statusSha256:sha256(bytes),result};
 }
 
@@ -241,7 +350,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,carri
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
   ...(resolution?{resolution:{baseCommit:resolution.baseCommit,merges:resolution.merges}}:{}),
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
-  ...(carried?{carried:{statusSha256:carried.statusSha256,high:carried.high,medium:carried.medium}}:{}),
+  ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   worktreeClean:worktree.tracked===0&&worktree.untracked===0,worktree,verdict:null,resultSha256:null};
 }
 const VERDICT_MISSING_NOTICE='This review has no usable verdict line (it must be the last line, apart from sha256/HEAD lines before it). --previous-review and merge-check reject it: run the review again now, before any commit.';
@@ -255,7 +364,6 @@ export function completeReviewRecord(record,resultText){
  }
 }
 
-const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 /**
  * The previous review of a re-check: completed, with a review record, all parts at one HEAD and round, and not already
  * at the end of the loop (a last re-check without High/Medium, or the second re-check).
@@ -263,19 +371,21 @@ const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
  * baseCommit}; host-session reads it from Git). It is asked only when the previous review left no High or Medium; then
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
-export function previousReviews(dirs,{baseMerges=null}={}){
- const items=expandReviewDirs(dirs).map(dir=>{
-  const real=fs.realpathSync(dir),{status,statusSha256,result}=readReviewOutput(real);
+export function previousReviews(dirs,{baseMerges=null,snapshots=new Map()}={}){
+ const items=loadReviewStatus(dirs,{snapshots}).map(entry=>{
+  if(entry.error)throw Error(entry.error);
+  const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
-  if(!SHA.test(status.targetHead??''))throw Error(`The previous review ${real} has no Git target HEAD`);
+  if(!fullGitSha(status.targetHead))throw Error(`The previous review ${real} has no Git target HEAD`);
   if(!status.review||status.review.schema!==REVIEW_EVIDENCE_SCHEMA)throw Error(`The previous review ${real} has no review record (an older ASC); run a full review without --previous-review`);
   if(typeof result!=='string'||!result.trim())throw Error(`The previous review ${real} has no result.txt`);
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
   // Without a verdict line nobody knows whether High or Medium remain; a review of uncommitted changes did not review its HEAD.
   if(JSON.stringify(parseVerdict(result))!==JSON.stringify(status.review.verdict??null))throw Error(`The verdict in ${path.join(real,'status.json')} does not match the last line of its result.txt; run that review again`);
   if(!status.review.verdict)throw Error(`The previous review ${real} has no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; run that review again`);
-  if(!Number.isSafeInteger(status.review.worktree?.tracked))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked); run a full review with --diff-base <base>`);
+  if(!validReviewWorktreeCounts(status.review.worktree))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked/untracked); run a full review with --diff-base <base>`);
   if(status.review.worktree.tracked>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);
+  const problem=entryProblem({file:path.join(real,'status.json'),status,result});if(problem)throw Error(problem);
   return {outputDir:real,status,statusSha256,result,targetHead:status.targetHead};
  });
  // The same review twice would be recorded as two links that merge-check refuses, after a round was spent.
@@ -283,12 +393,13 @@ export function previousReviews(dirs,{baseMerges=null}={}){
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
- const split=items.length>1||(first.status.review.kind==='initial'&&first.status.diff?.paths?.length)||first.status.diff?.split?partsProblem(items.map(item=>({file:item.outputDir,status:item.status})),first.status.review.kind):null;
- if(split)throw Error(split);
+ const problem=reviewGroupProblem(items.map(item=>({file:path.join(item.outputDir,'status.json'),status:item.status})),{snapshots});
+ if(problem)throw Error(problem);
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
  // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
  const since=!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
  if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
  // A first review that left none still gets one re-check (a fixed Low); a re-check or a check of base merges does not.
  if(next.recheck.refused==='closed'){
@@ -302,10 +413,14 @@ export function previousReviews(dirs,{baseMerges=null}={}){
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */
 export function coverage(group){
  const diffs=group.map(item=>item.status.diff),files=group.map(item=>item.file).join(', ');
- if(diffs.some(diff=>!diff))return `${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
- if(new Set(diffs.map(diff=>diff.changedPathsSha256)).size!==1)return `${files}: the parts were taken from different changes`;
- const covered=new Set(diffs.flatMap(diff=>diff.coveredPathList??[]));
- if(covered.size!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.size} of ${diffs[0].changedPaths} changed paths`;
+ if(diffs.some(diff=>!diff))return group.length===1?`${files}: the first review recorded no base or diff scope; run a full review with host-session --diff-base <base>`:`${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
+ if(new Set(diffs.map(diff=>diff.changedPathsSha256)).size!==1||diffs.some(diff=>diff.changedPaths!==diffs[0].changedPaths)||!Number.isSafeInteger(diffs[0].changedPaths)||diffs[0].changedPaths<0)return `${files}: the parts were taken from different changes (path hash or count differs)`;
+ if(diffs.some(diff=>!validPathList(diff.coveredPathList)))return `${files}: the review has an invalid covered path list`;
+ const covered=coveredUnion(group);
+ if(covered.length!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.length} of ${diffs[0].changedPaths} changed paths`;
+ const expected=diffs[0].changedPathsSha256;
+ if(expected===undefined)return `${files}: the review has no recorded changed path-set hash`;
+ if(!statusHash(expected)||pathSetHash(covered)!==expected)return `${files}: the covered path list does not match the recorded changed path-set hash`;
  return null;
 }
 
@@ -318,24 +433,26 @@ export function entryProblem(entry){
  if(entry.error)return entry.error;
  const {status,file}=entry,review=status?.review;
  if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
+ const identity=reviewIdentityProblem(status,file);if(identity)return identity;
  if(status.status!=='completed')return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
- if(!SHA.test(status.targetHead??''))return `${file}: the review has no Git target HEAD`;
  if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
  // (astra・Fable on 970122229, M2) The record's kind, round and links are checked here, once for every reader (merge-check,
  // review-run, the Stop hook): a malformed link ({} or an object with a length) is an unusable record, never a TypeError
  // later in the walk of the chain.
  if(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0)return `${file}: the review record has no valid kind and round`;
  const carried=review.carried;
- if(carried!=null&&!(typeof carried==='object'&&Array.isArray(carried.statusSha256)&&carried.statusSha256.length&&carried.statusSha256.every(h=>/^[0-9a-f]{64}$/.test(String(h)))&&Number.isSafeInteger(carried.high)&&Number.isSafeInteger(carried.medium)))return `${file}: its record of the findings it took over (review.carried) is malformed`;
+ if(carried!=null&&!(typeof carried==='object'&&Array.isArray(carried.statusSha256)&&carried.statusSha256.length&&carried.statusSha256.every(statusHash)&&Number.isSafeInteger(carried.high)&&Number.isSafeInteger(carried.medium)))return `${file}: its record of the findings it took over (review.carried) is malformed`;
+ if(carried?.files!==undefined&&(!Array.isArray(carried.files)||carried.files.length!==carried.statusSha256.length||!carried.files.every(file=>validRetainedReviewReference(file,'file'))))return `${file}: its carried review evidence paths (review.carried.files) are malformed or cannot be resolved`;
  const links=review.previous;
- if(links!=null&&!(Array.isArray(links)&&links.every(link=>link!==null&&typeof link==='object'&&!Array.isArray(link)&&/^[0-9a-f]{64}$/.test(String(link.statusSha256))&&SHA.test(String(link.targetHead)))))return `${file}: its links to the previous reviews (review.previous) are malformed`;
+ if(links!=null&&!(Array.isArray(links)&&links.every(link=>link!==null&&typeof link==='object'&&!Array.isArray(link)&&statusHash(link.statusSha256)&&fullGitSha(link.targetHead))))return `${file}: its links to the previous reviews (review.previous) are malformed`;
+ if(review.kind==='initial'&&links?.length)return `${file}: a first review must not name previous reviews`;
  if(typeof entry.result!=='string')return `${file}: result.txt beside it cannot be read`;
  if(sha256(entry.result)!==review.resultSha256)return `${file}: result.txt does not match the hash in status.json`;
  const verdict=parseVerdict(entry.result);
  if(!verdict)return `${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`;
  if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return `${file}: the verdict in status.json does not match result.txt`;
  // A missing or malformed record is not taken as clean.
- if(!Number.isSafeInteger(review.worktree?.tracked))return `${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`;
+ if(!validReviewWorktreeCounts(review.worktree))return `${file}: the review record has no working tree state (review.worktree.tracked/untracked); review that HEAD again with this version`;
  if(review.worktree.tracked>0)return `${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`;
  return null;
 }
@@ -345,10 +462,73 @@ export function entryProblem(entry){
  * its own findings after it.
  * Returns {ok:false, reason} or {ok:true, reviewed, initial, last, groups}. Hashes are recomputed from the files.
  */
-export function verifyEvidenceChain(entries){
+function adjacentIdentityProblem(before,after,relatedBranches){
+ const a=before.items[0].status,b=after.items[0].status,file=after.items[0].file;
+ // Modern linked worktrees share the recorded common Git directory. Older evidence can establish continuity only
+ // within the same recorded worktree (allow a newly introduced field if the old record had no such field).
+ if(a.gitCommonDir!==undefined&&b.gitCommonDir!==undefined){
+  if(!sameReviewLocation(a.gitCommonDir,b.gitCommonDir))return `${file}: the preceding and following reviews name different repositories`;
+ }else if(!sameReviewLocation(a.targetDirectory,b.targetDirectory)||a.gitDir!==undefined&&b.gitDir!==undefined&&!sameReviewLocation(a.gitDir,b.gitDir)){
+  return `${file}: the preceding and following reviews do not establish the same repository`;
+ }
+ if(a.branch===b.branch){
+  if(a.branch===null&&detachedSet(a.detachedBranches)!==detachedSet(b.detachedBranches))return `${file}: the preceding and following reviews have different detached branch associations`;
+  return null;
+ }
+ if(validBranchName(a.branch)&&validBranchName(b.branch)&&relatedBranches&&b.targetDirectory){
+  try{if(relatedBranches(b.targetDirectory,[a.branch]).includes(b.branch))return null;}catch(error){return `${file}: cannot establish the review branch relationship (${error.message})`;}
+ }
+ return `${file}: the preceding and following reviews name different branches`;
+}
+function absoluteReviewPath(value){
+ if(typeof value!=='string'||!value)throw Error('Invalid review evidence path');
+ // CLI inputs may be relative; prefix the working directory without collapsing the raw path components.
+ return path.isAbsolute(value)?value:process.cwd()+path.sep+value;
+}
+/** Resolve the original path through the filesystem, without lexical normalization. Only a genuinely absent
+ * ordinary suffix can be treated as missing by durable legacy callers. An untraversable alias is contradictory. */
+export function resolveReviewLocation(value,{allowMissing=false}={}){
+ if(!validReviewLocation(value))throw Error('Invalid review evidence path');
+ try{return fs.realpathSync.native(value);}catch(error){
+  if(!allowMissing||error.code!=='ENOENT')throw error;
+  const root=path.parse(value).root,components=value.slice(root.length).split(path.sep==='\\'?/[\\/]+/:/\/+/).filter(Boolean);
+  let parent=fs.realpathSync.native(root);
+  for(const [index,component] of components.entries()){
+   // Append a single raw component to the physically resolved parent, never path.join on an unresolved path.
+   const next=parent+(parent.endsWith(path.sep)?'':path.sep)+component;
+   try{parent=fs.realpathSync.native(next);}catch(problem){
+    if(problem.code!=='ENOENT')throw problem;
+    if(fs.lstatSync(next,{throwIfNoEntry:false})||components.slice(index).some(part=>part==='.'||part==='..'))throw error;
+    return null;
+   }
+  }
+  // A concurrent filesystem change may account for the original failure; resolve the full original path again.
+  return fs.realpathSync.native(value);
+ }
+}
+/** Durable review records may outlive files, but their absolute references must still be traversable if present. */
+export function validRetainedReviewReference(value,kind){
+ if(!validReviewLocation(value))return false;
+ try{
+  const resolved=resolveReviewLocation(value,{allowMissing:true});if(resolved===null)return true;
+  const stat=fs.statSync(resolved);return kind==='directory'?stat.isDirectory():stat.isFile();
+ }catch{return false;}
+}
+function linkNamesEntry(link,entry){
+ if(typeof entry.file!=='string')return false;
+ try{
+  const file=resolveReviewLocation(entry.file),dir=resolveReviewLocation(path.dirname(entry.file)),given=resolveReviewLocation(link.outputDir);
+  if(given===dir)return resolveReviewLocation(path.join(given,'status.json'))===file;
+  return Boolean(entry.status.diff?.split&&PART_DIR.test(path.basename(dir))&&given===path.dirname(dir)&&fs.existsSync(path.join(given,SPLIT_INDEX_FILE))&&resolveReviewLocation(path.join(given,path.basename(dir),'status.json'))===file);
+ }catch{return false;}
+}
+
+export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null,snapshots=new Map()}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
  for(const entry of entries){const problem=entryProblem(entry);if(problem)return fail(problem);}
+ if(entries.some(entry=>!statusHash(entry.statusSha256)))return fail('A review has no valid status.json hash');
+ if(new Set(entries.map(entry=>entry.statusSha256)).size!==entries.length)return fail('The same review is given more than once');
  const groups=[];
  for(const entry of entries){
   const last=groups.at(-1),r=entry.status.review;
@@ -357,15 +537,10 @@ export function verifyEvidenceChain(entries){
  }
  if(groups[0].kind!=='initial'||groups[0].round!==0)return fail(`${groups[0].items[0].file}: the chain must start with the first full review (kind initial); pass every review in order, first to last`);
  for(const [index,group] of groups.entries()){
-  // A first review split with --diff-path must cover the whole change. A re-check is one run whose paths ASC limited
-  // to the remediation (host-session refuses --diff-path with --previous-review), so it is not held to the whole change.
-  // #2315: a review host-session split (diff.split) must have all its parts, whatever its kind.
-  if(group.items.length>1||group.items.some(item=>item.status.diff?.split)||(group.kind==='initial'&&group.items.some(item=>item.status.diff?.paths?.length))){
-   const why=partsProblem(group.items,group.kind);
-   if(why)return fail(why);
-  }
+  const problem=reviewGroupProblem(group.items,{snapshots});if(problem)return fail(problem);
   if(!index)continue;
-  const before=groups[index-1],want=new Set(before.items.map(item=>item.statusSha256));
+  const before=groups[index-1],identity=adjacentIdentityProblem(before,group,relatedBranches);if(identity)return fail(identity);
+  const want=new Map(before.items.map(item=>[item.statusSha256,item]));
   // The same table the launch uses (reviewTransitions): what may follow the review given before.
   const open=openOf(before.items.map(item=>item.status.review.verdict)),next=reviewTransitions({kind:before.kind,round:before.round,open});
   for(const item of group.items){
@@ -383,17 +558,18 @@ export function verifyEvidenceChain(entries){
     if(group.round!==next.recheck.round)return fail(`${item.file}: expected re-check ${next.recheck.round} after ${before.items[0].file}; pass every review in order, first to last`);
    }
    // Each review given before is named once: [A, A] must not stand for {A, B}.
-   if(previous.length!==want.size||new Set(previous.map(link=>link.statusSha256)).size!==previous.length||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash differs)`);
+   if(previous.length!==want.size||new Set(previous.map(link=>link.statusSha256)).size!==previous.length||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead&&linkNamesEntry(link,want.get(link.statusSha256))))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash or output directory differs)`);
    if(item.status.diff?.mergeBase!==before.targetHead)return fail(`${item.file}: its diff does not start at the previous review's HEAD ${before.targetHead}`);
   }
  }
  const last=groups.at(-1);
  const sum=key=>last.items.reduce((total,item)=>total+item.status.review.verdict[key],0);
  const counts={high:sum('high'),medium:sum('medium'),low:sum('low')};
- if(counts.high||counts.medium){
+ if(!allowOpenLast&&(counts.high||counts.medium)){
   const dirs=last.items.map(item=>`--previous-review ${path.dirname(item.file)}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return fail(error.message);}
  return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
   ...(group.kind===MERGE_RESOLUTION_KIND?{file:group.items[0].file,merges:group.items[0].status.review.resolution?.merges??null}:{})}))};
 }
@@ -404,25 +580,361 @@ export function verifyEvidenceChain(entries){
  * The evidence passes only when it is that chain, or when its first review took those findings over (review.carried
  * names exactly that chain's reviews, on every part). Returns the reason it does not, or null.
  */
-export function carriedProblem(initialItems,entries,open){
+export function carriedScopeMatches(open,chainBase,{verifiedBase=null,scopeContains=null,initialHead=null}={}){
+ if(!fullGitSha(chainBase))return false;
+ if(open.scopeBase==null)return verifiedBase===chainBase;
+ if(!fullGitSha(open.scopeBase))return false;
+ if(open.scopeBase===chainBase)return true;
+ // A wider initial review may cover an earlier scope only if the caller establishes the actual repository ancestry.
+ return typeof scopeContains==='function'&&fullGitSha(open.targetHead)&&fullGitSha(initialHead)&&scopeContains(open,chainBase,initialHead)===true;
+}
+export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase=null,scopeContains=null}={}){
  if(!open)return null;
- const given=new Set(entries.map(entry=>entry.statusSha256)),want=[...open.statusSha256].sort().join(' ');
- if(open.statusSha256.every(hash=>given.has(hash)))return null;
- if(initialItems.every(item=>[...(item.status.review.carried?.statusSha256??[])].sort().join(' ')===want))return null;
- return `an earlier review of this worktree (${open.dir}) left High ${open.high} and Medium ${open.medium} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in that worktree (it takes the open findings over) and pass that chain`;
+ // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is
+ // either a review of the evidence or one every part of its first review carried.
+ // Fail closed: an open review that names no status, or evidence with no first review, is never taken as covered.
+ const given=new Set(entries.map(entry=>entry.statusSha256)),has=(set,open)=>Array.isArray(open.statusSha256)&&open.statusSha256.length>0&&open.statusSha256.every(hash=>set.has(hash));
+ let offset=initialItems.length;
+ const carriedGroups=[initialItems,...groups.slice(1).map(group=>{
+  const items=entries.slice(offset,offset+group.parts);
+  offset+=group.parts;
+  return items;
+ })].map(items=>items.map(item=>new Set(item.status.review.carried?.statusSha256??[])));
+ const chainBase=initialItems[0]?.status.diff?.mergeBase,initialHead=initialItems[0]?.status.targetHead;
+ const left=(open.entries??[open]).filter(one=>{
+  if(has(given,one))return one.scopeBase!=null&&!carriedScopeMatches(one,chainBase);
+  return !carriedGroups.some((group,index)=>(one.scopeBase!=null||index===0)&&group.length&&group.every(set=>has(set,one))&&carriedScopeMatches(one,chainBase,{verifiedBase,scopeContains:index===0?scopeContains:null,initialHead}));
+ });
+ if(!left.length)return null;
+ const sum=key=>left.reduce((total,one)=>total+one[key],0);
+ return `an earlier review of this work (${left.map(one=>one.dir).join(', ')}) left High ${sum('high')} and Medium ${sum('medium')} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in a worktree of this branch (it takes the open findings over) and pass that chain. The carried review must cover the earlier review’s recorded merge base, or have its missing scope verified by merge-check.`;
 }
 
-/** CLI loader: each --review-status path is a status.json (or its output directory); result.txt is read beside it. */
-export function loadReviewStatus(paths){
- // #2315: the output directory of a split review stands for all its parts, also named by its split.json or by the
- // status.json the procedure names (a split review has none at its top).
- let expanded;try{expanded=expandReviewDirs(paths.map(given=>fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.basename(given)===SPLIT_INDEX_FILE||(path.basename(given)==='status.json'&&!fs.existsSync(given)&&fs.existsSync(path.join(path.dirname(given),SPLIT_INDEX_FILE)))?path.dirname(given):given));}catch(error){return [{file:paths.join(', '),error:error.message}];}
- return expanded.map(given=>{
-  const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
-  // The evidence is the pair host-session wrote (status.json and result.txt in one directory): another file name would
-  // be judged by the status.json beside it, not by the file given.
-  if(dir!==given&&path.basename(given)!=='status.json')return {file:given,error:`${given}: pass a host-session output directory or its status.json`};
-  try{const {file,status,statusSha256,result}=readReviewOutput(dir);return {file,status,statusSha256,result};}
-  catch(error){return {file:given,error:error.message};}
+export const SPLIT_PLAN_FILE='split-plan.json',SPLIT_PLAN_SCHEMA='asc-review-split-plan/v1';
+const literalPath=value=>typeof value==='string'&&value.startsWith(':(literal)')?value.slice(':(literal)'.length):null;
+const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+/** All consumers validate the same persisted plan; genuine pre-plan evidence can have no plan or marker. */
+export function readSplitPlan(root,entries,{required=false,index=null,snapshots}={}){
+ root=resolveReviewLocation(absoluteReviewPath(root));
+ const snapshot=snapshots?readReviewSplitSnapshot(root,snapshots).plan:splitPlanSnapshot(root),plan=validateSplitPlan(root,entries,{required,index},snapshot);
+ if(snapshots)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});else verifySplitPlanUnchanged(root,snapshot);
+ return plan;
+}
+function splitPlanSnapshot(root){
+ const file=path.join(root,SPLIT_PLAN_FILE),stat=fs.lstatSync(file,{throwIfNoEntry:false});
+ if(!stat)return null;
+ if(!stat.isFile()||stat.size>4*1024*1024)throw Error(`${file}: invalid persisted split plan file`);
+ const bytes=fs.readFileSync(file);
+ return {bytes,record:JSON.parse(bytes.toString('utf8'))};
+}
+function verifySplitPlanUnchanged(root,snapshot){
+ const current=splitPlanSnapshot(root);
+ if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+}
+function splitIndexSnapshot(root){
+ const file=path.join(root,SPLIT_INDEX_FILE),location=resolveReviewLocation(file,{allowMissing:true});
+ if(location===null)return null;
+ if(!fs.lstatSync(file).isFile())throw Error(`${file}: the retained split index is not a regular file`);
+ const bytes=fs.readFileSync(location);
+ return {bytes,index:JSON.parse(bytes.toString('utf8'))};
+}
+function verifySplitIndexUnchanged(root,snapshot){
+ const current=splitIndexSnapshot(root);
+ if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+}
+/** Capture the bytes actually used by a decision, including explicitly permitted absence. */
+export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
+ const parent=resolveReviewLocation(path.dirname(file),{allowMissing:true});
+ file=parent===null?file:path.join(parent,path.basename(file));
+ const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+ if(stat&&!stat.isFile())throw Error(`${file}: the review evidence is not a regular file`);
+ const bytes=stat?fs.readFileSync(file):null;
+ if(bytes===null&&!allowMissing)throw Error(`${file}: the review evidence is missing`);
+ if(snapshots){
+  const fileHash=bytes===null?null:sha256(bytes),previous=snapshots.get(file);
+  if(previous&&previous.fileHash!==fileHash)throw Error(`${file}: the retained review evidence changed during validation`);
+  snapshots.set(file,{fileHash});
+ }
+ return bytes;
+}
+/** Retain a consistent view of a record inventory for the same acceptance decision. */
+export function retainReviewInventory(snapshots,key,readInventory,inventory,{deferred=false}={}){
+ const previous=snapshots.get(key);
+ if(previous&&previous.inventory!==inventory)throw Error(`${key}: the review inventory changed during validation`);
+ snapshots.set(key,{inventory,readInventory,deferred});
+}
+export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}){
+ for(const [location,snapshot] of snapshots){
+  if('readInventory' in snapshot){
+   // Git relationship checks are repeated at the outer acceptance boundary, not for every evidence file read.
+   if(snapshot.deferred&&!includeDeferred)continue;
+   if(snapshot.readInventory()!==snapshot.inventory)throw Error(`${location}: the review inventory changed during validation`);
+   continue;
+  }
+  if('fileHash' in snapshot){
+   const bytes=readReviewEvidenceFile(location,undefined,{allowMissing:true});
+   if((bytes===null?null:sha256(bytes))!==snapshot.fileHash)throw Error(`${location}: the retained review evidence changed during validation`);
+   continue;
+  }
+  verifySplitPlanUnchanged(location,snapshot.plan);verifySplitIndexUnchanged(location,snapshot.index);
+ }
+}
+/** Capture the split metadata once for a judgement; repeated readers verify and reuse that capture. */
+export function readReviewSplitSnapshot(root,snapshots){
+ root=resolveReviewLocation(absoluteReviewPath(root));
+ let snapshot=snapshots.get(root);
+ if(snapshot){verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);}
+ else{
+  const inventory=new Set(fs.readdirSync(root));
+  snapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};
+  if(inventory.has(SPLIT_PLAN_FILE)!==Boolean(snapshot.plan))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+  if(inventory.has(SPLIT_INDEX_FILE)!==Boolean(snapshot.index))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+  verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
+  snapshots.set(root,snapshot);
+ }
+ return snapshot;
+}
+function validateSplitPlan(root,entries,{required=false,index=null},snapshot){
+ const label=path.join(root,SPLIT_PLAN_FILE),fail=message=>{throw Error(`${label}: ${message}`);};
+ const markers=[...entries.map(({status})=>status?.diff?.split?.planSchema),...(index?[index.split?.planSchema]:[])];
+ if(markers.some(value=>value!==undefined&&value!==SPLIT_PLAN_SCHEMA)||markers.some(value=>value!==undefined)&&markers.some(value=>value!==SPLIT_PLAN_SCHEMA))fail('inconsistent or unsupported split plan schema');
+ if(!snapshot){if(required||markers.includes(SPLIT_PLAN_SCHEMA))fail('the required persisted split plan is missing');return null;}
+ const {record}=snapshot;
+ if(!record||typeof record!=='object'||Array.isArray(record))fail('invalid persisted split plan');
+ const {targetDirectory,targetHead,branch,detachedBranches,gitDir,gitCommonDir,base,mergeBase,scope,parts,maxBytes,id}=record;
+ if(record.schema!==SPLIT_PLAN_SCHEMA||!sameReviewLocation(record.outputDir,root)||!fullGitSha(targetHead)||!fullGitSha(mergeBase)||branch!==null&&!validBranchName(branch)||!validDetachedBranches(detachedBranches)||![targetDirectory,gitDir,gitCommonDir].every(value=>validRetainedReviewReference(value,'directory'))||typeof base!=='string'||!base||!scope||Object.keys(scope).length!==2||!Number.isSafeInteger(scope.paths)||scope.paths<1||!statusHash(scope.sha256)||!Array.isArray(parts)||parts.length<2||parts.length>999||!Number.isSafeInteger(maxBytes)||maxBytes<1||id!==sha256(JSON.stringify({targetHead,mergeBase,scope,parts})))fail('invalid persisted split plan identity');
+ const planned=new Map();
+ for(const part of parts){
+  if(!part||Object.keys(part).length!==(part.segment===undefined?1:2)||!Array.isArray(part.paths)||!part.paths.length||!validPathList(part.paths.map(literalPath)))fail('invalid literal paths in the persisted split plan');
+  const segment=part.segment;
+  if(segment!==undefined&&(!validPlanSegment(segment)||part.paths.length!==1))fail('invalid segment in the persisted split plan');
+  for(const name of part.paths.map(literalPath)){if(!planned.has(name))planned.set(name,[]);planned.get(name).push(segment);}
+ }
+ if(planned.size!==scope.paths||pathSetHash([...planned.keys()].sort())!==scope.sha256)fail('persisted split plan path set differs from its scope');
+ for(const pieces of planned.values()){
+  const [first]=pieces;
+  if(first===undefined?pieces.length!==1:pieces.length!==first.count||new Set(pieces.map(piece=>piece?.index)).size!==first.count||pieces.some(piece=>piece?.count!==first.count||piece?.limit!==first.limit))fail('persisted split plan does not contain every segment exactly once');
+ }
+ const names=parts.map((_,offset)=>`part-${String(offset+1).padStart(2,'0')}`),selected=new Set();
+ if(fs.readdirSync(root).some(name=>PART_DIR.test(name)&&!names.includes(name)))fail('retained parts are missing from the persisted split plan');
+ for(const {file,status} of entries){
+  const dir=resolveReviewLocation(path.dirname(file)),name=path.basename(dir),offset=names.indexOf(name),part=parts[offset],split=status?.diff?.split,segment=status?.diff?.segment;
+  if(offset<0||selected.has(name)||dir!==path.join(root,name)||!sameReviewLocation(status.targetDirectory,targetDirectory)||status.targetHead!==targetHead||!sameReviewLocation(status.gitDir,gitDir)||!sameReviewLocation(status.gitCommonDir,gitCommonDir)||status.branch!==branch||detachedSet(status.detachedBranches)!==detachedSet(detachedBranches)||status.diff?.base!==base||status.diff?.mergeBase!==mergeBase||!sameJson(status.diff?.paths,part.paths)||!literalCoverageMatches(status.diff)||split?.id!==id||split.index!==offset+1||split.count!==parts.length||split.scopePaths!==scope.paths||split.scopeSha256!==scope.sha256||split.maxBytes!==maxBytes||segment!==undefined&&(!validSegment(segment)||segment.path!==literalPath(part.paths[0]))||!sameJson(segment===undefined?undefined:segmentPlan(segment),part.segment))fail('the persisted split plan disagrees with the retained part records');
+  selected.add(name);
+ }
+ if(index){
+  const split=index.split;
+  if(!sameReviewLocation(index.targetDirectory,targetDirectory)||index.targetHead!==targetHead||split?.id!==id||split.count!==parts.length||split.maxBytes!==maxBytes||split.base!==base||split.mergeBase!==mergeBase||!sameJson(split.scope,scope)||!Array.isArray(index.parts)||index.parts.length!==parts.length||index.parts.some((part,offset)=>part.dir!==names[offset]||part.paths!==parts[offset].paths.length||!sameJson(part.segment,parts[offset].segment)))fail('the persisted split plan disagrees with the split index');
+ }
+ return record;
+}
+
+const splitPartName=offset=>`part-${String(offset+1).padStart(2,'0')}`;
+function validIndexVerdict(verdict){
+ return Boolean(verdict)&&typeof verdict==='object'&&!Array.isArray(verdict)&&['high','medium','low'].every(key=>validCount(verdict[key]))&&Object.keys(verdict).every(key=>['high','medium','low','question'].includes(key))&&(verdict.question===undefined||validCount(verdict.question));
+}
+function summedIndexVerdict(parts){
+ const verdicts=parts.map(part=>part.verdict),keys=['high','medium','low',...(verdicts.some(verdict=>Number.isInteger(verdict.question))?['question']:[])];
+ return Object.fromEntries(keys.map(key=>[key,verdicts.reduce((sum,verdict)=>sum+(verdict[key]??0),0)]));
+}
+/** Shared shape and aggregate contract, including retained indexes whose individual statuses may be absent. */
+function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
+ const label=path.join(root,SPLIT_INDEX_FILE),parts=index?.parts,split=index?.split;
+ if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(parts)||!parts.length||parts.some(part=>typeof part?.dir!=='string'||!PART_DIR.test(part.dir)))return `${label} is not the index of a split review`;
+ if(new Set(parts.map(part=>part.dir)).size!==parts.length)return `${label}: a split part is given more than once`;
+ if(!split||!Number.isSafeInteger(split.count)||split.count<1||!['completed','failed'].includes(index.status))return `${label}: invalid split index status or part count`;
+ if(split.count!==parts.length)return `${label}: ${parts.length} of the ${split.count} parts of a split review are given`;
+ const listed=new Set(parts.map(part=>part.dir));
+ if(fs.readdirSync(root).some(name=>PART_DIR.test(name)&&!listed.has(name)))return `${label}: retained parts are missing from the index`;
+ if(!statusHash(split.id)||!Number.isSafeInteger(split.scope?.paths)||split.scope.paths<1||!statusHash(split.scope.sha256)||!fullGitSha(index.targetHead)||!fullGitSha(split.mergeBase)||!validRetainedReviewReference(index.targetDirectory,'directory')||split.maxBytes!==undefined&&(!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1))return `${label}: invalid split index identity or scope`;
+ if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&part.verdict!=null))return `${label}: invalid split part order, status or verdict`;
+ const allCompleted=parts.every(part=>part.status==='completed'),allVerdicts=parts.every(part=>validIndexVerdict(part.verdict));
+ if(requireCompleted&&(index.status!=='completed'||!allCompleted||!allVerdicts||!validIndexVerdict(index.review?.verdict)))return `${label}: the split index is not a completed review`;
+ if((index.status==='completed')!==allCompleted)return `${label}: the split index status disagrees with its parts`;
+ if(parts.some(part=>part.status==='completed')&&(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(index.review?.kind)||!validCount(index.review?.round)))return `${label}: invalid split index review kind or round`;
+ if(index.status==='completed'&&allVerdicts){
+  if(!sameJson(index.review?.verdict,summedIndexVerdict(parts)))return `${label}: its verdict does not match the parts' verdicts`;
+ }else if(index.review?.verdict!=null)return `${label}: an incomplete split index has a completed verdict`;
+ return null;
+}
+/** Compare a retained status with its exact indexed part; an absent status does not establish a contradiction. */
+function indexedPartProblem(root,index,offset,entry){
+ const label=path.join(root,SPLIT_INDEX_FILE),part=index.parts[offset],split=index.split,s=entry.status,record=s?.diff?.split;
+ if(!s||resolveReviewLocation(path.dirname(entry.file))!==path.join(root,part.dir)||(part.status!==s.status&&!(part.status==='failed'&&['running','prepared'].includes(s.status)))||!sameJson(part.verdict??null,s.status==='completed'?s.review?.verdict??null:null)||!record||record.id!==split.id||record.index!==offset+1||record.count!==split.count||record.scopePaths!==split.scope.paths||record.scopeSha256!==split.scope.sha256||s.targetHead!==index.targetHead||!sameReviewLocation(s.targetDirectory,index.targetDirectory)||s.diff.mergeBase!==split.mergeBase||s.status==='completed'&&(s.review?.kind!==index.review.kind||s.review?.round!==index.review.round)||part.paths!==s.diff.coveredPathList?.length||!validPathList(s.diff.paths)||part.paths!==s.diff.paths.length||record.maxBytes!==split.maxBytes||record.planSchema!==split.planSchema)return `${label}: ${part.dir} status, verdict or scope disagrees with the index`;
+ if(s.status==='completed'&&typeof entry.result==='string'&&!sameJson(parseVerdict(entry.result),s.review?.verdict??null))return `${label}: ${part.dir} retained result verdict disagrees with its status`;
+ const segment=s.diff.segment;
+ if((part.segment===undefined)!==(segment===undefined)||segment!==undefined&&(!validSegment(segment)||!sameJson(part.segment,segmentPlan(segment))))return `${label}: ${part.dir} diff segment disagrees with the index`;
+ return null;
+}
+function completedSplitCoverageProblem(root,index,entries,{verifyBytes=true,allowMissingBytes=false,planSnapshot,snapshots}={}){
+ const problem=reviewGroupProblem(entries,{planSnapshot});if(problem)return problem;
+ const split=index.split,parts=entries.map(({status:s})=>({paths:s.diff.paths,...(s.diff.segment===undefined?{}:{segment:segmentPlan(s.diff.segment)})}));
+ const expectedId=sha256(JSON.stringify({targetHead:index.targetHead,mergeBase:split.mergeBase,scope:{paths:split.scope.paths,sha256:split.scope.sha256},parts}));
+ if(split.id!==expectedId)return `${path.join(root,SPLIT_INDEX_FILE)}: the split id does not match the actual part plan`;
+ return segmentProblem(entries,{verifyBytes,allowMissingBytes,snapshots});
+}
+/** Strict part inventory: an automatic split is one completed review, including its index. */
+function completedSplitProblem(root,index,entries,planSnapshot,snapshots){
+ const shape=splitIndexStructureProblem(root,index,{requireCompleted:true});if(shape)return shape;
+ for(const [offset,entry] of entries.entries()){
+  const problem=entryProblem(entry)??indexedPartProblem(root,index,offset,entry);if(problem)return problem;
+ }
+ const ownsSnapshot=planSnapshot===undefined;
+ if(ownsSnapshot)planSnapshot=splitPlanSnapshot(root);
+ validateSplitPlan(root,entries,{index},planSnapshot);
+ const problem=completedSplitCoverageProblem(root,index,entries,{planSnapshot,snapshots});
+ if(ownsSnapshot)verifySplitPlanUnchanged(root,planSnapshot);
+ return problem;
+}
+/** Read the same index contract for durable prior evidence. True missing statuses/results are allowed only by
+ * its caller's durable record policy; every present row must agree, and a preceding group must be completed. */
+export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,validateIdentity=()=>{},requiredEntries=[],snapshots}={}){
+ root=resolveReviewLocation(root,{allowMissing:true});if(root===null)return null;
+ const snapshot=readReviewSplitSnapshot(root,snapshots??new Map());
+ const {plan:planSnapshot,index:indexSnapshot}=snapshot;
+ if(indexSnapshot===null){
+  const plan=validateSplitPlan(root,requiredEntries,{},planSnapshot);
+  if(plan){
+   const entries=plan.parts.map((_,offset)=>readPart(path.join(root,splitPartName(offset),'status.json'))).filter(Boolean);
+   validateSplitPlan(root,entries,{},planSnapshot);validateIdentity({plan,index:null});
+  }
+  verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
+  return null;
+ }
+ const {index}=indexSnapshot,shape=splitIndexStructureProblem(root,index,{requireCompleted});if(shape)throw Error(shape);
+ const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
+ for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
+ const present=entries.filter(Boolean),plan=validateSplitPlan(root,present,{index},planSnapshot);validateIdentity({plan,index});
+ if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
+  const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
+  const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot,snapshots):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot,snapshots});
+  if(problem)throw Error(problem);
+ }else for(const entry of present){
+  if(entry.status.diff?.segment===undefined)continue;
+  const {problem}=retainedSegmentPiece(entry,{allowMissing:true,snapshots});if(problem)throw Error(problem);
+ }
+ verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
+ return {index,entries};
+}
+
+function readEntry(given,snapshots){
+ const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
+ if(dir!==given&&path.basename(given)!=='status.json')return {file:given,error:`${given}: pass a host-session output directory or its status.json`};
+ try{return readReviewOutput(dir,snapshots);}catch(error){return {file:given,error:error.message};}
+}
+/** Every external evidence load checks the index, even if callers name a part individually. Incomplete inventory is
+ * reserved for review-run recovery; it never establishes a completed review or a settlement proof. */
+export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new Map()}={}){
+ const cache=new Map();
+ function splitAt(root){
+  root=path.resolve(root);
+  if(cache.has(root))return cache.get(root);
+  const indexFile=path.join(root,SPLIT_INDEX_FILE);
+  let result;try{
+   const {index:indexSnapshot,plan:planSnapshot}=readReviewSplitSnapshot(root,snapshots);
+   if(!indexSnapshot||fs.existsSync(path.join(root,'status.json')))throw Error(`${indexFile} is not the index of a split review`);
+   const {index}=indexSnapshot,dirs=splitDirectories(root,index);
+   const entries=dirs.map(dir=>readEntry(dir,snapshots));
+   if(allowIncompleteSplit)validateSplitPlan(root,entries.filter(entry=>entry.status),{index},planSnapshot);
+   const problem=allowIncompleteSplit?null:completedSplitProblem(root,index,entries,planSnapshot,snapshots);
+   verifySplitPlanUnchanged(root,planSnapshot);verifySplitIndexUnchanged(root,indexSnapshot);
+   result=problem?[{file:indexFile,error:problem}]:entries;
+  }catch(error){result=[{file:indexFile,error:error.message}];}
+  cache.set(root,result);return result;
+ }
+ const loaded=paths.flatMap(requested=>{
+  let given,dir;
+  try{
+   const raw=absoluteReviewPath(requested),location=resolveReviewLocation(raw,{allowMissing:true});
+   if(location===null){
+    // The documented <output-dir>/status.json spelling also names a split review, which publishes split.json
+    // instead. Only a physically existing parent and actual index qualify for this absent-status alias.
+    if(path.basename(raw)==='status.json'){
+     const parent=resolveReviewLocation(path.dirname(raw),{allowMissing:true});
+     if(parent&&fs.statSync(parent).isDirectory()){
+      const indexFile=path.join(parent,SPLIT_INDEX_FILE),index=resolveReviewLocation(indexFile,{allowMissing:true});
+      if(index&&fs.lstatSync(indexFile).isFile())return splitAt(parent);
+     }
+    }
+    return [{file:requested,error:`Cannot read review status ${requested}: ENOENT`}];
+   }
+   const directory=fs.statSync(location).isDirectory();
+   given=directory?location:path.join(resolveReviewLocation(path.dirname(raw)),path.basename(raw));dir=directory?given:path.dirname(given);
+  }catch(error){return [{file:requested,error:`Cannot read review status ${requested}: ${error.code??error.message}`}];}
+  const namedIndex=path.basename(given)===SPLIT_INDEX_FILE,rootIndex=path.join(dir,SPLIT_INDEX_FILE);
+  if(namedIndex||fs.existsSync(rootIndex))return splitAt(dir);
+  const root=path.dirname(dir),parentIndex=path.join(root,SPLIT_INDEX_FILE);
+  let recoverySnapshot;
+  if(PART_DIR.test(path.basename(dir))){
+   try{recoverySnapshot=readReviewSplitSnapshot(root,snapshots);}catch(error){return [{file:given,error:error.message}];}
+  }
+  const entry=readEntry(given,snapshots);
+  if(entry.status?.diff?.split||PART_DIR.test(path.basename(dir))&&(fs.existsSync(parentIndex)||fs.existsSync(path.join(root,SPLIT_PLAN_FILE)))){
+   if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){
+    try{
+     const snapshot=recoverySnapshot??readReviewSplitSnapshot(root,snapshots);
+     if(snapshot.index!==null)throw Error(`${parentIndex}: the split index changed during validation`);
+     validateSplitPlan(root,[entry],{},snapshot.plan);verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
+     return [entry];
+    }catch(error){return [{file:entry.file,error:error.message}];}
+   }
+   const group=splitAt(root);
+   if(group.length===1&&group[0].error)return group;
+   return [group.find(item=>path.resolve(item.file)===path.resolve(path.join(dir,'status.json')))||{file:given,error:`${given}: the part is not listed in ${parentIndex}`}];
+  }
+  return [entry];
  });
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return [{file:paths[0],error:error.message}];}
+ return loaded;
+}
+
+/** Resolve every previous link against its exact persisted output, then validate the complete review group. */
+export function linkedReviewGroup(links,{snapshots=new Map()}={}){
+ if(!Array.isArray(links)||!links.length||links.some(link=>typeof link?.outputDir!=='string'||!link.outputDir||!statusHash(link.statusSha256)||!fullGitSha(link.targetHead))||new Set(links.map(link=>link.statusSha256)).size!==links.length)throw Error('The preceding review has missing, malformed or duplicated links');
+ const entries=links.map(link=>{
+  const location=resolveReviewLocation(link.outputDir);
+  if(!fs.statSync(location).isDirectory())throw Error(`The link to ${link.outputDir} is not a review output directory`);
+  const candidates=loadReviewStatus([location],{snapshots});
+  for(const candidate of candidates){const problem=entryProblem(candidate);if(problem)throw Error(problem);}
+  const matching=candidates.filter(entry=>entry.statusSha256===link.statusSha256&&entry.status.targetHead===link.targetHead);
+  if(matching.length!==1||!linkNamesEntry(link,matching[0]))throw Error(`The link to ${link.outputDir} does not name its status.json as it is now`);
+  return matching[0];
+ });
+ if(new Set(entries.map(entry=>resolveReviewLocation(entry.file))).size!==entries.length)throw Error('The preceding review links name the same status.json more than once');
+ const problem=reviewGroupProblem(entries,{snapshots});if(problem)throw Error(problem);
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
+ return entries;
+}
+
+/** Read the complete ordered generations of a review chain, including all parts of manual first reviews and automatic
+ * splits. A changed, unreadable, missing, duplicated or cyclic link cannot be silently truncated into a valid chain. */
+export function previousReviewChainFiles(dirs,{relatedBranches=null,snapshots=new Map()}={}){
+ let group=loadReviewStatus(dirs,{snapshots}),groups=[],seen=new Set(),seenFiles=new Set();
+ for(;;){
+  if(!group.length||groups.length>=64)throw Error('The review chain has no complete group or is beyond its supported length');
+  for(const entry of group){
+   const problem=entryProblem(entry);if(problem)throw Error(problem);
+   const file=resolveReviewLocation(entry.file);
+   if(!statusHash(entry.statusSha256)||seen.has(entry.statusSha256)||seenFiles.has(file))throw Error('The review chain repeats a status.json (a duplicate or cycle)');
+   seen.add(entry.statusSha256);seenFiles.add(file);
+  }
+  const problem=reviewGroupProblem(group,{snapshots});if(problem)throw Error(problem);
+  groups.unshift(group);
+  if(group[0].status.review.kind==='initial')break;
+  const previous=linkedReviewGroup(group[0].status.review.previous,{snapshots}),identity=entries=>entries.map(entry=>JSON.stringify([entry.statusSha256,resolveReviewLocation(entry.file)])).sort().join('\n');
+  const wanted=identity(previous);
+  for(const entry of group.slice(1))if(identity(linkedReviewGroup(entry.status.review.previous,{snapshots}))!==wanted)throw Error(`${entry.file}: the preceding review links disagree with the other parts`);
+  group=previous;
+ }
+ const chain=verifyEvidenceChain(groups.flat(),{allowOpenLast:true,relatedBranches,snapshots});
+ if(!chain.ok)throw Error(chain.reason);
+ const files=[];
+ for(const entries of groups){
+  for(const entry of entries){
+   const file=resolveReviewLocation(entry.file),root=path.dirname(path.dirname(file));
+   const output=entry.status.diff?.split&&fs.existsSync(path.join(root,SPLIT_INDEX_FILE))?root:file;
+   if(!files.includes(output))files.push(output);
+  }
+ }
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});return files;
 }

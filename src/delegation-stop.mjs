@@ -20,7 +20,9 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
+import {loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {openChain} from './review-run.mjs';
+import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -107,13 +109,13 @@ const SHA=/^[0-9a-f]{40,64}$/;
 export function sessionWorktrees(dir,sid,git){
  const c=git(dir,['rev-parse','--path-format=absolute','--git-common-dir']);
  if(c.error||c.status!==0)return [];
- const common=c.stdout.trim();let names=[];try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{/* no linked worktree */}
+ const common=gitPathOutput(c.stdout);let names=[];try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{/* no linked worktree */}
  const found=[];
  for(const name of names){
   if(found.length>=MAX_WORKTREES)break;
   const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
   if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
-  let gitdir;try{gitdir=fs.readFileSync(path.join(admin,'gitdir'),'utf8').trim();}catch{continue;}
+  let gitdir;try{gitdir=gitPathFile(fs.readFileSync(path.join(admin,'gitdir'),'utf8'));}catch{continue;}
   // (CodeRabbit 2nd on #2313) With worktree.useRelativePaths Git writes this path relative to the admin directory.
   gitdir=path.resolve(admin,gitdir);
   if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
@@ -128,15 +130,16 @@ export function reviewEvidence(stateDir){
  for(const run of runs){
   const dir=path.join(stateDir,run,'review');
   if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
-  const group=loadReviewStatus([dir]);
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
+  const snapshots=new Map(),group=loadReviewStatus([dir],{snapshots});
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))continue;
+  try{verifyRetainedSplitSnapshots(snapshots);}catch{continue;}
   out.push(...group.map(entry=>({...entry,run})));
  }
  return out;
 }
 /** Whether `head` is reviewed by that evidence (each run's review is whole: reviewEvidence). */
 export function reviewedHead(evidence,head){
- return evidence.some(e=>e.status.targetHead===head);
+ return evidence.some(e=>e.status?.targetHead===head);
 }
 /** Whether the newest run's review left a High or Medium open (a split review: one of its parts or more). A re-check is a run
  * of its own, so the newest run is the review in force. */
@@ -158,7 +161,9 @@ function unreviewedHead({worktree,stateDir,origin},git){
   // close a High or Medium the newest review left open.
   const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
-  if(whole&&!newestOpen(evidence))return null;
+  // Use the same durable obligations and resolution proofs as review-run. Incomplete or contradictory records
+  // cannot be interpreted as no findings, while a valid successor can settle a previously incomplete review.
+  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start}))return null;}catch{/* unresolved or unreadable review evidence */}}
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
  if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
-import {commonGitDir,writeEvidence,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
+import {commonGitDir,writeEvidence,readReviewSettlement,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
@@ -114,6 +114,19 @@ test('a linked worktree and the main checkout share the evidence (git-common-dir
  assert.equal(decide(wt,`gh pr merge 12 --match-head-commit ${H}`),null);
 });
 
+test('historical settlement and linked worktree preserve the Git common directory path ending in space',{skip:process.platform==='win32'},t=>{
+ const {root,git}=repo(t),admin=path.join(root,'git admin '),wt=path.join(root,'linked');
+ git('init','-q','--separate-git-dir',admin);git('worktree','add','-q','-b','linked',wt);
+ const common=fs.realpathSync(admin);assert.equal(commonGitDir(root),common);assert.equal(commonGitDir(wt),common);
+ for(const file of [path.join(root,'.git'),path.join(wt,'.git'),path.join(admin,'worktrees','linked','commondir')]){const line=fs.readFileSync(file,'utf8');fs.writeFileSync(file,line.replace(/\r?\n$/,'\r\n'));}
+ assert.equal(commonGitDir(root),common);assert.equal(commonGitDir(wt),common,'CRLF administrative reference files remain valid on POSIX');
+ const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:wt}}];
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'linked',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ const result=writeEvidence(passed({items:[review]}),{cwd:wt,now:T0,reviewStatus:entries});assert.equal(result.written,true);assert(result.reviewSettlement);
+ assert.equal(readReviewSettlement(common,result.reviewSettlement,entries)?.head,H);
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`),null);
+});
+
 test('a broken evidence file is no evidence (refused, not asked) and other commands are not judged',t=>{
  const {root}=repo(t);
  const dir=path.join(root,'.git',EVIDENCE_DIR);fs.mkdirSync(dir);
@@ -127,4 +140,24 @@ test('a broken evidence file is no evidence (refused, not asked) and other comma
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/r'}}),null);
  // ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'0'}}),null);
+});
+
+test('historical review settlement is bound to the exact successful merge check and survives the merge grant expiry',t=>{
+ const {root}=repo(t),common=commonGitDir(root),other=repo(t).root;
+ const entries=['a','b'].map(char=>({statusSha256:char.repeat(64),status:{targetDirectory:root}}));
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ const result=passed({items:[review]});
+ assert.equal(writeEvidence({...result,passed:false},{cwd:root,reviewStatus:entries}).reviewSettlement,undefined);
+ assert.equal(writeEvidence(result,{cwd:root,reviewStatus:[...entries].reverse()}).reviewSettlement,undefined);
+ assert.equal(writeEvidence(result,{cwd:other,reviewStatus:entries}).reviewSettlement,undefined);
+ const outcome=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries}),id=outcome.reviewSettlement;
+ assert.match(id,/^[0-9a-f]{64}$/);
+ const receipt=readReviewSettlement(common,id,entries);assert.equal(receipt.repo,'o/r');assert.equal(receipt.pr,12);assert.equal(receipt.head,H);assert.equal(receipt.base,'main');assert.equal(receipt.baseSha,'c'.repeat(40));assert.equal(receipt.mergeBase,OTHER);
+ assert.equal(readReviewSettlement(common,id,[...entries].reverse()),null);
+ assert.equal(readReviewSettlement(commonGitDir(other),id,entries),null);
+ revokeEvidence(['o/r','12','--head',H],{cwd:root});
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');
+ assert.deepEqual(readReviewSettlement(common,id,entries),receipt,'historical resolution survives the expiring merge gate');
+ const file=path.join(common,EVIDENCE_DIR,'review-settlements',`${id}.json`);fs.writeFileSync(file,JSON.stringify({...receipt,pr:13}));
+ assert.equal(readReviewSettlement(common,id,entries),null,'changed receipt bytes cannot keep the original identity');
 });
