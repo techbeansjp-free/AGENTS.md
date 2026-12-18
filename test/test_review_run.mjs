@@ -2705,6 +2705,8 @@ test('Git common directory ending in CR is preserved through review state and le
  const common=path.join(f.root,'git admin\r'),old=path.join(f.repo,'.git');fs.renameSync(old,common);
  const checkout=path.join(linked,'.git'),line=fs.readFileSync(checkout,'utf8');assert(line.includes(old));fs.writeFileSync(checkout,line.replace(old,common));
  assert.equal(commonDirOf(linked),common);assert(reviewStateDir(linked).startsWith(common+path.sep));
+ const previous={schema:'asc-review-origin/v1',sessionId:'0123abcd-session',createdAt:5000,base:'main',issue:1};fs.mkdirSync(path.join(common,'asc-review'),{recursive:true});fs.writeFileSync(path.join(common,'asc-review','origin.json'),JSON.stringify(previous));
+ const current=recordOrigin(linked,{base:'main',issue:2,sessionId:previous.sessionId,now:7000});assert.equal(originBoundary(linked,current),5000,'the earlier worktree boundary survives the physical CR path');
  const result=await hostReview(f,linked,path.join(f.root,'review-cr'));assert.equal(result.status,'completed',result.error);
  assert.equal(result.gitCommonDir,common);assert.equal(openChain(linked).medium,1);
 });

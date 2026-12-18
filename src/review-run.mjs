@@ -116,6 +116,7 @@ export function reviewRunArgs(args){
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const git=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?r.stdout.trim():null;};
+const gitPath=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?gitPathOutput(r.stdout):null;};
 // #2348 (review M1): the design checks read the whole -U0 diff of the change; past spawnSync's default 1 MB it would be null.
 const DESIGN_DIFF_BUFFER=256*1024*1024;
 const designGit=(cwd,args)=>{const r=gitRun(cwd,args,{maxBuffer:DESIGN_DIFF_BUFFER});return r.status===0?r.stdout.trim():null;};
@@ -659,7 +660,7 @@ export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
- const common=git(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return 0;
+ const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return 0;
  let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
  const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
  return Math.max(0,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt<origin.createdAt).map(x=>x.createdAt));
@@ -668,7 +669,7 @@ export function originBoundary(worktree,origin){
  * prompts after it are not plainly this work's (astra A-H6). */
 export function originNext(worktree,origin){
  if(!origin?.sessionId)return Infinity;
- const common=git(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return Infinity;
+ const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return Infinity;
  let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
  const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
  return Math.min(Infinity,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt>origin.createdAt).map(x=>x.createdAt));
@@ -883,7 +884,7 @@ function testPassed(x,where,extra={}){
  * commit's tree, so the commit holds exactly what the test ran on.
  */
 export function worktreeTree(worktree){
- const index=git(worktree,['rev-parse','--path-format=absolute','--git-path','index']);
+ const index=gitPath(worktree,['rev-parse','--path-format=absolute','--git-path','index']);
  if(!index)return null;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-')),copy=path.join(dir,'index');
  try{
@@ -969,7 +970,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  */
 export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
- const top=git(worktree,['rev-parse','--show-toplevel']);
+ const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
  const branchStop=commitBranchStop(worktree,base);
  if(branchStop)return stop(branchStop);

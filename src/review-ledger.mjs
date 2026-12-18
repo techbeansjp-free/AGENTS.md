@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput,validBranchName} from './source-limits.mjs';
+import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
 import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,parseVerdict} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
@@ -68,7 +68,7 @@ export function sameReviewRepository(commonDir,entries){
  }catch{return false;}
 }
 function commonOfGitDir(gitDir){
- try{return fs.realpathSync(path.resolve(gitDir,gitPathOutput(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))));}
+ try{return fs.realpathSync(path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))));}
  catch(error){if(error.code!=='ENOENT')throw error;return fs.realpathSync(gitDir);}
 }
 /** Check ancestry inside the actual shared Git directory, even if a linked review worktree has been removed.

@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {mergeCalls,VALUE_OPTION} from './merge-guard.mjs';
-import {validBranchName,gitPathOutput} from './source-limits.mjs';
+import {validBranchName,gitPathFile} from './source-limits.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 export const EVIDENCE_DIR='asc-merge-check';
@@ -41,11 +41,11 @@ export function commonGitDir(dir){
   let st=null;try{st=fs.statSync(dot);}catch{/* not here: go up */}
   if(st?.isDirectory())return fs.realpathSync(dot);
   if(st?.isFile()){
-   const reference=gitPathOutput(readSmall(dot));
+   const reference=gitPathFile(readSmall(dot));
    if(!reference.startsWith('gitdir: ')||reference.length===8)return null;
    const gitDir=path.resolve(at,reference.slice(8));
    let common=gitDir;
-   try{common=path.resolve(gitDir,gitPathOutput(readSmall(path.join(gitDir,'commondir'))));}catch(error){if(error.code!=='ENOENT')return null;}
+   try{common=path.resolve(gitDir,gitPathFile(readSmall(path.join(gitDir,'commondir'))));}catch(error){if(error.code!=='ENOENT')return null;}
    try{return fs.realpathSync(common);}catch{return null;}
   }
   const up=path.dirname(at);

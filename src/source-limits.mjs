@@ -18,6 +18,8 @@ export function isolatedGitEnv(){
 }
 /** A path Git printed on one line: strip only its line ending, since a path may end with a space (#1731). */
 export function gitPathOutput(output){return String(output).replace(process.platform==='win32'?/\r?\n$/:/\n$/,'');}
+/** Git's administrative reference files accept CRLF on every platform. */
+export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'');}
 
 /** Name why a Git child failed, so that a timeout under load can be told apart from an error reported by Git. */
 export function gitFailureReason(result,timeoutMilliseconds=LOCAL_GIT_TIMEOUT_MILLISECONDS){

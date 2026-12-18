@@ -22,7 +22,7 @@ import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delega
 import {switchedOff} from './external-change-guard.mjs';
 import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
 import {openChain} from './review-run.mjs';
-import {gitPathOutput} from './source-limits.mjs';
+import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -115,7 +115,7 @@ export function sessionWorktrees(dir,sid,git){
   if(found.length>=MAX_WORKTREES)break;
   const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
   if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
-  let gitdir;try{gitdir=gitPathOutput(fs.readFileSync(path.join(admin,'gitdir'),'utf8'));}catch{continue;}
+  let gitdir;try{gitdir=gitPathFile(fs.readFileSync(path.join(admin,'gitdir'),'utf8'));}catch{continue;}
   // (CodeRabbit 2nd on #2313) With worktree.useRelativePaths Git writes this path relative to the admin directory.
   gitdir=path.resolve(admin,gitdir);
   if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
