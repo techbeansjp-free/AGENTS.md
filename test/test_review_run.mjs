@@ -2555,32 +2555,41 @@ test('#2340: detached findings from the base of a stacked change are independent
  assert.equal(openChain(f.repo,{head,base}),null);
 });
 test('#2340: an unknown earlier review scope is settled only by a verified full replacement',async t=>{
- const {recordReview}=await import('../src/review-ledger.mjs');
+ const {recordReview,prReviewBranches}=await import('../src/review-ledger.mjs');
  const {settleVerifiedReview}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- const head=git(f.repo,'rev-parse','HEAD'),old='a'.repeat(64);
- git(f.repo,'remote','add','origin','https://github.com/o/r.git');
- recordReview({commonDir:path.dirname(reviewStateDir(f.repo)),branch:'feature',review:{
-  dir:path.join(f.root,'old'),targetHead:head,files:[path.join(f.root,'old','status.json')],
-  statusSha256:[old],high:0,medium:1,results:[INITIAL]}});
- f.review(CLEAN);
- const output=path.join(f.root,'full');
- assert.equal((await hostReview(f,f.repo,output)).status,'completed');
- assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- const entries=loadReviewStatus([output]);
- const mergeBase=entries[0].status.diff.mergeBase;
- settleVerifiedReview({passed:false,items:[]},entries);
- assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'other',repo:'o/r'}]},entries);
- assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- const result={mode:'before-merge',repo:'o/r',pr:7,head,base:'main',baseSha:git(f.repo,'rev-parse','main'),passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'feature',repo:'o/r',statusSha256:entries.map(entry=>entry.statusSha256)}]};
- settleVerifiedReview(result,entries);
- assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- const {writeEvidence}=await import('../src/merge-evidence.mjs');
- result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:entries});
- assert(result.mergeEvidence.reviewSettlement);
- settleVerifiedReview(result,entries);
- assert.equal(openChain(f.repo),null);
+ for(const prBranch of ['feature','remote-feature']){
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+  const head=git(f.repo,'rev-parse','HEAD'),old='a'.repeat(64);
+  git(f.repo,'remote','add','origin','https://github.com/o/r.git');
+  if(prBranch!=='feature'){git(f.repo,'update-ref',`refs/remotes/origin/${prBranch}`,head);git(f.repo,'branch',`--set-upstream-to=origin/${prBranch}`,'feature');}
+  recordReview({commonDir:path.dirname(reviewStateDir(f.repo)),branch:'feature',review:{
+   dir:path.join(f.root,'old'),targetHead:head,files:[path.join(f.root,'old','status.json')],
+   statusSha256:[old],high:0,medium:1,results:[INITIAL]}});
+  f.review(CLEAN);
+  const output=path.join(f.root,'full');
+  assert.equal((await hostReview(f,f.repo,output)).status,'completed');
+  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+  const entries=loadReviewStatus([output]);
+  const mergeBase=entries[0].status.diff.mergeBase;
+  settleVerifiedReview({passed:false,items:[]},entries);
+  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+  settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'other',repo:'o/r'}]},entries);
+  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+  const result={mode:'before-merge',repo:'o/r',pr:7,head,base:'main',baseSha:git(f.repo,'rev-parse','main'),passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch,repo:'o/r',statusSha256:entries.map(entry=>entry.statusSha256)}]};
+  settleVerifiedReview(result,entries);
+  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+  const {writeEvidence}=await import('../src/merge-evidence.mjs');
+  result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:entries});
+  assert(result.mergeEvidence.reviewSettlement);
+  settleVerifiedReview(result,entries);
+  assert.equal(openChain(f.repo),null);
+  assert(prReviewBranches(f.repo,'o/r',prBranch).branches.includes('feature'),'the valid receipt allows the actually mapped local branch');
+  if(prBranch!=='feature'){
+   git(f.repo,'branch','--unset-upstream','feature');
+   assert.deepEqual(openChain(f.repo).statusSha256,[old],'losing the tracking relationship invalidates the prior resolution receipt');
+   assert.throws(()=>prReviewBranches(f.repo,'o/r',prBranch),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/mapping is unknown/.test(error.message),'the former mapped branch is refused without recursive resolution');
+  }
+ }
 });
 test('#2340: a re-check retains the scope of its initial review when findings remain',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');

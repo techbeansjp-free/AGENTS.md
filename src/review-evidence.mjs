@@ -648,7 +648,7 @@ function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
  if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&part.verdict!=null))return `${label}: invalid split part order, status or verdict`;
  const allCompleted=parts.every(part=>part.status==='completed'),allVerdicts=parts.every(part=>validIndexVerdict(part.verdict));
  if(requireCompleted&&(index.status!=='completed'||!allCompleted||!allVerdicts||!validIndexVerdict(index.review?.verdict)))return `${label}: the split index is not a completed review`;
- if(index.status==='completed'&&!allCompleted)return `${label}: the split index status disagrees with its parts`;
+ if((index.status==='completed')!==allCompleted)return `${label}: the split index status disagrees with its parts`;
  if(parts.some(part=>part.status==='completed')&&(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(index.review?.kind)||!validCount(index.review?.round)))return `${label}: invalid split index review kind or round`;
  if(index.status==='completed'&&allVerdicts){
   if(!sameJson(index.review?.verdict,summedIndexVerdict(parts)))return `${label}: its verdict does not match the parts' verdicts`;
