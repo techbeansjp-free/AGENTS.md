@@ -6,7 +6,7 @@ import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain} from '../src/r
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch} from '../src/review-ledger.mjs';
+import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -1168,6 +1168,14 @@ test('#2340 H6: a detached association must consist entirely of valid named bran
  const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  git('init','-q','-b','feature');git('-c','user.name=t','-c','user.email=t@example.com','commit','--allow-empty','-qm','first');
  const head=git('rev-parse','HEAD');
+ for(const targetHead of [[head],{toString:()=>head},42,null])assert.throws(()=>detachedReviewRelevant(repo,{targetHead,detachedBranches:['feature']},head,null,['feature']),error=>error.code==='ASC_CHAIN_BROKEN');
+ const review={dir:'/old',targetHead:head,files:['/old/status.json'],statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']};
+ const commonDir=path.join(repo,'.git');
+ assert.throws(()=>recordReview({commonDir,branch:'feature',review:{...review,targetHead:[head]}}),error=>error.code==='ASC_CHAIN_BROKEN');
+ const ledger=recordReview({commonDir,branch:'feature',review});
+ const validText=fs.readFileSync(ledger,'utf8');fs.writeFileSync(ledger,JSON.stringify({...JSON.parse(validText),targetHead:[head]}));
+ assert.throws(()=>readLedger(repo,['feature']),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(ledger,validText);
+ assert.equal(readLedger(repo,['feature']).length,1);
  const relevant=(detachedBranches,branches)=>detachedReviewRelevant(repo,{targetHead:head,detachedBranches},head,null,branches);
  for(const associations of [['feature',null],[null],['feature',7],['feature',''],['feature','bad name'],null,'feature']){
   for(const branches of [['feature'],[null]]){
@@ -1209,6 +1217,10 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  assert.equal(resolved(parts('feature','9'.repeat(40)),source),false);
  assert.equal(resolved(parts(),source),true);
  const unknown={branch:'feature',targetHead:REVIEWED};
+ const forged=reviewChain([{branch:'feature',previous:[{outputDir:'/missing',statusSha256:owed,targetHead:REVIEWED}]}]);
+ assert.equal(resolved(forged,unknown),false,'initial previous is never a verified direct predecessor');
+ assert.equal(resolved(forged,source),false,'known scope does not legitimize an initial previous link');
+ assert.equal(resolved(forged,unknown,owed,{...unknown,verifiedBase:MB}),false,'a verified scope does not legitimize fabricated predecessor links');
  const recheck=reviewChain([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);
  recheck[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
  assert.equal(resolved(recheck,unknown),false,'unknown scope cannot be removed through carry on a re-check');

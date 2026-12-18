@@ -20,8 +20,8 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,supersededBy,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,recordedReviewBranch,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,rememberQuestionHead,questionRecordsInRange} from './review-ledger.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,questionIdsForDiff,QUESTION_ID,questionCountProblem,questionOccurrences,carriedQuestionId,reviewTimestamp} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1185,10 +1185,12 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   const verified=completeReviewChain(group);
   if(!verified||verified.entries.some(({status})=>status.branch!==first.branch)||verified.initial.items.some(({status})=>status.diff.mergeBase!==verified.initial.items[0].status.diff.mergeBase))return;
   if(!verifiedBase)assertReviewBranch(first.targetDirectory,first.branch);
-  const supersedes=supersededBy(first.review).filter(hash=>group.every(({status})=>supersededBy(status.review).includes(hash)));
+  const previousParts=verified.groups.at(-2)?.parts??0;
+  const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
+  const supersedes=[...new Set([...preceding,...(first.review.carried?.statusSha256??[])])].filter(hash=>preceding.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash)));
   const canRemove=entry=>{
    const from=verified.initial.items[0].status.diff.mergeBase;
-   if(first.review.kind!=='initial'&&entry.statusSha256.every(hash=>(first.review.previous??[]).some(link=>link.statusSha256===hash)))return !entry.scopeBase||entry.scopeBase===from;
+   if(entry.statusSha256.every(hash=>preceding.has(hash)))return !entry.scopeBase||entry.scopeBase===from;
    const oldBase=entry.scopeBase;
    if(from===first.targetHead)return false;
    if(!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).test(oldBase??'')){
@@ -1215,6 +1217,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedBase=
   const owns=entry=>entry.status.branch!==null?recordedReviewBranch(entry.status,branches):detachedReviewRelevant(first.targetDirectory,{...entry.status,committedOnly:Boolean(entry.status.diff?.mergeBase)&&entry.status.review?.worktree?.tracked===0&&entry.status.review?.worktree?.untracked===0},first.targetHead,verified.initial.items[0].status.diff.mergeBase,branches);
   for(const [root,gitDir] of roots){
    const legacy=loadReviewStatus([root]);
+   const present=legacy.filter(entry=>entry.status);
+   if(present.length&&reviewGroupIdentityProblem(present))continue;
    const previousHashes=new Set((first.review.previous??[]).map(link=>link.statusSha256));
    if(legacy.every(entry=>!entryProblem(entry)&&owns(entry))&&!reviewGroupProblem(legacy)){
     if(first.review.kind!=='initial'&&legacy.some(entry=>!previousHashes.has(entry.statusSha256)))continue;

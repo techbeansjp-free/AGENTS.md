@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,parseVerdict} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,parseVerdict} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -191,7 +191,8 @@ export function judgeRun(dir){
  if(!there)return splitReview(run);
  const [entry]=loadReviewStatus([outputDir]);
  run.status=entry.status??null;
- if(!validDetachedBranches(run.status?.detachedBranches))return {...run,state:'broken',problem:`${entry.file}: malformed detached branch associations`};
+ if(run.status?.status==='completed'){const identity=reviewGroupIdentityProblem([entry]);if(identity)return {...run,state:'broken',identityBroken:true,problem:identity};}
+ if(!validDetachedBranches(run.status?.detachedBranches))return {...run,state:'broken',identityBroken:true,problem:`${entry.file}: malformed detached branch associations`};
  const problem=entryProblem(entry);
  if(!problem)return {...run,state:'ok'};
  return {...run,state:plainFailure(entry)?'failed':'broken',problem};
@@ -223,10 +224,13 @@ function splitReview(run){
  const done=index?.status==='completed',unwritten=entry=>!done&&!entry.status&&presence(path.basename(entry.file)==='status.json'?entry.file:path.join(entry.file,'status.json'))===false&&presence(path.join(path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file,'result.txt'))===false;
  for(const [offset,entry] of entries.entries()){
   const part=index.parts[offset];
-  if(!validDetachedBranches(entry.status?.detachedBranches))return {...run,parts,state:'broken',problem:`${entry.file}: malformed detached branch associations`};
+  if(!validDetachedBranches(entry.status?.detachedBranches))return {...run,parts,state:'broken',identityBroken:true,problem:`${entry.file}: malformed detached branch associations`};
   if(!['completed','failed'].includes(part?.status)||entry.status&&entry.status.status!==part.status||part.status==='completed'&&(!entry.status||JSON.stringify(part.verdict??null)!==JSON.stringify(entry.status.review?.verdict??null)))
    return {...run,parts,state:'broken',problem:`${indexFile}: ${part?.dir??offset} status and verdict disagree with the index`};
  }
+ const present=entries.filter(entry=>entry.status);
+ const identityProblem=present.length?reviewGroupIdentityProblem(present):null;
+ if(identityProblem)return {...run,parts,state:'broken',identityBroken:true,problem:identityProblem};
  const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry)&&!unwritten(entry));
  if(untrusted.length)return {...run,parts,state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
  // A part that did not complete (the index says failed): the review is not complete. Provisional (仮置き): like a failed
@@ -277,8 +281,9 @@ function verifiedLinks(runs){
  for(const run of runs.filter(run=>usable(run)&&run.status.review.kind!=='initial')){
   const entries=loadReviewStatus(chainStatusFiles(run)),chain=verifyEvidenceChain(entries,{allowOpenLast:true});
   if(!chain.ok)continue;
-  const branches=new Set(entries.map(entry=>entry.status.branch));
-  if(branches.size!==1||entries.some(entry=>!validDetachedBranches(entry.status.detachedBranches)))continue;
+  const [first]=entries;
+  const associations=entry=>JSON.stringify(entry.status.detachedBranches===undefined?null:[...new Set(entry.status.detachedBranches)].sort());
+  if(entries.some(entry=>entry.status.branch!==first.status.branch||associations(entry)!==associations(first)))continue;
   for(const entry of entries.slice(0,-chain.last.items.length))linked.add(entry.statusSha256);
  }
  return linked;
@@ -394,6 +399,7 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
  if(twins&&!legacyOnly)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  const broken=runs.filter(run=>run.state==='broken').filter(run=>{
+  if(run.identityBroken)return true;
   // A broken record is retired only by the durable, verified marker for its exact status hashes.
   try{const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));return !legacyResolved(path.dirname(stateDir),hashes,resolutionSource(run),worktree);}catch{return true;}
  });

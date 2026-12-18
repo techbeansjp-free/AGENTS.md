@@ -11,6 +11,19 @@ import {shellArg} from './guidance-section.mjs';
 import {validBranchName} from './source-limits.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
+const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const fullGitSha=value=>typeof value==='string'&&SHA.test(value);
+const statusHash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+/** Missing associations are allowed for older records; any recorded association must be a valid branch name. */
+export const validDetachedBranches=branches=>branches===undefined||Array.isArray(branches)&&Array.from(branches).every(validBranchName);
+const detachedSet=branches=>branches===undefined?null:JSON.stringify([...new Set(branches)].sort());
+function reviewIdentityProblem(status,file){
+ if(!fullGitSha(status?.targetHead))return `${file}: the review has no Git target HEAD`;
+ if(status.branch!==null&&(status.branch!==undefined||status.reviewLedger===true)&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
+ if(!validDetachedBranches(status.detachedBranches))return `${file}: malformed detached branch associations`;
+ if(status.diff?.mergeBase!==undefined&&!fullGitSha(status.diff.mergeBase))return `${file}: its diff merge base is not a full Git SHA`;
+ return null;
+}
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
 export const MAX_RECHECKS=2;
 /**
@@ -91,10 +104,18 @@ export function partsProblem(group,kind){
  * to some paths must have all its parts (partsProblem); one plain review needs nothing more. The reason if not, else
  * null. Shared by review-run and the Stop hook, so both judge a run by what merge-check takes.
  */
-export function reviewGroupProblem(group){
+export function reviewGroupIdentityProblem(group){
  if(!group.length)return 'no review';
- const [first]=group,kind=first.status?.review?.kind;
- if(group.some(item=>item.status?.targetHead!==first.status?.targetHead||item.status?.review?.kind!==kind||item.status?.review?.round!==first.status?.review?.round))return `${group.map(item=>item.file).join(', ')}: the parts are not one review at one HEAD`;
+ for(const {status,file} of group){const problem=reviewIdentityProblem(status,file);if(problem)return problem;}
+ const [first]=group,kind=first.status.review?.kind,files=group.map(item=>item.file).join(', '),associations=detachedSet(first.status.detachedBranches);
+ if(group.some(item=>item.status.targetHead!==first.status.targetHead||item.status.review?.kind!==kind||item.status.review?.round!==first.status.review?.round))return `${files}: the parts are not one review at one HEAD`;
+ if(group.some(item=>item.status.branch!==first.status.branch||detachedSet(item.status.detachedBranches)!==associations))return `${files}: the parts do not agree on the recorded branch or detached branch associations`;
+ if(group.some(item=>item.status.diff?.mergeBase!==first.status.diff?.mergeBase))return `${files}: the parts do not agree on the diff merge base`;
+ return null;
+}
+export function reviewGroupProblem(group){
+ const identity=reviewGroupIdentityProblem(group);if(identity)return identity;
+ const kind=group[0].status.review?.kind;
  if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>item.status.diff?.paths?.length)))return partsProblem(group,kind);
  return null;
 }
@@ -549,7 +570,6 @@ export function completeReviewRecord(record,resultText,diff=null){
  }
 }
 
-const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 /**
  * The previous review of a re-check: completed, with a review record, all parts at one HEAD and round, and not already
  * at the end of the loop (a last re-check without High/Medium, or the second re-check).
@@ -561,7 +581,7 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
  const items=expandReviewDirs(dirs).map(dir=>{
   const real=fs.realpathSync(dir),{status,statusSha256,result}=readReviewOutput(real);
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
-  if(!SHA.test(status.targetHead??''))throw Error(`The previous review ${real} has no Git target HEAD`);
+  if(!fullGitSha(status.targetHead))throw Error(`The previous review ${real} has no Git target HEAD`);
   if(!status.review||status.review.schema!==REVIEW_EVIDENCE_SCHEMA)throw Error(`The previous review ${real} has no review record (an older ASC); run a full review without --previous-review`);
   if(typeof result!=='string'||!result.trim())throw Error(`The previous review ${real} has no result.txt`);
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
@@ -572,6 +592,7 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
   if(miscount)throw Error(`The previous review ${real}: ${miscount}`);
   if(!Number.isSafeInteger(status.review.worktree?.tracked))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked); run a full review with --diff-base <base>`);
   if(status.review.worktree.tracked>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);
+  const problem=entryProblem({file:path.join(real,'status.json'),status,result});if(problem)throw Error(problem);
   return {outputDir:real,status,statusSha256,result,targetHead:status.targetHead};
  });
  // The same review twice would be recorded as two links that merge-check refuses, after a round was spent.
@@ -579,8 +600,8 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[]}={}){
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
- const split=items.length>1||(first.status.review.kind==='initial'&&first.status.diff?.paths?.length)||first.status.diff?.split?partsProblem(items.map(item=>({file:item.outputDir,status:item.status})),first.status.review.kind):null;
- if(split)throw Error(split);
+ const problem=reviewGroupProblem(items.map(item=>({file:item.outputDir,status:item.status})));
+ if(problem)throw Error(problem);
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
  // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
@@ -664,18 +685,18 @@ export function entryProblem(entry){
  if(entry.error)return entry.error;
  const {status,file}=entry,review=status?.review;
  if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
- if(status.reviewLedger===true&&status.branch!==null&&!validBranchName(status.branch))return `${file}: its branch identifier is missing or invalid`;
+ const identity=reviewIdentityProblem(status,file);if(identity)return identity;
  if(status.status!=='completed')return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
- if(!SHA.test(status.targetHead??''))return `${file}: the review has no Git target HEAD`;
  if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
  // (astra・Fable on 970122229, M2) The record's kind, round and links are checked here, once for every reader (merge-check,
  // review-run, the Stop hook): a malformed link ({} or an object with a length) is an unusable record, never a TypeError
  // later in the walk of the chain.
  if(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0)return `${file}: the review record has no valid kind and round`;
  const carried=review.carried;
- if(carried!=null&&!(typeof carried==='object'&&Array.isArray(carried.statusSha256)&&carried.statusSha256.length&&carried.statusSha256.every(h=>/^[0-9a-f]{64}$/.test(String(h)))&&Number.isSafeInteger(carried.high)&&Number.isSafeInteger(carried.medium)))return `${file}: its record of the findings it took over (review.carried) is malformed`;
+ if(carried!=null&&!(typeof carried==='object'&&Array.isArray(carried.statusSha256)&&carried.statusSha256.length&&carried.statusSha256.every(statusHash)&&Number.isSafeInteger(carried.high)&&Number.isSafeInteger(carried.medium)))return `${file}: its record of the findings it took over (review.carried) is malformed`;
  const links=review.previous;
- if(links!=null&&!(Array.isArray(links)&&links.every(link=>link!==null&&typeof link==='object'&&!Array.isArray(link)&&/^[0-9a-f]{64}$/.test(String(link.statusSha256))&&SHA.test(String(link.targetHead)))))return `${file}: its links to the previous reviews (review.previous) are malformed`;
+ if(links!=null&&!(Array.isArray(links)&&links.every(link=>link!==null&&typeof link==='object'&&!Array.isArray(link)&&statusHash(link.statusSha256)&&fullGitSha(link.targetHead))))return `${file}: its links to the previous reviews (review.previous) are malformed`;
+ if(review.kind==='initial'&&links?.length)return `${file}: a first review must not name previous reviews`;
  if(typeof entry.result!=='string')return `${file}: result.txt beside it cannot be read`;
  if(sha256(entry.result)!==review.resultSha256)return `${file}: result.txt does not match the hash in status.json`;
  const verdict=parseVerdict(entry.result);
@@ -706,13 +727,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false}={}){
  }
  if(groups[0].kind!=='initial'||groups[0].round!==0)return fail(`${groups[0].items[0].file}: the chain must start with the first full review (kind initial); pass every review in order, first to last`);
  for(const [index,group] of groups.entries()){
-  // A first review split with --diff-path must cover the whole change. A re-check is one run whose paths ASC limited
-  // to the remediation (host-session refuses --diff-path with --previous-review), so it is not held to the whole change.
-  // #2315: a review host-session split (diff.split) must have all its parts, whatever its kind.
-  if(group.items.length>1||group.items.some(item=>item.status.diff?.split)||(group.kind==='initial'&&group.items.some(item=>item.status.diff?.paths?.length))){
-   const why=partsProblem(group.items,group.kind);
-   if(why)return fail(why);
-  }
+  const problem=reviewGroupProblem(group.items);if(problem)return fail(problem);
   if(!index)continue;
   const before=groups[index-1],want=new Set(before.items.map(item=>item.statusSha256));
   // The same table the launch uses (reviewTransitions): what may follow the review given before.

@@ -18,19 +18,21 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 
 export const LEDGER_DIR='asc-review-open',LEDGER_SCHEMA='asc-review-open/v1';
 export const DETACHED_LEDGER=':detached';
 const HEADS_PREFIX='refs/heads/';
 const ENTRY_NAME=/^[0-9a-f]{64}\.json$/,HEX=/^[0-9a-f]{64}$/;
+const validHead=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
 const stop=(code,message)=>Object.assign(Error(message),{code});
 
 export {validBranchName} from './source-limits.mjs';
+export {validDetachedBranches} from './review-evidence.mjs';
 
 /** The branch the worktree has checked out, or null on a detached HEAD. A Git query that fails otherwise throws. */
 export function currentBranch(worktree){
@@ -132,22 +134,23 @@ function resolvedMarker(dir,key,expected=null,worktree=null){
     if(!chain.ok)return false;
     // A valid successor alone proves nothing about the earlier findings. Every part of its covering review
     // must explicitly name the exact hashes in the marker (either the previous review or carried findings).
-    const groups=new Map();
-    for(const entry of entries){const r=entry.status.review,k=JSON.stringify([r.kind,r.round,entry.status.targetHead]);groups.set(k,[...(groups.get(k)??[]),entry]);}
+    let offset=0;
+    const groups=chain.groups.map(({parts})=>{const group=entries.slice(offset,offset+parts);offset+=parts;return group;});
     const source=expected??marker.source;
-    if(!source)return false;
+    if(!source||!validHead(source.targetHead)||source.scopeBase!=null&&!validHead(source.scopeBase)||!validDetachedBranches(source.detachedBranches))return false;
     const branch=source.branch===DETACHED_LEDGER?null:source.branch;
     const from=chain.initial.items[0].status.diff?.mergeBase;
-    if(!from||from===chain.initial.targetHead||!chain.initial.items.every(({status})=>status.diff?.mergeBase===from))return false;
+    if(!validHead(from)||from===chain.initial.targetHead)return false;
     if(source.scopeBase&&from!==source.scopeBase)return false;
     const owner=entries[0].status.branch;
     if(!validBranchName(owner)||entries.some(({status})=>status.branch!==owner))return false;
     const target=worktree??entries[0].status.targetDirectory;
     const branches=branch===owner?[owner]:relatedReviewBranches(target,[owner]);
-    return [...groups.values()].some(group=>{
-     if(!group.every(item=>marker.hashes.every(hash=>supersededBy(item.status.review).includes(hash))))return false;
-     const direct=group.every(item=>marker.hashes.every(hash=>(item.status.review.previous??[]).some(link=>link.statusSha256===hash)));
-     // A direct link is verified against the actual preceding status hashes by verifyEvidenceChain.
+    return groups.some((group,index)=>{
+     const previous=new Set((groups[index-1]??[]).map(item=>item.statusSha256));
+     const direct=marker.hashes.every(hash=>previous.has(hash));
+     // Only an actual adjacent group of the verified chain supplies direct predecessor hashes.
+     if(!group.every(item=>marker.hashes.every(hash=>previous.has(hash)||item.status.review.carried?.statusSha256.includes(hash))))return false;
      if(!source.scopeBase&&!direct&&(group[0].status.review.kind!=='initial'||marker.source?.verifiedBase!==from))return false;
      if(branch===null)return group.every(({status})=>detachedReviewRelevant(target,source,status.targetHead,from,branches));
      return validBranchName(branch)&&branches.includes(branch);
@@ -168,7 +171,8 @@ function entryProblem(entry,branch,name){
  if(entry?.schema!==LEDGER_SCHEMA)return 'not an asc-review-open/v1 record';
  if(entry.branch!==branch)return `it is of the branch ${JSON.stringify(entry.branch)}, not ${JSON.stringify(branch)}`;
  const {statusSha256:hashes,files,results,resultSha256}=entry;
- if(!Array.isArray(hashes)||!hashes.length||!hashes.every(h=>HEX.test(String(h))))return 'its statusSha256 is malformed';
+ if(!validHead(entry.targetHead))return 'its target HEAD is malformed';
+ if(!Array.isArray(hashes)||!hashes.length||!hashes.every(h=>typeof h==='string'&&HEX.test(h)))return 'its statusSha256 is malformed';
  if(`${keyOf(hashes)}.json`!==name)return 'its name is not the key of its statusSha256';
  if(!Array.isArray(files)||files.length!==hashes.length||!files.every(f=>typeof f==='string'&&f))return 'its files are malformed';
  if(!Array.isArray(results)||results.length!==hashes.length||!results.every(r=>typeof r==='string'))return 'its results are malformed';
@@ -313,7 +317,6 @@ export function detachedInBranchHistory(worktree,target,branches){
 }
 
 /** An old record cannot acquire an owner from a branch created or moved after the review. */
-export const validDetachedBranches=branches=>branches===undefined||Array.isArray(branches)&&Array.from(branches).every(validBranchName);
 function recordedDetachedBranches(entry){
  if(!validDetachedBranches(entry.detachedBranches))throw stop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
  return entry.detachedBranches??[];
@@ -337,7 +340,7 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
 export function detachedReviewRelevant(worktree,entry,head,base,branches){
  const associations=recordedDetachedBranches(entry);
- if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
+ if(!validHead(entry.targetHead))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
  // A committed review entirely in the base is no longer an obligation of this change. Establish that before
  // evaluating launch-time branch relationships (older records may have no associations).
  if(base&&entry.committedOnly){
@@ -361,6 +364,7 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches){
  */
 export function recordReview({commonDir,branch,review}){
  if(!commonDir||!branch)return null;
+ if(!validHead(review.targetHead))throw stop('ASC_CHAIN_BROKEN','A review record has no valid target HEAD');
  if(!validDetachedBranches(review.detachedBranches))throw stop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
  if(branch!==DETACHED_LEDGER&&!validBranchName(branch))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;

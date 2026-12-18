@@ -2185,6 +2185,38 @@ test('#2340: a path-limited review preserves previous findings until a review co
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'whole'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
+test('#2340 H6 and H12: all local split parts must agree before branch filtering or resolving a predecessor',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'original');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const output=path.join(stateOf(f),'001','review'),entries=loadReviewStatus([output]);assert(entries.length>1);
+ const head=git(f.repo,'rev-parse','HEAD'),common=path.dirname(stateOf(f));
+ const original=entries.map(entry=>fs.readFileSync(entry.file,'utf8'));
+ // Complete a real re-check before altering old evidence, to exercise verifiedLinks as well as run selection.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);
+ assert.equal((await f.run([])).exitCode,0);
+ const successor=statusFile(f,'002'),successorText=fs.readFileSync(successor,'utf8');
+ fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});fs.rmSync(path.join(common,'asc-review-expected'),{recursive:true,force:true});
+ assert.equal(openChain(f.repo),null,'consistent predecessor and recheck remain resolved');
+ // A legacy split with detached associations only on its own status files: first part belongs elsewhere,
+ // while the remaining parts owe findings to feature. Every individual association is valid.
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:[index?'feature':'other']}));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'broken');
+ assert.throws(()=>openChain(f.repo,{head,branches:['feature']}),error=>error.code==='ASC_CHAIN_BROKEN');
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,JSON.stringify({...entry.status,branch:null,detachedBranches:index?['feature','other']:['other','feature']}));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok','association order does not matter');
+ assert.equal(openChain(f.repo,{head,branches:['feature']})?.medium,entries.length,'consistent detached parts remain owed');
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);
+ const wrong=JSON.parse(original.at(-1));wrong.diff.mergeBase='9'.repeat(40);fs.writeFileSync(entries.at(-1).file,JSON.stringify(wrong));
+ // Even when a later re-check names the altered statuses by their exact actual hashes, its inconsistent
+  // initial scope cannot prove that those earlier findings have been resolved.
+ const altered=loadReviewStatus([output]),later=JSON.parse(successorText);
+ later.review.previous=later.review.previous.map(link=>({...link,statusSha256:altered.find(entry=>path.dirname(entry.file)===link.outputDir).statusSha256}));
+ fs.writeFileSync(successor,JSON.stringify(later));
+ assert.equal(verifyEvidenceChain([...altered,...loadReviewStatus([successor])]).ok,false);
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+ for(const [index,entry] of entries.entries())fs.writeFileSync(entry.file,original[index]);fs.writeFileSync(successor,successorText);
+ assert.equal(openChain(f.repo),null,'restoring consistent scope restores verified chain resolution');
+});
 test('#2340: a review resolved in another worktree stays resolved when the branch returns',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  f.review(INITIAL);
@@ -2259,7 +2291,7 @@ test('#2340: legacy findings carried into a full review stay resolved when reope
  fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
  for(const branch of [undefined,'',42]){
   fs.writeFileSync(file,JSON.stringify({...status,branch})+'\n');
-  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_UNREADABLE');
+  assert.throws(()=>openChain(f.repo),e=>e.code===(branch===undefined?'ASC_CHAIN_UNREADABLE':'ASC_CHAIN_BROKEN'));
  }
  fs.writeFileSync(file,JSON.stringify(status)+'\n');
  assert.equal(openChain(f.repo)?.medium,1);
