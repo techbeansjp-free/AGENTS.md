@@ -2300,6 +2300,20 @@ test('#2340: a detached review remains owed after the same branch amends its HEA
  assert.notEqual(git(f.repo,'rev-parse','HEAD'),prior);
  assert.equal(openChain(f.repo)?.medium,1);
 });
+test('#2340: a clean detached historical review does not block a later branch',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const old=git(f.repo,'rev-parse','HEAD');f.commit('lib/next.mjs','export const next=1;\n');const head=git(f.repo,'rev-parse','HEAD');
+ git(f.repo,'checkout','-q','--detach',old);
+ const reviewed=await hostReview(f,f.repo,path.join(stateOf(f),'001','review'));
+ assert.equal(reviewed.status,'completed');assert.deepEqual(reviewed.detachedBranches,[]);
+ git(f.repo,'switch','-q','feature');assert.equal(openChain(f.repo,{head,branches:['feature']}),null);
+});
+test('#2340: a committed detached review already in base may have legacy ownership',async t=>{
+ const {recordReview,readDetachedLedger,DETACHED_LEDGER}=await import('../src/review-ledger.mjs');
+ const f=setup(t),base=git(f.repo,'rev-parse','main'),head=git(f.repo,'rev-parse','HEAD');
+ recordReview({commonDir:path.dirname(stateOf(f)),branch:DETACHED_LEDGER,review:{dir:'/old',targetHead:base,files:['/old/status.json'],statusSha256:['c'.repeat(64)],high:0,medium:1,committedOnly:true,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ assert.deepEqual(readDetachedLedger(f.repo,head,base,['feature']),[]);
+});
 test('#2340: a detached record without launch-time ownership cannot adopt a later branch',async t=>{
  const {recordReview,readDetachedLedger,DETACHED_LEDGER}=await import('../src/review-ledger.mjs');
  const f=setup(t),head=git(f.repo,'rev-parse','HEAD');

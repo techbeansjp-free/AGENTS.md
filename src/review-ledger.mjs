@@ -272,15 +272,18 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
 export function detachedReviewRelevant(worktree,entry,head,base,branches){
  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
+ // A committed review entirely in the base is no longer an obligation of this change. Establish that before
+ // evaluating launch-time branch relationships (older records may have no associations).
+ if(base&&entry.committedOnly){
+  const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
+  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
+  if(before.status===0)return false;
+ }
  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
  if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
  const associated=entry.detachedBranches!==undefined?relatedReviewBranches(worktree,entry.detachedBranches):[];
  if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
- if(!associated.some(branch=>branches.includes(branch)))return false;
- if(!base||!entry.committedOnly)return true;
- const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
- if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
- return before.status===1;
+ return associated.some(branch=>branches.includes(branch));
 }
 
 /**
