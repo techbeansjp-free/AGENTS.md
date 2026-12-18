@@ -1599,6 +1599,7 @@ export async function runHostSession(options){
  // take what runSplitReview read before any part), so nothing of it is carried.
  const carried=part?part.carried??null:targetHead?await carriedFindings(targetDirectory,previous,branch,diff?.record.mergeBase):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
+ if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
@@ -1817,6 +1818,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase):null;
+ if(options.refuseCarriedInitial&&!previous&&carried)throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
  const count=plan.parts.length,startedAt=new Date().toISOString();

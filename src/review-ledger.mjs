@@ -182,6 +182,10 @@ export function prReviewBranches(worktree,repo,prBranch){
  const branches=refs.split('\n').filter(Boolean).map(line=>line.split('\0'));
  const target=`refs/heads/${prBranch}`;
  const explicit=branches.filter(([,up,upRef,push,pushRef])=>(matching.has(up)&&upRef===target)||(matching.has(push)&&pushRef===target)).map(([ref])=>ref.slice(HEADS_PREFIX.length));
+ const same=branches.find(([ref])=>ref===target);
+ const destinations=row=>[[row[1],row[2]],[row[3],row[4]]].filter(([remote,ref])=>remote&&ref);
+ if(!explicit.length&&same&&destinations(same).length&&!destinations(same).some(([remote,ref])=>matching.has(remote)&&ref===target))
+  throw stop('ASC_CHAIN_UNREADABLE','The same-named local branch is mapped to a different remote ref; establish its relationship to the PR branch');
  return {branches:relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]),localBranches:branches.map(([ref])=>ref.slice(HEADS_PREFIX.length)),explicit:explicit.length>0};
 }
 

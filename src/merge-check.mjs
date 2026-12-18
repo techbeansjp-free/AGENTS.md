@@ -320,7 +320,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,reviewed){
  const prBranchExists=mapping.explicit||mapping.localBranches.includes(prBranch);
  if(!prBranchExists){
   for(const branch of mapping.localBranches.filter(name=>!branches.includes(name)))
-   if(readLedger(worktree,[branch]).some(entry=>entry.targetHead===head))return failed('A differently named local branch has open findings at the PR HEAD and its mapping is unknown; establish the Git branch mapping or pass full review evidence');
+   if(readLedger(worktree,[branch]).length)return failed('A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping or pass full review evidence');
  }
  const open=[];
  for(const record of list.split('\0\0')){

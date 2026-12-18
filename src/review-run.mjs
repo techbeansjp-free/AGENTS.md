@@ -51,7 +51,9 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
  const ledger=[...readDetachedLedger(worktree),...readLedger(worktree,relatedReviewBranches(worktree,[branch]))];
  return joinOpen(ledger.filter(entry=>{
   const index=readJson(path.join(path.dirname(entry.dir),SPLIT_INDEX_FILE));
-  return index&&index.status!=='completed';
+  if(index)return index.status!=='completed';
+  // An interrupted split has part statuses but may never have published its index.
+  return entry.files.some(file=>{const status=readJson(file);return status?.diff?.split&&/^part-\d+$/.test(path.basename(path.dirname(file)));});
  }).filter(entry=>entry.previous.length===linked.size&&new Set(entry.previous).size===linked.size&&entry.previous.every(hash=>linked.has(hash))&&entry.statusSha256.some(hash=>!linked.has(hash))));
 }
 
@@ -314,7 +316,10 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  const settledRoots=settledTerminals(runs,path.dirname(stateDir));
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
  if(twins)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
- const broken=untrustedRuns(runs);
+ const broken=runs.filter(run=>run.state==='broken').filter(run=>{
+  // A broken record is retired only by the durable, verified marker for its exact status hashes.
+  try{const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));return !legacyResolved(path.dirname(stateDir),hashes);}catch{return true;}
+ });
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  if(branchError)throw branchError;
  // #2324: the branch's record in the Git common directory (review-ledger.mjs) holds what reviews of the same branch left
@@ -1197,7 +1202,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(o.restart){
   try{
-   if(openChain(worktree,{stateDir,required:true})){
+   if(openChain(worktree,{stateDir,required:true,head:git(worktree,['rev-parse','--verify','HEAD']),base:git(worktree,['merge-base',o.base??originBase??REVIEW_RUN_DEFAULT_BASE,'HEAD'])})){
     stdout.push('ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。');return done(2);
    }
   }catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
@@ -1575,6 +1580,7 @@ export async function runReviewRun(args,deps={}){
  let state;
  try{
   const options=sessionOptions(hsArgs);
+  options.refuseCarriedInitial=true;
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
@@ -1591,6 +1597,7 @@ export async function runReviewRun(args,deps={}){
   // directory), so no stop here asks the parent to split it.
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
+  if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0;
   const lowLast=recheck&&last.status.review.kind==='remediation'&&open===0,limit=recheck&&!lowLast&&(last.status.review.round??0)>=MAX_RECHECKS;
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
