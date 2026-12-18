@@ -182,7 +182,9 @@ for(const [label,fixture] of [['single',setup],['split',splitSetup]])test(`revie
  const first=await f.run(['--request-file',f.requestFile]);
  assert.equal(first.exitCode,2,first.stdout);assert.doesNotMatch(first.stdout,/次: 指摘なし/);
  f.review('ASC-REVIEW high=0 medium=0 low=0\n');
- const again=await f.run(['--request-file',f.requestFile]);
+ const retry=first.stdout.split('\n').find(line=>line.includes('上の原因を直した後に'));
+ assert(retry,first.stdout);
+ const again=await runReviewRun(commandWords(retry),f.deps);
  assert.equal(again.exitCode,0,again.stdout);assert(f.launches().at(-1).input.includes('Q1 Check reach'));
 });
 test('review-run passes an in-scope question to the next committed review',async t=>{
@@ -632,7 +634,8 @@ test('every command the output prints, on every route, runs as printed: the tabl
  assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
- assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
+ // Invalid question counts: the single/split retry tests execute this additional output command.
+ assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,7,'the retryLine sites');
  const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
