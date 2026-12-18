@@ -184,7 +184,7 @@ import {reviewStopDecision,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {REVIEW_EVIDENCE_SCHEMA,sha256,verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
 import {recordOrigin,reviewStateDir,openChain,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
-import {recordLegacyResolution} from '../src/review-ledger.mjs';
+import {recordLegacyResolution,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 
 function reviewFixture(t,{separate=false}={}){
@@ -259,6 +259,21 @@ function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round
 }
 /** The link a re-check keeps to a review before it (host-session's reviewRecord). */
 const linkTo=dir=>{const bytes=fs.readFileSync(path.join(dir,'status.json'));return {outputDir:dir,statusSha256:sha256(bytes),targetHead:JSON.parse(bytes).targetHead};};
+test('#2301 M2: Stop refuses a previously recorded light verdict after a relevant question-only review',t=>{
+ const f=reviewFixture(t),head=f.commit(),base=f.g(f.wt,'merge-base','main','HEAD'),common=f.g(f.wt,'rev-parse','--path-format=absolute','--git-common-dir');
+ const verdict={high:0,medium:0,low:0,question:1},result='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ f.g(f.wt,'branch','other');
+ rememberQuestionHead(common,base,'b'.repeat(64),'fix/1-x',{count:1,result,committedOnly:true});
+ rememberQuestionHead(common,head,'c'.repeat(64),'other',{count:1,result,committedOnly:true});
+ const cli=path.join(import.meta.dirname,'..','bin','asc-v05.mjs'),light=spawnSync(process.execPath,[cli,'risk-check',f.wt,'--base','main'],{encoding:'utf8'});
+ assert.equal(light.status,0,light.stderr+light.stdout);assert.match(light.stdout,/path=light/);const saved=/全結果のJSON: (.+)$/.exec(light.stdout.trimEnd())?.[1];if(saved)fs.rmSync(path.dirname(saved),{recursive:true,force:true});
+ const file=path.join(f.state,LIGHT_FILE),before=fs.readFileSync(file,'utf8');assert.equal(JSON.parse(before).head,head);
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'unrelated branch and questions already in base cannot block an otherwise valid light');
+ const concurrent=path.join(f.root,'external-review');evidence(concurrent,head,{verdict,result,diff:{mergeBase:base},identity:{branch:'fix/1-x',targetDirectory:f.wt,gitDir:path.dirname(f.state),gitCommonDir:common}});
+ rememberQuestionHead(common,head,linkTo(concurrent).statusSha256,'fix/1-x',{count:1,result,committedOnly:true});
+ assert.equal(openChain(f.wt),null,'question-only evidence has no High or Medium debt');assert.equal(fs.readFileSync(file,'utf8'),before,'the original light record is still present');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block');assert.equal(reviewStopDecision(f.stopInput({stop_hook_active:true}),f.options),null);
+});
 test('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not',t=>{
  const f=reviewFixture(t),old=f.commit(),start=f.g(f.wt,'merge-base','main','HEAD');
  fs.mkdirSync(f.state,{recursive:true});
