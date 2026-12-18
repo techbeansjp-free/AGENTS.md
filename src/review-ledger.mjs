@@ -84,6 +84,12 @@ function resolvedKeys(common){
  catch{return new Set();}
 }
 
+export function ledgerResolved(worktree,hashes){
+ const root=path.join(commonDirOf(worktree),LEDGER_DIR,'resolved');
+ const covered=values=>{const key=keyOf(values);return resolvedMarker(path.join(root,key),key);};
+ return hashes.length>0&&(covered(hashes)||hashes.every(hash=>covered([hash])));
+}
+
 function entryProblem(entry,branch,name){
  if(entry?.schema!==LEDGER_SCHEMA)return 'not an asc-review-open/v1 record';
  if(entry.branch!==branch)return `it is of the branch ${JSON.stringify(entry.branch)}, not ${JSON.stringify(branch)}`;
@@ -117,7 +123,11 @@ export function relatedReviewBranches(worktree,branches){
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
  const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
- if(groups.some(group=>group.every(name=>selected.has(name)&&live.stdout.split('\n').includes(name))))throw stop('ASC_CHAIN_UNREADABLE','A previously renamed branch name has been reused; establish the review branch identity');
+ const liveNames=new Set(live.stdout.split('\n'));
+ for(const seed of branches.filter(validBranchName)){
+  const aliases=new Set([seed]);let old;do{old=aliases.size;for(const group of groups)if(group.some(name=>aliases.has(name)))for(const name of group)aliases.add(name);}while(old!==aliases.size);
+  if([...aliases].filter(name=>liveNames.has(name)).length>1)throw stop('ASC_CHAIN_UNREADABLE','A previously renamed branch name has been reused; establish the review branch identity');
+ }
  return [...selected];
 }
 
@@ -130,7 +140,8 @@ export function prReviewBranches(worktree,repo,prBranch){
  for(const remote of remotes.split('\n').filter(Boolean)){
   const fetch=read(['remote','get-url','--all',remote]),push=read(['remote','get-url','--all','--push',remote]);
   if(!fetch||!push)continue;
-  const urls=[...fetch.split('\n'),...push.split('\n')];
+  const configured=read(['config','--get-all',`remote.${remote}.url`]),configuredPush=read(['config','--get-all',`remote.${remote}.pushurl`]);
+  const urls=[...fetch.split('\n'),...push.split('\n'),...(configured?.split('\n')??[]),...(configuredPush?.split('\n')??[])];
   const destinations=urls.map(url=>originRepository(args=>args[0]==='remote'&&args[1]==='get-url'?url:args[0]==='config'&&args[2]===`remote.${remote}.url`?null:read(args)?.trim()??null,{remote}));
   if(destinations.some(target=>!target.host||!target.repo))continue;
   const identities=new Set(destinations.map(target=>`${target.host}/${target.repo.toLowerCase()}`));
@@ -221,6 +232,15 @@ export function detachedInBranchHistory(worktree,target,branches){
  return false;
 }
 
+export function legacyReviewBranch(worktree,target,branches){
+ const refs=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
+ if(refs.status!==0||!target)return false;
+ const available=refs.stdout.split('\n').filter(validBranchName);
+ const direct=detachedBranchesAt(worktree,target);
+ const associated=available.filter(branch=>direct.includes(branch)||detachedInBranchHistory(worktree,target,[branch]));
+ return associated.length>0&&associated.every(branch=>branches.includes(branch));
+}
+
 export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)]){
  const entries=readLedger(worktree,[DETACHED_LEDGER]);
  if(!entries.length)return [];
@@ -234,7 +254,7 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
   const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
   if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with HEAD ${head}`);
   if(r.status===1&&!detachedInBranchHistory(worktree,entry.targetHead,branches)){
-   const associated=entry.detachedBranches?.length?relatedReviewBranches(worktree,entry.detachedBranches):detachedBranchesAt(worktree,entry.targetHead);
+   const associated=entry.detachedBranches!==undefined?relatedReviewBranches(worktree,entry.detachedBranches):detachedBranchesAt(worktree,entry.targetHead);
    if(!associated.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
    if(!associated.some(branch=>branches.includes(branch)))return false;
   }
