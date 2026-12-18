@@ -2026,6 +2026,11 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
  // CodeRabbit on #2335: a tag named like the branch does not hide it (symbolic-ref --short would say heads/master).
  g('tag','master');
  assert.match(at('master','origin/develop')??'',/branch（master）/,'master with a tag of the same name');
+ g('branch','origin/develop','refs/heads/master');
+ g('update-ref','refs/remotes/origin/develop',g('rev-parse','HEAD'));
+ g('symbolic-ref','HEAD','refs/heads/origin/develop');
+ assert.match(commitBranchStop(repo,'origin/develop')??'',/branch（origin\/develop）/,'a local branch with a remote-shaped name');
+ assert.equal(at('develop','refs/heads/origin/develop'),null);
 });
 
 // ---- #2324: what a review of the branch left open is carried by a new first review also from another worktree, from
@@ -2217,6 +2222,36 @@ test('#2340: a detached review remains visible by reviewed HEAD after its worktr
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'full'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
+test('#2340: detached findings from the base of a stacked change are independent of that change',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const base=git(f.repo,'rev-parse','HEAD'),detached=path.join(f.root,'detached');
+ git(f.repo,'worktree','add','-q','--detach',detached,base);
+ assert.equal((await hostReview(f,detached,path.join(reviewStateDir(detached),'001','review'))).status,'completed');
+ git(f.repo,'checkout','-qb','stacked');
+ f.commit('lib/next.mjs','export const next=1;\n');
+ const head=git(f.repo,'rev-parse','HEAD');
+ assert.equal(openChain(f.repo,{head})?.medium,1);
+ assert.equal(openChain(f.repo,{head,base}),null);
+});
+test('#2340: an unknown earlier review scope is settled only by a verified full replacement',async t=>{
+ const {recordReview}=await import('../src/review-ledger.mjs');
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ const head=git(f.repo,'rev-parse','HEAD'),old='a'.repeat(64);
+ recordReview({commonDir:path.dirname(reviewStateDir(f.repo)),branch:'feature',review:{
+  dir:path.join(f.root,'old'),targetHead:head,files:[path.join(f.root,'old','status.json')],
+  statusSha256:[old],high:0,medium:1,results:[INITIAL]}});
+ f.review(CLEAN);
+ const output=path.join(f.root,'full');
+ assert.equal((await hostReview(f,f.repo,output)).status,'completed');
+ assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+ const entries=loadReviewStatus([output]);
+ const mergeBase=entries[0].status.diff.mergeBase;
+ settleVerifiedReview({passed:false,items:[]},entries);
+ assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+ settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase}]},entries);
+ assert.equal(openChain(f.repo),null);
+});
 test('#2340: a re-check retains the scope of its initial review when findings remain',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2234,6 +2269,22 @@ test('#2340: a re-check retains the scope of its initial review when findings re
  assert.deepEqual(openChain(f.repo).statusSha256,owed);
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'full'))).status,'completed');
  assert.equal(openChain(f.repo),null);
+});
+test('#2340: a replacement based on an earlier ancestor keeps the original review scope open',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ for(const split of [false,true]){
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');git(f.repo,'branch','release',git(f.repo,'rev-parse','HEAD'));
+  for(const name of ['a','b','c'])f.commit(`lib/${name}.mjs`,split?SPLIT_LINES(name,60):`export const ${name}=1;\n`);
+  const review=(base,name)=>f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base',base,'--output-dir',path.join(f.root,name)]),...(split?{diffMaxBytes:12000}:{})});
+  f.review(INITIAL);
+  assert.equal((await review('release','first')).status,'completed');
+  const owed=openChain(f.repo).statusSha256.sort();
+  f.review(CLEAN);
+  assert.equal((await review('main','earlier')).status,'completed');
+  assert.deepEqual(openChain(f.repo).statusSha256.sort(),owed);
+  assert.equal((await review('release','correct')).status,'completed');
+  assert.equal(openChain(f.repo),null);
+ }
 });
 test('#2340 review 5 M1: a split review on a detached HEAD with its output outside the worktree record is refused before any part',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
@@ -2288,7 +2339,7 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
 });
 test('#2324: branch and common Git directory preserve significant trailing whitespace',{skip:process.platform==='win32'},async t=>{
- const {currentBranch,recordReview,readLedger}=await import('../src/review-ledger.mjs');
+ const {currentBranch,recordReview,readLedger,validBranchName}=await import('../src/review-ledger.mjs');
  const root=tempDir('asc-ledger-identity-');
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo'),common=path.join(root,'git admin '),branch='feature\u00a0';
@@ -2301,6 +2352,8 @@ test('#2324: branch and common Git directory preserve significant trailing white
   statusSha256:[hash],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0\n']}});
  assert.deepEqual(readLedger(repo,[branch]).map(entry=>entry.statusSha256),[[hash]]);
  assert.deepEqual(readLedger(repo,['feature']),[]);
+ for(const name of ['feature name','feature/.hidden','feature..next','feature/next.lock'])assert.equal(validBranchName(name),false);
+ for(const name of [branch,'feature\u2028','feature\u2029','nested/feature'])assert.equal(validBranchName(name),true);
 });
 // #2324 review M1: the record is written before the status says completed; a review whose record cannot be written is
 // not completed (a single review and every part of a split review), so no usable evidence leaves its Medium unrecorded.

@@ -9,10 +9,9 @@
  * High or Medium open, and removes only the files of the reviews it continued (review.previous) or carried
  * (review.carried): two reviews completing at once each add their own file and never write over another's. A file that
  * cannot be read is not removed and stops the reader: a record that is gone or unreadable is never "resolved".
- * The files of one branch only are read: another branch's findings are not mixed in. A detached HEAD has no branch,
- * and keeps the worktree's own review-run record only: host-session refuses, before the launch, a review on a detached
- * HEAD whose output is outside that record (it would be kept nowhere a later review or merge-check reads), and
- * merge-check fails evidence for which neither the evidence (status.branch) nor the PR (headRefName) gives a branch.
+ * Named branches have separate records. A detached review also records its findings in the common directory, with its
+ * reviewed commit and whether it reviewed committed files alone. The reader uses the PR's range to select related
+ * detached reviews. A re-check needs the recorded branch; branchless findings continue through a full named review.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,12 +28,20 @@ const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>
 const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
 const stop=(code,message)=>Object.assign(Error(message),{code});
 
+/** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
+ * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
+export function validBranchName(value){
+ return typeof value==='string'&&value.length>0&&value!=='@'&&value!=='HEAD'&&!value.startsWith('-')&&!value.endsWith('.')&&
+  !/[\x00-\x20\x7f~^:?*\\]/.test(value)&&!value.includes('[')&&!value.includes('..')&&!value.includes('@{')&&
+  value.split('/').every(part=>part&&!part.startsWith('.')&&!part.endsWith('.lock'));
+}
+
 /** The branch the worktree has checked out, or null on a detached HEAD. A Git query that fails otherwise throws. */
 export function currentBranch(worktree){
  const r=gitRun(worktree,['symbolic-ref','-q','HEAD']);
  const ref=gitPathOutput(r.stdout??'');
  const branch=ref.startsWith(HEADS_PREFIX)?ref.slice(HEADS_PREFIX.length):null;
- if(r.status===0&&branch)return branch;
+ if(r.status===0&&validBranchName(branch))return branch;
  if(r.status===1)return null;
  throw stop('ASC_CHAIN_UNREADABLE',`the branch of ${worktree} cannot be read (git symbolic-ref: ${String(r.stderr??r.error?.message??'').trim().split('\n')[0]||`exit ${r.status}`}), so whether an earlier review of it left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);
 }
@@ -108,6 +115,7 @@ function entryProblem(entry,branch,name){
 export function readLedger(worktree,branches,{commonDir}={}){
  const wanted=[...new Set(branches.filter(b=>typeof b==='string'&&b))];
  if(!wanted.length)return [];
+ if(wanted.some(branch=>branch!==DETACHED_LEDGER&&!validBranchName(branch)))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const common=commonDir??commonDirOf(worktree),out=[];
  for(const branch of wanted){
   const dir=ledgerBranchDir(common,branch);let names;
@@ -122,13 +130,13 @@ export function readLedger(worktree,branches,{commonDir}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead});
+   out.push({dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous??[],targetHead:entry.targetHead,committedOnly:entry.committedOnly===true});
   }
  }
  return out;
 }
 
-export function readDetachedLedger(worktree,head=null){
+export function readDetachedLedger(worktree,head=null,base=null){
  const entries=readLedger(worktree,[DETACHED_LEDGER]);
  if(!entries.length)return [];
  if(head===null){
@@ -140,7 +148,11 @@ export function readDetachedLedger(worktree,head=null){
   if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(entry.targetHead??''))throw stop('ASC_CHAIN_BROKEN',`the review record ${entry.ledgerFile} has no valid target HEAD`);
   const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
   if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with HEAD ${head}`);
-  return r.status===0;
+  if(r.status===1)return false;
+  if(!base||!entry.committedOnly)return true;
+  const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
+  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE',`the target of ${entry.ledgerFile} cannot be compared with the review base ${base}`);
+  return before.status===1;
  });
 }
 
@@ -151,13 +163,14 @@ export function readDetachedLedger(worktree,head=null){
  */
 export function recordReview({commonDir,branch,review,supersedes=[]}){
  if(!commonDir||!branch)return null;
+ if(branch!==DETACHED_LEDGER&&!validBranchName(branch))throw stop('ASC_CHAIN_UNREADABLE','an invalid branch name cannot identify an open review record');
  const dir=ledgerBranchDir(commonDir,branch),key=keyOf(review.statusSha256),own=`${key}.json`;
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  let file=null;
  if(review.high+review.medium>0){
   file=path.join(dir,own);
   const entry={schema:LEDGER_SCHEMA,branch,targetHead:review.targetHead,dir:review.dir,files:review.files,statusSha256:review.statusSha256,high:review.high,medium:review.medium,
-   ...(review.scopeBase?{scopeBase:review.scopeBase}:{}),
+   ...(review.scopeBase?{scopeBase:review.scopeBase}:{}),...(review.committedOnly===true?{committedOnly:true}:{}),
    results:review.results,resultSha256:review.results.map(sha256),recordedAt:new Date().toISOString(),...(review.previous?.length?{previous:review.previous}:{})};
   const tmp=path.join(dir,`.${own}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});

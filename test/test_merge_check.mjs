@@ -1155,7 +1155,8 @@ test('#2340 review M1: merge-check reads the record of the PR head branch (headR
  // #2340 review 5 M2: no branch from the evidence (status.branch) nor a non-empty headRefName: the branch's record cannot
  // be checked, so reviewEvidence fails (fail closed) without reading the record, whatever form the missing name takes.
  for(const [label,headRefName,spec] of [['no headRefName',undefined,{}],['an empty headRefName','',{}],['a headRefName that is not a string',7,{}],
-  ['branch null and no headRefName',undefined,{branch:null}],['branch empty and an empty headRefName','',{branch:''}]]){
+  ['branch null and no headRefName',undefined,{branch:null}],['branch empty and an empty headRefName','',{branch:''}],
+  ['invalid PR branch','feature name',{}],['invalid recorded branch',undefined,{branch:'feature name'}]]){
   const missing=run(headRefName,spec);
   assert.equal(missing.result.passed,false,label);assert.equal(status(missing.result,'reviewEvidence'),'fail',label);
   assert.match(detail(missing.result,'reviewEvidence'),/the branch whose record of open review findings is checked is not known/,label);
@@ -1381,6 +1382,13 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(question.mergeEvidence.written,false);
  assert.match(detail(question,'openFindings'),/recorded review questions/);
  fs.rmSync(path.join(root,'.git','asc-review-open','question-heads',head));
+ const other=spawnSync('git',['-C',root,'worktree','add','-q','-b','other',path.join(root,'other-worktree'),head],{encoding:'utf8'});
+ assert.equal(other.status,0,other.stderr);
+ recordReview({commonDir:path.join(root,'.git'),branch:'other',review:{dir:'/reviews/other',targetHead:head,files:['/reviews/other/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ assert.equal(run(REPO,'7',...full).status,0,'findings on another named branch at the same commit are independent');
+ const lightArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'pass');
  recordReview({commonDir:path.join(root,'.git'),branch:w.pr.headRefName,review:{dir:'/reviews/first',targetHead:head,files:['/reviews/first/status.json'],
   statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  const outstanding=run(REPO,'7',...full);
@@ -1388,6 +1396,7 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const verdict=JSON.parse(outstanding.stdout);
  assert.equal(status(verdict,'openFindings'),'fail');
  assert.equal(verdict.mergeEvidence.written,false);
+ assert.equal(status(JSON.parse(run(REPO,'7',...lightArgs).stdout),'openFindings'),'fail');
 });
 
 // #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or
