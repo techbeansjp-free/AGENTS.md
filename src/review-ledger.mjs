@@ -63,6 +63,10 @@ export function sameReviewRepository(commonDir,entries){
     if(status.gitDir!==undefined){const git=gitRun(status.targetDirectory,['rev-parse','--absolute-git-dir']);if(git.status!==0||typeof status.gitDir!=='string'||resolveReviewLocation(status.gitDir)!==resolveReviewLocation(gitPathOutput(git.stdout)))return false;}
     return true;
    }
+   if(status.gitDir!==undefined){
+    const directory=resolveReviewLocation(status.gitDir,{allowMissing:true});
+    if(directory!==null&&commonOfGitDir(directory)!==common)return false;
+   }
    return status.gitCommonDir!==undefined;
   });
  }catch{return false;}

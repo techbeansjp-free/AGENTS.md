@@ -34,12 +34,12 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionResponseProblem,parseVerdict} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionResponseProblem,questionCoverageProblem,parseVerdict} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,DETACHED_LEDGER} from './review-ledger.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,claimLegacyReview,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
@@ -1523,13 +1523,17 @@ export async function runReviewRun(args,deps={}){
  // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
  const submissionProblem=run=>{
   try{
-   if(!relatedReviewBranches(worktree,[currentBranch(worktree)]).includes(run.status.branch)||run.status.targetHead!==git(worktree,['rev-parse','HEAD']))return '合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。';
+   const branch=currentBranch(worktree),branches=relatedReviewBranches(worktree,[branch]);
+   if(!branches.includes(run.status.branch)||run.status.targetHead!==git(worktree,['rev-parse','HEAD']))return '合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。';
    const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
    const entries=loadReviewStatus(chainStatusFiles(run)),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
    const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree);
    if(!evidence)return 'レビュー鎖のGit履歴と証跡の連結を確認できないため、提出案内を出さない。';
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead);
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return '先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。';
+   const questionBranches=branch===null?relatedReviewBranches(worktree,run.status.detachedBranches??[]):branches;
+   const records=questionRecordsInRange(worktree,r.head,r.mergeBase,questionBranches);
+   if(questionCoverageProblem(records,entries,evidence))return '先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。';
    return null;
   }catch(error){return error.message;}
  };

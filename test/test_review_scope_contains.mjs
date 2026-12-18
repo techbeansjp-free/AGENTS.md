@@ -116,6 +116,14 @@ test('retained split indexes cannot contradict the completed preceding or termin
  for(const invalid of [altered,{...index,review:{...index.review,verdict:{...badVerdict,medium:7}}},{...index,status:'failed',review:{...index.review,verdict:null}}]){
   save(invalid);assert.equal(contains(old),false);assert.equal(contains(inherited(later)),false);assert.equal(contains(inherited(alias)),false);
  }
+ // A terminal split can retain an open part even when its sibling ran but produced an invalid question count.
+ const partial={...old,files:[entries[0].file],statusSha256:[entries[0].statusSha256],results:[entries[0].result],medium:1};
+ const siblingFile=entries[1].file,siblingResult=path.join(path.dirname(siblingFile),'result.txt'),siblingBytes=fs.readFileSync(siblingFile),invalidQuestion='## ASC questions\nQ1 Uncounted\n'+entries[1].result;
+ fs.writeFileSync(siblingResult,invalidQuestion);fs.writeFileSync(siblingFile,JSON.stringify({...entries[1].status,review:{...entries[1].status.review,resultSha256:sha256(invalidQuestion)}}));
+ const questionFailure={...index,status:'failed',failure:{cause:'review-question-evidence'},review:{...index.review,verdict:null}};
+ save(questionFailure);assert.equal(contains(partial),true,'a genuine failed question response retains the earlier valid part scope');
+ fs.writeFileSync(siblingResult,entries[1].result);fs.writeFileSync(siblingFile,siblingBytes);
+ assert.equal(contains(partial),false,'valid completed responses cannot claim a failed question aggregate');
  save(index);fs.rmSync(entries[0].file);assert.equal(contains(inherited(later)),true,'genuinely missing status with authenticated result');
  assert.equal(contains(mixed),true,'root and part links remain equivalent through a durable exact part record');
  save(altered);assert.equal(contains(inherited(later)),false,'missing linked part cannot hide a contradictory parent index');

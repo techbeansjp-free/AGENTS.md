@@ -663,6 +663,17 @@ test('automatic split evidence requires the completed index even when individual
  assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}),/not a completed review/);
  write({...failed,review:index.review});assert.throws(()=>readRetainedSplitIndex(root,retainedReader),/incomplete split index has a completed verdict/);
  fs.writeFileSync(lostStatus,lostBytes);write(index);
+ const unanswered='## ASC questions\nQ1 Uncounted\nASC-REVIEW high=0 medium=0 low=0\n';
+ const failedQuestion={...index,status:'failed',failure:{cause:'review-question-evidence'},review:{...index.review,verdict:null}};
+ write(failedQuestion);assert.throws(()=>readRetainedSplitIndex(root,retainedReader),/question failure disagrees/,'valid parts cannot claim a failed question response');
+ fs.writeFileSync(firstResult,unanswered);fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,resultSha256:sha256(unanswered)}}));
+ assert.equal(readRetainedSplitIndex(root,retainedReader).entries.length,2,'completed host invocations with invalid question responses explain the failed aggregate');
+ assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}));
+ const missingVerdict={...index,status:'failed',failure:{cause:'review-verdict-missing'},parts:[{...index.parts[0],verdict:null},index.parts[1]],review:{...index.review,verdict:null}};
+ fs.writeFileSync(firstResult,'No verdict');fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,verdict:null,resultSha256:sha256('No verdict')}}));write(missingVerdict);
+ assert.equal(readRetainedSplitIndex(root,retainedReader).entries.length,2,'completed host invocation without verdict explains the failed aggregate');
+ fs.writeFileSync(firstFile,original);fs.writeFileSync(firstResult,result);write(index);
+
 
  // The documented split root/status.json alias does not require a status.json at the root.
  assert(!fs.existsSync(path.join(root,'status.json')));

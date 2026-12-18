@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -383,8 +383,8 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
    const worktree=chain.initial.items[0].status.targetDirectory;
    const branches=prBranch?prReviewBranches(worktree,headRepo,prBranch,{head,base:mergeBase}).branches:[];
    const records=questionRecordsInRange(worktree,head,mergeBase,branches);
-   if(records.some(record=>!entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256))&&!(record.source&&entries.some(entry=>(entry.status.review.carriedQuestions??[]).some(q=>q.source===record.source&&q.count===(record.count??1)&&q.result===(record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.')&&q.raisedAt===(record.raisedAt??null)))&&chain.questions.filter(q=>q.source===record.source&&q.carried).length===(record.count??1))))
-    return {evidence:item('reviewEvidence','fail','An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition'),reviewed:null};
+   const missing=questionCoverageProblem(records,entries,chain);
+   if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
   }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  }
  // Each re-check reviewed a descendant of the review before it (host-session checks this when it runs; a status.json

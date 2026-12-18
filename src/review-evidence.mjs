@@ -474,6 +474,16 @@ export function questionCountProblem(text,verdict){
  return null;
 }
 
+/** Every relevant durable question must be represented by its original review or exact carried evidence. */
+export function questionCoverageProblem(records,entries,chain){
+ const covered=record=>{
+  if(entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256)))return true;
+  if(!record.source)return false;
+  const count=record.count??1,result=record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.',raisedAt=record.raisedAt??null;
+  return entries.some(entry=>(entry.status.review.carriedQuestions??[]).some(q=>q.source===record.source&&q.count===count&&q.result===result&&q.raisedAt===raisedAt))&&chain.questions.filter(q=>q.source===record.source&&q.carried).length===count;
+ };
+ return records.every(covered)?null:'An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition';
+}
 /** Validate identity separately from the answer text: damaged identities cannot be repaired by retrying a response. */
 function questionIdentityProblem(review){
  const asked=review?.inScopeQuestions;
@@ -510,6 +520,11 @@ export function questionResponseProblem(result,review){
   if(verdict.high+verdict.medium===0)return `the reached question ${id} is unresolved but the verdict reports no High or Medium; run that review again`;
  }
  return null;
+}
+
+export function reviewQuestionProblem(text,review){
+ const verdict=review?.verdict??parseVerdict(text);
+ return verdict?(questionCountProblem(text,verdict)||questionResponseProblem(text,{...review,verdict})):null;
 }
 
 /**
@@ -1101,7 +1116,9 @@ function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
  if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&part.verdict!=null))return `${label}: invalid split part order, status or verdict`;
  const allCompleted=parts.every(part=>part.status==='completed'),allVerdicts=parts.every(part=>validIndexVerdict(part.verdict));
  if(requireCompleted&&(index.status!=='completed'||!allCompleted||!allVerdicts||!validIndexVerdict(index.review?.verdict)))return `${label}: the split index is not a completed review`;
- if((index.status==='completed')!==allCompleted)return `${label}: the split index status disagrees with its parts`;
+ // A split may finish all host invocations yet fail overall when a question answer or verdict is unusable.
+ const responseFailed=index.status==='failed'&&allCompleted&&(index.failure?.cause==='review-question-evidence'||index.failure?.cause==='review-verdict-missing'&&!allVerdicts);
+ if((index.status==='completed')!==allCompleted&&!responseFailed)return `${label}: the split index status disagrees with its parts`;
  if(parts.some(part=>part.status==='completed')&&(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(index.review?.kind)||!validCount(index.review?.round)))return `${label}: invalid split index review kind or round`;
  if(index.status==='completed'&&allVerdicts){
   if(!sameJson(index.review?.verdict,summedIndexVerdict(parts)))return `${label}: its verdict does not match the parts' verdicts`;
@@ -1143,6 +1160,7 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false}={}
  const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
  for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
  const present=entries.filter(Boolean);readSplitPlan(root,present,{index});
+ if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)))throw Error(`${file}: the split index question failure disagrees with its parts`);
  if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
   const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
   const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true});
