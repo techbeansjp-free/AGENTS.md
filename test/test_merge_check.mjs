@@ -1282,7 +1282,7 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
 
 test('#2340 H6: merge-check rejects manual parts covering a different path set with the same count',()=>{
  const w=evidenceWorld();w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};
- const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a']},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second]}]);
+ const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a'],changedHash:sha256('a\0b')},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second],changedHash:sha256('a\0b')}]);
  assert.equal(withEvidence(w,parts('b')).passed,true);
  const wrong=withEvidence(w,parts('c'));assert.equal(wrong.passed,false);assert.match(detail(wrong,'reviewEvidence'),/path-set hash/);
 });
