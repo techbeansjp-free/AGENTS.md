@@ -261,6 +261,7 @@ function groupCarriedQuestions(items){
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 export const QUESTIONS_HEADING='## ASC questions';
+export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
 export const partialDiff=diff=>Boolean(diff)&&Array.isArray(diff.coveredPathList)&&Number.isSafeInteger(diff.changedPaths)&&diff.coveredPathList.length<diff.changedPaths;
 /**
@@ -425,6 +426,7 @@ function questionLines(text){
  });
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
  const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
+ const entryStarts=new Set(markdown.tokens.filter(token=>token.type==='listItemPrefix'||(token.type==='paragraph'&&token.start.column===1)).map(token=>token.start.line-1));
  const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0;
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
@@ -445,7 +447,7 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
-  if(record||heading)accepted.push({line,heading,record});
+  if(record||heading)accepted.push({line,heading,record,entryStart:entryStarts.has(index)});
  }
  return accepted;
 }
@@ -461,14 +463,17 @@ export function reviewTimestamp(value){
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
  const questions=[];let inside=false;
- for(const {line,heading,record} of questionLines(text)){
+ for(const {line,heading,record,entryStart} of questionLines(text)){
   if(heading){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
-  const match=inside&&record&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+  if(!inside||!record)continue;
+  if(line.startsWith(REMEDIATION_NOTE_MARK)||line.startsWith('ASC-REVIEW ')){inside=false;continue;}
+  const match=/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(match)questions.push({number:Number(match[1]),line});
+  else if(entryStart&&/^ {0,3}\S/.test(line)&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
  return questions;
 }
-const questionNumbers=text=>questionEntries(text).map(question=>question.number);
+const questionNumbers=text=>questionEntries(text).filter(question=>question.number!==null).map(question=>question.number);
 export const listedQuestions=text=>new Set(questionNumbers(text)).size;
 // Recovery tracks each actual question occurrence, including repeated labels, without inventing omitted IDs.
 export const questionOccurrences=text=>questionEntries(text).length;
@@ -477,7 +482,8 @@ export const questionOccurrences=text=>questionEntries(text).length;
  */
 export function questionCountProblem(text,verdict){
  if(!verdict)return null;
- const ids=questionNumbers(text),counted=verdict.question??0;
+ const entries=questionEntries(text),ids=entries.map(question=>question.number),counted=verdict.question??0;
+ if(ids.includes(null))return `result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`;
  if(ids.length>counted)return `result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
  if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
  return null;

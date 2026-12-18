@@ -10,7 +10,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
-import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
+import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1043,8 +1043,8 @@ export function remediationNote(state,cli=ascCli()){
  const split=!state.split&&!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
- const question=asked?`質問${asked}件（${questionLabel}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。`:'';
- const inheritedNote=inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
+ const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
+ const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
  if(!found&&!lowOnly&&!asked&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
  const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&asked?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
@@ -1085,9 +1085,8 @@ export function remediationNote(state,cli=ascCli()){
  // re-checked by the same review-run, in the chain of commitChain (x2179i): the test, the Host's own commit, the re-check.
  // (CodeRabbit 3rd on 970122229) The Reviewer is Claude Code here, so the command says so: outside Claude Code review-run
  // asks for --host claude.
- let authz=true;if(!review.round&&!mergeCheck&&!state.split&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
- const rule=review.round?`残ったHigh・Mediumを記録で残さず直し${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}${CLASS_FIX}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ const rule=review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}、それ以外のLowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
  if(viaReviewRun&&!asked&&!reached){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
@@ -1120,7 +1119,7 @@ export function remediationNote(state,cli=ascCli()){
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
  if(!found&&!lowOnly&&asked)return `${head}${branchNote}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
- if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
+ if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }

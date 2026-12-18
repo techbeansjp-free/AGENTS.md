@@ -103,7 +103,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、Lowは既定どおり記録に残し（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、通常のLowは既定どおり記録に残し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
  assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
@@ -158,7 +158,7 @@ test('Low only, or no findings: report without fixing; the submission rules come
  assert.equal(low.exitCode,0);
  const next=low.stdout.split('\n').find(l=>l.startsWith('次: '));
  assert.match(next,/^次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。/);
- assert(!next.includes('認可'),'no authorization caveat for a diff that does not change authorization');
+ assert(next.includes('認可の過剰な許可の指摘は重要度の表記によらず直す'),'the exception applies independently of the diff wording');
  assert.equal(stdoutFindings(low.stdout).length,1);
  assert.match(low.stderr,/許可されたDraft PR提出とCI確認を行い/,'the submission rules (as risk-check light/normal) before the report');
  // astra: a normal verdict must not be headed as the light path.
@@ -282,12 +282,12 @@ test('#2301 M11: real split interruption after authentic invalid question status
 });
 test('#2301 M12: earlier questions remain visible when a later review has zero new questions and on same-HEAD replay',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\n## ASC findings\nM1 fix calculation\nASC-REVIEW high=0 medium=1 low=0 question=1\n');
- assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0);assert.match(first.stdout,/各1回だけ到達を確かめる/);
  const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
  const second=await f.run([]);assert.equal(second.exitCode,0,second.stdout);
  const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
- for(const result of [second,replay]){assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
+ for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
 });
 test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');

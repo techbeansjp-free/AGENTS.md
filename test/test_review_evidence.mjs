@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionCountProblem,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -448,6 +448,11 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert.equal(questionCountProblem('no questions\n',{high:0,medium:0,low:0}),null);
  assert(questionCountProblem('no questions\n',{high:0,medium:0,low:0,question:1}));
  assert(questionCountProblem('## ASC questions\nQ1 a\nQ1 b\n',{high:0,medium:0,low:0,question:1}));
+ const malformed='## ASC questions\n- **Q1** a\n- missing identifier\n## ASC findings\n';
+ assert.equal(listedQuestions(malformed),1);assert.equal(questionOccurrences(malformed),2);
+ assert.match(questionCountProblem(malformed,{high:0,medium:0,low:0,question:1}),/without a Q<n> label/);
+ assert.equal(questionCountProblem(malformed.replace('- missing','- **Q2** missing'),{high:0,medium:0,low:0,question:2}),null);
+ assert.equal(questionCountProblem('## ASC questions\nなし。\n## ASC findings\n',{high:0,medium:0,low:0,question:0}),null);
 });
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};
