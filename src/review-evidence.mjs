@@ -293,14 +293,15 @@ function markdownSource(text,{htmlPolicy=false}={}){
  const source=htmlPolicy?original.replace(/<\/(pre|script|style|textarea)[ \t]+>/gi,'</$1>'):original;
  const lines=original.split('\n'),starts=[];let offset=0;
  for(const line of source.split('\n')){starts.push(offset);offset+=line.length+1;}
- const tokens=[],prose=[],entryStarts=new Set();let outside=0,block=0,listDepth=0;
+ const tokens=[],prose=[],entryStarts=new Map();let outside=0,block=0,listDepth=0;
  for(const [event,token] of postprocess(parse().document().write(preprocess()(source,undefined,true)))){
   const change=event==='enter'?1:-1;
   if(!PROSE_WRAPPERS.has(token.type))outside+=change;
   if(PROSE_BLOCK.has(token.type))block+=change;
   if(token.type==='listOrdered'||token.type==='listUnordered')listDepth+=change;
   if(event==='enter'){
-   if((token.type==='listItemPrefix'&&listDepth===1)||(token.type==='paragraph'&&listDepth===0))entryStarts.add(token.start.line-1);
+   if(token.type==='listItemPrefix'&&listDepth===1)entryStarts.set(token.start.line-1,'item');
+   else if(token.type==='paragraph'&&listDepth===0)entryStarts.set(token.start.line-1,'paragraph');
    tokens.push(token);
    if(token.type==='data'&&outside===0&&block>0)prose.push(token);
   }
@@ -417,7 +418,7 @@ function questionHeadingStarts(markdown){
 function questionLines(text){
  if(typeof text!=='string')return [];
  const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts}=markdown;
- const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']);
+ const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']),lists=coveredLines(markdown,['listOrdered','listUnordered']);
  const htmlFlow=coveredLines(markdown,['htmlFlow']);
  const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']),headings=questionHeadingStarts(markdown);
  const inline=coveredLines(markdown,['codeText'],token=>{
@@ -432,16 +433,20 @@ function questionLines(text){
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
   if(containers[index])continue;
-  let excluded=insideHtml(state);
+  const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
   const heading=excluded||htmlFlow[index]?0:headings[index];
   // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
   // raw delimiter or unfinished tag may consume plain source; otherwise inspect actual HTML tokens exclusively.
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
-  if(excluded||insideHtml(state)||htmlFlow[index]){if(heading)accepted.push({line,index,heading,record:false});continue;}
-  const entryStart=entryStarts.has(index);
-  if(inline[index]){if(heading||entryStart)accepted.push({line,index,heading,record:false,entryStart});continue;}
+  // Question items have a structural boundary independent of the prose eligibility used for decision records.
+  const entryKind=entryStarts.get(index),entryStart=!hiddenAtStart&&!htmlFlow[index]&&!unmatched&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
+  const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!unmatched&&!inline[index]&&visible[index]&&(!lists[index]||entryKind==='item');
+  if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
+   if(heading||entryStart||questionRecord)accepted.push({line,index,heading,record:false,entryStart,questionRecord});
+   continue;
+  }
   const inUnmatched=unmatched!==0;
   // Even when a list interrupts an unfinished inline span, ASC does not treat its subsequent apparent record as an
   // authorization. Only literal backtick runs (not escapes or real code spans) can open this conservative guard.
@@ -450,7 +455,7 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
-  if(record||heading||entryStart)accepted.push({line,index,heading,record,entryStart:entryStart&&!inUnmatched});
+  if(record||heading||entryStart||questionRecord)accepted.push({line,index,heading,record,entryStart,questionRecord});
  }
  return accepted;
 }
@@ -465,12 +470,13 @@ export function reviewTimestamp(value){
 
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
- const questions=[],verdictAt=parseVerdict(text)?verdictLineIndex(String(text).split(/\r\n?|\n/g)):-1;let inside=false;
- for(const {line,index,heading,record,entryStart} of questionLines(text)){
+ const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
+ const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false;
+ for(const {line,index,heading,record,entryStart,questionRecord} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
   if(heading){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));continue;}
   if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
-  const match=record&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+  const match=questionRecord&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
   if(match)questions.push({number:Number(match[1]),line});
   else if(entryStart&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
@@ -485,8 +491,8 @@ export const questionOccurrences=text=>questionEntries(text).length;
  */
 export function questionCountProblem(text,verdict){
  if(!verdict)return null;
- const entries=questionEntries(text),ids=entries.map(question=>question.number),counted=verdict.question??0;
- if(ids.includes(null))return `result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`;
+ const entries=questionEntries(text),ids=entries.filter(question=>question.number!==null).map(question=>question.number),counted=verdict.question??0;
+ if(entries.length!==ids.length&&ids.length>=counted)return `result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`;
  if(ids.length>counted)return `result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
  if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
  return null;
@@ -797,7 +803,7 @@ function inScopeQuestions(items,ids){
    const occurrences=questionEntries(q.result),outputDir=`${group[0].outputDir} (source ${q.source})`;
    for(let n=1;n<=q.count;n++){
     const id=carriedQuestionId(q.source,n),occurrence=occurrences[n-1];
-    const carriedOccurrence=occurrence?`question occurrence ${n} (original Q${occurrence.number}): ${occurrence.line.trim()}`:
+    const carriedOccurrence=occurrence?`question occurrence ${n} (${occurrence.number===null?'original label missing':`original Q${occurrence.number}`}): ${occurrence.line.trim()}`:
      `recovery obligation ${n}: the original question text is absent. Recover and verify the missing evidence; absence alone does not establish resolution.`;
     if(!known.has(id))known.set(id,{id,statusSha256:q.source,question:n,outputDir,carriedOccurrence,earlier:true,item:{...group[0],outputDir,result:q.result}});
    }

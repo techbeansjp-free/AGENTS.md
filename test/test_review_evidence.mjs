@@ -396,18 +396,20 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  const duplicateSource=sha256('duplicate questions'),missingSource=sha256('missing questions');
  const duplicate='## ASC questions\nQ1 First reach\nQ1 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
  const missing='ASC-REVIEW high=0 medium=0 low=0 question=2\nASC recovery question: the verdict reported 2 question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner\'s disposition of the missing evidence.\n';
+ const partialSource=sha256('partially missing questions'),partial='## ASC questions\nQ1 Known reach\n'+missing.replace('reported 2 question(s)','reported 1 question(s)');
  const clean='ASC-REVIEW high=0 medium=0 low=0 question=0\n';
- const carried=write('carried',status(clean,{carriedQuestions:[{source:duplicateSource,count:2,result:duplicate,raisedAt:null},{source:missingSource,count:1,result:missing,raisedAt:null}]}),clean);
- const carriedIds=[`r0-${duplicateSource}-Q2`,`r0-${missingSource}-Q1`];
+ const carried=write('carried',status(clean,{carriedQuestions:[{source:duplicateSource,count:2,result:duplicate,raisedAt:null},{source:missingSource,count:1,result:missing,raisedAt:null},{source:partialSource,count:2,result:partial,raisedAt:null}]}),clean);
+ const carriedIds=[`r0-${duplicateSource}-Q2`,`r0-${missingSource}-Q1`,`r0-${partialSource}-Q2`];
  const retry=previousReviews([carried.dir],{inScopeIds:carriedIds});
  const carriedSection=recheckSection({round:retry.round,previous:retry.items,inScope:retry.inScope,earlier:retry.earlier});
  assert(carriedSection.includes(`${carriedIds[0]}: question occurrence 2 (original Q1): Q1 Second reach under ### ${carried.dir}`),carriedSection);
  assert(carriedSection.includes(`${carriedIds[1]}: recovery obligation 1: the original question text is absent.`),carriedSection);
+ assert(carriedSection.includes(`${carriedIds[2]}: recovery obligation 2: the original question text is absent.`),carriedSection);
  assert(!carriedSection.includes(`${carriedIds[0]}: Q2 under`));
  assert(!carriedSection.includes(`${carriedIds[1]}: Q1 under`));
  assert(carriedSection.includes('Q1 First reach\nQ1 Second reach'));
  assert(carriedSection.includes('ASC recovery question: the verdict reported 2 question(s) whose text is absent.'));
- assert.deepEqual(retry.inScope.map(q=>[q.id,q.statusSha256,q.question]),[[carriedIds[0],duplicateSource,2],[carriedIds[1],missingSource,1]]);
+ assert.deepEqual(retry.inScope.map(q=>[q.id,q.statusSha256,q.question]),[[carriedIds[0],duplicateSource,2],[carriedIds[1],missingSource,1],[carriedIds[2],partialSource,2]]);
 
 });
 // #2179 independent review M3 and the open point on question=: the ids of a part of a split first review are a form (its
@@ -454,14 +456,16 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert.equal(questionCountProblem(malformed.replace('- missing','- **Q2** missing'),{high:0,medium:0,low:0,question:2}),null);
  assert.equal(questionCountProblem('## ASC questions\nなし。\n## ASC findings\n',{high:0,medium:0,low:0,question:0}),null);
  const verdict='ASC-REVIEW high=0 medium=0 low=0 question=1',count={high:0,medium:0,low:0,question:1};
- for(const unlabelled of ['- `other()` has another reach',' Independent paragraph','- [A caller](https://example.org) has another reach']){
+ for(const unlabelled of ['- `other()` has another reach',' Independent paragraph','- [A caller](https://example.org) has another reach','- Does <em>another caller</em> reach this?']){
   const text=`## ASC questions\n- Q1 First reach\n\n${unlabelled}\n## ASC findings\n${verdict}`;
   assert.equal(questionOccurrences(text),2,text);assert.match(questionCountProblem(text,count),/without a Q<n> label/,text);
  }
  for(const ending of [verdict,`**${verdict}**`,`\`${verdict}\``,`\`\`\`\n${verdict}\n\`\`\``]){
-  const text=`## ASC questions\n- **Q1** First reach\n  - Checked caller\n  - Missing test\n\n  Further explanation.\n\n${ending}`;
+  const text=`## ASC questions\n- **Q1** First reach\n  - Checked caller\n  - Q1 Missing test\n\n  Further explanation.\n\n${ending}`;
   assert.equal(questionOccurrences(text),1,text);assert.equal(questionCountProblem(text,count),null,text);
  }
+ const missing=`## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\nASC recovery question: the verdict reported 1 question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence.\n`;
+ assert.equal(questionOccurrences(missing),1);
 });
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};
