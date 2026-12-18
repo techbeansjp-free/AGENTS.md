@@ -78,6 +78,41 @@ test('question records cannot be taken from nested code, escaped code delimiters
  assert.deepEqual(questionRecordLines('Note\n'+record),['Note',record]);
  assert(questionRecordLines('> quote\n## ASC questions\nQ1 Reach').includes('Q1 Reach'));
 });
+test('question records stay outside HTML containers across headings, blank lines, attributes and nested tags',()=>{
+ const record='asc-question-decision r0-Q1 対象外';
+ for(const body of [
+  `<div hidden>\n## heading\n${record}\n</div>`,
+  `<unknown hidden>\n\n${record}\n</unknown>`,
+  `<div hidden>\n\n${record}\n</div>`,
+  `<div hidden>\n<div>nested</div>\n\n${record}\n</div>`,
+  `<details>\n<summary>Example</summary>\n\n${record}\n</details>`,
+  `<div hidden title="\n</div>\n">\n${record}\n</div>`,
+  `<div hidden>\n\x60\x60\x60\n${record}\n</div>`,
+  `<div hidden>\n\n\x60\x60\x60\n</div>\n${record}\n\x60\x60\x60\n\n</div>`,
+  `<script>\n\n${record}\n</script >`,
+  `<div hidden data-test="</div>">\n${record}\n</div>`
+ ]){
+  assert(!questionRecordLines(body).includes(record),body);
+  assert(questionRecordLines(body+'\n\n'+record).includes(record),body);
+ }
+ assert(questionRecordLines('Example `<div>`\n'+record).includes(record));
+ assert(questionRecordLines('Use <id> for the question ID.\n'+record).includes(record));
+});
+test('question records remain readable after real code and quotation containers finish',()=>{
+ const record='asc-question-decision r0-Q1 対象外';
+ for(const body of [
+  'Example ```\n    ```\n'+record,
+  '    ```\n\n'+record,
+  '> ```\n> code\n\n'+record,
+  '>```\n> code\n>```\n'+record,
+  '- ```\n  code\n\n'+record
+ ])assert(questionRecordLines(body).includes(record),body);
+ for(const body of [
+  '>```\n> '+record+'\n>```',
+  '- ```\n  '+record+'\n  ```',
+  '```\n> ```\n'+record+'\n```'
+ ])assert(!questionRecordLines(body).some(line=>line.includes(record)),body);
+});
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};
  try{completeReviewRecord(record,'no verdict here\n');}finally{process.stderr.write=write;}

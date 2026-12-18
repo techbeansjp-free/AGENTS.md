@@ -184,48 +184,97 @@ export function unfencedLines(text){
  }
  return lines;
 }
+// These HTML elements can enclose rendered Markdown or raw text across empty lines. Placeholder names such as <id>
+// are ordinary review prose when inline. A tag starting a block or carrying attributes is treated as HTML.
+const HTML_ELEMENTS=new Set('a abbr address article aside audio b bdi bdo blockquote body button canvas caption center cite code colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 head header hgroup html i iframe ins kbd label legend li main map mark menu meter nav noscript object ol optgroup option output p picture pre progress q rp rt ruby s samp script search section select small span strike strong style sub summary sup svg math table tbody td template textarea tfoot th thead time title tr tt u ul var video'.split(' '));
+const HTML_VOID=new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+const HTML_RAW=new Set(['pre','code','samp','kbd','script','style','textarea','title','iframe','xmp','noembed','noframes','plaintext']);
+const HTML_TOKEN=/<!--|<!\[cdata\[|<\?|<\/?([a-z][\w:-]*)(?=[\s/>]|$)|`+/i;
+function escapedAt(text,index){
+ let backslashes=0;
+ for(let at=index-1;at>=0&&text[at]==='\\';at--)backslashes++;
+ return backslashes%2!==0;
+}
+/** Track Markdown inline code and HTML, including a multiline tag's quoted attributes. */
+function scanRecordText(line,state){
+ let remaining=line,excluded=Boolean(state.hidden||state.pending||state.html.length||state.ticks);
+ while(remaining.length){
+  if(state.hidden){
+   const end=state.hidden.exec(remaining);
+   if(!end)break;
+   remaining=remaining.slice(end.index+end[0].length);state.hidden=null;continue;
+  }
+  if(state.pending){
+   let end=0;
+   while(end<remaining.length){
+    const char=remaining[end++];
+    if(state.pending.quote){if(char===state.pending.quote)state.pending.quote=null;}
+    else if(char==='"'||char==="'")state.pending.quote=char;
+    else if(char==='>')break;
+   }
+   if(remaining[end-1]!=='>'||state.pending.quote)break;
+   remaining=remaining.slice(end);
+   const {name,closing}=state.pending;state.pending=null;
+   if(closing){const index=state.html.lastIndexOf(name);if(index>=0)state.html.length=index;}
+   else if(HTML_RAW.has(name))state.hidden=new RegExp(`</${name}\\s*>`,'i');
+   else if(!HTML_VOID.has(name))state.html.push(name);
+   continue;
+  }
+  const token=HTML_TOKEN.exec(remaining);
+  if(!token)break;
+  const literal=token[0],name=token[1]?.toLowerCase(),escaped=escapedAt(remaining,token.index);
+  const startsBlock=remaining===line&&!remaining.slice(0,token.index).trim();
+  remaining=remaining.slice(token.index+literal.length);
+  if(literal[0]==='`'){
+   if(state.html.length)continue;
+   if(state.ticks){if(state.ticks===literal.length)state.ticks=0;}
+   else state.ticks=literal.length-Number(escaped);
+   continue;
+  }
+  if(state.ticks||escaped&&!state.html.length)continue;
+  if(name){
+   if(!startsBlock&&!HTML_ELEMENTS.has(name)&&!HTML_VOID.has(name)&&!HTML_RAW.has(name)&&!name.includes('-')&&!state.html.includes(name)&&!/^\s+[\w:-]+/.test(remaining))continue;
+   excluded=true;state.pending={name,closing:literal.startsWith('</'),quote:null};
+   // Include the remaining attributes in the pending tag; a quoted > cannot close it.
+   continue;
+  }
+  excluded=true;
+  state.hidden=literal==='<!--'?/-->/i:literal.toLowerCase()==='<![cdata['?/\]\]>/:/\?>/;
+ }
+ return excluded;
+}
 /** Records are read only from ordinary prose. Ambiguous Markdown containers are kept out of the record syntax. */
 export function questionRecordLines(text){
  if(typeof text!=='string')return [];
- const lines=[];let fence=null,hidden=null,quoted=false,codeTicks=0,htmlBlock=false;
+ const lines=[],state={html:[],hidden:null,pending:null,ticks:0};let fence=null,quoted=false,rawHtmlParagraph=false;
  for(const line of text.split(/\r?\n/)){
-  // A list may contain a nested fence or quotation. Normalize its container prefixes for detection only;
-  // the caller still receives the original line and matches the record's own syntax.
-  const prefix=/^\s*(?:(?:[-+*]|\d{1,9}[.)]|>)\s+)*/.exec(line)[0];
+  // Detect a real block opener, with up to three leading spaces or an explicit list/quote container.
+  const prefix=/^ *(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]?)* */.exec(line)[0];
   const content=line.slice(prefix.length),opening=/^(`{3,}|~{3,})(.*)$/.exec(content);
-  const quoteDepth=(prefix.match(/>/g)??[]).length,listContainer=/[-+*]|\d[.)]/.test(prefix);
+  const indent=/^ */.exec(line)[0].length,quoteDepth=(prefix.match(/>/g)??[]).length,listContainer=/[-+*]|\d[.)]/.test(prefix);
+  const raw=/^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
   if(fence){
-   // Closing syntax is determined by the opening container, never by stripping an arbitrary prefix.
-   const indent=/^ */.exec(line)[0].length;
-   const raw=/^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
-   const close=fence.quoteDepth||fence.listContainer?opening&&!opening[2].trim()&&quoteDepth===fence.quoteDepth&&!listContainer&&indent>=fence.indent:raw;
-   if(close&&opening&&opening[1][0]===fence.mark[0]&&opening[1].length>=fence.mark.length)fence=null;
-   continue;
+   // Fences inside a quote or list end when their containing block ends, even without a closing fence.
+   if(fence.quoteDepth&&quoteDepth<fence.quoteDepth||fence.listContainer&&!fence.quoteDepth&&line.trim()&&indent<fence.indent)fence=null;
+   else{
+    const close=fence.quoteDepth||fence.listContainer?opening&&!opening[2].trim()&&quoteDepth===fence.quoteDepth&&!listContainer&&indent>=fence.indent:raw;
+    if(close&&opening&&opening[1][0]===fence.mark[0]&&opening[1].length>=fence.mark.length)fence=null;
+    continue;
+   }
   }
-  // A block fence interrupts the preceding paragraph even if its inline backtick span was unfinished.
-  if(opening&&!hidden){fence={mark:opening[1],quoteDepth,listContainer,indent:quoteDepth?0:listContainer?prefix.length:0};codeTicks=0;continue;}
-  if(!line.trim()||/^ {0,3}#{1,6}\s/.test(line)){quoted=false;codeTicks=0;htmlBlock=false;}
-  if(/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*>/.test(line))quoted=true;
-  // General HTML blocks can contain raw text until a blank line. Explicit HTML code, comments, and raw-text
-  // elements also have closing delimiters, retained across blank lines.
-  if(/^<[a-z][\w:-]*(?=[\s/>]|$)/i.test(content)&&!/^<(?:pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/i.test(content))htmlBlock=true;
-  const code=codeTicks!==0;
-  if(!hidden&&!quoted&&!htmlBlock)for(const ticks of line.matchAll(/`+/g)){
-   if(codeTicks){if(codeTicks===ticks[0].length)codeTicks=0;continue;}
-   let backslashes=0;
-   for(let index=ticks.index-1;index>=0&&line[index]==='\\';index--)backslashes++;
-   codeTicks=ticks[0].length-(backslashes%2);
+  const inHtml=Boolean(state.hidden||state.pending||state.html.length);
+  if(!line.trim())rawHtmlParagraph=false;
+  // A real block fence interrupts an earlier paragraph. Four-space-indented literal backticks do not.
+  if(!state.hidden&&!state.pending&&!rawHtmlParagraph&&opening&&indent<=3&&(opening[1][0]!=='`'||!opening[2].includes('`'))){
+   fence={mark:opening[1],quoteDepth,listContainer,indent:quoteDepth?0:listContainer?prefix.length:0};state.ticks=0;quoted=false;continue;
   }
-  let remaining=line.toLowerCase(),containsHidden=Boolean(hidden);
-  for(;;){
-   if(hidden){const end=remaining.indexOf(hidden);if(end<0)break;remaining=remaining.slice(end+hidden.length);hidden=null;continue;}
-   const begin=/<!--|<!\[cdata\[|<\?|<(pre|code|blockquote|samp|kbd|script|style|textarea)(?=[\s>]|$)/.exec(remaining);
-   if(!begin)break;
-   containsHidden=true;
-   hidden=begin[0]==='<!--'?'-->':begin[0]==='<![cdata['?']]>':begin[0]==='<?'?'?>':`</${begin[1]}>`;
-   remaining=remaining.slice(begin.index+begin[0].length);
-  }
-  if(containsHidden||quoted||htmlBlock||code||/^(?: {4}| {0,3}\t)/.test(line))continue;
+  if(!inHtml&&(!line.trim()||/^ {0,3}#{1,6}\s/.test(line))){quoted=false;state.ticks=0;}
+  if(!inHtml&&quoteDepth)quoted=true;
+  if(!inHtml&&quoted)continue;
+  const excluded=scanRecordText(line,state);
+  if(!inHtml&&state.html.length)rawHtmlParagraph=true;
+  if(!state.html.length)rawHtmlParagraph=false;
+  if(excluded||/^(?: {4}| {0,3}\t)/.test(line))continue;
   lines.push(line);
  }
  return lines;

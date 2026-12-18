@@ -1141,14 +1141,14 @@ function finalStatusText(state){
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const previous=(state.review.previous??[]).map(link=>link.outputDir);
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completeReviewChain(loadReviewStatus(previous))?.initial.items[0]?.status.diff?.mergeBase;
+  const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),occurrences=questionOccurrences(resultText),missing=Math.max(0,(verdict?.question??0)-occurrences);
   const questionCount=occurrences+(missing?1:0);
   // Preserve actual question occurrences even with duplicate labels. Missing question text is an explicit evidence
   // defect to disposition as a whole, never a series of invented Q labels.
   const questionResult=missing?`${resultText}\nASC recovery question: the verdict reported ${missing} question(s) whose text is absent. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence.\n`:resultText;
-  if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:questionCount,result:questionResult,...(state.branch===null?{detachedBranches:state.detachedBranches??[]}:{}),raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
+  if(questionCount>0||state.review.questionCount)rememberQuestionHead(state.gitCommonDir,state.targetHead,sha256(text),state.branch,{count:questionCount,result:questionResult,committedOnly,...(state.branch===null?{detachedBranches:state.detachedBranches??[]}:{}),raisedAt:Number.isFinite(reviewTimestamp(state.finishedAt??state.completedAt))?(state.finishedAt??state.completedAt):null});
   if(!verdict)return text;
-  const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
   recordReview({commonDir:state.gitCommonDir,branch:state.branch??DETACHED_LEDGER,review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],scopeBase,committedOnly,splitPart:Boolean(state.diff?.split),
    ...(state.branch===null&&verdict.high+verdict.medium>0?{detachedBranches:state.detachedBranches??detachedBranchesAt(state.targetDirectory,state.targetHead)}:{}),
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')],
