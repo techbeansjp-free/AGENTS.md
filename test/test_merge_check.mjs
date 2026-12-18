@@ -3,6 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
+import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
@@ -668,12 +669,12 @@ function reviewChain(specs){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...('branch' in spec?{branch:spec.branch}:{}),
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
     ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
-    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
   const bytes=JSON.stringify(status);
   entries.push({file:`/reviews/${index}/status.json`,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
@@ -922,20 +923,28 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  const root=tempDir('asc-marker-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
  assert.equal(spawnSync('git',['init','-q','-b','feature',repo]).status,0);
- const common=path.join(repo,'.git'),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
+ assert.equal(spawnSync('git',['-C',repo,'remote','add','origin',`https://github.com/${REPO}.git`]).status,0);
+ const common=path.join(repo,'.git'),make=specs=>reviewChain(specs.map(spec=>({target:repo,gitCommonDir:common,...spec}))),owed='f'.repeat(64),source={branch:'feature',targetHead:REVIEWED,scopeBase:MB};
  let sequence=0;
  const save=entries=>loadReviewStatus(entries.map(({status,result},index)=>{
   const dir=path.join(root,`proof-${sequence}-${index}`);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;
  }));
- const resolved=(entries,old,hash=owed,metadata=old)=>{
-  sequence++;const proof=save(entries);recordLegacyResolution(common,[hash],proof,'resolved',metadata);
+ const resolved=(entries,old,hash=owed,metadata=old,receiptMode=null)=>{
+  sequence++;const proof=save(entries);
+  if(receiptMode){
+   const result={mode:'before-merge',passed:true,repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MAIN,items:[{name:'reviewEvidence',status:'pass',repo:REPO,prBranch:'feature',reviewed:HEAD,mergeBase:MB,statusSha256:proof.map(entry=>entry.statusSha256)}]};
+   const receipt=writeEvidence(result,{cwd:repo,reviewStatus:proof}).reviewSettlement;
+   assert(receipt,'a verified review receipt must be persisted');metadata={...metadata,verifiedReceipt:receipt};
+   if(receiptMode==='tampered')fs.appendFileSync(path.join(common,'asc-merge-check','review-settlements',`${receipt}.json`),'changed');
+  }
+  recordLegacyResolution(common,[hash],proof,'resolved',metadata);
   const result=ledgerResolved(repo,[hash],old);
   recordLegacyResolution(common,[hash],proof,undefined,metadata);
   assert.equal(legacyResolved(common,[hash],old,repo),result,'legacy and shared markers must use identical validation');
   fs.rmSync(path.join(common,'asc-review-open'),{recursive:true,force:true});return result;
  };
  const parts=(branch='feature',base=MB)=>{
-  const entries=reviewChain([{branch:'feature',paths:['a'],covered:['a']},{branch,round:0,kind:'initial',previous:[],mergeBase:base,paths:['b'],covered:['b']}]);
+  const entries=make([{branch:'feature',paths:['a'],covered:['a']},{branch,round:0,kind:'initial',previous:[],mergeBase:base,paths:['b'],covered:['b']}]);
   for(const entry of entries)entry.status.review.carried={statusSha256:[owed],high:0,medium:1};
   return entries;
  };
@@ -943,17 +952,56 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
  assert.equal(resolved(parts('feature','9'.repeat(40)),source),false);
  assert.equal(resolved(parts(),source),true);
  const unknown={branch:'feature',targetHead:REVIEWED};
- const forged=reviewChain([{branch:'feature',previous:[{outputDir:'/missing',statusSha256:owed,targetHead:REVIEWED}]}]);
+ const forged=make([{branch:'feature',previous:[{outputDir:'/missing',statusSha256:owed,targetHead:REVIEWED}]}]);
  assert.equal(resolved(forged,unknown),false,'initial previous is never a verified direct predecessor');
  assert.equal(resolved(forged,source),false,'known scope does not legitimize an initial previous link');
  assert.equal(resolved(forged,unknown,owed,{...unknown,verifiedBase:MB}),false,'a verified scope does not legitimize fabricated predecessor links');
- const recheck=reviewChain([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);
+ const recheck=make([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);
  recheck[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
  assert.equal(resolved(recheck,unknown),false,'unknown scope cannot be removed through carry on a re-check');
  assert.equal(resolved(recheck,source),true,'same known scope allows a carried finding on a valid re-check');
  assert.equal(resolved(recheck,unknown,recheck[0].statusSha256),true,'an actual direct predecessor does not require stored scope');
  assert.equal(resolved(parts(),unknown),false,'unknown scope needs a verified full replacement');
- assert.equal(resolved(parts(),unknown,owed,{...unknown,verifiedBase:MB}),true);
+ assert.equal(resolved(parts(),unknown,owed,{...unknown,verifiedBase:MB}),false,'a marker cannot verify its own unknown scope');
+ assert.equal(resolved(parts(),unknown,owed,unknown,'verified'),true);
+ assert.equal(resolved(parts(),unknown,owed,unknown,'tampered'),false);
+ const dirty=parts();dirty[1].status.review.worktree.untracked=1;assert.equal(resolved(dirty,source),false);
+ const foreign=parts();for(const entry of foreign){entry.status.targetDirectory=TARGET;delete entry.status.gitCommonDir;}
+ assert.equal(resolved(foreign,source),false,'same branch in a different repository cannot settle the record');
+});
+
+test('#2340 H6: merge-check checks later worktree and repository identity, allowing linked worktrees and actual renames',t=>{
+ const root=tempDir('asc-chain-owner-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),linked=path.join(root,'linked'),foreign=path.join(root,'foreign');fs.mkdirSync(repo);fs.mkdirSync(foreign);
+ const git=(cwd,...args)=>{const result=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git(repo,'init','-q','-b','feature');git(repo,'-c','user.name=t','-c','user.email=t@example.com','commit','--allow-empty','-qm','first');git(repo,'remote','add','origin',`https://github.com/${REPO}.git`);
+ git(repo,'worktree','add','-q','--detach',linked,'HEAD');git(repo,'checkout','-q','--detach');git(linked,'switch','-q','feature');
+ const common=path.join(repo,'.git'),linkedGit=git(linked,'rev-parse','--absolute-git-dir');
+ const chain=(branch='feature',more={})=>reviewChain([{head:REVIEWED,medium:1,target:repo,gitDir:common,gitCommonDir:common,branch:'feature'},{branch,target:linked,gitDir:linkedGit,gitCommonDir:common,...more}]);
+ const w=evidenceWorld();w.pr.headRefName='feature';
+ const linkedResult=withEvidence(w,chain());assert.equal(linkedResult.passed,true,detail(linkedResult,'reviewEvidence'));
+ assert.match(detail(withEvidence(w,chain('other')),'reviewEvidence'),/different branches/);
+ git(linked,'branch','-m','renamed');const renamed=evidenceWorld();renamed.pr.headRefName='renamed';
+ const renamedResult=withEvidence(renamed,chain('renamed'));assert.equal(renamedResult.passed,true,detail(renamedResult,'reviewEvidence'));
+ git(foreign,'init','-q','-b','renamed');git(foreign,'remote','add','origin',`https://github.com/${REPO}.git`);
+ const mismatched=withEvidence(renamed,chain('renamed',{target:foreign,gitDir:path.join(foreign,'.git')}));assert.equal(mismatched.passed,false);assert.match(detail(mismatched,'reviewEvidence'),/different branches|recorded Git repository|different repositories/);
+});
+
+test('#2340 H13: merge-check accepts a carried review only within the verified initial scope',()=>{
+ const owed='f'.repeat(64),entry={dir:'/old',statusSha256:[owed],high:0,medium:1,scopeBase:MB};
+ const carried=(scope=MB)=>{
+  const entries=reviewChain([{branch:'feature',mergeBase:scope}]);entries[0].status.review.carried={statusSha256:[owed],high:0,medium:1};return entries;
+ };
+ const checked=(entries,open)=>{const w=evidenceWorld();w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};return mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{},readOpen:()=>({...open,entries:[open]})});};
+ assert.equal(checked(carried(),entry).passed,true);
+ const mismatch=checked(carried(),{...entry,scopeBase:'9'.repeat(40)});assert.equal(mismatch.passed,false);assert.match(detail(mismatch,'reviewEvidence'),/recorded merge base/);
+ assert.equal(checked(carried(),{...entry,scopeBase:undefined}).passed,true,'merge-check independently verifies the missing scope');
+ const parts=reviewChain([{branch:'feature',head:HEAD,paths:['a'],covered:['a']},{branch:'feature',round:0,kind:'initial',previous:[],head:HEAD,mergeBase:MB,paths:['b'],covered:['b']}]);
+ parts[0].status.review.carried={statusSha256:[owed],high:0,medium:1};
+ assert.equal(checked(parts,entry).passed,false,'every part must carry the prior finding');
+ parts[1].status.review.carried={statusSha256:[owed],high:0,medium:1};assert.equal(checked(parts,entry).passed,true);
+ const recheck=reviewChain([{branch:'feature',head:REVIEWED,medium:1},{branch:'feature'}]);recheck[1].status.review.carried={statusSha256:[owed],high:0,medium:1};
+ assert.equal(checked(recheck,entry).passed,true);assert.equal(checked(recheck,{...entry,scopeBase:undefined}).passed,false,'unknown scope must be verified on a full initial review');
 });
 
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch

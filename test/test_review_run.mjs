@@ -2138,7 +2138,7 @@ test('#2340 H6 and H12: all local split parts must agree before branch filtering
  const wrong=JSON.parse(original.at(-1));wrong.diff.mergeBase='9'.repeat(40);fs.writeFileSync(entries.at(-1).file,JSON.stringify(wrong));
  // Even when a later re-check names the altered statuses by their exact actual hashes, its inconsistent
   // initial scope cannot prove that those earlier findings have been resolved.
- const altered=loadReviewStatus([output]),later=JSON.parse(successorText);
+ const altered=loadReviewStatus([output],{allowIncompleteSplit:true}),later=JSON.parse(successorText);
  later.review.previous=later.review.previous.map(link=>({...link,statusSha256:altered.find(entry=>path.dirname(entry.file)===link.outputDir).statusSha256}));
  fs.writeFileSync(successor,JSON.stringify(later));
  assert.equal(verifyEvidenceChain([...altered,...loadReviewStatus([successor])]).ok,false);
@@ -2206,6 +2206,24 @@ test('#2340 H11: a verified legacy chain with an external intermediate resolves 
  fs.writeFileSync(middle,JSON.stringify(b)+'\n');
  f.review(CLEAN);const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
  assert.equal(restarted.exitCode,0,restarted.stdout);assert.equal(f.launches().length,launches+1);
+});
+test('#2340 H15: explicitly claimed legacy status retains its original bytes and branch debt',async t=>{
+ const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const file=path.join(first,'status.json'),status=JSON.parse(fs.readFileSync(file,'utf8'));
+ delete status.reviewLedger;delete status.branch;const original=JSON.stringify(status)+'\n';fs.writeFileSync(file,original);
+ const common=path.dirname(stateOf(f)),ledger=ledgerBranchDir(common,'feature');
+ fs.rmSync(ledger,{recursive:true});fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
+ const hash=sha256(original);
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.throws(()=>openChain(f.repo,{legacyClaims:['a'.repeat(64)]}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.equal(openChain(f.repo,{legacyClaims:[hash]}).medium,1);
+ assert.equal(fs.readFileSync(file,'utf8'),original);assert.equal(openChain(f.repo).medium,1);
+ git(f.repo,'switch','-q','-c','other','main');assert.equal(openChain(f.repo),null);
+ git(f.repo,'switch','-q','feature');f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(f.root,'replacement'))).status,'completed');
+ assert.equal(openChain(f.repo),null);assert.equal(fs.readFileSync(file,'utf8'),original);
 });
 test('#2340: legacy findings carried into a full review stay resolved when reopening the worktree record',async t=>{
  const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
@@ -2456,7 +2474,13 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
  settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'other',repo:'o/r'}]},entries);
  assert.deepEqual(openChain(f.repo).statusSha256,[old]);
- settleVerifiedReview({passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'feature',repo:'o/r'}]},entries);
+ const result={mode:'before-merge',repo:'o/r',pr:7,head,base:'main',baseSha:git(f.repo,'rev-parse','main'),passed:true,items:[{name:'reviewEvidence',status:'pass',reviewed:head,mergeBase,prBranch:'feature',repo:'o/r',statusSha256:entries.map(entry=>entry.statusSha256)}]};
+ settleVerifiedReview(result,entries);
+ assert.deepEqual(openChain(f.repo).statusSha256,[old]);
+ const {writeEvidence}=await import('../src/merge-evidence.mjs');
+ result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:entries});
+ assert(result.mergeEvidence.reviewSettlement);
+ settleVerifiedReview(result,entries);
  assert.equal(openChain(f.repo),null);
 });
 test('#2340: a re-check retains the scope of its initial review when findings remain',async t=>{
@@ -2503,7 +2527,8 @@ test('#2340 review 5 M1: a split review on a detached HEAD with its output outsi
 test('#2324: reviews completing at once each keep their own record; a clean review with no proof resolves nothing; a missing record stops',async t=>{
  const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
  const f=setup(t),common=path.join(f.repo,'.git'),h=c=>c.repeat(64);
- const review=(c,medium,dir=path.join(f.root,c))=>({dir,targetHead:git(f.repo,'rev-parse','HEAD'),files:[path.join(dir,'status.json')],statusSha256:[h(c)],high:0,medium,results:[`- M1 ${c}\nASC-REVIEW high=0 medium=${medium} low=0\n`]});
+ const scopeBase=git(f.repo,'merge-base','main','HEAD');
+ const review=(c,medium,dir=path.join(f.root,c))=>({dir,scopeBase,targetHead:git(f.repo,'rev-parse','HEAD'),files:[path.join(dir,'status.json')],statusSha256:[h(c)],high:0,medium,results:[`- M1 ${c}\nASC-REVIEW high=0 medium=${medium} low=0\n`]});
  const rename=fs.renameSync;let publishing=false;
  try{
   fs.renameSync=function(from,to){
@@ -2525,10 +2550,10 @@ test('#2324: reviews completing at once each keep their own record; a clean revi
  // merge-check judges each open review: a first review that carried another one is refused, naming c.
  recordReview({commonDir:common,branch:'feature',review:review('f',1)});
  const both=openChain(f.repo);assert.equal(both.medium,3);assert.equal(both.entries.length,3);
- const items=[{status:{review:{carried:{statusSha256:[h('f')]}}}}];
+ const items=[{status:{diff:{mergeBase:scopeBase},review:{carried:{statusSha256:[h('f')]}}}}];
  assert.match(carriedProblem(items,[],both),/left High 0 and Medium 2 open/);
  assert(carriedProblem(items,[],both).includes(path.join(f.root,'c')));
- assert.equal(carriedProblem([{status:{review:{carried:{statusSha256:[h('a'),h('c'),h('f')]}}}}],[],both),null);
+ assert.equal(carriedProblem([{status:{diff:{mergeBase:scopeBase},review:{carried:{statusSha256:[h('a'),h('c'),h('f')]}}}}],[],both),null);
  // Fail closed: no first review, or an open review that names no status, is not covered.
  assert.match(carriedProblem([],[],both),/left High 0 and Medium 3 open/);
  assert.match(carriedProblem(items,[{statusSha256:undefined}],{dir:'x',high:0,medium:1,statusSha256:[],entries:[{dir:'x',high:0,medium:1,statusSha256:[]}]}),/\(x\) left High 0 and Medium 1 open/);
@@ -2648,6 +2673,29 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
   assert.deepEqual([...status.review.carried.statusSha256].sort(),[...partialHashes].sort());
  }
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
+});
+
+test('#2340 H14: failed initial split retries carry findings at the same HEAD including before index publication',async t=>{
+ for(const interrupted of [false,true]){
+  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  const flaky=path.join(f.root,'flaky');
+  const original=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
+  writeNodeExecutable(flaky,original.replace(" fs.appendFileSync("," if(input.includes('export const b0=')){process.exit(1); }\n fs.appendFileSync("),0o700);
+  const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:flaky,diffMaxBytes:12000})});
+  assert.equal(bad.exitCode,2,bad.stdout);
+  const root=path.join(stateOf(f),'001','review');
+  if(interrupted)fs.rmSync(path.join(root,'split.json'));
+  const pending=openChain(f.repo);assert(pending?.medium>0);
+  const launched=f.launches().length;
+  fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,2);assert.equal(f.launches().length,launched);
+  fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+  const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/unrelated.mjs','export const unrelated=true;\n');
+  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,2);assert.equal(f.launches().length,launched);
+  git(f.repo,'reset','--hard',head);
+  const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);
+  assert(f.launches().slice(launched).every(call=>call.input.includes('ASC open findings of an earlier review')));
+  assert.equal(openChain(f.repo),null);
+ }
 });
 
 test('#2340: a completed part of a failed split survives ledger loss and can be resolved',async t=>{
