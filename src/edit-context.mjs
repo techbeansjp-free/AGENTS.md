@@ -28,7 +28,7 @@ import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
-import {noticeState,pendingContent,readMarker,publishNotice} from './notice-delivery.mjs';
+import {noticeState,pendingContent,readMarker,publishNotice,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -396,12 +396,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>noticeState(markerOf(sid,stateDir,id,aid),input,tr())!=='none';
+ const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const state=noticeState(file,input,tr());if(state==='unknown'){const m=readMarker(file);if(m)removeIfSame(file,m.raw);return false;}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
- if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
- const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
+ if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.writeFileSync(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}),{flag:'wx',mode:0o600});}catch{/* unmarked: the line may come once */}}
+ const mark=id=>{try{ownDir(stateDir);fs.writeFileSync(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}),{flag:'wx',mode:0o600});}catch{/* there already, or unmarked: a read in a worktree still counts */}};
  // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
  // (CodeRabbit 5th on cddaf73c3) worktree-create of the type docs marks the work as documents (DOCS), as a start of
  // documents only does: a read of code to check a document gives no code sections; a start of code (WORK) or an edit
@@ -416,7 +416,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // elsewhere, and a read-only subagent (Explore, Plan) anywhere, get nothing. The marks stay after a compaction
  // (forgetGiven; review M-2): they are the state of the work, not sections given.
  if(target.trigger==='start')mark(changesCode(target.paths,[],target.unknown)?WORK:DOCS);
- const has=given;
+ const has=id=>readMarker(markerOf(sid,stateDir,id,aid))!==null;
  const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
  // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
  // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
@@ -457,7 +457,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
- if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
+ if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.writeFileSync(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}),{flag:'wx',mode:0o600});}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
  const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!found.length)return {output:'',section:null};
@@ -813,7 +813,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is any but 'none'.
  let transcript;
  const state=id=>noticeState(at(id),input,transcript??=responseTranscript(input).file);
- const given=id=>state(id)!=='none';
+ const given=id=>!['none','unknown'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
  const source=id=>readMarker(at(id))?.tool??'';
@@ -823,7 +823,8 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  return Object.assign((id,text,{delivered=false}={})=>{
   try{
    ownDir(stateDir);
-   const c=delivered?typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'':pendingContent(input,text);
+   if(state(id)==='unknown'){const m=readMarker(at(id));if(m)removeIfSame(at(id),m.raw);}
+   const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
    return true;
   }catch(e){return e?.code!=='EEXIST';}
@@ -1015,7 +1016,7 @@ function gateOf(input,options){
 export function preToolUse(input,options={}){
  const d0=toolDecision(input,options.decision);
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
- const d=gate?{decision:'deny',reason:d0?.decision==='deny'?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
+ const d=gate?{decision:d0?.decision==='deny'?'deny':gate.decision,reason:d0?.decision==='deny'?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{
   const merge=operationText(input,options,!d);

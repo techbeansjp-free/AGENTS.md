@@ -62,20 +62,20 @@ test('a call still running counts as given; a call never recorded while a later 
  assert.deepEqual(editContext(write('s2','t6',file),o).sections,['precheck','method','implementation']);
 });
 
-test('review M2: a result without the text and without a cancellation counts as delivered (a Host that records no hook context is not given the section at every call)',t=>{
+test('a completed call without delivery proof re-shows ordinary guidance',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  editContext(write('s4','t1',file),o);
  w([use('t1','Write'),result('t1')]);
- assert.equal(editContext(write('s4','t2',file),o).output,'');
+ assert.ok(editContext(write('s4','t2',file),o).output);
  assert.equal(editContext(write('s4','t3',file),o).output,'');
 });
 
-test('no transcript to check: as before #2325 (the marker counts as given)',t=>{
+test('without a transcript ordinary guidance is re-shown',t=>{
  const {stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  const input=id=>({session_id:'s3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},tool_use_id:id});
  assert.ok(editContext(input('t1'),o).output);
- assert.equal(editContext(input('t2'),o).output,'');
- assert.equal(pendingContent({tool_use_id:'t1'},'x'),'t1','without a transcript the marker is the plain tool_use_id');
+ assert.ok(editContext(input('t2'),o).output);
+ assert.equal(JSON.parse(pendingContent({tool_use_id:'t1'},'x')).pending,'t1');
 });
 
 const bash=(sid,id,command,file)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:id,transcript_path:file});
@@ -156,7 +156,7 @@ test('restarted review M1: a prompt rule with no record of the prompt hook yet l
  assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
  // Neither the prompt hook's context nor an assistant record is written yet.
  w([]);
- assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,undefined);
+ assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,'ask');
  promptContext(prompt('q2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
  const refused=ctx(preToolUse(merge('q2'),o));
@@ -168,7 +168,7 @@ test('deliveryOf reads the records of the marker\'s call only',()=>{
  const m={tool:'t1',pending:true,at:0,probe:'ASCの案内'};
  assert.equal(deliveryOf([],m),'pending');
  assert.equal(deliveryOf([JSON.stringify(added('t9','ASCの案内')),JSON.stringify(result('t9'))],m),'pending','another call');
- assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'delivered','a result without our text and no cancellation: as before (review M2)');
+ assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'unknown','a result without our text and no cancellation: as before (review M2)');
  assert.equal(deliveryOf([JSON.stringify(cancelled('t1')),JSON.stringify(added('t1','x ASCの案内 y'))],m),'delivered','another hook of the call cancelled, ours arrived');
  assert.equal(deliveryOf([JSON.stringify(result('t1',[{type:'text',text:'hook error: ASCの案内'}]))],m),'delivered');
  // Only the end of a long transcript was read and the call is not in it: unknown (counted as delivered, as before).
@@ -211,7 +211,7 @@ test('third initial review M1: in a transcript over the part read, records befor
  assert.equal(ctx(preToolUse(merge('c2','u1'),o)).permissionDecision,'deny');
  const after2=new Date(Date.now()+5000).toISOString();
  big(after2,[{...use('u5'),timestamp:after2},{...result('u5'),timestamp:after2}]);
- assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,undefined);
+ assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,'ask');
  // (3) The marker's call in the part read, not over yet: the calls of the same response are refused with the short reason.
  assert.equal(ctx(preToolUse(merge('c3','v1'),o)).permissionDecision,'deny');
  big(before,[{...use('v1'),timestamp:new Date(Date.now()+5000).toISOString()}]);
@@ -297,4 +297,23 @@ test('both concurrent gate decisions refuse when only one notice claim succeeds'
  assert.equal(results.filter(r=>r.claimed===false).length,1);
  assert.deepEqual(results.map(r=>r.decision),['deny','deny']);
  assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
+});
+
+test('unknown delivery requires Host confirmation on every gated retry without manufacturing proof',t=>{
+ const {stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const merge=id=>bash('unknown-gate',id,`gh pr merge 12 --merge --match-head-commit ${H}`,undefined);
+ assert.equal(ctx(preToolUse(merge('u1'),o)).permissionDecision,'deny');
+ for(const id of ['u2','u3']){
+  const r=ctx(preToolUse(merge(id),o));
+  assert.equal(r.permissionDecision,'ask');
+  assert.match(r.permissionDecisionReason,/規則の配達を確認できない/);
+ }
+});
+
+test('unknown delivery asks with every rule needed by a combined call',()=>{
+ const once=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
+ const result=ruleGate({session_id:'combined',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
+ assert.equal(result.decision,'ask');
+ assert.match(result.reason,/許可の段階と範囲/);
+ assert.match(result.reason,/モデル/);
 });

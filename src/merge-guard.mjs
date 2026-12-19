@@ -429,7 +429,7 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant','',{delivered:true});return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){return giveRule('merge-grant','merge-checkの結果に先立ち、このsessionで規則を示す',options);}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
@@ -490,13 +490,14 @@ export function ruleGate(input,options={}){
  if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
- const shown=[],siblings=[];
+ const shown=[],siblings=[],unconfirmed=[];
  for(const id of gatedRules(input,options)){
   // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
   // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
   // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
   // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
   const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
+  if(st==='unknown'){unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));continue;}
   if(st==='pending'){siblings.push(SIBLING[id]);continue;}
   if(st==='delivered'){
    const earlier=once.source?.(id);
@@ -515,10 +516,11 @@ export function ruleGate(input,options={}){
    continue;
   }
   // Other marker failures preserve the existing recovery behavior.
-  if(!once.given(id)||!text)continue;
+  if(!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
- return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
+ if(unconfirmed.length&&!shown.length&&!siblings.length)return {decision:'ask',reason:`ASC：規則の配達を確認できない。次の規則と今回の操作を確認してからHostの通常の確認で許可する。確認できなければ操作せず、会話記録が読めるsessionで再試行する。\n${unconfirmed.join('\n\n')}`};
+ return shown.length||siblings.length||unconfirmed.length?{decision:'deny',reason:[...shown,...siblings,...unconfirmed].join('\n\n')}:null;
 }
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
