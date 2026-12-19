@@ -14,7 +14,8 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost} from '../src/probe.mjs';
+import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost,probeNotApplicable} from '../src/probe.mjs';
+import {recheckSection} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const W='/w';
@@ -597,6 +598,21 @@ test('reasons alone after the fix are recorded with --review or --output-dir; a 
  // With --review's result, the round is the result: a reason for another result's M1 is refused.
  fs.appendFileSync(path.join(review,'result.txt'),'another round\n');
  await assert.rejects(probePre(dir,[],{review,notApplicable:reason}),/M1 already recorded .* by another round/);
+});
+// #2179 independent review M2: a project without testCommand runs no probe test, yet the reason for a place of the same
+// kind left unfixed is recorded (reasons alone run nothing) and reaches the re-check request, as with a testCommand.
+test('reasons alone are recorded and reach the re-check with or without a testCommand',async t=>{
+ for(const testCommand of [null,[process.execPath,'--test','test/']]){
+  const {dir}=project(t,{'lib.mjs':LIB0},testCommand);
+  const review=sameKindReview(t),reason=[{finding:'M1',where:'lib.mjs:3',reason:'h is not in the request'}];
+  const r=await probePre(dir,[],{review,notApplicable:reason});
+  assert.deepEqual(r.notApplicable,[{finding:'M1',where:'lib.mjs:3'}],String(testCommand));
+  const resultSha256=createHash('sha256').update(fs.readFileSync(path.join(review,'result.txt'))).digest('hex');
+  const notApplicable=probeNotApplicable(review,resultSha256);
+  assert.deepEqual(notApplicable,reason,String(testCommand));
+  const section=recheckSection({round:1,previous:[{outputDir:review,targetHead:'a'.repeat(40),result:fs.readFileSync(path.join(review,'result.txt'),'utf8'),status:{review:{}},notApplicable}]});
+  assert(section.includes(`${review}: M1 lib.mjs:3: h is not in the request`),String(testCommand));
+ }
 });
 
 test('CLI: --timeout-ms above the timer limit is refused',()=>{

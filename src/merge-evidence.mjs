@@ -14,7 +14,10 @@
  *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. */
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {mergeCalls,VALUE_OPTION} from './merge-guard.mjs';
+import {validBranchName,gitPathFile} from './source-limits.mjs';
+import {readReviewEvidenceFile} from './review-evidence.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 export const EVIDENCE_DIR='asc-merge-check';
@@ -39,11 +42,11 @@ export function commonGitDir(dir){
   let st=null;try{st=fs.statSync(dot);}catch{/* not here: go up */}
   if(st?.isDirectory())return fs.realpathSync(dot);
   if(st?.isFile()){
-   const m=/^gitdir:\s*(.+?)\s*$/m.exec(readSmall(dot));
-   if(!m)return null;
-   const gitDir=path.resolve(at,m[1]);
+   const reference=gitPathFile(readSmall(dot));
+   if(!reference.startsWith('gitdir: ')||reference.length===8)return null;
+   const gitDir=path.resolve(at,reference.slice(8));
    let common=gitDir;
-   try{common=path.resolve(gitDir,readSmall(path.join(gitDir,'commondir')).trim());}catch{/* a separate git dir without commondir */}
+   try{common=path.resolve(gitDir,gitPathFile(readSmall(path.join(gitDir,'commondir'))));}catch(error){if(error.code!=='ENOENT')return null;}
    try{return fs.realpathSync(common);}catch{return null;}
   }
   const up=path.dirname(at);
@@ -75,8 +78,48 @@ export function revokeEvidence(args,{cwd=process.cwd()}={}){
  }
  return removed;
 }
+// Historical review settlement receipts survive replacement or expiry of the short-lived merge permission record.
+const SETTLEMENT_SCHEMA='asc-review-settlement/v1';
+const HASH=/^[0-9a-f]{64}$/;
+const fullSha=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+const validRepo=value=>typeof value==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value);
+const digest=text=>createHash('sha256').update(text).digest('hex');
+const settlementFile=(common,id)=>path.join(common,EVIDENCE_DIR,'review-settlements',`${id}.json`);
+function settlementProblem(record,entries){
+ if(record?.schema!==SETTLEMENT_SCHEMA||record.mode!=='before-merge'||record.passed!==true||!validRepo(record.repo)||!validRepo(record.headRepo)||!Number.isSafeInteger(record.pr)||record.pr<1||!fullSha(record.head)||!fullSha(record.baseSha)||!fullSha(record.reviewed)||!fullSha(record.mergeBase)||!validBranchName(record.base)||!validBranchName(record.prBranch)||typeof record.passedAt!=='string'||!Number.isFinite(Date.parse(record.passedAt)))return true;
+ return !Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HASH.test(hash))||record.statusSha256.length!==entries.length||entries.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]);
+}
+function writeReviewSettlement(common,result,entries,passedAt){
+ const review=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
+ if(!entries?.length||!review)return null;
+ const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt};
+ if(settlementProblem(record,entries))return null;
+ // The merge check must have run from the same repository's checkout. Legacy evidence without a recorded common
+ // directory can still be verified while its original target exists.
+ if(entries.some(({status})=>commonGitDir(status.targetDirectory)!==common))return null;
+ const bytes=JSON.stringify(record)+'\n',id=digest(bytes),file=settlementFile(common,id);
+ fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+ const dir=fs.mkdtempSync(path.join(path.dirname(file),'.write-'));
+ try{const tmp=path.join(dir,'receipt.json');fs.writeFileSync(tmp,bytes,{flag:'wx',mode:0o600});fs.renameSync(tmp,file);}finally{fs.rmSync(dir,{recursive:true,force:true});}
+ return id;
+}
+/** Read a historical merge-check receipt and compare the exact ordered review evidence it checked. */
+export function readReviewSettlement(common,id,entries,snapshots){
+ try{
+  if(typeof id!=='string'||!HASH.test(id))return null;
+  const file=settlementFile(common,id),st=fs.lstatSync(file);
+  if(!st.isFile()||st.size>FILE_LIMIT)return null;
+  const bytes=readReviewEvidenceFile(file,snapshots);if(digest(bytes)!==id)return null;
+  const record=JSON.parse(bytes);return settlementProblem(record,entries)?null:record;
+ }catch{return null;}
+}
+export function revokeReviewSettlement(evidence){
+ if(evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
+  fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
+}
+
 /** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */
-export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
+export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewStatus=null}={}){
  if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
  if(!SHA.test(result.baseSha??''))return {written:false,reason:'the base SHA of the PR was not read'};
  try{
@@ -89,7 +132,9 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
   fs.writeFileSync(tmp,JSON.stringify(e,null,1)+'\n',{mode:0o600});
   fs.renameSync(tmp,file);
-  return {written:true,path:file,expiresAt:e.expiresAt};
+  let reviewSettlement=null;
+  try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch{/* historical proof unavailable; the ordinary merge record still exists */}
+  return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement}:{})};
  }catch(error){return {written:false,reason:error.message};}
 }
 

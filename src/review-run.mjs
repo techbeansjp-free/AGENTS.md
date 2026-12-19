@@ -33,16 +33,101 @@ import {createHash} from 'node:crypto';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
-import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX} from './review-evidence.mjs';
+import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
+import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
-import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
+import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,prepareLegacyReviewClaim,publishLegacyReviewClaim,prepareDetachedReviewQuestionClaim,publishDetachedReviewQuestionClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
+import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
 
+// An incomplete split attempt may have left findings beyond the explicitly linked previous review.
+export function additionalBranchFindings(worktree,previous,branch=currentBranch(worktree)){
+ const linked=new Set(previous.map(item=>item.statusSha256));
+ const stateDir=reviewStateDir(worktree);
+ if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
+ const snapshots=new Map(),branches=relatedReviewBranches(worktree,[branch],snapshots);
+ const ledger=[...readDetachedLedger(worktree,null,null,branches,snapshots),...readLedger(worktree,branches,{snapshots})];
+ const byHash=new Map(ledger.flatMap(entry=>entry.statusSha256.map(hash=>[hash,entry])));
+ const open=openChain(worktree,{stateDir,required:true,branches,snapshots});
+ const candidates=[];
+ for(const entry of open?.entries??[]){
+  if(entry.statusSha256.every(hash=>linked.has(hash)))continue;
+  for(const [index,hash] of entry.statusSha256.entries()){
+   if(linked.has(hash))continue;
+   const durable=byHash.get(hash),file=entry.files[index],record=readJson(file);
+   const isPart=durable?.splitPart??Boolean(record?.diff?.split||PART_DIR.test(path.basename(path.dirname(file))));
+   const result=durable?.results?.[0]??entry.results[index];
+   const [evidence]=loadReviewStatus([file],{allowIncompleteSplit:true,snapshots});
+   const invalidQuestions=Boolean(questionCountProblem(result,parseVerdict(result)))||invalidQuestionEvidence(evidence);
+   if(!isPart&&!invalidQuestions)continue;
+   const trusted=evidence?.statusSha256===hash&&(!entryProblem(evidence)||invalidQuestionEvidence(evidence))&&validDetachedBranches(evidence.status.detachedBranches);
+   if(!invalidQuestions&&trusted&&splitReview({outputDir:path.dirname(path.dirname(file)),state:'empty'},snapshots).state==='ok')continue;
+   // Old ledger records did not store predecessor hashes. Only the exact persisted evidence can supply them.
+   if(durable?.previous===undefined&&!trusted)throw chainStop('ASC_CHAIN_UNREADABLE','A partially completed review has no trustworthy predecessor evidence');
+   const previousHashes=durable?.previous??evidence.status.review.previous?.map(link=>link.statusSha256);
+   if(!Array.isArray(previousHashes))throw chainStop('ASC_CHAIN_UNREADABLE','A partially completed review has no recorded predecessor identity');
+   if(previousHashes.length!==linked.size||new Set(previousHashes).size!==linked.size||!previousHashes.every(value=>linked.has(value)))continue;
+   if(durable)candidates.push(durable);
+   else candidates.push({...resolutionSource({status:evidence.status,outputDir:path.dirname(file)},snapshots),dir:path.dirname(file),files:[file],statusSha256:[hash],high:evidence.status.review.verdict.high,medium:evidence.status.review.verdict.medium,results:[evidence.result]});
+  }
+ }
+ const result=joinOpen(candidates);verifyRetainedSplitSnapshots(snapshots);return result;
+}
+
+// A retry of an unusable question result at the identical HEAD may carry exactly the findings from that failed attempt.
+// No approval to restart a different unresolved chain is inferred from a retry.
+function invalidQuestionEvidence(entry){
+ const mismatch=entry?.status?.review&&(questionCountProblem(entry.result,entry.status.review.verdict)||questionResponseProblem(entry.result,entry.status.review));
+ if(!mismatch||entryProblem(entry,{allowQuestionFailure:true})!==`${entry.file}: ${mismatch}`||entry.status.review.worktree?.tracked!==0||entry.status.review.worktree?.untracked!==0||!validDetachedBranches(entry.status.detachedBranches))return false;
+ const {inScopeQuestions:asked,previous,kind}=entry.status.review;
+ if(kind==='initial')return !asked?.length&&!previous?.length;
+ // Resolve every actual preceding part before walking its full chain. An unreadable, altered or duplicated link
+ // is broken evidence, even when the result also lacks an explicit answer.
+ try{
+  const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(item=>item.file),{relatedBranches:relatedReviewBranches});
+  const evidence=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+  if(!evidence.ok||evidence.last.items.length!==prior.length||entry.status.diff?.mergeBase!==evidence.last.targetHead)return false;
+  const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=kind===MERGE_RESOLUTION_KIND?transition.mergeResolution:transition.recheck;
+  const reopened=kind==='remediation'&&next.refused==='closed'&&last.round<MAX_RECHECKS&&asked?.length>0;
+  if((!reopened&&(next.refused||next.kind!==kind))||entry.status.review.round!==(reopened?last.round+1:next.round))return false;
+  return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
+ }catch{return false;}
+}
+function failedAttemptEntries(run){
+ const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];
+ return loadReviewStatus(paths,{allowIncompleteSplit:true}).filter(entry=>entry.status);
+}
+function invalidQuestionRetryHashes(runs,head,branch,restart){
+ if(!head)return [];
+ const hashes=[];let restarted=false,identity=null,mismatch=false;
+ const attempt=({status})=>{
+  const review=status.review,links=review?.previous;
+  if(!review||review.schema!=='asc-review-evidence/v1'||!['initial','remediation','merge-resolution'].includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0||!Array.isArray(links)||links.some(link=>typeof link?.statusSha256!=='string'||!/^[a-f0-9]{64}$/.test(link.statusSha256)||typeof link.targetHead!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(link.targetHead)))return null;
+  return JSON.stringify([review.kind,review.round,review.base,links.map(link=>[link.statusSha256,link.targetHead]).sort()]);
+ };
+ for(const run of [...runs].reverse()){
+  if(run.state!=='failed'&&run.state!=='empty')break;
+  const marked=fs.existsSync(path.join(run.dir,RESTART_MARK));
+  if(marked&&fs.readFileSync(path.join(run.dir,RESTART_MARK),'utf8').trim()!==head)break;
+  // An interruption before any evidence was written cannot replace an earlier failed attempt.
+  if(run.state==='empty')continue;
+  const entries=failedAttemptEntries(run);
+  if(entries.some(entry=>entry.status.targetHead!==head||entry.status.branch!==branch||!attempt(entry)||entryProblem(entry)&&!invalidQuestionEvidence(entry)&&!plainFailure(entry)))break;
+  if(!entries.length)continue;
+  identity??=attempt(entries[0]);
+  if(entries.some(entry=>attempt(entry)!==identity))break;
+  const completed=entries.filter(entry=>entry.status.status==='completed'&&entry.status.review?.verdict||invalidQuestionEvidence(entry));
+  mismatch||=completed.some(invalidQuestionEvidence);
+  hashes.push(...completed.map(entry=>entry.statusSha256));
+  if(marked)restarted=true;
+ }
+ return !mismatch||restart&&!restarted?[]:hashes;
+}
+
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
@@ -61,10 +146,15 @@ export function reviewRunArgs(args){
   if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git -C <worktree> commit\` in the Bash call (its permission rules and hooks judge it; no cd in that call): ${COMMIT_CHAIN_SHAPE}. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
-  if(!(a in once)&&a!=='--uncertain')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
+  if(!(a in once)&&a!=='--uncertain'&&a!=='--in-scope-question')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
   if(v===undefined||v.startsWith('--')||!v.trim())throw Error(`review-run option ${a} needs a value. ${REVIEW_RUN_USAGE}`);
   i++;
   if(a==='--uncertain'){o.uncertain.push(v);continue;}
+  if(a==='--in-scope-question'){
+   if(!QUESTION_ID.test(v)||o.inScopeQuestions?.includes(v))throw Error(`Invalid or repeated --in-scope-question ${JSON.stringify(v)}`);
+   (o.inScopeQuestions??=[]).push(v);
+   continue;
+  }
   const k=once[a];if(o[k]!==undefined)throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);
   o[k]=v;
  }
@@ -74,6 +164,7 @@ export function reviewRunArgs(args){
  if(o.timeout!==undefined&&!/^\d+$/.test(o.timeout))throw Error('Invalid review-run --timeout-ms');
  if(o.host!==undefined&&o.host!=='claude')throw Error(`review-run --host takes claude (this command starts Claude Code as the Reviewer; for another Host use risk-check and host-session). ${REVIEW_RUN_USAGE}`);
  if(o.testCommand!==undefined&&o.noTest!==undefined)throw Error(`review-run takes --test-command or --no-test, not both. ${REVIEW_RUN_USAGE}`);
+ if(o.restart&&o.inScopeQuestions?.length)throw Error('--in-scope-question continues an existing review and cannot be used with --restart');
  return o;
 }
 
@@ -82,11 +173,16 @@ export function reviewRunArgs(args){
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const git=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?r.stdout.trim():null;};
+const gitPath=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?gitPathOutput(r.stdout):null;};
 // #2348 (review M1): the design checks read the whole -U0 diff of the change; past spawnSync's default 1 MB it would be null.
 const DESIGN_DIFF_BUFFER=256*1024*1024;
 const designGit=(cwd,args)=>{const r=gitRun(cwd,args,{maxBuffer:DESIGN_DIFF_BUFFER});return r.status===0?r.stdout.trim():null;};
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
-export function reviewStateDir(worktree){const dir=git(worktree,['rev-parse','--absolute-git-dir']);return dir?path.join(dir,STATE_DIR):null;}
+export function reviewStateDir(worktree){
+ const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);
+ const dir=gitPathOutput(result.stdout??'');
+ return result.status===0&&dir?path.join(dir,STATE_DIR):null;
+}
 
 const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 /**
@@ -106,57 +202,128 @@ const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
 const RUN_NAME=/^\d{3,9}$/;
-export function reviewRuns(stateDir){
- let names;
- try{names=fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
- catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
- return names.map(n=>judgeRun(path.join(stateDir,n)));
+export function reviewRuns(stateDir,snapshots=new Map()){
+ const namesOf=()=>{
+  try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
+  catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
+ };
+ const names=namesOf();retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>JSON.stringify(namesOf()),JSON.stringify(names));
+ return names.map(n=>judgeRun(path.join(stateDir,n),snapshots));
 }
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
-export function judgeRun(dir){
+export function judgeRun(dir,snapshots=new Map()){
  const outputDir=path.join(dir,'review'),run={dir,outputDir,status:null,state:'empty',problem:null};
  // (CodeRabbit 5th on cddaf73c3) Only a missing file is "no review here": one that cannot be read (EACCES) may hold the
  // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
  const there=presence(path.join(outputDir,'status.json'));
  if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
- if(!there)return splitReview(run);
- const [entry]=loadReviewStatus([outputDir]);
+ if(!there)return splitReview(run,snapshots);
+ const [entry]=loadReviewStatus([outputDir],{snapshots});
  run.status=entry.status??null;
+ if(run.status?.status==='completed'){const identity=reviewGroupIdentityProblem([entry]);if(identity)return {...run,state:'broken',identityBroken:true,problem:identity};}
+ if(!validDetachedBranches(run.status?.detachedBranches))return {...run,state:'broken',identityBroken:true,problem:`${entry.file}: malformed detached branch associations`};
  const problem=entryProblem(entry);
- if(!problem)return {...run,state:'ok'};
- return {...run,state:plainFailure(entry)?'failed':'broken',problem};
+ if(!problem)return {...run,state:'ok',statusHashes:[entry.statusSha256]};
+ return {...run,state:plainFailure(entry)?'failed':'broken',problem,...(invalidQuestionEvidence(entry)?{completedParts:[entry]}:{})};
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
 const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
-const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
+const plainFailure=entry=>{
+ const s=entry.status;
+ if(s?.status==='failed'&&s.failure?.cause==='review-question-evidence')return invalidQuestionEvidence(entry);
+ return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&((s.review.verdict==null&&parseVerdict(entry.result)===null)||invalidQuestionEvidence(entry))));
+};
 /** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
-function splitReview(run){
- const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
- if(there instanceof Error)return {...run,state:'broken',problem:`${indexFile}: cannot be read (${there.code??there.message})`};
+function splitReview(run,snapshots=new Map()){
+ try{
+  const result=splitReviewFromSnapshot(run,snapshots);
+  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
+  return result;
+ }catch(error){return {...run,state:'broken',problem:error.message};}
+}
+function splitReviewFromSnapshot(run,snapshots){
+ const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(run.outputDir);
+ if(there instanceof Error)throw there;
  if(!there)return run;
- const index=readJson(indexFile),entries=loadReviewStatus([run.outputDir]);
+ const snapshot=readReviewSplitSnapshot(run.outputDir,snapshots);
+ if(!snapshot.index){
+  let names;try{names=fs.readdirSync(run.outputDir);}catch(error){if(error.code==='ENOENT')return run;throw error;}
+  const parts=names.filter(name=>PART_DIR.test(name)).sort().map(name=>path.join(run.outputDir,name));
+  const retained=parts.filter(dir=>presence(path.join(dir,'result.txt'))||presence(path.join(dir,'status.json')));
+  if(snapshot.plan)return interruptedSplit(run,parts,indexFile,snapshot,snapshots);
+  if(retained.length)return interruptedSplit(run,retained,indexFile,snapshot,snapshots);
+  if(presence(path.join(run.outputDir,'result.txt')))return {...run,state:'broken',problem:`${run.outputDir}: result.txt exists but status.json or split.json is missing`};
+  return run;
+ }
+ const index=snapshot.index.index,entries=loadReviewStatus([run.outputDir],{allowIncompleteSplit:true,snapshots});
  if(entries.length===1&&entries[0].error)return {...run,state:'broken',problem:entries[0].error};
- const parts=entries.map(entry=>path.dirname(entry.file));
+ const parts=entries.map(entry=>path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file);
+ // Compare the index with the persisted directory inventory even on an unsuccessful split.
+ const listed=new Set(index?.parts?.map(part=>part.dir)??[]);
+ if(!['completed','failed'].includes(index?.status)||listed.size!==entries.length||index.split?.count!==entries.length)return {...run,parts,state:'broken',problem:`${indexFile}: inconsistent split inventory`};
+ const omitted=fs.readdirSync(run.outputDir).filter(name=>PART_DIR.test(name)&&!listed.has(name));
+ if(omitted.length)return {...run,parts,state:'broken',problem:`${indexFile}: retained parts missing from index: ${omitted.join(', ')}`};
  // (independent review of #2313, A-M2) A part that is there and cannot be trusted (a hash or a verdict that differs from
  // its result.txt) may be the one that left a High or Medium open: the run is broken, not a failed launch.
  // A split review that did not complete may have parts that never wrote a status.json (a part stopped before its output,
  // or not started): those are not records, as a launch stopped before its output is not one.
- const done=index?.status==='completed',unwritten=entry=>!done&&!entry.status&&presence(path.basename(entry.file)==='status.json'?entry.file:path.join(entry.file,'status.json'))===false;
+ const done=index?.status==='completed',unwritten=entry=>!done&&!entry.status&&presence(path.basename(entry.file)==='status.json'?entry.file:path.join(entry.file,'status.json'))===false&&presence(path.join(path.basename(entry.file)==='status.json'?path.dirname(entry.file):entry.file,'result.txt'))===false;
+ for(const [offset,entry] of entries.entries()){
+  const part=index.parts[offset];
+  if(!validDetachedBranches(entry.status?.detachedBranches))return {...run,parts,state:'broken',identityBroken:true,problem:`${entry.file}: malformed detached branch associations`};
+  if(!['completed','failed'].includes(part?.status)||entry.status&&entry.status.status!==part.status||part.status==='completed'&&(!entry.status||JSON.stringify(part.verdict??null)!==JSON.stringify(entry.status.review?.verdict??null)))
+   return {...run,parts,state:'broken',problem:`${indexFile}: ${part?.dir??offset} status and verdict disagree with the index`};
+ }
+ const present=entries.filter(entry=>entry.status);
+ if(present.some(({status,file})=>{const split=status.diff?.split;return !split||status.targetHead!==index.targetHead||status.targetDirectory!==index.targetDirectory||status.diff.mergeBase!==index.split.mergeBase||split.id!==index.split.id||split.count!==index.split.count||split.scopePaths!==index.split.scope?.paths||split.scopeSha256!==index.split.scope?.sha256||path.basename(path.dirname(file))!==`part-${String(split.index).padStart(2,'0')}`;}))return {...run,parts,state:'broken',identityBroken:true,problem:`${indexFile}: retained parts disagree with the split index`};
+ // The raw loader has already checked a present plan against the index and all retained statuses.
+ const needsPlan=Boolean(snapshot.plan)||index.split?.planSchema!==undefined||present.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
+ const plan=needsPlan&&!done?readInterruptedSplitPlan(run.outputDir,present,parts.filter((dir,i)=>!entries[i].status&&presence(dir)),snapshots):null;
+ if(needsPlan&&!done&&!plan)return {...run,parts,state:'broken',problem:`${indexFile}: persisted split plan disagrees with retained parts`};
+ const identityProblem=present.length?reviewGroupIdentityProblem(present):null;
+ if(identityProblem)return {...run,parts,state:'broken',identityBroken:true,problem:identityProblem};
  const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry)&&!unwritten(entry));
  if(untrusted.length)return {...run,parts,state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
- // A part that did not complete (the index says failed): the review is not complete. Provisional (仮置き): like a failed
- // launch, the same command runs every part again; the findings of the completed parts are not owed on their own.
+ // A failed split is not a complete review. Individually verified completed parts still retain any open findings.
  const failed=entries.find(entry=>entryProblem(entry));
- if(index?.status!=='completed'||failed)return {...run,parts,state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
- const problem=reviewGroupProblem(entries);
+ if(index?.status!=='completed'||failed)return {...run,parts,completedParts:entries.filter(entry=>!entryProblem(entry)||invalidQuestionEvidence(entry)),retryIdentity:splitRetryIdentity(present,plan),state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
+ const full=loadReviewStatus([run.outputDir],{snapshots});
+ if(full.some(entry=>entry.error))return {...run,parts,state:'broken',problem:full.map(entry=>entry.error).filter(Boolean).join('; ')};
+ const problem=reviewGroupProblem(entries,{planSnapshot:snapshot.plan});
  if(problem)return {...run,parts,state:'broken',problem};
- const sum=k=>entries.reduce((total,entry)=>total+entry.status.review.verdict[k],0),verdict={high:sum('high'),medium:sum('medium'),low:sum('low')};
+ const sum=k=>entries.reduce((total,entry)=>total+(entry.status.review.verdict[k]??0),0),verdict={high:sum('high'),medium:sum('medium'),low:sum('low'),...(entries.some(entry=>Number.isInteger(entry.status.review.verdict.question))?{question:sum('question')}:{})};
  if(JSON.stringify(verdict)!==JSON.stringify(index.review?.verdict))return {...run,parts,state:'broken',problem:`${indexFile}: its verdict does not match the parts' verdicts`};
- return {...run,parts,state:'ok',status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
+ return {...run,parts,state:'ok',statusHashes:entries.map(entry=>entry.statusSha256),indexHash:sha256Of(snapshot.index.bytes),status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
+}
+/** The index is published last. Preserve only individually authentic parts of a single interrupted plan. */
+function interruptedSplit(run,parts,indexFile,snapshot,snapshots){
+ const inventory=loadReviewStatus(parts,{allowIncompleteSplit:true,snapshots}),broken=problem=>({...run,parts,state:'broken',problem:`${indexFile}: ${problem}`});
+ if(inventory.length!==parts.length)return broken('missing split evidence with retained part results');
+ const entries=inventory.filter(entry=>entry.status),blankParts=parts.filter((_,i)=>!inventory[i].status);
+ // A blank result published before a status is recoverable only when it belongs to a persisted, exact split plan.
+ // A retained running part with an exact plan may be retried, but its unverified result never contributes to completed parts.
+ const needsPlan=blankParts.length||Boolean(snapshot.plan)||entries.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
+ const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts,snapshots):null;
+ if(needsPlan&&!plan)return broken('missing split evidence with retained part results');
+ if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||!plan&&['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
+ if(!entries.length)return {...run,parts,completedParts:[],retryIdentity:splitRetryIdentity([],plan),state:'failed',problem:`${indexFile}: interrupted split review before evidence`};
+ const identity=reviewGroupIdentityProblem(entries);if(identity)return broken(identity);
+ const split=entries[0].status.diff?.split;
+ if(!split||typeof split.id!=='string'||!/^[0-9a-f]{64}$/.test(split.id)||!Number.isSafeInteger(split.count)||split.count<2||!Number.isSafeInteger(split.scopePaths)||split.scopePaths<1||!/^([0-9a-f]{64})$/.test(split.scopeSha256??''))return broken('invalid retained split plan');
+ if(entries.some(({status,file})=>{const p=status.diff?.split;return !p||p.id!==split.id||p.count!==split.count||p.scopePaths!==split.scopePaths||p.scopeSha256!==split.scopeSha256||p.maxBytes!==split.maxBytes||!Number.isSafeInteger(p.index)||p.index<1||p.index>p.count||path.basename(path.dirname(file))!==`part-${String(p.index).padStart(2,'0')}`;}))return broken('retained parts do not belong to one split plan');
+ const completedParts=entries.filter(entry=>!entryProblem(entry)||invalidQuestionEvidence(entry));
+ if(!completedParts.length&&!plan)return broken('interrupted split has no trustworthy completed part');
+ return {...run,parts,completedParts,retryIdentity:splitRetryIdentity(entries,plan),state:'failed',problem:`${indexFile}: interrupted split review`};
+}
+// The retry remains bound to the attempted initial review even if it produced no finding.
+function splitRetryIdentity(entries,plan){
+ const status=entries[0]?.status;
+ if(status&&entries.some(({status})=>status.review?.kind!=='initial'||status.review.round!==0||status.review.previous?.length!==0))return null;
+ return status?{head:status.targetHead,base:status.diff?.mergeBase,branch:status.branch,clean:entries.every(({status})=>status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0)}:plan?{head:plan.targetHead,base:plan.mergeBase,branch:plan.branch,clean:true}:null;
 }
 /** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
 function splitStatus(first,index,outputDir,verdict){
- return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/\s*組\d+\/\d+$/u,''),diff:null,
+ return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/\s*組\d+\/\d+$/u,''),diff:first.diff,
   review:{...first.review,verdict,remediationNoteSha256:index.review?.remediationNoteSha256??null},authorizationRemediation:index.authorizationRemediation??null};
 }
 const sha256Of=text=>createHash('sha256').update(text).digest('hex');
@@ -187,6 +354,72 @@ export function chainState(runs){
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
+function verifiedLinks(runs,worktree,accepted=new Map()){
+ const linked=new Set(),commonResult=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+ if(commonResult.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE','The Git common directory cannot be established for review retirement');
+ const common=gitPathOutput(commonResult.stdout);
+ for(const run of runs.filter(run=>usable(run)&&run.status.review.kind!=='initial')){
+  const snapshots=new Map(accepted);let entries;try{entries=loadReviewStatus(chainStatusFiles(run,snapshots),{snapshots});}catch{continue;}
+  const chain=reviewRetirementChain(common,entries,worktree,snapshots);
+  if(!chain)continue;
+  for(const [root,snapshot] of snapshots)accepted.set(root,snapshot);
+  for(const entry of entries.slice(0,-chain.last.items.length))linked.add(entry.statusSha256);
+ }
+ return linked;
+}
+
+function resolutionSource(run,accepted=new Map()){
+ const status=run.status;
+ if(!status)return null;
+ let scopeBase=status.review?.kind==='initial'?status.diff?.mergeBase:undefined;
+ const previous=status.review?.previous;
+ if(!scopeBase&&Array.isArray(previous)&&previous.length){
+  try{
+   const snapshots=new Map(accepted),prior=linkedReviewGroup(previous,{snapshots}),files=previousReviewChainFiles(prior.map(entry=>entry.file),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
+   const chain=verifyEvidenceChain(loadReviewStatus(files,{snapshots}),{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
+   if(chain.ok&&status.diff?.mergeBase===chain.last.targetHead){scopeBase=chain.initial.items[0].status.diff?.mergeBase;for(const [root,snapshot] of snapshots)accepted.set(root,snapshot);}
+  }catch{/* An unreadable predecessor cannot establish scope. Durable evidence may still supply it. */}
+ }
+ const clean=status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0;
+ return {branch:status.branch,targetHead:status.targetHead,scopeBase,detachedBranches:status.detachedBranches,committedOnly:scopeBase?clean:clean?undefined:false};
+}
+function settledTerminals(runs,gitDir,worktree,snapshots=new Map()){
+ const linked=verifiedLinks(runs,worktree,snapshots);
+ return new Set(runs.filter(run=>usable(run)&&openOf(run)>0).filter(run=>{
+  const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));
+  const source=resolutionSource(run,snapshots);if(source.branch===undefined)source.branch=legacyReviewClaim(worktree,hashes,snapshots)??undefined;
+  return !hashes.some(hash=>linked.has(hash))&&legacyResolved(gitDir,hashes,source,worktree,snapshots);
+ }).map(run=>run.outputDir));
+}
+function relevantReviewRun(worktree,run,selected,head,base,snapshots){
+  const status=run.status;
+  // Broken or unowned records cannot be excluded on the basis of untrusted identity or current history.
+  if(run.state==='broken')return true;
+  if(run.state==='failed'&&validBranchName(run.retryIdentity?.branch))return selected?.includes(run.retryIdentity.branch)??true;
+  if(validBranchName(status?.branch))return selected?.includes(status.branch)??true;
+  if(!status||status.branch!==null)return true;
+  if(!validDetachedBranches(status.detachedBranches))throw chainStop('ASC_CHAIN_BROKEN','A detached review has malformed branch associations');
+  // A clean detached review is not an open obligation and does not become a named branch's review.
+  if(run.state==='ok'&&openOf(run)===0)return selected?.includes(null)&&status.targetHead===head;
+  if(!head)return true;
+  return detachedReviewRelevant(worktree,{...status,committedOnly:Boolean(status.diff?.mergeBase)&&status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0},head,base,selected??[],snapshots);
+}
+function activeReviewRuns(worktree,stateDir,allRuns,baseRef,snapshots=new Map()){
+ const branch=currentBranch(worktree,snapshots);
+ const gitDir=path.dirname(stateDir);
+ const head=git(worktree,['rev-parse','--verify','HEAD']),base=git(worktree,['merge-base',baseRef,'HEAD']);
+ const branches=relatedReviewBranches(worktree,[branch],snapshots);
+ const runs=allRuns.filter(run=>relevantReviewRun(worktree,run,branches,head,base,snapshots));
+ const settledRoots=settledTerminals(runs,gitDir,worktree,snapshots);
+ const current=runs.filter(run=>!settledRoots.has(run.outputDir));
+ verifyRetainedSplitSnapshots(snapshots);
+ if(twinRechecks(current))return current;
+ // Retired predecessors are still needed for the request binding and the chain.
+ // Only a superseded terminal review ends the local chain.
+ const last=owedRun(runs);
+ if(!last||!openOf(last)||untrustedRuns(runs).length)return current;
+ return settledRoots.has(last.outputDir)?runs.slice(runs.indexOf(last)+1):current;
+}
 /** #2313 (CodeRabbit 4th on 4098d42f9, review-run:177; lost when the split reviews took one shape in 89b165340): two
  * completed re-checks of the same review (the same links back) since the newest first review, or null. Which one the
  * chain continues is not known, and the newer one being clean says nothing of what the older one left open: the chain
@@ -207,18 +440,10 @@ const twinProblem=([a,b])=>`2 re-checks of the same review (${a.outputDir}, ${b.
 // not judged here.
 function linkProblem(run){
  if(run.status?.review?.kind==='initial')return null;
- const groups=chainStatusFiles(run).map(file=>loadReviewStatus([file])),why=reason=>`the chain of reviews it continues cannot be used: ${reason}`;
- for(const group of groups){
-  for(const entry of group){const problem=entryProblem(entry);if(problem)return why(problem);}
-  const problem=reviewGroupProblem(group);if(problem)return why(problem);
- }
- if(groups[0]?.[0]?.status?.review?.kind!=='initial')return why(`${groups[0]?.[0]?.file??run.outputDir}: the links do not reach the first review (an earlier status.json is missing or unreadable)`);
- for(let i=1;i<groups.length;i++){
-  const want=new Set(groups[i-1].map(entry=>entry.statusSha256));
-  for(const entry of groups[i]){const links=entry.status.review.previous??[];if(links.length!==want.size||!links.every(link=>want.has(link?.statusSha256)))return why(`${entry.file} does not name ${groups[i-1].map(e=>e.file).join(', ')} as it is now`);}
- }
- return null;
+ try{chainStatusFiles(run);return null;}
+ catch(error){return `the chain of reviews it continues cannot be used: ${error.message}`;}
 }
+
 /** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
  * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
  * newest. A --restart ends the older chain once it completed (a usable run, returned here first); the mark of one that
@@ -245,47 +470,196 @@ const RESTART_MARK='restart';
 // (CodeRabbit 4th on 4098d42f9) What the chain owes is not decided while the record says it two ways: the call stops
 // (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
+/** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
+export function reviewQuestionsAtHead(worktree,head,base,snapshots){
+ const standalone=!snapshots;snapshots??=new Map();const branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
+ if(branch===null)retainReviewInventory(snapshots,`question detached branches:${worktree}:${head}`,()=>JSON.stringify([...detachedBranchesAt(worktree,head)].sort()),JSON.stringify([...associations].sort()),{deferred:true});
+ const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return records;
+}
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
-export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false}={}){
+export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots=new Map()}={}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
- const runs=reviewRuns(stateDir),owed=owedRun(runs);
+ let selected=branches,branchError;
+ try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
+ const allRuns=reviewRuns(stateDir,snapshots),runs=allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
- const twins=twinRechecks(runs);
- if(twins)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
- const broken=untrustedRuns(runs);
+ const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
+ const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
+ if(twins&&!legacyOnly)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
+ const broken=runs.filter(run=>run.state==='broken').filter(run=>{
+  if(run.identityBroken)return true;
+  // A broken record is retired only by the durable, verified marker for its exact status hashes.
+  try{const hashes=(run.parts??[run.outputDir]).map(dir=>sha256Of(fs.readFileSync(path.join(dir,'status.json'))));return !legacyResolved(path.dirname(stateDir),hashes,resolutionSource(run,snapshots),worktree,snapshots);}catch{return true;}
+ });
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
- if(!owed||openOf(owed)===0)return null;
- const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
- // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
- return {dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
-  results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})};
+ if(branchError)throw branchError;
+ // #2324: the branch's record in the Git common directory (review-ledger.mjs) holds what reviews of the same branch left
+ // open in another worktree, in an output directory outside this record, or as a split review: those are owed too.
+ // A replacement is saved before the settlement marker. Read that marker before the ledger so a concurrent replacement
+ // cannot hide both the older result and its successor.
+ const local=[];
+ const linked=verifiedLinks(runs,worktree,snapshots);
+ const claimed=new Set(),pendingClaims=[],pendingQuestionClaims=[];
+ const branchForLegacy=(record,status)=>{
+  if(status.branch!==undefined)return status.branch;
+  const existing=legacyReviewClaim(worktree,record.statusSha256,snapshots);
+  if(existing){if(record.statusSha256.some(hash=>legacyClaims.includes(hash))&&existing!==currentBranch(worktree))throw chainStop('ASC_CHAIN_UNREADABLE','The old review is already claimed by another branch');for(const hash of record.statusSha256)if(legacyClaims.includes(hash))claimed.add(hash);return existing;}
+  if(!legacyOnly&&record.statusSha256.every(hash=>legacyClaims.includes(hash))){
+   const branch=currentBranch(worktree),actualHead=git(worktree,['rev-parse','--verify','HEAD']);
+   if(!validBranchName(branch)||!selected.includes(branch)||!isAncestor(worktree,status.targetHead,actualHead))throw chainStop('ASC_CHAIN_UNREADABLE','The old review cannot be assigned to this worktree and branch');
+   pendingClaims.push({...record,branch});
+   for(const hash of record.statusSha256)claimed.add(hash);
+   return branch;
+  }
+  throw chainStop('ASC_CHAIN_UNREADABLE','An earlier review left findings without a recorded branch identity; obtain the decision owner’s approval and explicitly claim every original status hash with --claim-legacy-review');
+ };
+
+ for(const run of runs.filter(run=>usable(run)&&openOf(run)>0)){
+  const files=(run.parts??[run.outputDir]).map(dir=>path.join(dir,'status.json'));
+  const hashes=files.map(file=>sha256Of(fs.readFileSync(file)));
+  const source=resolutionSource(run,snapshots);if(source.branch===undefined)source.branch=legacyReviewClaim(worktree,hashes,snapshots)??undefined;
+  if(legacyResolved(path.dirname(stateDir),hashes,source,worktree,snapshots)||ledgerResolved(worktree,hashes,source,snapshots)||hashes.every(hash=>linked.has(hash)))continue;
+  const v=run.status.review.verdict;
+  const record={...source,dir:run.outputDir,files,statusSha256:hashes,high:v.high,medium:v.medium,results:files.map(file=>fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8'))};
+  record.branch=branchForLegacy(record,run.status);
+  if(record.branch===null||selected.includes(record.branch))local.push(record);
+ }
+ for(const run of runs){
+  const parts=run.completedParts??[];
+  if(parts.length&&parts.every(entry=>entry.status.branch===undefined)&&parts.some(entry=>entry.status.review.verdict.high+entry.status.review.verdict.medium>0)){
+   const hashes=parts.map(entry=>entry.statusSha256),source=resolutionSource({status:parts[0].status,outputDir:path.dirname(parts[0].file)},snapshots);
+   source.branch=legacyReviewClaim(worktree,hashes,snapshots)??undefined;
+   if(!hashes.every(hash=>linked.has(hash))&&!legacyResolved(path.dirname(stateDir),hashes,source,worktree,snapshots)&&!ledgerResolved(worktree,hashes,source,snapshots)){
+    const record={...source,dir:run.outputDir,files:parts.map(entry=>entry.file),statusSha256:hashes,high:parts.reduce((n,entry)=>n+entry.status.review.verdict.high,0),medium:parts.reduce((n,entry)=>n+entry.status.review.verdict.medium,0),results:parts.map(entry=>entry.result)};
+    record.branch=branchForLegacy(record,parts[0].status);
+    if(selected.includes(record.branch))local.push(record);
+   }
+   continue;
+  }
+  for(const entry of parts){
+  const v=entry.status.review.verdict;
+  if(!v.high&&!v.medium)continue;
+  if(!relevantReviewRun(worktree,{status:entry.status,state:'ok',outputDir:path.dirname(entry.file)},selected,head,base,snapshots))continue;
+  const source=resolutionSource({status:entry.status,outputDir:path.dirname(entry.file)},snapshots);
+  if(legacyResolved(path.dirname(stateDir),[entry.statusSha256],source,worktree,snapshots)||ledgerResolved(worktree,[entry.statusSha256],source,snapshots)||linked.has(entry.statusSha256))continue;
+  const record={...source,dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:v.high,medium:v.medium,results:[entry.result]};
+  if(entry.status.branch===undefined&&!legacyReviewClaim(worktree,record.statusSha256,snapshots))throw chainStop('ASC_CHAIN_UNREADABLE','An earlier partial review has no recorded branch identity; restore its original full review group before claiming');
+  record.branch=branchForLegacy(record,entry.status);
+  if(record.branch===null||selected.includes(record.branch))local.push(record);
+  }
+ }
+ if(legacyClaims.some(hash=>!claimed.has(hash))&&!legacyOnly){
+  const branch=currentBranch(worktree);
+  for(const run of allRuns.filter(usable))for(const entry of loadReviewStatus(run.parts??[run.outputDir])){
+   if(!legacyClaims.includes(entry.statusSha256)||claimed.has(entry.statusSha256))continue;
+   const claim=prepareDetachedReviewQuestionClaim(worktree,entry,branch);
+   if(claim){pendingQuestionClaims.push(claim);claimed.add(entry.statusSha256);}
+  }
+ }
+ if(legacyClaims.some(hash=>!claimed.has(hash)))throw chainStop('ASC_CHAIN_UNREADABLE','An explicit legacy claim does not identify an open review in this worktree');
+ const preparedClaims=pendingClaims.map(record=>prepareLegacyReviewClaim(worktree,record));
+ for(const claim of preparedClaims)publishLegacyReviewClaim(claim);
+ for(const claim of pendingQuestionClaims)publishDetachedReviewQuestionClaim(claim);
+ // A named review saves its replacement before resolving detached findings, so read the detached records first.
+ const ledger=[];
+ if(!legacyOnly){
+  const list=gitRun(worktree,['worktree','list','--porcelain','-z']);
+  if(list.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE',`the worktrees of ${worktree} cannot be listed`);
+  const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
+  retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const result=gitRun(worktree,['worktree','list','--porcelain','-z']);return result.status===0?locations(result.stdout):null;},locations(list.stdout),{deferred:true});
+  const requestedHead=head??git(worktree,['rev-parse','--verify','HEAD']);
+  for(const record of list.stdout.split('\0\0')){
+   const location=record.split('\0')[0];
+   if(!location.startsWith('worktree '))continue;
+   const other=location.slice('worktree '.length);let otherState=reviewStateDir(other),reader=other;
+   if(!otherState&&record.split('\0').some(line=>line.startsWith('prunable '))){
+    const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+    const locate=()=>{
+     if(!common)return null;
+     try{fs.lstatSync(other);return null;}catch(error){if(error.code!=='ENOENT')throw error;}
+     const admin=path.join(common,'worktrees'),matches=fs.readdirSync(admin,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>path.join(admin,entry.name)).filter(dir=>{
+      const pointer=gitPathOutput(fs.readFileSync(path.join(dir,'gitdir'),'utf8'));
+      return pointer&&path.resolve(dir,pointer)===path.resolve(other,'.git');
+     });
+     return matches.length===1?path.join(matches[0],STATE_DIR):null;
+    };
+    try{otherState=locate();if(otherState){retainReviewInventory(snapshots,`removed worktree administration:${other}`,locate,otherState,{deferred:true});reader=worktree;}}catch{/* an unverified administration path must not stand in for review evidence */}
+   }
+   if(!otherState)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
+   if(otherState===stateDir)continue;
+   const legacy=openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
+   if(legacy)ledger.push(...legacy.entries);
+  }
+  ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
+ }
+ const result=joinOpen([...local,...ledger]);
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
+ return result;
+}
+// Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
+function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
+ const candidates=new Set(),bindings=[];
+ const attempts=runs.slice(runs.findLastIndex(usable)+1).filter(run=>run.state==='failed');
+ for(const run of attempts){
+  const raw=questionHashes.length?failedAttemptEntries(run):[];
+  const questionEntries=raw.filter(entry=>questionHashes.includes(entry.statusSha256));
+  const identity=run.retryIdentity??(questionEntries.length?splitRetryIdentity(questionEntries,null):null);
+  if(!identity)continue;
+  const binding=readJson(path.join(run.dir,BINDING_FILE));
+  if(binding?.schema!==BINDING_SCHEMA||!validBranchName(branch)||identity.head!==head||identity.branch!==branch||identity.base!==base||!identity.clean)throw chainStop('ASC_CHAIN_UNREADABLE','未完了の初回レビューとHEAD・branch・baseまたは元要求の記録が一致しない。Reviewerを起動していない。');
+  bindings.push({binding,requestFile:path.join(run.dir,'request.md')});
+  for(const entry of [...(run.completedParts??[]),...questionEntries])if(!entryProblem(entry)||questionHashes.includes(entry.statusSha256))candidates.add(entry.statusSha256);
+ }
+ if(!bindings.length||open&&!open.statusSha256.every(hash=>candidates.has(hash)))return null;
+ return {head,base,branch,hashes:[...new Set(open?.statusSha256??[])],bindings};
+}
+/** #2324: aggregate each open review once, preserving its evidence identity and scope. */
+function joinOpen(list){
+ const entries=[];
+ // Local and durable records can name the same evidence. Keep known identity/coverage from both, and never let
+ // a narrower or more recent copy silently erase a conflicting scope or count.
+ const equal=(key,a,b)=>key==='detachedBranches'||key==='previous'?JSON.stringify([...a].sort())===JSON.stringify([...b].sort()):a===b;
+ const metadata=['scopeBase','targetHead','branch','committedOnly','detachedBranches','previous'];
+ for(const original of list){
+  const hashes=original.statusSha256,results=original.results;
+  if(!Array.isArray(hashes)||!hashes.length||new Set(hashes).size!==hashes.length||!Array.isArray(results)||results.length!==hashes.length||!hashes.every(hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)))throw chainStop('ASC_CHAIN_BROKEN','Open review record has no exact result per status hash');
+  const verdicts=results.map(result=>typeof result==='string'?parseVerdict(result):null);
+  if(verdicts.some(v=>!v||!Number.isSafeInteger(v.high)||!Number.isSafeInteger(v.medium)||v.high<0||v.medium<0))throw chainStop('ASC_CHAIN_BROKEN','Open review record contains an unusable result verdict');
+  if(['high','medium'].some(key=>!Number.isSafeInteger(original[key])||original[key]!==verdicts.reduce((sum,v)=>sum+v[key],0)))throw chainStop('ASC_CHAIN_BROKEN','Open review record finding counts disagree with its original results');
+  let record={...original,branch:original.branch===DETACHED_LEDGER?null:original.branch,scopeBase:original.scopeBase??undefined,committedOnly:original.ledgerFile&&original.committedOnly!==true?undefined:original.committedOnly};
+  for(let i=entries.length-1;i>=0;i--){
+   const prior=entries[i],overlap=prior.statusSha256.filter(hash=>record.statusSha256.includes(hash));
+   if(!overlap.length)continue;
+   const priorCovered=overlap.length===prior.statusSha256.length,recordCovered=overlap.length===record.statusSha256.length;
+   if(!priorCovered&&!recordCovered)throw chainStop('ASC_CHAIN_BROKEN','Open review records overlap without identifying the same review group');
+   if(priorCovered&&recordCovered&&(prior.high!==record.high||prior.medium!==record.medium))throw chainStop('ASC_CHAIN_BROKEN','Open review records disagree on their finding counts');
+   if(overlap.some(hash=>prior.results[prior.statusSha256.indexOf(hash)]!==record.results[record.statusSha256.indexOf(hash)]))throw chainStop('ASC_CHAIN_BROKEN','Open review records disagree on their original results');
+   const combined={...(recordCovered?prior:record)};
+   for(const key of metadata){
+    const old=prior[key],next=record[key];
+    if(old!==undefined&&next!==undefined&&!equal(key,old,next))throw chainStop('ASC_CHAIN_BROKEN',`Open review records disagree on ${key}`);
+    combined[key]=old===undefined?next:old;
+   }
+   entries.splice(i,1);record=combined;
+  }
+  entries.push(record);
+ }
+ if(!entries.length)return null;
+ if(entries.length===1)return {...entries[0],entries};
+ const sum=key=>entries.reduce((total,open)=>total+open[key],0);
+ return {dir:entries.map(open=>open.dir).join(', '),files:entries.flatMap(open=>open.files),statusSha256:entries.flatMap(open=>open.statusSha256),high:sum('high'),medium:sum('medium'),results:entries.flatMap(open=>open.results),entries};
 }
 
 /** The reviews of the chain that ends at `run` (first review first), for merge-check --review-status: every link back
  * to the first review (a check of base merge resolutions adds links past the re-check limit), each once. A review is its
  * status.json, or the output directory of a split review (merge-check takes it as all its parts); a link to one part of a
  * split review is the split review. */
-const CHAIN_MAX=64;
-export function chainStatusFiles(run){
- const files=[],seen=new Set();let dir=run.outputDir;
- while(dir&&files.length<CHAIN_MAX){
-  const at=reviewAt(dir);
-  if(!at||seen.has(at.root))break;
-  seen.add(at.root);files.unshift(at.file);
-  dir=at.status?.review?.previous?.[0]?.outputDir;
- }
- return files;
+export function chainStatusFiles(run,snapshots=new Map()){
+ return previousReviewChainFiles([run.outputDir],{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
 }
-/** The review an output directory is (or is a part of): {root, file (what merge-check is given), status (whose links
- * lead back)}, or null. */
-function reviewAt(dir){
- const splitRoot=d=>!fs.existsSync(path.join(d,'status.json'))&&fs.existsSync(path.join(d,SPLIT_INDEX_FILE));
- const root=PART_DIR.test(path.basename(dir))&&splitRoot(path.dirname(dir))?path.dirname(dir):dir;
- if(!splitRoot(root)){const status=readJson(path.join(root,'status.json'));return status?{root,file:path.join(root,'status.json'),status}:null;}
- const first=readJson(path.join(root,SPLIT_INDEX_FILE))?.parts?.[0]?.dir;
- return {root,file:root,status:PART_DIR.test(String(first))?readJson(path.join(root,first,'status.json')):null};
-}
+
 const PART_DIR=/^part-\d{2,3}$/;
 
 const RUN_TRIES=100;
@@ -401,7 +775,7 @@ export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
- const common=git(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return 0;
+ const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return 0;
  let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
  const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
  return Math.max(0,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt<origin.createdAt).map(x=>x.createdAt));
@@ -410,7 +784,7 @@ export function originBoundary(worktree,origin){
  * prompts after it are not plainly this work's (astra A-H6). */
 export function originNext(worktree,origin){
  if(!origin?.sessionId)return Infinity;
- const common=git(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return Infinity;
+ const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return Infinity;
  let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
  const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
  return Math.min(Infinity,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt>origin.createdAt).map(x=>x.createdAt));
@@ -625,7 +999,7 @@ function testPassed(x,where,extra={}){
  * commit's tree, so the commit holds exactly what the test ran on.
  */
 export function worktreeTree(worktree){
- const index=git(worktree,['rev-parse','--path-format=absolute','--git-path','index']);
+ const index=gitPath(worktree,['rev-parse','--path-format=absolute','--git-path','index']);
  if(!index)return null;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-')),copy=path.join(dir,'index');
  try{
@@ -665,13 +1039,33 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  * a detached HEAD, `main`, `master`, the base's branch, and each remote's default branch. Returns the stop line or null.
  */
 export function commitBranchStop(worktree,base){
- // CodeRabbit on #2335: the full ref (a tag named main would make --short say heads/main).
- const full=git(worktree,['symbolic-ref','-q','HEAD']),branch=full?.startsWith('refs/heads/')?full.slice(11):null;
+ let branch=null;try{branch=currentBranch(worktree);}catch{/* An unknown branch cannot be committed. */}
  if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
- const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
- const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
- const named=new Set(['main','master',local(base)]);
- for(const m of remotes){const d=git(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
+ const remoteResult=gitRun(worktree,['remote']);
+ if(remoteResult.status!==0)return 'ASC review-run: リモート名を確認できないためcommitしない。Gitの設定を確認する。';
+ const remotes=gitPathOutput(remoteResult.stdout).split('\n').filter(Boolean).sort((a,b)=>b.length-a.length);
+ const local=ref=>{
+  const full=String(ref??'');
+  if(full.startsWith('refs/heads/'))return [full.slice('refs/heads/'.length)];
+  const remoteRef=full.replace(/^refs\/remotes\//,'');
+  const matches=remotes.filter(name=>remoteRef.startsWith(`${name}/`));
+  return matches.length?matches.map(remote=>remoteRef.slice(remote.length+1)):[remoteRef];
+ };
+ const resolved=gitRun(worktree,['rev-parse','--symbolic-full-name','--verify',base]);
+ const resolvedRef=resolved.status===0?gitPathOutput(resolved.stdout):'';
+ const named=new Set(['main','master',...local(resolvedRef||base)]);
+ if(!resolvedRef&&!String(base).startsWith('refs/'))named.add(base);
+ for(const m of remotes){
+  const result=gitRun(worktree,['symbolic-ref',`refs/remotes/${m}/HEAD`]);
+  if(result.status===0){const full=gitPathOutput(result.stdout),prefix=`refs/remotes/${m}/`;
+   if(full.startsWith(prefix))named.add(full.slice(prefix.length));
+   for(const candidate of local(full))named.add(candidate);
+  }
+  else if(result.status!==1){
+   const exists=gitRun(worktree,['show-ref','--verify','--quiet',`refs/remotes/${m}/HEAD`]);
+   if(result.status!==128||exists.status!==1||!String(result.stderr??'').includes('not a symbolic ref'))return 'ASC review-run: リモートの既定branchを確認できないためcommitしない。';
+  }
+ }
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
 }
@@ -691,7 +1085,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  */
 export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
- const top=git(worktree,['rev-parse','--show-toplevel']);
+ const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
  const branchStop=commitBranchStop(worktree,base);
  if(branchStop)return stop(branchStop);
@@ -813,13 +1207,22 @@ const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
 export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
 const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
-export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[]}){
+function stableRequestSource(source,issueNumber){
+ const start=`\n### Issue #${issueNumber}（本文なし）\n\nIssue #${issueNumber} は読めなかった（`,end='）。会話の原文で依頼した。\n';
+ const at=source.lastIndexOf(start);
+ return at>=0&&source.endsWith(end)?source.slice(0,at)+start+'取得不可'+end:source;
+}
+function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,requestFile}){
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
  parts.push(...added);
  if(issue)parts.push(`### Issue #${issueNumber}（gh issue viewの本文。commentは含まない）`,'',`title: ${issue.title??''}`,`url: ${issue.url??''}`,'',issue.body,'');
  // #2179: an Issue the parent named and gh could not read is said, not dropped: the Reviewer knows what it was not given.
  if(issueUnread)parts.push(`### Issue #${issueNumber}（本文なし）`,'',issueUnreadNote(issueNumber,issueUnread),'');
+ return parts;
+}
+export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[]}){
+ const parts=originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile});
  parts.push('## 対象',`worktree: ${worktree}`,`base: ${base}（merge-base ${mergeBase}）`,`HEAD: ${head}`,'',
   '## risk-checkの判定（ASCの機械判定。独立レビューが要る理由。見る点の手掛かり）',bullets(reasons.map(r=>String(r).replace(/\s+/g,' ').slice(0,400)),'- （理由なし）'),'',
   '## 実行した検証（ASCがこの呼出しの中で実行した結果）',bullets(verified,'- （記載なし。検証の結果は未確認として扱う）'),'',
@@ -848,15 +1251,16 @@ export function recheckLines(text){
 }
 
 /** The parts of a split review ({status, text, label, result}: result is the path of the part's result.txt; a part that cannot be read has status null), or null. */
-function splitParts(status){
+function splitParts(status,entries){
  if(status?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(status.parts))return null;
+ if(entries)return entries.map((entry,i)=>({status:entry.status,text:entry.result,label:`組${i+1}/${entries.length}`,result:path.join(path.dirname(entry.file),'result.txt')}));
  return status.parts.map((part,i)=>{const dir=path.join(status.outputDir,String(part?.dir));let text='';try{text=fs.readFileSync(path.join(dir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
   return {status:readJson(path.join(dir,'status.json')),text,label:`組${i+1}/${status.parts.length}`,result:path.join(dir,'result.txt')};});
 }
 /** One line per finding, or a pointer to result.txt when the lines cannot be matched with the verdict (fail safe).
  * A split review: each part's lines, marked with its part (the ids of different parts may be the same). Provisional (仮置き). */
-export function findingLines(status,resultText){
- const parts=splitParts(status);
+export function findingLines(status,resultText,entries){
+ const parts=splitParts(status,entries);
  if(parts){
   const v=status.review.verdict;if(!(v.high+v.medium+v.low))return [];
   const lines=[];
@@ -888,14 +1292,6 @@ export function findingLines(status,resultText){
 }
 
 const roundLabel=review=>review.kind==='initial'?'初回':`再確認${review.round}/${MAX_RECHECKS}`;
-/** The authorization caveat of a Low-only first review (as remediationNote: true when the diff cannot be read). */
-function changesAuthorization(status){
- // A split review: each part's own diff (one that cannot be told keeps the caveat).
- const parts=splitParts(status);if(parts)return parts.some(part=>!part.status||changesAuthorization(part.status));
- if(typeof status.diff?.file!=='string')return true;
- try{fs.accessSync(path.join(status.outputDir,path.basename(status.diff.file)),fs.constants.R_OK);}catch{return true;}
- return reviewChangesAuthorization(status);
-}
 /** The ids of the High and Medium findings left open (the catalogue's ids, a re-check line's leading id), or counts. */
 export function openIds(status,resultText){
  const v=status.review.verdict,counts=`High ${v.high}件・Medium ${v.medium}件`;
@@ -926,7 +1322,9 @@ export function reviewRunCommands({cli,worktree,args}){
  // (CodeRabbit 5th on cddaf73c3) The Host chosen with --host is kept in every command of the chain (next, fix, dispute):
  // outside Claude Code a call without it stops (exit 2), the --pre-commit call before the commit too.
  const hostArg=words.includes('--host')?' --host claude':'';
- const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${hostArg}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
+ const questionArgs=words.flatMap((word,index)=>word==='--in-scope-question'?[word,shellArg(words[index+1])]:[]).join(' ');
+ const nextArgs=hostArg+(questionArgs?` ${questionArgs}`:'');
+ const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${nextArgs}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
   // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
   // --restart kept), and this call with the one argument that gives a request (placeholders: the parent fills them in).
   // (CodeRabbit 2nd on #2313) A call that has --request-file gets the placeholder in its place for `file`, not a second flag.
@@ -936,7 +1334,7 @@ export function reviewRunCommands({cli,worktree,args}){
   const plus=(line,flag,value)=>words.includes(flag)?line:`${line} ${flag}${value===undefined?'':` ${value}`}`;
   // #2179 (x2179i): fix, dispute and commit follow an edit: the chain of the test, the Host's own commit and this review.
   const own=words.slice(1).map(a=>shellArg(a)).join(' '),args1=own?` ${own}`:'';
-  const all={next:chain,fix:commitChain(cli,worktree,{args:hostArg}),dispute:commitChain(cli,worktree,{args:hostArg,after:`${hostArg} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
+  const all={next:chain,fix:commitChain(cli,worktree,{args:nextArgs}),dispute:commitChain(cli,worktree,{args:nextArgs,after:`${nextArgs} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
    restart:plus(given,'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
@@ -944,20 +1342,34 @@ export function reviewRunCommands({cli,worktree,args}){
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
-export function nextStep(status){
+export function nextStep(status,questions=[]){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
-  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所をすべて直し':'High・Mediumを記録で残さず、挙げた指摘（Lowを含む）と同じ種類の箇所をすべて直し';
-  return `次: ${what}${CLASS_FIX}、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
+  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し';
+  return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
+ }
+ if(questions.length||v.question>0||status.review.carriedQuestions?.length){
+  const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
+  const low=v.low>0?`${round?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!round?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
+  if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
+  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&round)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足すと未レビューのcommitが残り、merge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
- if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。${changesAuthorization(status)?'ただし認可の過剰な許可の指摘は重要度の表記によらず直す。':''}直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
+ if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
  return '次: 指摘なし。これ以上の検証・再実行は不要。報告へ進む。';
 }
 
+/** Show the questions even when submission must stop. */
+function questionReportLines(status,questions){
+ const out=[],v=status.review.verdict;
+ if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||status.review.carriedQuestions?.length)))out.push(`未処置の質問${questionDispositionGuidance}`);
+ for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
+ if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
+ return out;
+}
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{cmd,run,again=false,notes=[]}){
+export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -966,12 +1378,15 @@ export function completedLines(status,{cmd,run,again=false,notes=[]}){
   out.push(hostSessionSummary(status),...notes);
   return out;
  }
- out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}（${roundLabel(status.review)}）`);
- let text='';try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
- out.push(...findingLines(status,text));
+ out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review)}）`);
+ out.push(...questionReportLines(status,questions));
+ let text=verified?.entries[0]?.result??'';
+ if(!verified)try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
+ out.push(...findingLines(status,text,verified?.entries));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
- out.push(nextStep(status));
- out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${chainStatusFiles(run).map(f=>shellArg(f)).join(' ')}`);
+ const reasons=probeNotApplicableGuidance(status,cli);if(reasons)out.push(reasons);
+ out.push(nextStep(status,questions));
+ out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${(verified?.files??chainStatusFiles(run)).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
  // #2179 (CodeRabbit on #2313): the notes of this review (an unconfirmed verification) come before the lines below, so the
  // last line stays what is open and the one command to run next.
@@ -987,7 +1402,10 @@ export function completedLines(status,{cmd,run,again=false,notes=[]}){
 }
 // The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
 // with one open goes to the decision maker, not to a PR (independent review L2).
-const submittable=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
+const reviewChain=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+const noOpenFindings=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
+// Even locally answered questions need the PR disposition and owner decisions checked by merge-check.
+const submittable=(status,evidence)=>noOpenFindings(status)&&evidence?.ok===true&&evidence.questions.length===0;
 
 const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'').trim();
 
@@ -1022,7 +1440,11 @@ export async function runReviewRun(args,deps={}){
    `ASC review-run: 利用者がReviewerにClaude Codeを選んでいる場合だけ、--host claudeを付ける: ${cmd('host')}`);
   return done(2);
  }
- const runs=reviewRuns(stateDir),chain=chainState(runs),chainLast=chain.last;
+ const historySnapshots=new Map(),history=reviewRuns(stateDir,historySnapshots);
+ let runs;
+ try{runs=activeReviewRuns(worktree,stateDir,history,o.base??originBase??REVIEW_RUN_DEFAULT_BASE,historySnapshots);}
+ catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ const chain=chainState(runs),chainLast=chain.last;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
@@ -1055,6 +1477,8 @@ export async function runReviewRun(args,deps={}){
  // (review.md), whose evidence merge-check judges. (astra・Fable on 970122229) That review takes the open findings over
  // (openChain; review.carried), and merge-check refuses a first review that does not. Provisional (仮置き).
  // (independent review M1) The run judged is the newest usable one, also behind a broken newer record.
+ const retryHead=git(worktree,['rev-parse','--verify','HEAD']),retryBranch=currentBranch(worktree);
+ const retryHashes=invalidQuestionRetryHashes(runs,retryHead,retryBranch,o.restart);
  const owed=o.restart?owedRun(runs):null;
  if(owed){
   const v=owed.status.review.verdict;
@@ -1066,6 +1490,17 @@ export async function runReviewRun(args,deps={}){
    return done(2);
   }
  }
+ let initialRetry=null;
+ if(o.restart){
+  try{
+   const base=git(worktree,['merge-base',o.base??originBase??REVIEW_RUN_DEFAULT_BASE,'HEAD']);
+   const open=openChain(worktree,{stateDir,required:true,head:retryHead,base});
+   initialRetry=!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes});
+   if(open&&!initialRetry){
+    stdout.push('ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。');return done(2);
+   }
+  }catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ }
  const last=o.restart?null:chainLast;
  // A stop before the run directory exists leaves no --restart mark: a --restart call names its own command, so the next
  // call keeps --restart rather than "the same command" without it (independent review L1, the same kind).
@@ -1076,6 +1511,7 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  const recheck=Boolean(last);
+ if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  const chainDir=recheck?runs[Math.max(0,chainStart)]?.dir:null;
  // #2179 (astra H6): a chain is the review of one request. Its first run keeps what it was bound to (the Issue, the digest
@@ -1116,7 +1552,7 @@ export async function runReviewRun(args,deps={}){
  // A --restart is a full first review (a record may have held an open finding nobody can read now; split review part-03
  // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
  // after the commit cannot take light, so neither does the test plan before it.
- const forcedFull=Boolean(o.restart);
+ const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
   const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull});
   stdout.push(...c.lines);
@@ -1129,9 +1565,17 @@ export async function runReviewRun(args,deps={}){
  const r=riskCheck(worktree,base);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
  if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
+ if(retryHashes.length&&(r.head!==retryHead||currentBranch(worktree)!==retryBranch)){stdout.push('ASC review-run: 再試行を確認したHEADまたはbranchが変わった。Reviewerを起動していない。',retryLine(cmd));return done(2);}
  if(r.uncommitted){
   stdout.push(`ASC risk-check: uncommitted changes (${r.uncommitted.count}: ${r.uncommitted.listed.join(', ')}${r.uncommitted.count>r.uncommitted.listed.length?' ほか':''}) — Reviewerを起動していない。${r.uncommitted.next.replace('変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。',`変更に含めるfileは、次の命令でtestの後にcommitしてからレビューする: ${cmd('commit')}。`).replace('もう一度risk-checkを実行する','この命令をもう一度実行する')}`);
   return stopped();
+ }
+ if(!recheck){
+  try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
+   initialRetry=o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes});
+   if(open&&!initialRetry){
+   stdout.push('ASC review-run: 先行レビューに未解決の指摘がある。記録のある鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行して全指摘を引き継ぐ。Reviewerを起動していない。');return stopped();
+  }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
  }
  const verify=deps.runVerification??runVerification,decide=deps.toolDecision;
  // (CodeRabbit 2nd on #2313) How each run was verified is kept in its own directory (the binding keeps the chain's first
@@ -1139,10 +1583,39 @@ export async function runReviewRun(args,deps={}){
  // earlier version) is said by the chain's setting, as before.
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
- // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- if(last&&last.status.targetHead===r.head){
-  stdout.push(...completedLines(last.status,{cmd,run:last,again:true,notes:runNotes(last)}));
-  if(submittable(last.status))stderr.push(actionRules('reviewed'));
+ // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
+ const submissionLines=(run,options)=>{
+  try{
+   const snapshots=new Map();
+   const head=git(worktree,['rev-parse','HEAD']);
+   retainReviewInventory(snapshots,`review HEAD:${worktree}`,()=>git(worktree,['rev-parse','HEAD']),head,{deferred:true});
+   const branch=currentBranch(worktree,snapshots),branches=relatedReviewBranches(worktree,[branch],snapshots);
+   if(!branches.includes(run.status.branch)||run.status.targetHead!==head)return {problem:'合格記録のbranchまたはHEADが今回の作業対象と一致しないため、提出案内を出さない。'};
+   const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase,snapshots});
+   const files=chainStatusFiles(run,snapshots),entries=loadReviewStatus(files,{snapshots}),common=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+   const commonDir=common.status===0?gitPathOutput(common.stdout):null,evidence=commonDir&&reviewRetirementChain(commonDir,entries,worktree,snapshots);
+   const indexMatches=!run.parts||run.indexHash===sha256Of(readReviewSplitSnapshot(run.outputDir,snapshots).index.bytes);
+   if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes)||!indexMatches)return {problem:'合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。'};
+   const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead,snapshots);
+   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
+   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
+   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
+   if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
+   const lines=completedLines(run.status,{cmd,run,...options,questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
+   verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
+  }catch(error){return {problem:error.message};}
+ };
+ // Replay an unchanged HEAD unless the caller explicitly requests a reached question to be rechecked.
+ const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&Boolean(o.inScopeQuestions?.length);
+ if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion){
+  const evidence=reviewChain(last);
+  if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
+  const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
+  const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
+  const options={cmd:nextCmd,again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
+  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
+  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli})));
+  if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
  // The authorization rules (risk-check's `authorization`) come before the Reviewer is started: the parent reads them and
@@ -1153,10 +1626,19 @@ export async function runReviewRun(args,deps={}){
  const shown=linesOf(path.join(stateDir,AUTHZ_SHOWN)).some(h=>h===r.head||isAncestor(worktree,h,r.head));
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
- if(!recheck&&r.path==='light'&&!forcedFull){
+ if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
+  let open,questions;const snapshots=new Map();
+  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase,snapshots});questions=reviewQuestionsAtHead(worktree,r.head,r.mergeBase,snapshots);}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
+  if(open){
+   stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
+   return stopped();
+  }
+  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
-  if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved}))stderr.push(LIGHT_UNRECORDED(stateDir));
+  try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   stdout.push(verdictLine(r,saved));stderr.push(actionRules('submit'));
   return done(0);
  }
@@ -1329,6 +1811,23 @@ export async function runReviewRun(args,deps={}){
  // it, so it runs here (host-session's gate reads HEAD and would run nothing).
  // #2179 (astra A-M2, B-H3): how the chain was verified is in its binding (test: the parent's command, or null), read with
  // the binding itself (a binding that cannot be read stopped above), so a lost command is never "nothing to run".
+ const requestSource=recheck?null:originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel}).join('\n');
+ const requestSha256=requestSource===null?null:sha256Of(issueUnread?stableRequestSource(requestSource,issueNumber):requestSource);
+ if(initialRetry&&initialRetry.bindings.some(({binding,requestFile})=>{
+  if(String(binding.issue??'')!==String(issueNumber??'')||binding.base!==base||binding.requestFile!==(o.requestFile!==undefined?digest(original):null)||binding.session?.start!==(o.requestFile===undefined&&identified?.ok?identified.startDigest:undefined))return true;
+  if(binding.requestSha256===requestSha256)return false;
+  // Older initial bindings lack the exact source hash. Only the original persisted request itself can establish it.
+  try{
+   const old=fs.readFileSync(requestFile,'utf8'),boundary=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}\n`;
+   const offset=old.indexOf(boundary);
+   if(offset<0||offset!==old.lastIndexOf(boundary))return true;
+   const prior=old.slice(0,offset);
+   if(binding.requestSha256!==undefined&&binding.requestSha256!==sha256Of(prior)&&binding.requestSha256!==sha256Of(stableRequestSource(prior,issueNumber)))return true;
+   return issueUnread?stableRequestSource(prior,issueNumber)!==stableRequestSource(requestSource,issueNumber):prior!==requestSource;
+  }catch{return true;}
+ })){
+  stdout.push('ASC review-run: 未完了の分割初回レビューと元要求が一致しない。Reviewerを起動していない。');return stopped();
+ }
  const storedTest=typeof bound?.test==='string'&&bound.test?bound.test:null;
  const headDeclares=()=>hasTestCommand(localConfig(worktree,r.head)),baseConfig=()=>localConfig(worktree,base);
  let verification=null;
@@ -1353,8 +1852,8 @@ export async function runReviewRun(args,deps={}){
   const evidence=testEvidence(worktree,r.head);
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
- const runDir=newRunDir(stateDir,runs),outputDir=path.join(runDir,'review');
- if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestFile:o.requestFile!==undefined?digest(original):null,
+ const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
+ if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
   session:o.requestFile===undefined&&identified?.ok?{start:identified.startDigest}:null,at:seenAt,
   // (CodeRabbit on #2313) How sure the verification was and what ran are kept apart: a command whose output showed no count
   // (no-evidence) is still the chain's command, run again before each re-check.
@@ -1390,6 +1889,7 @@ export async function runReviewRun(args,deps={}){
  const stem=o.name??(recheck?strippedName(last.status.name):(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,'')))??'review';
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
  const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
+  ...(o.inScopeQuestions??[]).flatMap(id=>['--in-scope-question',id]),
   // (CodeRabbit 2nd on #2313) host-session starts only at the HEAD verified here (its own reading of HEAD is compared).
   // (CodeRabbit 5th on cddaf73c3) and only on a clean tree: an untracked file made after the check below is not reviewed.
   '--expect-head',r.head,'--expect-clean'];
@@ -1404,14 +1904,20 @@ export async function runReviewRun(args,deps={}){
   stdout.push(`ASC review-run: testの後、起動の直前までにworktreeに未commitの変更か未追跡のfileができた（${oneLine(launchStatus??'git statusを読めない',200)}）。検証していない内容をレビューしない。Reviewerを起動していない。`,retryLine(cmd));
   return done(2);
  }
- if(launchHead!==r.head){
+ let retryMoved=false;
+ if(initialRetry)try{retryMoved=currentBranch(worktree)!==initialRetry.branch||git(worktree,['merge-base',base,'HEAD'])!==initialRetry.base;}catch{retryMoved=true;}
+ if(launchHead!==r.head||retryMoved){
   try{fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
-  stdout.push(`ASC review-run: 検証したHEAD ${String(r.head).slice(0,12)}と起動直前のHEAD ${launchHead?launchHead.slice(0,12):'（読めない）'}が違う（risk-checkとtestの後にHEADが変わった）。検証していないHEADをレビューしない。Reviewerを起動していない。`,retryLine(cmd));
+  stdout.push(launchHead!==r.head?`ASC review-run: 検証したHEAD ${String(r.head).slice(0,12)}と起動直前のHEAD ${launchHead?launchHead.slice(0,12):'（読めない）'}が違う（risk-checkとtestの後にHEADが変わった）。検証していないHEADをレビューしない。Reviewerを起動していない。`:'ASC review-run: 未完了レビューのbranchまたはmerge baseが検証後に変わった。Reviewerを起動していない。',retryLine(cmd));
   return done(2);
  }
  let state;
  try{
   const options=sessionOptions(hsArgs);
+  options.refuseCarriedInitial=true;
+  options.allowedRetryHashes=[...new Set([...retryHashes,...(initialRetry?.hashes??[])])];
+  options.retryBranch=initialRetry?.branch??retryBranch;
+  if(initialRetry)options.retryInitialBase=initialRetry.base;
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
@@ -1428,26 +1934,38 @@ export async function runReviewRun(args,deps={}){
   // directory), so no stop here asks the parent to split it.
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
-  const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0;
-  const lowLast=recheck&&last.status.review.kind==='remediation'&&open===0,limit=recheck&&!lowLast&&(last.status.review.round??0)>=MAX_RECHECKS;
+  if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
+  const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
+  const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
+  const reached=Boolean(o.inScopeQuestions?.length),questionRetry=transition?.refused==='closed'&&reached&&round<MAX_RECHECKS;
+  const limit=transition?.refused==='limit'||transition?.refused==='closed'&&reached&&round>=MAX_RECHECKS;
+  const lowLast=transition?.refused==='closed'&&!questionRetry&&!limit&&last.status.review.kind==='remediation';
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
-  stdout.push(limit?`次: ${LIMIT_REPORT}`
+  stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${LIMIT_REPORT}`)
    :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit&&!lowLast)stdout.push(retryLine(cmd));
   return done(1);
  }
- if(state.status!=='completed'){
+ const judged=state.status==='completed'?judgeRun(runDir):null;
+ let chainProblem=null,evidence=null;
+ if(judged&&state.review?.verdict){
+  if(judged.state!=='ok')chainProblem=judged.problem??judged.state;
+  else try{evidence=reviewChain(judged);if(!evidence.ok)chainProblem=evidence.reason;}catch(error){chainProblem=error.message;}
+ }
+ if(state.status!=='completed'||chainProblem){
   // What stopped the launch, for the Stop hook (a missing login or version is not a review the parent skipped).
   try{fs.writeFileSync(path.join(stateDir,FAILED_FILE),JSON.stringify({head:r.head,cause:state.failure?.cause??null})+'\n',{mode:0o600});}catch{/* not recorded */}
-  stdout.push(failureLines(state),retryLine(cmd),hostSessionSummary(state));
+  stdout.push(chainProblem?`ASC review-run: レビュー記録を合格に使えない（${oneLine(chainProblem,600)}）。commitを足さずに同じ命令で再レビューする。`:failureLines(state),retryLine(cmd),hostSessionSummary(state));
   return done(2);
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
- const judged=judgeRun(runDir),run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
- stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified)}));
- if(submittable(state))stderr.push(actionRules('reviewed'));
- return done(state.review?.verdict?0:2);
+ const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ const options={notes:notesOf(verified)},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
+ if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
+ stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli})));
+ if(submission?.approved)stderr.push(actionRules('reviewed'));
+ return done(run.status.review?.verdict?0:2);
 }
 // #2179 (astra H4): a review without a verification says so to the end: the report does not call it verified.
 const NO_EVIDENCE='no-evidence',HOST_UNCONFIRMED='host-unconfirmed';
@@ -1458,6 +1976,12 @@ export const LIGHT_FILE='light.json',FAILED_FILE='launch-failed.json';
 /** (CodeRabbit 5th on cddaf73c3) The light verdict holds; only the Stop hook's record of it was not written. */
 export const LIGHT_UNRECORDED=stateDir=>`ASC: 判定はlight（独立レビュー不要）のまま。ただし終了時のhookが読む記録（${stateDir?path.join(stateDir,LIGHT_FILE):'Gitの管理directoryを読めない'}）を書けなかったので、hookが応答を一度止めることがある。その場所に書けるようにしてから、同じ命令をもう一度実行する。\n`;
 /** The light verdict of a HEAD, for the Stop hook: bound to the merge base it was judged from (astra A-H3). */
-export function recordLight(stateDir,{head,base,mergeBase,result=null}){
- try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,LIGHT_FILE),JSON.stringify({head,base,mergeBase:mergeBase??null,result})+'\n',{mode:0o600});return true;}catch{return false;/* the Stop hook then asks once more */}
+export function recordLight(stateDir,{head,base,mergeBase,result=null},snapshots){
+ const file=stateDir&&path.join(stateDir,LIGHT_FILE),verify=()=>{
+  if(!snapshots)return;
+  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){if(file&&readJson(file)?.head===head)fs.rmSync(file,{force:true});throw error;}
+ };
+ verify();let written=false;
+ try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(file,JSON.stringify({head,base,mergeBase:mergeBase??null,result})+'\n',{mode:0o600});written=true;}catch{/* the Stop hook then asks once more */}
+ verify();return written;
 }

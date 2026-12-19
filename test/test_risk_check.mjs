@@ -2,6 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -464,6 +465,24 @@ test('risk-check CLI: the decision is the first stdout line, the whole result a 
  }finally{fs.rmSync(path.dirname(jsonFile),{recursive:true,force:true});}
 }));
 
+test('risk-check CLI: an otherwise light change with open review findings returns the normal review launch',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
+ const head=r.git('rev-parse','HEAD').trim();
+ recordReview({commonDir:path.join(r.dir,'.git'),branch:'feat',review:{dir:'/earlier',targetHead:head,files:['/earlier/status.json'],statusSha256:['a'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
+ const result=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.equal(result.status,2,result.stderr+result.stdout);
+ assert.match(result.stdout,/^ASC risk-check: path=normal/);
+ const decision=JSON.parse(result.stdout.slice(result.stdout.indexOf('\n')));
+ assert.match(decision.reasons.join(' '),/Medium 1/);assert(decision.review.includes(REVIEW_REQUEST_BRIEF));
+}));
+test('#2301 M20: risk-check CLI cannot recommend light with relevant question evidence',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
+ const head=r.git('rev-parse','HEAD').trim(),base=r.git('rev-parse','main').trim(),common=path.join(r.dir,'.git');r.git('branch','other');
+ rememberQuestionHead(common,base,'b'.repeat(64),'feat',{count:1,result:'Base question',committedOnly:true});rememberQuestionHead(common,head,'c'.repeat(64),'other',{count:1,result:'Unrelated question',committedOnly:true});
+ const check=()=>spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ const light=check();assert.equal(light.status,0,light.stderr+light.stdout);assert.match(light.stdout,/path=light/);
+ const saved=/全結果のJSON: (.+)$/.exec(light.stdout.trimEnd())?.[1];if(saved)fs.rmSync(path.dirname(saved),{recursive:true,force:true});
+ rememberQuestionHead(common,head,'a'.repeat(64),'feat',{count:1,result:'Relevant question',committedOnly:true});
+ const stopped=check();assert.equal(stopped.status,2,stopped.stderr+stopped.stdout);assert.match(stopped.stdout,/path=normal/);const decision=JSON.parse(stopped.stdout.slice(stopped.stdout.indexOf('\n')));assert.match(decision.reasons.join(' '),/先行レビューの質問/);assert(decision.review.includes(REVIEW_REQUEST_BRIEF));
+}));
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
  const l=p.stdout.split('\n')[0];assert.equal(p.stderr,'');assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);

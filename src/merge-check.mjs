@@ -1,11 +1,15 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
+import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
+import {originRepository} from './delegation-check.mjs';
+import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
+import {gitPathOutput} from './source-limits.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -43,14 +47,7 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
 
 /** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
 export function revocationLines(text){
- const hits=[];let fence=null;
- for(const line of String(text??'').split(/\r?\n/)){
-  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
-  if(open){fence=open[1];continue;}
-  if(/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line))hits.push(line.trim().slice(0,300));
- }
- return hits;
+ return unfencedLines(text).filter(line=>/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line)).map(line=>line.trim().slice(0,300));
 }
 
 /** Closing keywords GitHub reads in a PR body or commit message (close/fix/resolve and their forms). */
@@ -99,7 +96,7 @@ function checkCount(out,expected,route,total){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,baseRefName,baseRefOid,mergeStateStatus,mergeCommit{oid},body,closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -260,51 +257,146 @@ function baseMergesOnly(gh,repo,group,before,base){
  * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
-export function openRecord(targets,statuses=[],notes=[]){
- const [target]=targets;
- if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
- if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+export function openRecord(targets,statuses=[],notes=[],options={}){
+ return openRecordContext(targets,statuses,notes,options).open;
+}
+function openRecordContext(targets,statuses,notes,options){
+ const distinct=[...new Set(targets)];
+ if(!distinct.length||distinct.some(target=>typeof target!=='string'||!target)||distinct.length>1&&statuses.length!==targets.length)return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify(distinct)}), so its record of earlier reviews cannot be checked`);
+ const snapshots=options.snapshots??new Map();
+ const locations=distinct.map(target=>checkedReviewLocation(target,distinct.length===1?statuses:statuses.filter((_,index)=>targets[index]===target),notes,{...options,snapshots}));
+ if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
+ // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
+ const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
+ const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
+ verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
+}
+function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,snapshots=new Map()}={}){
+ const location=resolveReviewLocation(target,{allowMissing:true});
+ if(location===null)return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+ target=location;
+ const missingLocation=statuses.map(status=>reviewLocationProblem(status,target)).find(Boolean);if(missingLocation)return failRecord(missingLocation);
  const stateDir=reviewStateDir(target);
  if(!stateDir)return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
  // (CodeRabbit 5th on cddaf73c3) The worktree at that path now is the one reviewed: its Git directory is the one the first
  // review recorded (status.gitDir), or the one its review-run record is under (an output directory in <git-dir>/asc-review/).
  // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
- const now=realOr(path.dirname(stateDir));
- const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
+ const now=resolveReviewLocation(path.dirname(stateDir));
+ const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
+ const commonResult=spawnSync('git',['-C',target,'rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8',env:gitEnv,timeout:10000});
+ if(commonResult.status!==0)return failRecord(`The Git common directory of ${target} could not be established`);
+ const common=resolveReviewLocation(gitPathOutput(commonResult.stdout));
+ if(statuses.some(status=>status?.gitCommonDir!==undefined&&resolveReviewLocation(status.gitCommonDir)!==common))return failRecord(`The recorded Git repository of ${target} does not match its current common directory`);
+ const recorded=[...new Set(statuses.map(status=>status?.gitDir!==undefined?resolveReviewLocation(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
  // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is
  // checked as above and its record read, but whether it is the worktree reviewed is not; the evidence says so.
  if(!recorded.length)notes.push(OLD_RECORD_NOTE);
  if(recorded.length&&recorded.some(dir=>dir!==now))return failRecord(`${target} is now the worktree of ${now}, not of ${recorded.join(', ')} where the first review ran (the reviewed worktree was moved or replaced), so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path (git worktree move), then run merge-check again`);
- try{return openChain(target,{stateDir});}
+ // #2324: the branch's record of open findings is read for the branch the first review recorded (the worktree's branch
+ // now when the record is older) and the PR's head branch: a review of the same work in another worktree or output
+ // directory is owed too, another branch's is not.
+ try{
+  const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
+  // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
+  if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,snapshots}):null;
+  const mapped=mapping?.branches??[];
+  if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
+  const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
+  if(!branches.length)return failRecord(UNKNOWN_BRANCH);
+  return {target,stateDir,common,branches,questionInventory:mapping?.questionInventory??null};
+ }
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
 const failRecord=message=>{throw Error(message);};
+/** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
+const branchName=value=>validBranchName(value)?value:null;
+function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots){
+ const failed=detail=>item('openFindings','fail',detail);
+ if(!prBranch)return failed(UNKNOWN_BRANCH);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
+ const read=args=>{
+  const r=spawnSync('git',['-C',worktree,...args],{encoding:'utf8',timeout:10000,env});
+  return r.status===0?r.stdout:null;
+ };
+ const remotes=(read(['remote'])??'').split('\n').filter(Boolean);
+ const matches=remotes.some(remote=>{
+  const origin=originRepository(args=>read(args)?.trim()??null,{remote,env});
+  return origin.host==='github.com'&&origin.repo.toLowerCase()===repo.toLowerCase();
+ });
+ if(!matches||read(['cat-file','-t',head])?.trim()!=='commit')
+  return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
+ const list=read(['worktree','list','--porcelain','-z']);
+ if(!list)return failed('Git could not list the worktrees that may hold open review findings');
+ const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
+ retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,snapshots});}catch(error){return failed(error.message);}
+ const branches=mapping.branches;
+ if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ const open=[];
+ for(const record of list.split('\0\0')){
+  const [name,...details]=record.split('\0');
+  if(!name.startsWith('worktree '))continue;
+  const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots});
+  if(owes)open.push(owes);
+ }
+ open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
+ return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
+}
+const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
 export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
-const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 // The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
-const recordGitDir=outputDir=>{if(typeof outputDir!=='string')return null;const at=path.resolve(outputDir).split(path.sep),i=at.lastIndexOf('asc-review');if(i<1||!/^\d{3,9}$/.test(at[i+1]??''))return null;const dir=at.slice(0,i).join(path.sep)||path.sep;return fs.existsSync(path.join(dir,'HEAD'))?realOr(dir):null;};
+function recordGitDir(outputDir){
+ if(typeof outputDir!=='string')return null;
+ const location=resolveReviewLocation(outputDir,{allowMissing:true}),parts=(location??outputDir).split(path.sep),index=parts.lastIndexOf('asc-review');
+ if(index<1||!/^\d{3,9}$/.test(parts[index+1]??''))return null;
+ const dir=resolveReviewLocation(parts.slice(0,index).join(path.sep)||path.sep,{allowMissing:true});
+ return dir&&fs.existsSync(path.join(dir,'HEAD'))?dir:null;
+}
 
 /**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
- const chain=verifyEvidenceChain(entries);
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map()){
+ const chain=verifyEvidenceChain(entries,{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
  // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
  // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
  // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
- let open;const notes=[];
- try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes);}
- catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
- const why=carriedProblem(chain.initial.items,entries,open);
- if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
+ // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
+ // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
+ if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
+ let open,openContext;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
+ try{
+  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,repo:headRepo,snapshots}];
+  if(readOpen===openRecord){openContext=openRecordContext(...args);open=openContext.open;}
+  else open=readOpen(...args);
+ }
+ catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
+
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
+ const scopeContains=(owed,chainBase,reviewHead)=>{
+  try{
+   const common=commonDirOf(chain.initial.items[0].status.targetDirectory);
+   return Boolean(reviewRetirementChain(common,entries,null,snapshots))&&reviewScopeContains(common,owed,chainBase,reviewHead,snapshots);
+  }catch{return false;}
+ };
+ const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});
+ if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
+ if(openContext){
+  try{
+   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,snapshots});
+   const missing=questionCoverageProblem(records,entries,chain);
+   if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
+  }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
+ }
  // Each re-check reviewed a descendant of the review before it (host-session checks this when it runs; a status.json
  // written by hand is checked here against GitHub).
  for(const [index,group] of chain.groups.entries()){
@@ -319,7 +411,139 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
+}
+
+/**
+ * #2179 C3 items 3 and 4: the questions of the reviews (inputs whose reach the Reviewer could not show) against their
+ * records. The parent writes one line per question in the PR body; the decision owner answers an unconfirmed one in a
+ * PR comment. Both are read at a line start outside fenced code, like the revocation line.
+ */
+export const QUESTION_LINE='asc-question',QUESTION_DECISION_LINE='asc-question-decision';
+const QUESTION_SOURCE_LINE='asc-question-source';
+const DISPOSITIONS=['対象内','未確認'],DECISIONS=['対象内','対象外','保留'];
+// A comment by anyone else (a passer-by on a public repository) decides nothing. GitHub cannot tell the owner from an
+// Agent using the owner's account: that an Agent writes the line only on the owner's statement is a rule (review.md).
+const DECIDERS=new Set(['OWNER','MEMBER','COLLABORATOR']);
+// Identify protected areas by the reviewed paths as an extra check on the project's opt-in.
+const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
+const PROTECTED_REVIEW_PATH=/(?:^|[^a-z])(?:auth|authn|authz|authentication|authorization|security|permissions?|credentials?|secrets?|access[_/-]control|trust[_/-]boundary|data[_/-](?:loss|deletion)|delete[_/-]guard)(?:[^a-z]|$)|認可|認証|権限|機密|削除/i;
+export const stopArea=file=>{
+ const words=String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2');
+ return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words)||PROTECTED.some(rule=>rule.pattern.test(file));
+};
+
+/** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
+export function markedLines(text,marker){
+ const hits=[];
+ for(const line of questionRecordLines(text)){
+  const match=/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
+  if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
+ }
+ return hits;
+}
+
+function sourceMatches(lines,id,source){
+ const found=lines.map(line=>line.split(/\s+/)).filter(words=>words[0]===id);
+ return found.length===1&&found[0].length===2&&found[0][1]===source;
+}
+function commentLines(body,marker){
+ const prefix=`${marker} `;
+ return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
+}
+function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview){
+ const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
+ const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>" (review.md「質問の処置」)`;
+ for(const rest of markedLines(prData.body,QUESTION_LINE)){
+  const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
+  if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
+  if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
+  if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
+  records.set(id,{id,disposition:match[2],searched:(match[3]??'').trim()});
+  if(!DISPOSITIONS.includes(match[2]))problems.push(`${id}: the disposition is ${match[2].slice(0,40)}, not ${DISPOSITIONS.join(' or ')} (the parent does not decide 対象外; the decision owner does, in a PR comment)`);
+  else if(match[2]==='未確認'&&!records.get(id).searched)problems.push(`${id}: 未確認 needs 探した場所: <where you looked>`);
+ }
+ const missing=expected.filter(id=>!records.has(id));
+ if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
+ const extra={expected,records:[...records.values()],sources:Object.fromEntries(questions.map(q=>[q.id,q.source]))};
+ const sources=markedLines(prData.body,QUESTION_SOURCE_LINE);
+ for(const source of sources)if(!byId.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
+ if(!problems.length)for(const {id,source} of questions){
+  if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
+ }
+ if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
+ const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),conflicts=new Set(),ignored=[];
+ if(expected.length&&prData.comments?.totalCount!==0){
+  const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
+  if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
+  const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
+  const commentIds=new Set();
+  for(const c of comments){
+   if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
+   commentIds.add(c.id);
+  }
+  for(const c of comments){
+   const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
+   const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
+   const login=c.user?.login;
+   const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
+   for(const rest of lines){
+    const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
+    if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
+    else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
+     ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
+    else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
+    else if(!expected.includes(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
+    else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
+    else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
+     ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
+    else{
+     const previous=decisions.get(match[1]);
+     if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
+     else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+    }
+   }
+  }
+ }
+ if(conflicts.size)return item('questions','fail',`Conflicting decisions at the same update time (${[...conflicts].join(', ')}); the decision owner must record a newer unambiguous decision`,{...extra,conflicts:[...conflicts]});
+ const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
+ // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
+ // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
+ // 対象内, one that ended after the decision. A later review that was not asked about it confirms nothing.
+ const confirmed=(id,after)=>{const a=byId.get(id).askedBy.at(-1);return Boolean(a?.clean&&(after===undefined||Date.parse(a.endedAt)>after));};
+ const unfixed=expected.filter(id=>{
+  const decision=of(id);
+  if(records.get(id).disposition==='対象内')return !confirmed(id,decision?.decision==='対象内'?decision.time:undefined);
+  return decision?.decision==='対象内'&&!confirmed(id,decision.time);
+ });
+ const undecided=unconfirmed.filter(id=>!of(id)),deferred=unconfirmed.filter(id=>of(id)?.decision==='保留');
+ Object.assign(extra,{decisions:decided,undecided,deferred,...(ignored.length?{ignored}:{})});
+ const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
+ if(unfixed.length){
+  const dirs=lastReview?.dirs??[],ids=unfixed.map(id=>`--in-scope-question ${id}`).join(' ');
+  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${shellArg(dir)}`).join(' ')} ${ids} (with nothing left to commit, an explicit reached-question re-check may confirm the same HEAD within the remaining rounds)`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
+  return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
+ }
+ const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length} 対象内 and re-checked, ${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
+ if(!undecided.length)return item('questions','pass',summary,extra);
+ const ask=`the decision owner records, for each, one line in a PR comment: "${QUESTION_DECISION_LINE} <id> 対象内" (fix it as a Medium), "${QUESTION_DECISION_LINE} <id> 対象外" or "${QUESTION_DECISION_LINE} <id> 保留" (merge, the decision stays open). Include "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" in the same comment using the hash in questions.sources. An Agent writes that line only for a decision the owner stated in this conversation. A merge grant, also a standing one, is not consent to merging with unconfirmed questions; report the count at the head of every report until it is decided (review.md「質問の処置」)`;
+ let found;
+ if(!SHA.test(baseSha??''))return item('questions','unreadable',`${head}the checked base commit is unknown; ${ask}`,extra);
+ try{found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(baseSha)}`);}
+ catch(error){return item('questions','unreadable',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} cannot be read (${error.message}), so whether this project merges with unconfirmed questions is unknown; retry, or ${ask}`,extra);}
+ let config=null;
+ if(found){try{config=JSON.parse(decode(found));}catch{config=undefined;}
+  if(!config||typeof config!=='object'||Array.isArray(config)||(config.allowUnconfirmedQuestions!==undefined&&typeof config.allowUnconfirmedQuestions!=='boolean'))return item('questions','fail',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} is not an object with "allowUnconfirmedQuestions": true|false; ${ask}`,extra);}
+ if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (protected paths still require a decision)`,extra);
+ // A base-side conflict resolution can change a file outside the re-check's covered paths. Bind the actual
+ // submission paths to the verified base and HEAD, including both names of a rename. An incomplete list cannot qualify.
+ const comparison=gh(['api',`repos/${repo}/compare/${encodeURIComponent(baseSha)}...${headSha}?per_page=100`]);
+ const validPath=p=>typeof p==='string'&&p.trim()&&!p.includes('\0');
+ const files=comparison.files,mergeBase=comparison.merge_base_commit?.sha,actual=Array.isArray(files)&&files.length<100&&typeof mergeBase==='string'&&SHA.test(mergeBase)&&['ahead','identical','behind','diverged'].includes(comparison.status)&&files.every(file=>validPath(file?.filename)&&typeof file.status==='string'&&Object.hasOwn(GH_STATUS,file.status)&&(file.status!=='renamed'||validPath(file.previous_filename))&&(file.previous_filename===undefined||validPath(file.previous_filename)))?files.flatMap(file=>[file.filename,...(file.previous_filename?[file.previous_filename]:[])]):null;
+ const listed=actual!==null&&paths.every(list=>Array.isArray(list)&&list.length&&list.every(validPath)),area=listed?[...new Set([...paths.flat(),...actual])].filter(stopArea):[];
+ if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:actual===null?'the submitted path list is unavailable or incomplete, so the area is unknown':'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
+ return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and every covered path is outside the protected path patterns. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
+
 }
 
 /**
@@ -591,13 +815,14 @@ function issuesAfterMerge(gh,repo,number,pr){
  * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord}={}){
+export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
+ const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
- if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
+ if(!validBranchName(base)||base.startsWith('-'))throw Error('--base must be a branch name');
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
  if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
@@ -613,6 +838,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  try{
   prData=readPr(gh,repo,pr);
   if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);prData=readPr(gh,repo,pr);}
+  if(!afterMerge&&typeof prData.body!=='string')throw Error('The PR body is missing or invalid');
  }catch(error){
   items.push(item('pullRequest','unreadable',error.message));
   return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),authority:'Not a merge permission.'};
@@ -631,28 +857,49 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  }else{
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
+  const headRepo=prData.headRepository?.nameWithOwner;
+  if(typeof headRepo!=='string'||!/^[-\w.]+\/[-\w.]+$/.test(headRepo))items.push(item('headRepository','fail','The PR head repository cannot be identified'));
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
+  if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
+   const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
+   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots);
+  }));
+  let questionCheck=null;
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
-   let evidence=null;
+   let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
-   }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
+   }else{
+    items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
+    // --reviewed carries no status.json, so the questions cannot be matched: a PR body that records some must not pass
+    // this way round the check (a PR without such a line is as before; the body is already read).
+    if(markedLines(prData.body,QUESTION_LINE).length)items.push(item('questions','fail',`the PR body records review questions (${QUESTION_LINE} lines), and --reviewed has no review record to match them with: pass every host-session review in order with --review-status <output-dir>/status.json instead (review.md「質問の処置」)`));
+   }
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
-   // A re-check runs only after a first review (Low only); after a re-check without High or Medium none runs (review.md).
+   // A closed re-check can be followed by a reached question while a remediation round remains.
    const lastReview=evidence?.chain?.at?.(-1);
+   const questionRecheck=Boolean(lastReview&&lastReview.round<MAX_RECHECKS&&questions.length>0);
+   const nextQuestion='; if this commit resolves a reached question, run host-session --previous-review <the last review output-dir> --in-scope-question <id> and pass the full review chain again';
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
-    :`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':'a re-check'} without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD. Merges of ${base} resolved by hand may follow it: host-session ... --previous-review <the last review output-dir> checks their resolutions alone`;
+    :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':'a re-check'} without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD. Merges of ${base} resolved by hand may follow it: host-session ... --previous-review <the last review output-dir> checks their resolutions alone`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
-   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review that command is refused and says why`;
+   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command is refused and says why'}`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
+   // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
+   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd);
   }
+  if(!questionCheck&&(markedLines(prData.body,QUESTION_LINE).length||markedLines(prData.body,QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
+  if(questionCheck)items.push(attempt('questions',()=>{
+   if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
+   return questionCheck(prData.baseRefOid);
+  }));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData))));
@@ -669,6 +916,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
   items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
+ }
+ try{verifyRetainedSplitSnapshots(snapshots);}catch(error){
+  const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
+  if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),

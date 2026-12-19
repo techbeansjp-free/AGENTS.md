@@ -64,8 +64,11 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // merge-check share): 350. #2314 adds src/merge-evidence.mjs (the evidence of a passed merge-check the merge hook
 // compares): 351. #2179 adds src/review-run.mjs: 352, and src/method-check.mjs (the record of the tests added with a
 // change): 353. #2325 adds src/notice-delivery.mjs (whether a once-only notice reached the model): 354.
-// #2348 adds src/design-warnings.mjs (the design warnings of review-run): 355. Native Codex hook adapter: 356.
-const maxAssets=356;
+// #2348 adds src/design-warnings.mjs (the design warnings of review-run): 355.
+// #2324 adds src/review-ledger.mjs: 356.
+// #2179 adds the pinned Markdown tokenizer and its license inventory: 358, preserving the existing reserve.
+// Native Codex hook adapter: 359.
+const maxAssets=359;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
@@ -472,7 +475,8 @@ export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicit
 // and `C:/…` (Git for Windows) is absolute: CodeRabbit 2nd on #2313). ASC_REVIEW_STOP=0 turns that
 // part off for one person; ASC_DELEGATION_STOP=0 still turns off the filing part only. The command registered before
 // this is kept as LEGACY_…: an adopted entry that still equals it is offered the update (upgradePlan).
-export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then read -r g < "$g" || :; g=\${g#gitdir: }; case "$g" in /*|[A-Za-z]:/*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
+const GITDIR_CR_SUFFIX="g=${g%\"$(printf '\\r')\"}; ";
+export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then IFS= read -r g < "$g" || :; ${GITDIR_CR_SUFFIX}g=\${g#gitdir: }; case "$g" in /*|[A-Za-z]:/*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 export const LEGACY_DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 // The rules that left the entry (#2179): the same treatment (--no-prompt-context-hook declines it), as a UserPromptSubmit
 // entry that only adds context (never blocks; src/prompt-context.mjs). It runs on every prompt, so the shell first asks
@@ -488,6 +492,8 @@ export const PROMPT_HOOK_COMMAND=promptHookCommand(PROMPT_CANDIDATES);
 export const promptHookEntry=()=>({hooks:[{type:'command',command:PROMPT_HOOK_COMMAND,timeout:10}]});
 export const delegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});
 export const legacyDelegationStopHookEntry=()=>({hooks:[{type:'command',command:LEGACY_DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});
+const priorDelegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND.replace(GITDIR_CR_SUFFIX,'').replace('IFS= read -r g','read -r g'),timeout:30}]});
+const priorWhitespaceStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND.replace(GITDIR_CR_SUFFIX,''),timeout:30}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
 // hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
@@ -502,7 +508,7 @@ export const SETTINGS_HOOKS={
  // Opt-in (owner decision, 2026-12-07): shown in the plan, added only with --notify-hook (a plain --apply neither adds
  // nor records it, so it stays on offer); an entry adopted by an earlier release stays until removed or uninstalled.
  notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'},
- delegationStopHook:{id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'},
+ delegationStopHook:{id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry,priorDelegationStopHookEntry,priorWhitespaceStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'},
  promptHook:{id:'claude-settings-prompt-context',event:'UserPromptSubmit',entry:promptHookEntry,name:'prompt-context',label:'prompt context',flag:'--no-prompt-context-hook'},
 };
 export const CODEX_HOOK_PATH='.codex/hooks.json';

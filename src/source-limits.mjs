@@ -17,7 +17,9 @@ export function isolatedGitEnv(){
  return Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
 }
 /** A path Git printed on one line: strip only its line ending, since a path may end with a space (#1731). */
-export function gitPathOutput(output){return String(output).replace(/\r?\n$/,'');}
+export function gitPathOutput(output){return String(output).replace(process.platform==='win32'?/\r?\n$/:/\n$/,'');}
+/** Git's administrative reference files accept CRLF on every platform. */
+export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'');}
 
 /** Name why a Git child failed, so that a timeout under load can be told apart from an error reported by Git. */
 export function gitFailureReason(result,timeoutMilliseconds=LOCAL_GIT_TIMEOUT_MILLISECONDS){
@@ -51,4 +53,12 @@ export function withStdinFile(input,run){
   // outlived a timeout may still hold the file open, so a failed cleanup must not replace what run returned or threw.
   try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});}catch{ /* Leave the private directory for later cleanup. */ }
  }
+}
+
+/** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
+ * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
+export function validBranchName(value){
+ return typeof value==='string'&&value.length>0&&!value.endsWith('.')&&
+  !/[\x00-\x20\x7f~^:?*\\]/.test(value)&&!value.includes('[')&&!value.includes('..')&&!value.includes('@{')&&
+  value.split('/').every(part=>part&&!part.startsWith('.')&&!part.endsWith('.lock'));
 }
