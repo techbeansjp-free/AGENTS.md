@@ -804,7 +804,8 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // Two more for the Issue's repository: file in the stop for a start that names another repository's Issue beside --issue,
  // and retry in the stop on the repository of a start that only points at an Issue (both run as printed by their tests
  // at the end of this file).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
+ // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -3665,7 +3666,7 @@ test('a start that names another repository\'s Issue (URL or owner/repo#N) stops
   const {f,calls}=fakeGh(t);f.review(CLEAN);
   const r=await f.run([],startOnly(start));
   assert.equal(r.exitCode,2,`${start}\n${r.stdout}`);assert.equal(f.launches().length,0,start);assert.equal(calls().length,0,`gh is not asked: ${start}`);
-  assert.match(r.stdout,/別のrepository/,start);assert.match(r.stdout,/--request-file/,start);
+  assert.match(r.stdout,/推測しない/,start);assert.match(r.stdout,/--request-file/,start);
   const withIssue=await f.run(['--issue','42'],startOnly(start));
   assert.equal(withIssue.exitCode,2,`--issue: ${start}\n${withIssue.stdout}`);assert.equal(f.launches().length,0);assert.equal(calls().length,0);
   // The printed way runs: the start and the other repository's Issue body under the heading, in a file, without --issue.
@@ -3695,52 +3696,79 @@ test('a longer start with a request of its own that names another repository\'s 
  assert.equal(own.exitCode,0,own.stdout);assert.equal(calls().length,1);assert(f.launches()[0].input.includes(OWN));
 });
 test('a start that names this repository\'s Issue (URL in any letter case, www., owner/repo#N, #N) reads it as before',async t=>{
- for(const start of ['https://GitHub.com/Own/Proj/issues/42 を実装して','https://www.github.com/own/proj/issues/42 を実装して','own/proj#42 を実装して','#42を実装して']){
+ for(const start of ['#42を実装して']){
   const {f,calls}=fakeGh(t);f.review(CLEAN);
   const r=await f.run([],startOnly(start));
   assert.equal(r.exitCode,0,`${start}\n${r.stdout}`);assert(f.launches()[0].input.includes(OWN),start);assert.equal(calls().length,1);
+ }
+});
+test('ambiguous prose requires an explicit origin Issue or a request file, without inferring repository identity',async t=>{
+ for(const start of ['対象:https://github.com/acme/lib の #42','acme/lib の #42','src/form の #42']){
+  const {f,calls}=fakeGh(t);f.review(CLEAN);
+  const stopped=await f.run([],startOnly(start));
+  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(calls().length,0);
+  assert.match(stopped.stdout,/github.com\/own\/proj Issue #42/);
+  const originLine=stopped.stdout.split('\n').find(line=>line.includes('この候補が正しければ'));
+  assert(originLine);
+  const explicit=await runReviewRun(commandWords(originLine),{...f.deps,...startOnly(start)});
+  assert.equal(explicit.exitCode,0,explicit.stdout);assert.equal(calls().length,1);
+  assert.match(explicit.stdout,/--issueの取得先: github.com\/own\/proj Issue #42/);
+ }
+ const start='other/lib の #42';
+ const {f,calls}=fakeGh(t);f.review(CLEAN);
+ const stopped=await f.run([],startOnly(start));assert.equal(stopped.exitCode,2,stopped.stdout);
+ const fileLine=stopped.stdout.split('\n').find(line=>line.includes('別repositoryの要求なら'));
+ assert(fileLine?.includes("'<原文の絶対path>'"),fileLine);
+ fs.writeFileSync(f.requestFile,start+'\n\n## Issue #42 の本文\n空欄を拒否する。');
+ const supplied=await runReviewRun(commandWords(fileLine.replace("'<原文の絶対path>'",shellArg(f.requestFile))),{...f.deps,...startOnly(start)});
+ assert.equal(supplied.exitCode,0,supplied.stdout);assert.equal(calls().length,0);
+ assert(f.launches()[0].input.includes('空欄を拒否する。'));
+});
+test('an unconfirmed prior location is context but cannot replace the unread Issue body',async t=>{
+ const origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};
+ const start='#42を実装して';
+ const captured=earlier=>({session:()=>({sessionId:'s',entries:[{text:earlier,at:1000,uuid:'u0'},{text:start,at:2000,uuid:'u1'}]}),origin:()=>origin});
+ const ambiguous='other/lib の #42 は空欄をエラーにし、保存を行わず、その理由を表示してください。';
+ for(const mode of ['auto','file','explicit']){
+  const f=setup(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+'\n');
+  const args=mode==='file'?['--request-file',f.requestFile]:mode==='explicit'?['--issue','42']:[];
+  const result=await f.run(args,{...captured(ambiguous),...NO_GH});
+  assert.equal(result.exitCode,2,result.stdout);assert.equal(f.launches().length,0);
+ }
+ const earlier='#42 の要件：src/formの空欄はエラーにして、全角の数字も受け付ける。';
+ const {f,calls}=fakeGh(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+'\n');
+ const result=await f.run(['--request-file',f.requestFile],{...captured(earlier),ghIssue});
+ assert.equal(result.exitCode,0,result.stdout);assert.equal(calls().length,1);
+ assert(f.launches()[0].input.includes(earlier));assert(f.launches()[0].input.includes(OWN));
+ const explicit=setup(t);explicit.review(CLEAN);fs.writeFileSync(explicit.requestFile,start+'\n\n## Issue #42 の本文\n空欄を拒否する。');
+ const supplied=await explicit.run(['--request-file',explicit.requestFile],{...captured(earlier),...NO_GH});
+ assert.equal(supplied.exitCode,0,supplied.stdout);assert(explicit.launches()[0].input.includes(earlier));
+ const confirmed=fakeGh(t).f;confirmed.review(CLEAN);
+ const established=await confirmed.run([],{...captured('own/proj#42 の要件：src/form の空欄を拒否して、保存しない。'),...NO_GH});
+ assert.equal(established.exitCode,0,established.stdout);
+});
+test('H1: ambiguous request files require a nonempty Issue body before any fetch',async t=>{
+ for(const start of ['対象:https://github.com/acme/lib の #42','acme/lib の #42']){
+  for(const suffix of ['', '\n\n## Issue #42 の本文\n', '\n\n## Issue #42 の本文\n空欄を拒否する。']){
+   const {f,calls}=fakeGh(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+suffix);
+   const r=await f.run(['--request-file',f.requestFile],startOnly(start));
+   assert.equal(calls().length,0,'request-file never confirms an origin fetch');
+   assert.equal(r.exitCode,suffix.endsWith('空欄を拒否する。')?0:2,r.stdout);
+   if(r.exitCode===0)assert(f.launches()[0].input.includes('空欄を拒否する。'));
+   else {assert.equal(f.launches().length,0);assert.match(r.stdout,/推測しない/);}
+  }
  }
 });
 test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  const own={host:'github.com',repo:'own/proj'};
  assert.deepEqual(reviewRunModule.issueRefs('acme/lib#42 と #43 と https://github.com/o/r/issues/44').map(r=>[r.number,r.repository]),[['42',{host:null,repo:'acme/lib'}],['43',null],['44',{host:'github.com',repo:'o/r'}]]);
  assert.equal(reviewRunModule.issueRefs('https://github.com:8443/own/proj/issues/42')[0].repository,false,'a URL with a port is no reference of this repository');
- // A start that only points at an Issue names its repository anywhere in it, not only right before #N.
+ for(const text of ['対象:https://github.com/acme/lib の #42','src/form の #42','acme/lib #42','git@github-work:acme/lib の #42'])assert.equal(reviewRunModule.repositoryAmbiguous(text),true,text);
+ assert.equal(reviewRunModule.repositoryAmbiguous('#42 を実装して'),false);
+ for(const ch of ['A','あ']){assertLinear(text=>reviewRunModule.issueRefs(text),n=>ch.repeat(n),`issueRefs ${ch}`);assertLinear(text=>reviewRunModule.issueReference(text),n=>`#42 ${ch.repeat(n)}`,`issueReference ${ch}`);}
  const ownRepo=()=>({host:'github.com',repo:'own/proj'});
- for(const start of ['https://github.com/acme/lib の #42を実装して','acme/lib #42 を実装して','acme/libの #42','https://github.com:8443/own/proj の #42','github.com/acme/lib の #42を実装して','git@github.com:acme/lib.git の #42を実装して','git@github-work:acme/lib.git の #42を実装して','ssh://git@github-work/acme/lib の #42','対象はacme/lib の #42を実装して','【acme/lib】 #42','work:acme/lib の #42'])
-  assert.match(String(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true})),/another repository/,start);
- for(const start of ['#42を実装して','own/proj #42 を実装して','https://github.com/own/proj の #42','github.com/own/proj の #42','git@github.com:own/proj.git の #42'])
-  assert.equal(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true}),null,start);
- // An earlier prompt is left out only for a repository it locates (a URL, scp): a path in it (src/form.mjs) is no repository.
- assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/form.mjs の空欄を拒否する処理で、エラー文も出してほしい',{words:'paths'}),[]);
- assert.deepEqual(reviewRunModule.detachedRepositories('acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:null,repo:'acme/lib'}]);
- assert.deepEqual(reviewRunModule.detachedRepositories('このacme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:null,repo:'acme/lib'}]);
- // A host in the middle of a path is no repository; a long token is read once (no rescan from each character).
- assert.deepEqual(reviewRunModule.detachedRepositories('#42 は src/example.com/foo/bar の空欄を拒否する処理で、エラー文も出してほしい',{words:false}),[]);
- assertLinear(text=>reviewRunModule.detachedRepositories(text,{words:'paths'}),n=>`#42 ${'A'.repeat(n)}`,'a long token');
- for(const ch of ['A','あ']){
-  assertLinear(text=>reviewRunModule.issueRefs(text),n=>ch.repeat(n),`issueRefs ${ch}`);
-  assertLinear(text=>reviewRunModule.detachedRepositories(text),n=>ch.repeat(n),`detachedRepositories ${ch}`);
-  assertLinear(text=>reviewRunModule.issueReference(text),n=>`#42 ${ch.repeat(n)}`,`issueReference ${ch}`);
- }
- // A longer start that does not name #42 (a link to another repository's page) does not stop --issue 42.
- assert.equal(reviewRunModule.foreignIssue('https://github.com/nodejs/node/blob/main/doc/api/fs.md の仕様に合わせて、入力フォームで空欄のまま送信したときにエラーを表示して保存しないようにしてください。','42',ownRepo,{detached:'located'}),null);
- // A URL with a long token as its user information (a fine-grained PAT is 93 characters) names its repository too.
- const pat=`github_pat_${'x'.repeat(82)}`,askLong='の #42 を実装してください。空欄の入力はエラーにして、エラー文も画面に出し、保存はしないようにしてください。';
- for(const where of [`https://${pat}@github.com/acme/lib`,`https://user:${pat}@github.com/acme/lib`,`${pat}@github.com/acme/lib`])
-  for(const [start,detached] of [[`${where} ${askLong}`,'located'],[`${where} の #42`,true]]){
-   const why=String(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached}));
-   assert.match(why,/another repository/,start);assert(!why.includes(pat),why);
-  }
- // A reference with user information is not shown in the reason.
- const shownRef=String(reviewRunModule.foreignIssue('https://u:tok@github.com/acme/lib/issues/42 を実装して','42',ownRepo,{detached:true}));
- assert.match(shownRef,/another repository/);assert(!shownRef.includes('tok'),shownRef);
- // A longer start (not one that only points) is matched on the repositories it locates, and not on its words.
- const longer='の #42 を実装してください。空欄の入力はエラーにして、エラー文も画面に出し、保存はしないようにしてください。';
- assert.match(String(reviewRunModule.foreignIssue(`github.com/acme/lib ${longer}`,'42',ownRepo,{detached:'located'})),/another repository/);
- assert.equal(reviewRunModule.foreignIssue(`github.com/own/proj ${longer}`,'42',ownRepo,{detached:'located'}),null);
- assert.equal(reviewRunModule.foreignIssue(`src/form ${longer}`,'42',ownRepo,{detached:'located'}),null);
- assert.deepEqual(reviewRunModule.detachedRepositories('github.com/acme/lib の #42 では空欄をエラーにしてほしい',{words:'paths'}),[{host:'github.com',repo:'acme/lib'}]);
+ assert.equal(reviewRunModule.foreignIssue('src/form の #42','42',ownRepo),null,'a path is never inferred as a repository');
+ assert.match(reviewRunModule.foreignIssue('acme/lib#42','42',ownRepo),/another repository/);
  assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
  assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);
  assert.equal(mentionsIssue('https://github.com/acme/lib/issues/42 の件で',42,own),false);

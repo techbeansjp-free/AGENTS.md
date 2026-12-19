@@ -76,9 +76,43 @@ test('regexProblems takes time linear in a pattern of many groups that can match
  assert.deepEqual(regexProblems('(a?)'.repeat(2000)+'x'),[`${dw.PATTERN_MAX}文字を超えるため検査していない`]);
 });
 
+test('relativeImports: literal examples never become edges; actual import and re-export declarations remain',()=>{
+ const examples=[
+  'const example = `import {value} from "./example.mjs"`;',
+  'export const example = `import {value} from "./example.mjs"`;',
+  'export const example = "import {value} from \'./example.mjs\'";',
+  'export default `from "./example.mjs"`;',
+  'export const note = /import from "example"/;',
+  'export {example}; const note = `from "./example.mjs"`;',
+  'const note = {import: 1}; obj.import("./example.mjs");',
+  'const variable = "x"; const p = import("./example.mjs" + variable);',
+ ];
+ for(const example of examples)assert.deepEqual(relativeImports(example),[],example);
+ const actual=[
+  ['import a from "./a.mjs";', './a.mjs'],
+  ['export {a} /* example */ from "./a.mjs";', './a.mjs'],
+  ['export * as a from "./a.mjs";', './a.mjs'],
+  ['import a, * as ns from "./a.mjs";', './a.mjs'],
+  ['import type {A} from "./a.mjs";', './a.mjs'],
+  ['import type, {A} from "./a.mjs";', './a.mjs'],
+  ['export type {A} from "./a.mjs";', './a.mjs'],
+  ['import 名 from "./a.mjs";', './a.mjs'],
+  [String.raw`import \u540D from "./a.mjs";`, './a.mjs'],
+  ['export const example = `note ${import("./a.mjs")} text`;', './a.mjs'],
+ ];
+ const longComment='/*'+ 'x'.repeat(2200) +'*/';
+ actual.push([`import ${longComment} './a.mjs';`,'./a.mjs'],
+  [`import(${longComment} './a.mjs');`,'./a.mjs'],
+  [`export {a} ${longComment} from './a.mjs';`,'./a.mjs']);
+ for(const [source,spec] of actual)assert.deepEqual(relativeImports(source),[{spec,line:1}],source);
+});
+
 test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
  assert.deepEqual(relativeImports("import a from './a.mjs';\nexport {b} from \"../b.js\";\nimport './c.mjs';\nconst d = await import('./d.mjs');\nimport fs from 'node:fs';").map(x=>[x.spec,x.line]),
   [['./a.mjs',1],['../b.js',2],['./c.mjs',3],['./d.mjs',4]]);
+ const samples=["const example = \"import './example.mjs'\";","const template = `import './illustration.mjs'`;",
+  "// import './comment.mjs';","import './actual.mjs';","const dynamic = import('./next.mjs');"];
+ assert.deepEqual(relativeImports(samples.join('\n')),[{spec:'./actual.mjs',line:4},{spec:'./next.mjs',line:5}]);
  const root=tempDir('asc-design-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const w=(f,s)=>{fs.mkdirSync(path.dirname(path.join(root,f)),{recursive:true});fs.writeFileSync(path.join(root,f),s);};
  w('src/a.mjs',"import {b} from './b.mjs';\n");w('src/b.mjs',"\n// import {a} from './a.mjs';\nimport {c} from './c';\n");w('src/c.mjs',"import {a} from './a.mjs';\n");w('src/d.mjs',"import {a} from './a.mjs';\n");
@@ -87,9 +121,19 @@ test('relative imports and one report per cycle of relative imports through chan
  let r=dw.importCycles(root,[abs('src/a.mjs')],{added:none});
  assert.deepEqual(r.cycles.map(rel),[['src/a.mjs:1','src/b.mjs:3','src/c.mjs:1']]);assert.equal(r.cycles[0].added,false);assert.equal(r.cut,null);
  assert.deepEqual(dw.importCycles(root,[abs('src/d.mjs')],{added:none}).cycles,[],'it reaches a cycle but is not on it');
+ w('src/example.mjs','export const example = `import {value} from "./returns.mjs"`;');
+ w('src/returns.mjs',"import './example.mjs';");
+ assert.deepEqual(dw.importCycles(root,[abs('src/example.mjs')],{added:()=>true}).cycles,[],'literal examples do not form a cycle');
  // L2: three changed files on one cycle: one report; an added import line on the cycle marks it as made by the change.
  r=dw.importCycles(root,['src/a.mjs','src/b.mjs','src/c.mjs'].map(abs),{added:(f,line)=>f===abs('src/b.mjs')&&line===3});
  assert.equal(r.cycles.length,1);assert.equal(r.cycles[0].added,true);
+ // A component can contain more than one cycle. If the first falls on unchanged imports, show the added import instead.
+ w('src/e.mjs',"import './f.mjs';\n");
+ w('src/f.mjs',"import './e.mjs';\nimport './g.mjs';\n");
+ w('src/g.mjs',"import './f.mjs';\n");
+ r=dw.importCycles(root,['src/e.mjs','src/g.mjs'].map(abs),{added:(f,line)=>f===abs('src/g.mjs')&&line===1});
+ assert.equal(r.cycles.length,1);assert.equal(r.cycles[0].added,true);
+ assert.deepEqual(rel(r.cycles[0]),['src/g.mjs:1','src/f.mjs:2']);
  // M2: each file is read once, however many changed files there are (one graph, its strongly connected components).
  const reads=new Map(),read=f=>{reads.set(f,(reads.get(f)??0)+1);try{return fs.readFileSync(f,'utf8');}catch{return null;}};
  for(let k=0;k<200;k++)w(`chain/m${k}.mjs`,`import './m${k+1}.mjs';\n`);w('chain/m200.mjs',"import './m0.mjs';\n");
@@ -173,4 +217,41 @@ test('designWarnings (review M2): a changed file that is not a regular file is n
  // A clock past the bound: the check stops, says so in one line, and the question line still comes.
  let t0=0;const late=designWarnings(root,'main',git,{now:()=>(t0+=60_000)});
  assert.match(late.join('\n'),/設計の警告の検査を.*打ち切った/);assert.match(late.at(-1),/設計の確認/);
+});
+
+
+test('designWarnings: byte and file bounds are shared over the changed files and imports',t=>{
+ const {root,g,git,w}=repoOf(t);
+ const a="import './b.mjs';\n// 日本語\n",b="import './a.mjs';\n";
+ w('src/a.mjs',"import './b.mjs';\n");w('src/b.mjs',b);g('add','.');g('commit','-qm','base');
+ w('src/a.mjs',a);
+ const exact=Buffer.byteLength(a)+Buffer.byteLength(b);
+ const hit=designWarnings(root,'main',git,{limits:{bytes:exact,files:2}}).join('\n');
+ assert.match(hit,/import の既存の循環/);assert.doesNotMatch(hit,/打ち切った/);
+ const low=designWarnings(root,'main',git,{limits:{bytes:exact-1}}).join('\n');
+ assert.match(low,/上限（.*byte）/);assert.doesNotMatch(low,/import の既存の循環/);
+ const one=designWarnings(root,'main',git,{limits:{files:1}}).join('\n');
+ assert.match(one,/上限（file 1件）/);assert.doesNotMatch(one,/import の既存の循環/);
+});
+
+test('designWarnings: a rename without added lines starts import analysis at its destination',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/old.mjs',"import './b.mjs';\n");w('src/b.mjs',"import './新規.mjs';\n");g('add','.');g('commit','-qm','base');
+ assert.equal(g('mv','src/old.mjs','src/新規.mjs').status,0);
+ const lines=designWarnings(root,'main',git).join('\n');
+ assert.match(lines,/src\/新規\.mjs:1 → src\/b\.mjs:1 → src\/新規\.mjs/);
+ assert.doesNotMatch(lines,/この変更で足したimportが載る/);
+});
+
+test('importCycles: reads only regular files whose real location is inside the worktree',t=>{
+ const root=tempDir('asc-design-root-'),outside=tempDir('asc-design-out-');
+ t.after(()=>{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(outside,{recursive:true,force:true});});
+ const a=path.join(root,'a.mjs');
+ fs.writeFileSync(a,"import './inside/b.mjs';\nimport './alias/c.mjs';\n");
+ fs.mkdirSync(path.join(root,'inside'));fs.writeFileSync(path.join(root,'inside/b.mjs'),'export const value=1;\n');
+ fs.writeFileSync(path.join(outside,'c.mjs'),'export const value=2;\n');
+ fs.symlinkSync(outside,path.join(root,'alias'),'dir');
+ const reads=[];
+ const result=dw.importCycles(root,[a],{read:f=>{reads.push(f);return fs.readFileSync(f,'utf8');}});
+ assert.equal(result.cut,null);assert.deepEqual(reads,[a,path.join(root,'inside/b.mjs')]);
 });

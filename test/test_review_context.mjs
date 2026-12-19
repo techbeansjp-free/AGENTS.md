@@ -206,6 +206,20 @@ test('hunkSpans reads quoted, non-ASCII and spaced paths; changedNames finds def
  assert(!names.includes('contextOnly')&&!names.includes('if'),names.join(','));
 });
 
+test('hunkSpans: quoted raw Unicode and octal paths share the rename destination and added ranges',()=>{
+ const examples=[
+  ['src/😀.mjs','src/😀.mjs','b/src/😀.mjs'],
+  ['src/日".mjs',String.raw`"src/日\".mjs"`,String.raw`"b/src/日\".mjs"`],
+  ['src/😀".mjs',String.raw`"src/😀\".mjs"`,String.raw`"b/src/😀\".mjs"`],
+  ['src/😀".mjs',String.raw`"src/\360\237\230\200\".mjs"`,String.raw`"b/src/\360\237\230\200\".mjs"`],
+ ];
+ for(const [expect,rename,plus] of examples){
+  assert.deepEqual([...hunkSpans(`rename to ${rename}\n`,{addedOnly:true,includeRenames:true})],[[expect,[]]]);
+  assert.deepEqual([...hunkSpans(`rename to ${rename}\n+++ ${plus}\n@@ -1 +2 @@\n`,{addedOnly:true,includeRenames:true})],[[expect,[[2,2]]]]);
+  assert.deepEqual([...hunkSpans(`+++ ${plus}\n@@ -1 +2 @@\n`)],[[expect,[[2,2]]]]);
+ }
+});
+
 // #2179 one call: in every measured trial the Reviewer of a small change read the unchanged files of the list (an
 // imported module, the manifest, the other tests) and searched the changed names, each in a call that resent the request.
 test('a tiny repository is given whole: what the change names, the tests of a changed file, the manifest, then the rest, and the section says so',t=>{
