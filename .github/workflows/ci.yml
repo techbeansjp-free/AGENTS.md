@@ -22,11 +22,13 @@ jobs:
           - check: linux
             node: "24"
             floor: false
+            timeout: 25
           - check: linux (engines floor)
             node: "22.13.0"
             floor: true
+            timeout: 15
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
         with:
