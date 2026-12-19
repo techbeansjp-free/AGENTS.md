@@ -1092,7 +1092,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -1112,7 +1112,7 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  try{
   const warnings=(warn??designWarnings)(top,base,designGit);
   // The CLI emits them before the synchronous test; callers without a stream retain the same returned lines.
-  if(emitDesign){try{emitDesign(warnings);}catch{lines.push(...warnings);}}
+  if(emitDesign){try{await emitDesign(warnings);}catch{lines.push(...warnings);}}
   else lines.push(...warnings);
  }catch{/* a warning never stops the chain */}
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
@@ -1556,7 +1556,7 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
-  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();

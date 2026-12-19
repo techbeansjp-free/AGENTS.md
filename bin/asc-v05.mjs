@@ -259,8 +259,8 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179 (C1): risk-check, the request, host-session and the short result in one call (src/review-run.mjs). The rules
     // go to stderr first, so the summary line stays the last line of `2>&1`.
     process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});
-    // The pre-commit test is synchronous. Write its advisory warnings before it starts, without repeating them.
-    const result=await runReviewRun(args,{emitDesign:lines=>{if(lines.length)fs.writeSync(1,lines.join('\n')+'\n');}});
+    // Wait for the stream to finish the entire write, including pipe backpressure, before the synchronous test starts.
+    const result=await runReviewRun(args,{emitDesign:async lines=>{if(lines.length)await new Promise((resolve,reject)=>process.stdout.write(lines.join('\n')+'\n',error=>error?reject(error):resolve()));}});
     if(result.stderr)process.stderr.write(result.stderr);
     await new Promise(done=>process.stdout.write(result.stdout+'\n',()=>done()));
     process.exitCode=result.exitCode;

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
+import {setTimeout} from 'node:timers';
 import {shellArg} from '../src/guidance-section.mjs';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
@@ -2043,6 +2044,44 @@ test('#2348 design warnings use the Git root from a subdirectory and reach stdou
  fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(CLEAN);
  const post=await runReviewRun([sub,'--base','main','--request-file',f.requestFile],f.deps);
  assert.equal(post.exitCode,0,post.stdout);assert.match(f.launches().at(-1).input,/lib\/calc\.mjs:2 正規表現/);
+});
+
+test('#2348 long cycle warning reaches the entire stdout pipe before the synchronous test',async t=>{
+ const f=setup(t,{testCommand:true}),seen=path.join(f.root,'long-cycle-warning-seen');
+ const directory=path.join(f.repo,'lib','cycle');fs.mkdirSync(directory);
+ const names=Array.from({length:768},(_,n)=>`${String(n).padStart(4,'0')}-${'m'.repeat(190)}.mjs`);
+ for(const [n,name] of names.entries())fs.writeFileSync(path.join(directory,name),`import './${names[(n+1)%names.length]}';\n`);
+ const files=names.map(name=>`lib/cycle/${name}`);
+ const line=`- ${files[0]} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${[...files.map(file=>`${file}:1`),files[0]].join(' → ')}\n`;
+ const expected=Buffer.from(line);assert(expected.length>128*1024,'exercise a pipe write larger than an ordinary pipe buffer');
+ // The separate test process can pass only after the parent has received every byte of the warning, including its tail.
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(let n=0;n<600&&!fs.existsSync(seen);n++)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ const child=spawn(process.execPath,[CLI,'review-run',f.repo,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
+ const output=await new Promise((resolve,reject)=>{
+  const chunks=[];let stdout=Buffer.alloc(0),stderr='',paused=false;child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{
+   chunks.push(chunk);stdout=Buffer.concat(chunks);
+   if(!paused){paused=true;child.stdout.pause();setTimeout(()=>child.stdout.resume(),50);}
+   if(stdout.includes(expected)&&!fs.existsSync(seen))fs.writeFileSync(seen,'complete');
+  });
+  child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(output.code,0,output.stdout.toString().slice(-2000)+output.stderr);assert(fs.existsSync(seen));
+ const at=output.stdout.indexOf(expected);assert(at>=0,'the exact full warning bytes reached the pipe');
+ assert.equal(output.stdout.indexOf(expected,at+expected.length),-1,'the streamed warning is not repeated');
+});
+
+test('#2348 pre-commit awaits an asynchronous warning emitter and retains warnings on emitter failure',async t=>{
+ const f=setup(t,{testCommand:true}),file=path.join(f.repo,'lib/calc.mjs');
+ fs.appendFileSync(file,"export const trim=s=>s.replace(/\\s+$/,'');\n");
+ const args=[f.repo,'--base','main','--pre-commit'];let completed=false;
+ const emitted=await runReviewRun(args,{...f.deps,emitDesign:async lines=>{
+  assert(lines.some(line=>line.includes('lib/calc.mjs:2 正規表現')));
+  await new Promise(resolve=>setTimeout(resolve,10));completed=true;
+ },testRun:(...params)=>{assert(completed,'the synchronous test follows the completed write');return spawnSync(...params);}});
+ assert.equal(emitted.exitCode,0,emitted.stdout);assert.doesNotMatch(emitted.stdout,/lib\/calc\.mjs:2 正規表現/);
+ const fallback=await runReviewRun(args,{...f.deps,emitDesign:async()=>{throw Error('synthetic stream failure');}});
+ assert.equal(fallback.exitCode,0,fallback.stdout);assert.match(fallback.stdout,/lib\/calc\.mjs:2 正規表現/);
 });
 
 test('#2326: --pre-commit refuses the default branch, the base\'s branch and a detached HEAD before the test',async t=>{
