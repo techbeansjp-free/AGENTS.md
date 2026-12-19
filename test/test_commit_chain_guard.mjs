@@ -7,9 +7,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
-import {commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
+import {delegatedCommitDecision,commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
 import {commitChain} from '../src/guidance-section.mjs';
 
 // The user's own settings are not read by these tests (#2326 re-check: the hook reads the Host's settings files).
@@ -157,4 +158,52 @@ test('#2326 (review L1): the settings rules are applied only to a chain that sta
  fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git commit:*)']}}));
  assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'ask');
+});
+
+test('#2326: delegated direct commits on default branches stop, a dedicated worktree and parent calls pass',()=>{
+ const repo=tempDir('asc-2326-branch-');
+ const git=(...args)=>{const r=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r;};
+ git('init','-b','main');
+ git('-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-m','init');
+ const wt=path.join(repo,'task');
+ git('worktree','add','-b','fix/task',wt);
+ const delegated=(command,cwd=repo)=>delegatedCommitDecision({...call(command,cwd),agent_id:'worker'});
+ assert.equal(delegated('git commit -am x')?.decision,'deny');
+ assert.equal(delegated(`git -C ${repo} commit -am x`,wt)?.decision,'deny');
+ assert.equal(delegated(`git -C ${wt} commit -am x`),null);
+ assert.equal(delegated('git commit -am x',wt),null);
+ assert.equal(delegatedCommitDecision(call('git commit -am x',repo)),null,'parent retains Host policy');
+ assert.equal(delegated('git status'),null);
+ assert.equal(delegated('git -C $WORKTREE commit -am x')?.decision,'ask');
+ assert.equal(delegated('git --work-tree=/tmp commit -am x')?.decision,'ask');
+ assert(DECISIONS.includes(delegatedCommitDecision));
+});
+
+
+test('#2326 review partitions: uncertain delegated state asks; empty -C and exact edit-chain retain semantics',()=>{
+ const repo=tempDir('asc-2326-partitions-');
+ const git=(...args)=>{const r=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(r.status,0,r.stderr);};
+ git('init','-b','main');
+ git('-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-m','init');
+ const wt=path.join(repo,'task');git('worktree','add','-b','fix/task',wt);
+ const event=(command,cwd=repo)=>({...call(command,cwd),agent_id:'worker'});
+ const options={env:{},commitRules:RULES};
+ const decision=(command,cwd=repo)=>toolDecision(event(command,cwd),options)?.decision??null;
+ for(const suffix of ['', '; cd .'])assert.equal(decision(`git commit -am x${suffix}`),'deny');
+ for(const prefix of ['cd .','git switch main','git checkout main','node task.mjs']){
+  for(const cwd of [repo,wt])assert.equal(decision(`${prefix} && git commit -am x`,cwd),'ask',prefix);
+ }
+ for(const cwd of [repo,wt]){
+  const expected=cwd===repo?'deny':null;
+  assert.equal(decision("git -C '' commit -am x",cwd),expected);
+  assert.equal(decision(`git -C ${cwd} -C '' commit -am x`),expected);
+  assert.equal(decision(`git -C ${cwd} commit -am x`),expected);
+ }
+ for(const cwd of [undefined,'','relative',12])assert.equal(toolDecision({...event('git commit -am x'),cwd},options)?.decision,'ask');
+ for(const agent_id of [12,null,''])assert.equal(toolDecision({...event('git commit -am x'),agent_id},options)?.decision,'ask');
+ assert.equal(toolDecision(call('git commit -am x',repo),options),null);
+ const chain=`node /pkg/bin/asc-v05.mjs review-run ${wt} --pre-commit && git -C ${wt} add -A && git -C ${wt} commit -m x`;
+ for(const prefix of ['',`printf 'x' > ${wt}/a.mjs && `])assert.equal(decision(prefix+chain),null,'valid explicit chain');
+ assert.equal(decision(`node /pkg/bin/asc-v05.mjs review-run ${wt} --pre-commit && git switch main && git -C ${wt} commit -am x`),'ask');
+ assert.equal(decision('git commit -am x',wt),null);
 });

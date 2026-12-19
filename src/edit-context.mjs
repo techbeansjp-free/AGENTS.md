@@ -12,7 +12,7 @@
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result). Input and decision
  * failures ask for confirmation. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
- * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
+ * no network; delegated direct commits read Git branch metadata. Otherwise, of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
 import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
-import {requestCaptured} from './review-run.mjs';
+import {requestCaptured,commitBranchStop} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
@@ -650,6 +650,48 @@ function chainDeny(wt,why,how){
  const q=shellArg(wt.v||'<worktree>');
  return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
 }
+/** #2326: prevent an accidental direct commit by a delegated Claude agent on the default branch.
+ * Uses the existing Host agent_id and top-level Git parser. This is guidance enforcement, not a
+ * security boundary. An uncertain parsed commit target asks the Host; scripts without a top-level
+ * Git commit remain subject to the Host's own permissions. Preceding commands are accepted only
+ * through the existing explicit worktree commit-chain contract, not by simulating shell state. */
+export function delegatedCommitDecision(input){
+ if(input?.tool_name!=='Bash'||input.agent_id===undefined)return null;
+ const command=String(input.tool_input?.command??'');
+ if(!RUNS_GIT.test(command))return null;
+ const commands=simpleCommands(command);
+ const commits=commands.filter(words=>words[0]?.v==='git'&&!words[0].expand&&gitCall(words).sub==='commit');
+ if(!commits.length)return null;
+ const ask=()=>({decision:'ask',reason:'ASC：委譲commitの対象を確定できない。操作を分け、専用worktreeの絶対pathを明示したcommitを確認してから続ける。通常はreview-run --pre-commitからの同じworktreeの鎖を使う。'});
+ const cwd=input.cwd;
+ if(typeof input.agent_id!=='string'||!input.agent_id||typeof cwd!=='string'||!path.isAbsolute(cwd))return ask();
+ let chainTarget=null,uncertain=false;
+ for(const words of commands){
+  const args=commandWords(words).map(w=>w.v),asc=ascArgs(args);
+  if(asc&&args.includes('review-run')&&args.includes('--pre-commit')){
+   const at=words.findIndex(w=>w.v==='review-run'),wt=words[at+1];
+   if(wt&&!wt.expand&&path.isAbsolute(wt.v)){chainTarget=path.resolve(wt.v);uncertain=false;}
+   else uncertain=true;
+   continue;
+  }
+  if(words[0]?.v!=='git'||words[0].expand){uncertain=true;continue;}
+  const g=gitCall(words);
+  const known=!g.redirected&&g.dirs.every(d=>d&&!d.expand);
+  let target=cwd;
+  if(known)for(const d of g.dirs)if(d.v)target=path.resolve(target,d.v);
+  if(g.sub==='commit'){
+   if(!known||uncertain)return ask();
+   // The existing chain decision checks the binding/settings once; review-run checks
+   // the branch at runtime after the preceding edit. Do not observe it prematurely here.
+   if(chainTarget){if(target!==chainTarget)return ask();uncertain=true;continue;}
+   const reason=commitBranchStop(target,'origin/main');
+   if(reason)return {decision:'deny',reason};
+   // A second commit is not evaluated against a branch observed before the first.
+   uncertain=true;
+  }else if(!(g.sub==='add'&&known&&chainTarget===target))uncertain=true;
+ }
+ return null;
+}
 export function commitChainDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
@@ -756,7 +798,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2314: after the merge guard, a `gh pr merge` bound to a HEAD without passed merge-check evidence is refused
 // (src/merge-evidence.mjs).
 // #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,commitChainDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,delegatedCommitDecision,commitChainDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
