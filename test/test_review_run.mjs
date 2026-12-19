@@ -804,7 +804,8 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // Two more for the Issue's repository: file in the stop for a start that names another repository's Issue beside --issue,
  // and retry in the stop on the repository of a start that only points at an Issue (both run as printed by their tests
  // at the end of this file).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
+ // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -3707,10 +3708,21 @@ test('ambiguous prose requires an explicit origin Issue or a request file, witho
   const stopped=await f.run([],startOnly(start));
   assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(calls().length,0);
   assert.match(stopped.stdout,/github.com\/own\/proj Issue #42/);
-  const explicit=await f.run(['--issue','42'],startOnly(start));
+  const originLine=stopped.stdout.split('\n').find(line=>line.includes('この候補が正しければ'));
+  assert(originLine);
+  const explicit=await runReviewRun(commandWords(originLine),{...f.deps,...startOnly(start)});
   assert.equal(explicit.exitCode,0,explicit.stdout);assert.equal(calls().length,1);
   assert.match(explicit.stdout,/--issueの取得先: github.com\/own\/proj Issue #42/);
  }
+ const start='other/lib の #42';
+ const {f,calls}=fakeGh(t);f.review(CLEAN);
+ const stopped=await f.run([],startOnly(start));assert.equal(stopped.exitCode,2,stopped.stdout);
+ const fileLine=stopped.stdout.split('\n').find(line=>line.includes('別repositoryの要求なら'));
+ assert(fileLine?.includes("'<原文の絶対path>'"),fileLine);
+ fs.writeFileSync(f.requestFile,start+'\n\n## Issue #42 の本文\n空欄を拒否する。');
+ const supplied=await runReviewRun(commandWords(fileLine.replace("'<原文の絶対path>'",shellArg(f.requestFile))),{...f.deps,...startOnly(start)});
+ assert.equal(supplied.exitCode,0,supplied.stdout);assert.equal(calls().length,0);
+ assert(f.launches()[0].input.includes('空欄を拒否する。'));
 });
 test('an unconfirmed prior location is context but cannot replace the unread Issue body',async t=>{
  const origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};

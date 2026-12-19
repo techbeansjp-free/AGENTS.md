@@ -68,8 +68,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2348 adds src/design-warnings.mjs (the design warnings of review-run): 355.
 // #2324 adds src/review-ledger.mjs: 356.
 // #2179 adds the pinned Markdown tokenizer and its license inventory: 358, preserving the existing reserve.
-// Native Codex hook adapter: 359.
-const maxAssets=359;
+// Native Codex hook adapter: 359. #2347 adds the sandbox guidance module: 360 (same reserve).
+const maxAssets=360;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
