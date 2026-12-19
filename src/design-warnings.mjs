@@ -27,13 +27,13 @@ const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','o
 
 /**
  * Walk JavaScript source once: strings, template literals (with ${} nested to any depth), comments and regular
- * expression literals. Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}]}. A `/` is
+ * expression literals. Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}], imports}. A `/` is
  * a regular expression where an expression may begin (after an operator, an opening bracket, a comma or a keyword), not
  * right after `<` (a JSX closing tag `</b>`); else division. A `/` whose literal does not close on its line is division,
  * and the rest of that line is not read again for another opening `/` (linear time).
  */
 export function scanScript(source){
- const s=String(source),out=[],regexes=[],opened=[];let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
+ const s=String(source),out=[],regexes=[],opened=[],importStarts=[];let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
  const push=(from,to)=>{out.push(s.slice(from,to));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
  const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
  // A template literal's text from `from` (after ` or the } that closes a ${): to its end `, or into the code of a ${.
@@ -66,10 +66,15 @@ export function scanScript(source){
    unclosed=j;
   }
   if(/\s/.test(c)){push(i,i+1);i++;continue;}
-  if(/[\w$]/.test(c)){let j=i;while(j<s.length&&/[\w$]/.test(s[j]))j++;word=s.slice(i,j);prev='a';push(i,j);i=j;continue;}
+  if(/[\w$]/.test(c)){
+   let j=i;while(j<s.length&&/[\w$]/.test(s[j]))j++;word=s.slice(i,j);
+   if(prev!=='.'&&(word==='import'||word==='export'))importStarts.push({at:i,line});
+   prev='a';push(i,j);i=j;continue;
+  }
   prev=c;word='';push(i,i+1);i++;
  }
- return {code:out.join(''),regexes};
+ const code=out.join('');
+ return {code,regexes,imports:importsAt(code,importStarts)};
 }
 
 /** Parse a regular expression pattern into alternatives of sequences of items {atom, q, from, to}. Throws nothing: an
@@ -184,47 +189,84 @@ export function regexProblems(pattern,flags=''){
  return problems;
 }
 
+// Only keyword positions identified while scanning code are considered; a string or a comment cannot start an import.
 // The text between the keyword and `from` has a bound, so a keyword without a `from` is not read to the end of the file.
-const IMPORT_FROM=/\b(?:import|export)\b[^;'"]{0,2000}?\bfrom\s*(['"])(\.{1,2}\/[^'"\n]+)\1|\bimport\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\3/g;
-/** Relative specifiers of import/export ... from, import '...' and import('...') in code without comments, with their
- * lines (counted once, as the matches come). */
-export function relativeImports(code){
- const s=String(code),out=[];let line=1,at=0;
- for(const m of s.matchAll(IMPORT_FROM)){for(let k=at;k<m.index;k++)if(s.charCodeAt(k)===10)line++;at=m.index;out.push({spec:m[2]??m[4],line});}
+const IMPORT_FROM=/\b(?:import|export)\b[^;'"]{0,2000}?\bfrom\s*(['"])(\.{1,2}\/[^'"\n]+)\1|\bimport\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\3/y;
+function importsAt(code,starts){
+ const out=[];
+ for(const {at,line} of starts){
+  IMPORT_FROM.lastIndex=at;
+  const m=IMPORT_FROM.exec(code);if(m)out.push({spec:m[2]??m[4],line});
+ }
  return out;
 }
+/** Relative specifiers of import/export ... from, import '...' and import('...') in source, with their lines. */
+export const relativeImports=source=>scanScript(source).imports;
 const EXTENSIONS=['','.mjs','.js','.cjs','.ts','.tsx','.mts','.cts','.jsx','/index.mjs','/index.js','/index.ts'];
-function resolveImport(root,from,spec){
+const within=(root,file)=>{
+ const rel=path.relative(root,file);
+ return rel!=='..'&&!rel.startsWith(`..${path.sep}`)&&!path.isAbsolute(rel);
+};
+function resolveImport(root,from,spec,safe){
  const base=path.resolve(path.dirname(from),spec);
- for(const e of EXTENSIONS){const f=base+e;const rel=path.relative(root,f);if(rel.startsWith('..')||path.isAbsolute(rel))return null;try{if(fs.statSync(f).isFile())return f;}catch{/* next extension */}}
+ for(const extension of EXTENSIONS){
+  const f=base+extension;
+  if(!within(root,f))return null;
+  if(safe(f)){try{if(fs.statSync(f).isFile())return f;}catch{/* next extension */}}
+ }
  // A TypeScript source imported by its emitted name (./a.js for a.ts).
  const ts=base.replace(/\.([cm]?)js$/,'.$1ts');
- try{if(ts!==base&&fs.statSync(ts).isFile())return ts;}catch{/* not found */}
+ try{if(ts!==base&&safe(ts)&&fs.statSync(ts).isFile())return ts;}catch{/* not found */}
  return null;
 }
 /** The text of a regular file of at most FILE_MAX bytes; null for a link, a device, a directory or a larger file. */
 const readRegular=f=>{try{const st=fs.lstatSync(f);if(!st.isFile()||st.size>FILE_MAX)return null;return fs.readFileSync(f,'utf8');}catch{return null;}};
 const cutReason=(kind,lim)=>kind==='files'?`file ${lim.files}件`:kind==='bytes'?`${lim.bytes} byte`:`${lim.ms / 1000}秒`;
 
+/** One shared read/scan budget for both design checks. File names and their real paths must stay in the worktree. */
+function scriptReader(root,{read=readRegular,lim,now,started}){
+ let realRoot;try{realRoot=fs.realpathSync(root);}catch{/* no readable root */}
+ const safe=file=>{
+  if(!realRoot||!within(root,file))return false;
+  try{return within(realRoot,fs.realpathSync(file));}catch{return false;}
+ };
+ const cache=new Map();let bytes=0,files=0,cut=null;
+ const get=file=>{
+  if(cut)return null;
+  if(now()-started>lim.ms){cut=cutReason('ms',lim);return null;}
+  if(cache.has(file))return cache.get(file);
+  if(files>=lim.files){cut=cutReason('files',lim);return null;}
+  files++;
+  const text=safe(file)?read(file):null;
+  let scanned=null;
+  if(text!==null){
+   bytes+=Buffer.byteLength(text,'utf8');
+   if(bytes>lim.bytes){cut=cutReason('bytes',lim);return null;}
+   try{scanned=scanScript(text);}catch{/* a warning scan never prevents review */}
+  }
+  cache.set(file,scanned);
+  return scanned;
+ };
+ return {get,safe,get cut(){return cut;}};
+}
+
 /**
  * The cycles of relative imports through the changed files (absolute paths), one per strongly connected component that
  * holds a changed file: {cycles: [{path: [{file, line}], added}], cut}. path is the shortest cycle from the first changed
- * file of the component back to it (the line of the import in each file); added is whether an import inside the
- * component is on an added line (added(file, line)). Each file is read once and the components are found once (Tarjan),
+ * file of the component back to it, or a cycle containing an added import if the first cycle omits it (the line of
+ * the import in each file); added is whether an import on the displayed cycle is on an added line (added(file, line)). Each file is read once and the components are found once (Tarjan),
  * so the time is linear in the files and imports read. cut names the bound that stopped the reading, or null.
  */
-export function importCycles(root,changed,{read=readRegular,added=()=>false,limits={},now=Date.now,started=now()}={}){
- const lim={...DESIGN_LIMITS,...limits},edges=new Map(),queue=[];let bytes=0,cut=null;
+export function importCycles(root,changed,{read=readRegular,added=()=>false,limits={},now=Date.now,started=now(),reader=scriptReader(root,{read,lim:{...DESIGN_LIMITS,...limits},now,started})}={}){
+ const edges=new Map(),queue=[];
  const visit=f=>{if(!edges.has(f)){edges.set(f,null);queue.push(f);}};
  for(const f of changed)visit(path.resolve(f));
  for(let q=0;q<queue.length;q++){
-  if(q>=lim.files){cut=cutReason('files',lim);break;}
-  if(now()-started>lim.ms){cut=cutReason('ms',lim);break;}
-  const f=queue[q],text=read(f);
-  if(text===null){edges.set(f,[]);continue;}
-  bytes+=text.length;if(bytes>lim.bytes){cut=cutReason('bytes',lim);break;}
+  const f=queue[q],scanned=reader.get(f);
+  if(reader.cut)break;
+  if(scanned===null){edges.set(f,[]);continue;}
   const list=[];
-  for(const {spec,line} of relativeImports(scanScript(text).code)){const to=resolveImport(root,f,spec);if(to&&SCRIPT_PATH.test(to)){list.push({to,line});visit(to);}}
+  for(const {spec,line} of scanned.imports){const to=resolveImport(root,f,spec,reader.safe);if(to&&SCRIPT_PATH.test(to)){list.push({to,line});visit(to);}}
   edges.set(f,list);
  }
  const out=e=>edges.get(e)??[];
@@ -253,19 +295,33 @@ export function importCycles(root,changed,{read=readRegular,added=()=>false,limi
   if(c.length===1&&!out(c[0]).some(e=>e.to===c[0]))continue;
   const starts=c.filter(f=>changedOrder.has(f)).sort((a,b)=>changedOrder.get(a)-changedOrder.get(b));
   if(!starts.length)continue;
-  const start=starts[0],prev=new Map([[start,null]]),queueB=[start];let found=null;
-  for(let q=0;q<queueB.length&&!found;q++){
-   const f=queueB[q];
-   for(const {to,line} of out(f)){
-    if(!inside.has(to))continue;
-    if(to===start){found={file:f,line};break;}
-    if(!prev.has(to)){prev.set(to,{file:f,line});queueB.push(to);}
+  // Prefer the shortest cycle from the first changed file. If it omits all added edges, start instead with an
+  // added edge of the component and find the shortest way back to that edge's source.
+  const findPath=(start,target)=>{
+   const prev=new Map([[start,null]]),queueB=[start];let found=null;
+   for(let q=0;q<queueB.length&&!found;q++){
+    const f=queueB[q];
+    for(const {to,line} of out(f)){
+     if(!inside.has(to))continue;
+     if(to===target){found={file:f,line};break;}
+     if(!prev.has(to)){prev.set(to,{file:f,line});queueB.push(to);}
+    }
+   }
+   const result=[];for(let at=found;at;at=prev.get(at.file))result.unshift(at);
+   return result;
+  };
+  const start=starts[0];let cyclePath=findPath(start,start),made=cyclePath.some(({file,line})=>added(file,line));
+  if(!made){
+   for(const f of c){
+    const edge=out(f).find(e=>inside.has(e.to)&&added(f,e.line));
+    if(!edge)continue;
+    cyclePath=[{file:f,line:edge.line},...(edge.to===f?[]:findPath(edge.to,f))];
+    made=true;break;
    }
   }
-  const cyclePath=[];for(let at=found;at;at=prev.get(at.file))cyclePath.unshift(at);
-  cycles.push({path:cyclePath,added:c.some(f=>out(f).some(e=>inside.has(e.to)&&added(f,e.line)))});
+  cycles.push({path:cyclePath,added:made});
  }
- return {cycles,cut};
+ return {cycles,cut:reader.cut};
 }
 
 /** The question line, given with any changed code: the answers go to the PR body and to the review (--uncertain). */
@@ -283,11 +339,11 @@ export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
  let spans,others;
  try{
   const from=git(worktree,['merge-base',base,'HEAD'])??base;
-  const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--diff-filter=AMR',from,'--']);
+  const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--find-renames','--diff-filter=AMR',from,'--']);
   others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
   if(diff===null||others===null)return notChecked('変更の差分を読めない');
   // Only the lines the change added: a hunk that only removes lines (+N,0) adds none.
-  spans=hunkSpans(diff,{addedOnly:true});
+  spans=hunkSpans(diff,{addedOnly:true,includeRenames:true});
  }catch{return notChecked('変更の差分を読めない');}
  // The added lines as sorted ranges, not one entry per line (a large change of a file that is not code costs nothing).
  const added=new Map();
@@ -296,21 +352,19 @@ export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
  // In path order, so a cycle is named from the same file whether its files are committed or not.
  const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
  if(!code.length)return [];
- const warnings=[],scripts=new Map();let cut=null,bytes=0,files=0;
+ const warnings=[],scripts=[],reader=scriptReader(worktree,{lim,now,started});let cut=null;
  const isAdded=(rel,line)=>{
   const l=added.get(rel);if(l==='all')return true;if(!l)return false;
   let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>line)hi=m-1;else return true;}
   return false;
  };
  for(const rel of code.filter(f=>SCRIPT_PATH.test(f))){
-  if(files>=lim.files){cut=cutReason('files',lim);break;}
-  if(now()-started>lim.ms){cut=cutReason('ms',lim);break;}
-  const abs=path.join(worktree,rel),text=readRegular(abs);files++;
-  if(text===null)continue;
-  bytes+=text.length;if(bytes>lim.bytes){cut=cutReason('bytes',lim);break;}
-  scripts.set(abs,text);
+  const abs=path.join(worktree,rel),scanned=reader.get(abs);
+  if(reader.cut){cut=reader.cut;break;}
+  if(scanned===null)continue;
+  scripts.push(abs);
   try{
-   for(const r of scanScript(text).regexes){
+   for(const r of scanned.regexes){
     if(!isAdded(rel,r.line))continue;
     for(const p of regexProblems(r.pattern,r.flags))warnings.push(`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
    }
@@ -319,8 +373,8 @@ export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
  if(!cut){
   try{
    const rels=f=>path.relative(worktree,f).split(path.sep).join('/');
-   // The changed files are read once: the graph takes their text from the scan above.
-   const r=importCycles(worktree,[...scripts.keys()],{read:f=>scripts.has(f)?scripts.get(f):readRegular(f),added:(f,line)=>isAdded(rels(f),line),limits:lim,now,started});
+   // Both checks share the already scanned files and the same bounds.
+   const r=importCycles(worktree,scripts,{reader,added:(f,line)=>isAdded(rels(f),line)});
    for(const {path:cycle,added:made} of r.cycles){
     const shown=[...cycle.map(c=>`${rels(c.file)}:${c.line}`),rels(cycle[0].file)].join(' → ');
     warnings.push(made?`- ${rels(cycle[0].file)} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${shown}`:`- ${rels(cycle[0].file)} import の既存の循環（この変更で足したimportは載らない）：${shown}`);
