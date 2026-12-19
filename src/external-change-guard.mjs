@@ -4,6 +4,8 @@
  * by xargs). It only asks (permissionDecision 'ask'), never denies: the owner confirms, and an unattended run (claude -p)
  * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
+ * #2347: this lexical check is an early confirmation aid. Effective execution and network restrictions belong to the
+ * Host sandbox, permission controls and the environment in which they are enforced.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
  * such as env, sudo, time, xargs, npx, npm exec -c are read too, and the commands of find -exec, fd -x and parallel (#2311: a
  * command or code that their input or xargs -I fills runs in a place not known); also the first word that npm exec runs as shell code, an
