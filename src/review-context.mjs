@@ -115,7 +115,10 @@ function diffPath(raw){
  if(!name.startsWith('"'))return name;
  const bytes=[],body=name.slice(1,-1),escapes={a:7,b:8,t:9,n:10,v:11,f:12,r:13,'"':34,'\\':92};
  for(let i=0;i<body.length;i++){
-  if(body[i]!=='\\'){bytes.push(...Buffer.from(body[i]));continue;}
+  if(body[i]!=='\\'){
+   const next=body.indexOf('\\',i),end=next<0?body.length:next;
+   bytes.push(...Buffer.from(body.slice(i,end)));i=end-1;continue;
+  }
   const octal=/^[0-7]{3}/.exec(body.slice(i+1));
   if(octal){bytes.push(parseInt(octal[0],8));i+=3;}else{bytes.push(escapes[body[i+1]]??body.charCodeAt(i+1));i++;}
  }

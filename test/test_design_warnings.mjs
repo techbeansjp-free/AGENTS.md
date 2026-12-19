@@ -76,6 +76,33 @@ test('regexProblems takes time linear in a pattern of many groups that can match
  assert.deepEqual(regexProblems('(a?)'.repeat(2000)+'x'),[`${dw.PATTERN_MAX}文字を超えるため検査していない`]);
 });
 
+test('relativeImports: literal examples never become edges; actual import and re-export declarations remain',()=>{
+ const examples=[
+  'const example = `import {value} from "./example.mjs"`;',
+  'export const example = `import {value} from "./example.mjs"`;',
+  'export const example = "import {value} from \'./example.mjs\'";',
+  'export default `from "./example.mjs"`;',
+  'export const note = /import from "example"/;',
+  'export {example}; const note = `from "./example.mjs"`;',
+  'const note = {import: 1}; obj.import("./example.mjs");',
+  'const variable = "x"; const p = import("./example.mjs" + variable);',
+ ];
+ for(const example of examples)assert.deepEqual(relativeImports(example),[],example);
+ const actual=[
+  ['import a from "./a.mjs";', './a.mjs'],
+  ['export {a} /* example */ from "./a.mjs";', './a.mjs'],
+  ['export * as a from "./a.mjs";', './a.mjs'],
+  ['import a, * as ns from "./a.mjs";', './a.mjs'],
+  ['import type {A} from "./a.mjs";', './a.mjs'],
+  ['import type, {A} from "./a.mjs";', './a.mjs'],
+  ['export type {A} from "./a.mjs";', './a.mjs'],
+  ['import 名 from "./a.mjs";', './a.mjs'],
+  [String.raw`import \u540D from "./a.mjs";`, './a.mjs'],
+  ['export const example = `note ${import("./a.mjs")} text`;', './a.mjs'],
+ ];
+ for(const [source,spec] of actual)assert.deepEqual(relativeImports(source),[{spec,line:1}],source);
+});
+
 test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
  assert.deepEqual(relativeImports("import a from './a.mjs';\nexport {b} from \"../b.js\";\nimport './c.mjs';\nconst d = await import('./d.mjs');\nimport fs from 'node:fs';").map(x=>[x.spec,x.line]),
   [['./a.mjs',1],['../b.js',2],['./c.mjs',3],['./d.mjs',4]]);
@@ -90,6 +117,9 @@ test('relative imports and one report per cycle of relative imports through chan
  let r=dw.importCycles(root,[abs('src/a.mjs')],{added:none});
  assert.deepEqual(r.cycles.map(rel),[['src/a.mjs:1','src/b.mjs:3','src/c.mjs:1']]);assert.equal(r.cycles[0].added,false);assert.equal(r.cut,null);
  assert.deepEqual(dw.importCycles(root,[abs('src/d.mjs')],{added:none}).cycles,[],'it reaches a cycle but is not on it');
+ w('src/example.mjs','export const example = `import {value} from "./returns.mjs"`;');
+ w('src/returns.mjs',"import './example.mjs';");
+ assert.deepEqual(dw.importCycles(root,[abs('src/example.mjs')],{added:()=>true}).cycles,[],'literal examples do not form a cycle');
  // L2: three changed files on one cycle: one report; an added import line on the cycle marks it as made by the change.
  r=dw.importCycles(root,['src/a.mjs','src/b.mjs','src/c.mjs'].map(abs),{added:(f,line)=>f===abs('src/b.mjs')&&line===3});
  assert.equal(r.cycles.length,1);assert.equal(r.cycles[0].added,true);

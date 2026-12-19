@@ -25,6 +25,61 @@ const WARN_MAX=10,FILE_MAX=2_000_000;
 export const DESIGN_LIMITS=Object.freeze({files:5000,bytes:50_000_000,ms:20_000});
 const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','of','new','delete','void','throw','yield','await','instanceof']);
 
+/** Recognizes the literal specifier of a relative import, not an expression containing the word "from".
+ * It consumes only the scanner's real code tokens, with strings and opaque template/regex text distinct from words. */
+function importTracker(){
+ const imports=[];let current=null,previous='';
+ const found=spec=>{
+  if(/^\.{1,2}\/[^'"\n]+$/.test(spec))imports.push({spec,line:current.line});
+ };
+ const transition=(kind,value)=>{
+  const word=kind==='word',punct=kind==='punct',literal=kind==='string';
+  const is=v=>punct&&value===v,keyword=v=>word&&value===v;
+  const importing=current.kind==='import';
+  switch(current.state){
+   case 'start':
+    if(importing&&literal)return 'found';
+    if(importing&&is('('))return 'dynamic';
+    if(is('{'))return 'named';
+    if(is('*'))return 'star';
+    if(keyword('type'))return 'type';
+    return importing&&word?'default':null;
+   case 'type':
+    if(is('{'))return 'named';
+    if(is('*'))return 'star';
+    if(importing&&keyword('from'))return 'specifier';
+    if(importing&&is(','))return 'more';
+    return importing&&word?'default':null;
+   case 'default':return is(',')?'more':keyword('from')?'specifier':null;
+   case 'more':return is('{')?'named':is('*')?'star':null;
+   case 'named':return is('}')?'clause':word||literal||is(',')?'named':null;
+   case 'star':return keyword('as')?'alias':!importing&&keyword('from')?'specifier':null;
+   case 'alias':return word||literal?'clause':null;
+   case 'clause':return keyword('from')?'specifier':null;
+   case 'specifier':return literal?'found':null;
+   case 'dynamic':return literal?'argument':null;
+   case 'argument':return is(')')||is(',')?'dynamicFound':null;
+   default:return null;
+  }
+ };
+ const feed=(kind,value,at,line)=>{
+  // Bound a declaration, including named imports, just as the earlier from lookup was bounded.
+  if(current&&at-current.at>2000)current=null;
+  const next=current&&transition(kind,value);
+  if(next==='found'||next==='dynamicFound'){
+   found(next==='found'?value:current.spec);current=null;
+  }else if(next){
+   current.state=next;
+   if(next==='argument')current.spec=value;
+  }else{
+   current=null;
+   if(kind==='word'&&previous!=='.'&&(value==='import'||value==='export'))current={kind:value,state:'start',at,line};
+  }
+  previous=kind==='punct'?value:'';
+ };
+ return {imports,feed};
+}
+
 /**
  * Walk JavaScript source once: strings, template literals (with ${} nested to any depth), comments and regular
  * expression literals. Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}], imports}. A `/` is
@@ -33,11 +88,14 @@ const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','o
  * and the rest of that line is not read again for another opening `/` (linear time).
  */
 export function scanScript(source){
- const s=String(source),out=[],regexes=[],opened=[],importStarts=[];let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
+ const s=String(source),out=[],regexes=[],opened=[],tracker=importTracker();
+ const words=/(?:[$\p{ID_Continue}\u200c\u200d]|\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]{1,6}\}))+/uy;
+ let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
  const push=(from,to)=>{out.push(s.slice(from,to));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
  const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
  // A template literal's text from `from` (after ` or the } that closes a ${): to its end `, or into the code of a ${.
  const template=from=>{
+  tracker.feed('opaque','',i,line);
   let j=from;while(j<s.length&&s[j]!=='`'&&!(s[j]==='$'&&s[j+1]==='{'))j+=s[j]==='\\'?2:1;
   if(j<s.length&&s[j]==='$'){opened.push(depth);depth++;push(i,j+2);i=j+2;prev='{';word='';return;}
   const to=Math.min(j+1,s.length);push(i,to);i=to;prev='`';word='';
@@ -47,13 +105,14 @@ export function scanScript(source){
   if(c==='/'&&s[i+1]==='/'){const e=s.indexOf('\n',i);const to=e<0?s.length:e;blank(i,to);i=to;continue;}
   if(c==='/'&&s[i+1]==='*'){const e=s.indexOf('*/',i+2);const to=e<0?s.length:e+2;blank(i,to);i=to;continue;}
   if(c==='`'){template(i+1);continue;}
-  if(c==='{'){depth++;prev=c;word='';push(i,i+1);i++;continue;}
-  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='{'){tracker.feed('punct',c,i,line);depth++;prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}tracker.feed('punct',c,i,line);prev=c;word='';push(i,i+1);i++;continue;}
   if(c==='"'||c==="'"){
    let j=i+1;while(j<s.length&&s[j]!==c&&s[j]!=='\n')j+=s[j]==='\\'?2:1;
    const to=Math.min(j+1,s.length);
    // RegExp('...') with one plain string: the string is the pattern.
    if(/\bRegExp\s*\(\s*$/.test(s.slice(Math.max(0,i-40),i)))regexes.push({line,pattern:s.slice(i+1,j).replace(/\\([\s\S])/g,'$1'),flags:''});
+   tracker.feed(s[j]===c?'string':'opaque',s.slice(i+1,j),i,line);
    push(i,to);i=to;prev=c;word='';continue;
   }
   if(c==='/'&&i>unclosed&&s[i-1]!=='<'&&(prev===''||'(,=:[!&|?{};+-*%<>~^'.includes(prev)||KEYWORD_BEFORE_REGEX.has(word))){
@@ -61,20 +120,20 @@ export function scanScript(source){
    while(j<s.length&&s[j]!=='\n'&&(inClass||s[j]!=='/')){if(s[j]==='\\')j++;else if(s[j]==='[')inClass=true;else if(s[j]===']')inClass=false;j++;}
    if(j<s.length&&s[j]==='/'){
     let k=j+1;while(k<s.length&&/[a-z]/i.test(s[k]))k++;
-    regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});push(i,k);i=k;prev='/';word='';continue;
+    regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});tracker.feed('opaque','',i,line);push(i,k);i=k;prev='/';word='';continue;
    }
    unclosed=j;
   }
   if(/\s/.test(c)){push(i,i+1);i++;continue;}
-  if(/[\w$]/.test(c)){
-   let j=i;while(j<s.length&&/[\w$]/.test(s[j]))j++;word=s.slice(i,j);
-   if(prev!=='.'&&(word==='import'||word==='export'))importStarts.push({at:i,line});
+  words.lastIndex=i;const token=words.exec(s);
+  if(token){
+   word=token[0];const j=words.lastIndex;
+   tracker.feed('word',word,i,line);
    prev='a';push(i,j);i=j;continue;
   }
-  prev=c;word='';push(i,i+1);i++;
+  tracker.feed('punct',c,i,line);prev=c;word='';push(i,i+1);i++;
  }
- const code=out.join('');
- return {code,regexes,imports:importsAt(code,importStarts)};
+ return {code:out.join(''),regexes,imports:tracker.imports};
 }
 
 /** Parse a regular expression pattern into alternatives of sequences of items {atom, q, from, to}. Throws nothing: an
@@ -189,17 +248,6 @@ export function regexProblems(pattern,flags=''){
  return problems;
 }
 
-// Only keyword positions identified while scanning code are considered; a string or a comment cannot start an import.
-// The text between the keyword and `from` has a bound, so a keyword without a `from` is not read to the end of the file.
-const IMPORT_FROM=/\b(?:import|export)\b[^;'"]{0,2000}?\bfrom\s*(['"])(\.{1,2}\/[^'"\n]+)\1|\bimport\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\3/y;
-function importsAt(code,starts){
- const out=[];
- for(const {at,line} of starts){
-  IMPORT_FROM.lastIndex=at;
-  const m=IMPORT_FROM.exec(code);if(m)out.push({spec:m[2]??m[4],line});
- }
- return out;
-}
 /** Relative specifiers of import/export ... from, import '...' and import('...') in source, with their lines. */
 export const relativeImports=source=>scanScript(source).imports;
 const EXTENSIONS=['','.mjs','.js','.cjs','.ts','.tsx','.mts','.cts','.jsx','/index.mjs','/index.js','/index.ts'];
