@@ -35,6 +35,7 @@
   "src/host-execution.mjs",
   "src/host-masked-paths.mjs",
   "src/host-process.mjs",
+  "src/host-sandbox-guidance.mjs",
   "src/host-verification-assets.mjs",
   "src/issue-run.mjs",
   "src/issue-worker.mjs",

@@ -36,18 +36,24 @@ test('Codexのmarkerは観測情報であり、未観測は有効とみなさな
  assert.equal(hostSandboxGuidance([],{env:{}})[0].status,'unknown');
 });
 
-test('startとproject-assetsの導入previewは未変更の設定から案内を返す',t=>{
+test('start・project-assetsの導入preview・導入済みlauncherは設定を保って案内を返す',t=>{
  const {repo,home,opts,set}=fixture(t);
  set('settings.json',{sandbox:{enabled:false}});
  const settings=path.join(repo,'.claude/settings.json'),before=fs.readFileSync(settings);
  const env={...process.env,...opts.env,HOME:home,USERPROFILE:home};delete env.CODEX_SANDBOX;
- const run=(...args)=>{
-  const result=spawnSync(process.execPath,[cli,...args],{cwd:repo,env,encoding:'utf8'});
+ const launch=(file,...args)=>{
+  const result=spawnSync(process.execPath,[file,...args],{cwd:repo,env,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);
  };
+ const run=(...args)=>launch(cli,...args);
  assert.equal(run('start',repo).hostSandbox[0].status,'disabled-setting');
  const plan=run('project-assets',repo,'--register-claude-skill','--register-skill');
  assert.deepEqual(plan.hostSandbox.map(x=>x.host),['claude','codex']);
  assert.equal(plan.hostSandbox[0].status,'disabled-setting');assert.equal(plan.hostSandbox[1].status,'unknown');
  assert.equal(plan.applied,false);assert.deepEqual(fs.readFileSync(settings),before);
+ // Install the managed runtime and run the installed launcher. The observer module has to be in its inventory.
+ assert.equal(run('project-assets',repo,'--apply').applied,true);
+ const installed=path.join(repo,'.agent-skill-chain/bin/asc.mjs');
+ assert.equal(launch(installed,'start',repo).hostSandbox[0].status,'disabled-setting');
+ assert.deepEqual(fs.readFileSync(settings),before);
 });
