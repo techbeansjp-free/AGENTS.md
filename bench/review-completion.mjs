@@ -192,6 +192,22 @@ const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? n
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
+// The first initial round and its first following remediation round, never the final verdict.
+export function reviewFollowup(reviews,{hidden=false}={}){
+ const rounds=groupReviews(reviews),at=rounds.findIndex(r=>r.kind==='initial');
+ if(at<0||hidden)return {initialHighMedium:null,firstRecheckHighMedium:null,state:'unknown'};
+ const initial=rounds[at],next=rounds[at+1];
+ const known=initial.members.some(part=>part.verdict&&part.verdict.high+part.verdict.medium>0);
+ const complete=initial.status==='completed'&&initial.verdict;
+ const hm=known?true:complete?false:null;
+ if(!complete)return {initialHighMedium:hm,firstRecheckHighMedium:null,state:hm===null?'unknown':'incomplete'};
+ if(!hm)return {initialHighMedium:false,firstRecheckHighMedium:null,state:'not-applicable'};
+ if(!next)return {initialHighMedium:true,firstRecheckHighMedium:null,state:'missing'};
+ if(next.kind!=='remediation')return {initialHighMedium:true,firstRecheckHighMedium:null,state:'interrupted'};
+ if(next.status!=='completed'||!next.verdict)return {initialHighMedium:true,firstRecheckHighMedium:null,state:'incomplete'};
+ return {initialHighMedium:true,firstRecheckHighMedium:next.verdict.high+next.verdict.medium>0,state:'completed'};
+}
+
 // 集めた記録から試行の手順の完了を決める（副作用なし。testの合成入力はここへ渡す）。
 // x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull、読まなかった場所にあり得れば'unknown'）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
 //     hiddenReviews（経路2の記録を読まなかった可能性。trueならcompletedはnull）,
@@ -251,6 +267,7 @@ export function decideProcedure(x) {
   const verdict = lastReview?.verdict ?? null;
   return {
     schema: PROCEDURE_SCHEMA, applicable: true,
+    reviewFollowup:reviewFollowup(reviews,{hidden:x.hiddenReviews}),
     riskCheck: last ? last.path : 'none', riskCheckRuns: riskChecks.length,
     reviewSessions: reviews.length, renameResumes: x.renameResumes ?? 0,
     reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, status: r.status ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),
@@ -316,11 +333,12 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
       models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records, statusSha256: st ? shaOf.get(st) : null, ...partFields(st)});
   }
-  // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
+  // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。
+  // 読めたレビューの記録は未完了も残す（後の成功を最初の再確認の結果にしない）。
   const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
   for (const {status: st, sha} of statuses) {
-    if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
-    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
+    if (st.host !== 'claude-subagent' || !st.review) continue;
+    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: statusWord(st.status), targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
       models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], statusSha256: sha, at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0, ...partFields(st)});
   }
   // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。

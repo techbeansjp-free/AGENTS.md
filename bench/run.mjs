@@ -11,8 +11,8 @@ import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
-import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests} from './lib.mjs';
-import {saveTranscripts, tokenValues} from './transcripts.mjs';
+import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests, compactPermissionHookEvents} from './lib.mjs';
+import {saveTranscripts, tokenValues, summarizeSavedProbeAttempts} from './transcripts.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
@@ -336,7 +336,8 @@ function checkInitialTests(root, template, tasks) {
 function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionObserverFile) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
-    const mo = lineMasker(t => fs.writeSync(out, t), masks), me = lineMasker(t => fs.writeSync(err, t), masks);
+    const mo = lineMasker(t => fs.writeSync(out, permissionObserverFile ? compactPermissionHookEvents(t) : t), masks);
+    const me = lineMasker(t => fs.writeSync(err, t), masks);
     const args = claudeTrialArgs(prompt, {model: o.model, budgetUsd: o.budgetUsd, isolatedConfig: o.isolatedConfig, permissionMode: o.permissionMode, permissionObserverFile});
     const start = Date.now();
     let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
@@ -413,6 +414,7 @@ function keepTranscripts(r, root, id, configDir, o, masks) {
   try {
     const t = saveTranscripts(configDir, path.join(root, id, 'transcripts'), {masks, tokens: tokenValues(process.env)});
     r.transcripts = {dir: `<root>/${id}/transcripts`, files: t.files.length, tokenReplaced: t.tokenReplaced, tokenResidual: t.tokenResidual, errors: t.errors};
+    r.probeAttempts=summarizeSavedProbeAttempts(t);
   } catch (e) {
     r.transcripts = {dir: null, files: 0, tokenReplaced: 0, tokenResidual: 0, errors: [`transcriptを写せない: ${e.code ?? 'error'}`]};
   }
@@ -453,7 +455,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(taskDir(task), 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env, permissionObserverFile));
       const traceText = fs.readFileSync(tracePath, 'utf8');
       Object.assign(r, summarizeTrace(traceText));
-      if (permissionObserverFile) r.permissionRequestsObserved = observedPermissionRequests(permissionObserverFile, r);
+      if (permissionObserverFile) r.permissionRequestsObserved = observedPermissionRequests(permissionObserverFile, r, traceText);
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
       // 手順の完了（#2179）の記録を、一時directoryと設定directoryを消す前に集める（最終HEADとの照合は判定の時）。設定directoryの中は読まない。
@@ -589,7 +591,7 @@ async function main() {
   const conditions = {
     benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: o.permissionMode, settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
     claudeVersion,
-    ...(o.observePermissionRequests ? {observePermissionRequests: true} : {}),
+    ...(o.observePermissionRequests ? {observePermissionRequests: true, permissionRequestObservationMethod: 'markers+hook-events'} : {}),
     asc: {enabled: !o.noAsc, source: source?.kind ?? null, version: source?.version ?? null, commit: source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null : null,
       dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, packageHash: source?.kind === 'package' ? hashTree(o.asc, ['node_modules']) : null, templateHash: null},
     // 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡したか（--isolated-config）。比べる条件に入れる。

@@ -86,9 +86,9 @@ const byteLength = c => (typeof c === 'string' ? Buffer.byteLength(c)
 // Bashのcommandの中のASCのCLI（asc-v05.mjs）の起動から、subcommand名を取る。commandを区切り（; & | 改行 $( ` 括弧）で分け、
 // 各部分の先頭（env・環境変数の代入・timeout <秒>・sh -c の引用の後）がnode（optionを含む）でasc-v05.mjsを起動するもの・asc-v05.mjsを直接実行するものだけを数える。
 // grep等の引数に名前が出るだけのもの、heredocの本文は数えない。pathを変数で渡した起動（node "$ASC" start）と、複数行の引用の中の行は区別できない。
-const ASC_PATH = String.raw`(?:"[^"]*asc-v05\.mjs"|'[^']*asc-v05\.mjs'|\S*asc-v05\.mjs)`;
-const ASC_RUN = new RegExp(String.raw`^(?:(?:\S*\/)?node(?:\s+-\S+)*\s+)?${ASC_PATH}\s+([a-z][\w-]*)`);
-export function ascSubcommands(command) {
+const ASC_PATH = String.raw`(?:"[^"]*(?:asc-v05\.mjs|\.agent-skill-chain[\\/]bin[\\/]asc\.mjs)"|'[^']*(?:asc-v05\.mjs|\.agent-skill-chain[\\/]bin[\\/]asc\.mjs)'|\S*(?:asc-v05\.mjs|\.agent-skill-chain[\\/]bin[\\/]asc\.mjs))`;
+const ASC_RUN = new RegExp(String.raw`^(?:(?:\S*\/)?node(?:\s+-\S+)*\s+)?${ASC_PATH}\s+([a-z][\w-]*)(?:\s+([a-z][\w-]*))?`);
+export function ascInvocations(command) {
   const out = [];
   const body = String(command).replace(/<<-?\s*(["']?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g, '');
   for (const seg of body.split(/[;&|\n(`]|\$\(/)) {
@@ -99,13 +99,15 @@ export function ascSubcommands(command) {
         .replace(/^timeout(?:\s+-\S+)*\s+\S+\s+/, '').replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+["']?/, '');
     }
     const m = ASC_RUN.exec(x);
-    if (m) out.push(m[1]);
+    if (m) out.push({command:m[1],phase:m[1]==='probe'&&['pre','post'].includes(m[2])?m[2]:null});
   }
   return out;
 }
 
 // #2224: Claudeのhook_additional_contextのcontentは文字列の配列（文字列も受け付ける）。
 // 本文の量を確かめられない記録はnullとし、記録に現れない配信・実際の適用・token数は判定しない。
+export const ascSubcommands=command=>ascInvocations(command).map(call=>call.command);
+
 function hookContextBytes(content) {
   if (typeof content === 'string') return Buffer.byteLength(content);
   if (Array.isArray(content) && content.every(s => typeof s === 'string')) {
@@ -119,11 +121,12 @@ export function summarizeTranscript(text) {
   const uses = new Map(), results = new Map(), turns = new Set();
   const hookRecords = new Set();
   let hookObserved = 0, hookMeasured = 0, hookBytes = 0;
-  let sessionId = null, agentId = null, bad = 0;
+  let sessionId = null, agentId = null, bad = 0, validRecords = 0;
   for (const line of String(text).split('\n')) {
     if (!line.trim()) continue;
     let e;
     try { e = JSON.parse(line); } catch { bad++; continue; }
+    if(e&&typeof e==='object'&&!Array.isArray(e)&&typeof e.type==='string')validRecords++;
     sessionId ??= e?.sessionId ?? null;
     agentId ??= e?.agentId ?? null;
     if (e?.type === 'attachment' && e.attachment?.type === 'hook_additional_context') {
@@ -154,6 +157,7 @@ export function summarizeTranscript(text) {
   }
   const toolCalls = {}, reads = [], asc = {};
   let glob = 0, grep = 0, ascCalls = 0;
+  const probeAttempts={pre:0,post:0,unclassified:0,successes:null};
   for (const [id, u] of uses) {
     toolCalls[u.name] = (toolCalls[u.name] ?? 0) + 1;
     if (u.name === 'Glob') glob++;
@@ -162,9 +166,9 @@ export function summarizeTranscript(text) {
       const r = results.get(id);
       reads.push({path: u.input.file_path ?? null, ...(u.input.offset !== undefined || u.input.limit !== undefined ? {offset: u.input.offset ?? null, limit: u.input.limit ?? null} : {}), bytes: r?.bytes ?? null, fileBytes: r?.fileBytes ?? null});
     }
-    if (u.name === 'Bash') for (const s of ascSubcommands(u.input.command ?? '')) { asc[s] = (asc[s] ?? 0) + 1; ascCalls++; }
+    if (u.name === 'Bash') for (const call of ascInvocations(u.input.command ?? '')) { const s=call.command;asc[s] = (asc[s] ?? 0) + 1; ascCalls++;if(s==='probe')probeAttempts[call.phase??'unclassified']++; }
   }
-  return {sessionId, agentId, assistantTurns: turns.size, toolCalls, reads, readBytes: reads.reduce((n, r) => n + (r.bytes ?? 0), 0), glob, grep, ascCli: {calls: ascCalls, subcommands: asc},
+  return {sessionId, agentId, validRecords, probeAttempts, assistantTurns: turns.size, toolCalls, reads, readBytes: reads.reduce((n, r) => n + (r.bytes ?? 0), 0), glob, grep, ascCli: {calls: ascCalls, subcommands: asc},
     hookContext: {observedRecords: hookObserved, measuredRecords: hookMeasured, bytes: hookMeasured ? hookBytes : null}, unparsedLines: bad};
 }
 
@@ -172,6 +176,21 @@ export function summarizeTranscript(text) {
 export function summarizeTranscriptDir(dir) {
   return listFiles(dir, n => n.endsWith('.jsonl')).map(rel => rel.split(path.sep).join('/')).sort().map(rel => ({file: rel, kind: rel.split('/').includes('subagents') ? 'subagent' : 'session',
     ...summarizeTranscript(fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8'))}));
+}
+
+// Preserve missing/empty capture separately from save or parse failure. No directory is read for no targets.
+export function summarizeSavedProbeAttempts(saved){
+ const base={pre:null,post:null,unclassified:null,successes:null,scope:'saved-transcripts',complete:false};
+ const errors=saved?.errors??[];
+ if(!saved?.files?.length)return {...base,state:errors.length?'save-failed':'missing'};
+ let sessions;
+ try{sessions=summarizeTranscriptDir(saved.dir);}catch{return {...base,state:'read-failed'};}
+ const valid=sessions.reduce((n,s)=>n+s.validRecords,0),bad=sessions.some(s=>s.unparsedLines>0);
+ if(!valid)return {...base,state:errors.length?'save-failed':bad?'parse-failed':'empty'};
+ const complete=!errors.length&&!bad&&sessions.every(s=>s.validRecords>0);
+ const result={...base,pre:0,post:0,unclassified:0,complete,state:errors.length?'save-failed':bad?'parse-failed':complete?'observed':'partial'};
+ for(const session of sessions)for(const phase of ['pre','post','unclassified'])result[phase]+=session.probeAttempts[phase];
+ return result;
 }
 
 export function renderTranscriptSummary(rows) {

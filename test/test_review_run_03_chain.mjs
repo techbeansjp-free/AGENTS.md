@@ -5,12 +5,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {setTimeout} from 'node:timers';
 import {shellArg} from '../src/guidance-section.mjs';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../src/review-evidence.mjs';
+import * as reviewRunModule from '../src/review-run.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,chainStatusFiles,runVerification,commitBranchStop,LIGHT_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {CLI,git,setup,INITIAL,CLEAN,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,runChain,commandWords,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview} from './helpers/review-run-fixtures.mjs';
@@ -158,6 +160,102 @@ test('#2326: M1\'s counterexamples no longer hold: review-run never commits, the
  assert.equal(result.exitCode,0,result.stdout);assert.deepEqual(result.ran,['review-run --pre-commit','git add','git commit','review-run']);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before);assert.equal(git(f.repo,'log','-1','--format=%s'),'fix: route 2');assert.equal(git(f.repo,'status','--porcelain'),'');
  assert.equal(f.testRuns(),2,'--pre-commit ran it twice here (two calls); the review did not run it again');assert.equal(f.launches().length,1);
+});
+
+test('#2348 design warnings use the Git root from a subdirectory and reach stdout before a test',async t=>{
+ const f=setup(t,{testCommand:true}),sub=path.join(f.repo,'lib'),seen=path.join(f.root,'design-warning-seen');
+ fs.writeFileSync(path.join(sub,'calc.mjs'),"export const add=(a,b)=>a+b;\nexport const trim=s=>s.replace(/\\s+$/,'');\n");
+ // The synthetic declared test succeeds only if the parent has already observed the warning on stdout.
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(let n=0;n<500&&!fs.existsSync(seen);n++)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ const child=spawn(process.execPath,[CLI,'review-run',sub,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
+ const output=await new Promise((resolve,reject)=>{
+  let stdout='',stderr='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.includes('lib/calc.mjs:2 正規表現')&&!fs.existsSync(seen))fs.writeFileSync(seen,'seen');});
+  child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(output.code,0,output.stdout+output.stderr);assert(fs.existsSync(seen));
+ assert.equal(output.stdout.split('lib/calc.mjs:2 正規表現').length-1,1,'the streamed warning is not repeated with the test result');
+ git(f.repo,'add','-A');git(f.repo,'commit','-qm','warning fixture');
+ fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(CLEAN);
+ const post=await runReviewRun([sub,'--base','main','--request-file',f.requestFile],f.deps);
+ assert.equal(post.exitCode,0,post.stdout);assert.match(f.launches().at(-1).input,/lib\/calc\.mjs:2 正規表現/);
+});
+
+test('#2348 long cycle warning reaches the entire stdout pipe before the synchronous test',async t=>{
+ const f=setup(t,{testCommand:true}),seen=path.join(f.root,'long-cycle-warning-seen');
+ const directory=path.join(f.repo,'lib','cycle');fs.mkdirSync(directory);
+ const names=Array.from({length:768},(_,n)=>`${String(n).padStart(4,'0')}-${'m'.repeat(190)}.mjs`);
+ for(const [n,name] of names.entries())fs.writeFileSync(path.join(directory,name),`import './${names[(n+1)%names.length]}';\n`);
+ const files=names.map(name=>`lib/cycle/${name}`);
+ const line=`- ${files[0]} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${[...files.map(file=>`${file}:1`),files[0]].join(' → ')}\n`;
+ const expected=Buffer.from(line);assert(expected.length>128*1024,'exercise a pipe write larger than an ordinary pipe buffer');
+ // The separate test process can pass only after the parent has received every byte of the warning, including its tail.
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(let n=0;n<600&&!fs.existsSync(seen);n++)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ const child=spawn(process.execPath,[CLI,'review-run',f.repo,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
+ const output=await new Promise((resolve,reject)=>{
+  const chunks=[];let stdout=Buffer.alloc(0),stderr='',paused=false;child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{
+   chunks.push(chunk);stdout=Buffer.concat(chunks);
+   if(!paused){paused=true;child.stdout.pause();setTimeout(()=>child.stdout.resume(),50);}
+   if(stdout.includes(expected)&&!fs.existsSync(seen))fs.writeFileSync(seen,'complete');
+  });
+  child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(output.code,0,output.stdout.toString().slice(-2000)+output.stderr);assert(fs.existsSync(seen));
+ const at=output.stdout.indexOf(expected);assert(at>=0,'the exact full warning bytes reached the pipe');
+ assert.equal(output.stdout.indexOf(expected,at+expected.length),-1,'the streamed warning is not repeated');
+});
+
+test('#2348 pre-commit awaits an asynchronous warning emitter and retains warnings on emitter failure',async t=>{
+ const f=setup(t,{testCommand:true}),file=path.join(f.repo,'lib/calc.mjs');
+ fs.appendFileSync(file,"export const trim=s=>s.replace(/\\s+$/,'');\n");
+ const args=[f.repo,'--base','main','--pre-commit'];let completed=false;
+ const emitted=await runReviewRun(args,{...f.deps,emitDesign:async lines=>{
+  assert(lines.some(line=>line.includes('lib/calc.mjs:2 正規表現')));
+  await new Promise(resolve=>setTimeout(resolve,10));completed=true;
+ },testRun:(...params)=>{assert(completed,'the synchronous test follows the completed write');return spawnSync(...params);}});
+ assert.equal(emitted.exitCode,0,emitted.stdout);assert.doesNotMatch(emitted.stdout,/lib\/calc\.mjs:2 正規表現/);
+ const fallback=await runReviewRun(args,{...f.deps,emitDesign:async()=>{throw Error('synthetic stream failure');}});
+ assert.equal(fallback.exitCode,0,fallback.stdout);assert.match(fallback.stdout,/lib\/calc\.mjs:2 正規表現/);
+});
+
+test('#2348 re-check warning snapshots bind the immediate review, compare only full complete observations, and use the correction HEAD',async t=>{
+ const before="export const add=(a,b)=>a+b;\nexport const old=s=>s.replace(/a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\n";
+ const f=setup(t,{text:before,testCommand:true});fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
+ const lastRun=()=>reviewRuns(reviewStateDir(f.repo)).at(-1),firstRun=lastRun();
+ const fileOf=run=>path.join(run.dir,reviewRunModule.DESIGN_SNAPSHOT_FILE);
+ const initial=JSON.parse(fs.readFileSync(fileOf(firstRun),'utf8'));
+ assert.equal(initial.complete,true);assert.equal(initial.items.length,2);assert.equal(initial.head,firstRun.status.targetHead);assert.deepEqual(initial.statusHashes,[...firstRun.statusHashes].sort());
+ const changed="export const add=(a,b)=>a+b;\n// shifted lines\nexport const old=s=>s.replace(/^a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\nexport const extra=s=>s.replace(/c+$/,'');\n";
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),changed);
+ let warningBase;
+ const pre=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,designWarnings:(_root,scope)=>{warningBase=scope;return [];}});
+ assert.equal(pre.exitCode,0,pre.stdout);assert.equal(warningBase,firstRun.status.targetHead);
+ f.commit('lib/calc.mjs',changed);
+ f.review('## ASC findings\n- M1: unresolved (lib/calc.mjs:1, requirement)\n- L1 naming: resolved\nASC-REVIEW high=0 medium=1 low=0\n');
+ const second=await f.run([]);assert.equal(second.exitCode,0,second.stdout);
+ const secondRun=lastRun(),notes=f.launches()[1].input.split('## 再確認1の前の親の記載').at(-1).split('## ASC ')[0];
+ assert(notes.includes(firstRun.status.targetHead),'the warning section names the reviewed correction base');
+ assert.match(notes,/lib\/calc\.mjs:5 正規表現 \/c\+\$\//);assert.match(notes,/消失、解消の判断.*\/a\+\$\//);
+ assert.doesNotMatch(notes,/lib\/calc\.mjs:4 正規表現 \/b\+\$\//, 'unchanged warning is not repeated in the correction scope');
+ const current=JSON.parse(fs.readFileSync(fileOf(secondRun),'utf8'));assert.equal(current.complete,true);assert.equal(current.items.length,2);assert.equal(current.head,secondRun.status.targetHead);
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base).complete,true);
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,'a'.repeat(40)),null,'a different merge base cannot support absence');
+ const {digest,...stored}=current;
+ fs.writeFileSync(fileOf(secondRun),JSON.stringify({...stored,items:[],digest}));
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'the stored warning checksum detects a changed observation');
+ const wrongReview={...stored,statusHashes:['0'.repeat(64)]};
+ fs.writeFileSync(fileOf(secondRun),JSON.stringify({...wrongReview,digest:sha256(JSON.stringify(wrongReview))}));
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'even a consistent checksum cannot substitute a different review identity');
+ // A missing advisory sidecar is the legacy case. Even though the new diff removes a warning, no absence is claimed.
+ fs.rmSync(fileOf(secondRun));
+ f.commit('lib/calc.mjs',changed.replace('/c+$/','/^c+$/'));
+ f.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const final=await f.run([]);assert.equal(final.exitCode,0,final.stdout);
+ const finalNotes=f.launches()[2].input.split('## 再確認2の前の親の記載').at(-1).split('## ASC ')[0];
+ assert.match(finalNotes,/比較は未確認/);assert.doesNotMatch(finalNotes,/消失、解消の判断/);
+ assert.equal(f.launches().length,3,'one review per HEAD; the optional warning record never gates it');
 });
 
 test('#2326: --pre-commit refuses the default branch, the base\'s branch and a detached HEAD before the test',async t=>{

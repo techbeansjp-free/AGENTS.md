@@ -387,6 +387,48 @@ test('経路2: 出力先を読まなかった可能性があれば最後のレ�
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
+test('collectProcedureInputs: 経路2の未完了レビューを残し、後の成功で最初の再確認を置き換えない', () => {
+  const dir = tempDir('asc-bench-route2-incomplete-');
+  try {
+    const trialDir = path.join(dir, 'T5-1'), repo = path.join(trialDir, 'repo');
+    fs.mkdirSync(repo, {recursive: true});
+    const collect = specs => {
+      const trace = specs.map((spec, i) => {
+        const out = path.join(trialDir, `out-${i}`);
+        fs.mkdirSync(out, {recursive: true});
+        fs.writeFileSync(path.join(out, 'status.json'), JSON.stringify({schema: 'asc-host-session/v1', host: 'claude-subagent', targetDirectory: repo,
+          targetHead: i === 0 ? HEAD_A : HEAD_B, agentId: `a${i}`, finishedAt: `2026-01-01T00:0${i}:00Z`, ...spec}));
+        return {type: 'assistant', message: {content: [{type: 'tool_use', id: `t${i}`, name: 'Bash', input: {command: `asc host-session claude-subagent --complete ${out} --agent-id a${i}`}}]}};
+      }).map(e => JSON.stringify(e)).join('\n');
+      const x = collectProcedureInputs({trialRoot: trialDir, traceText: trace, ledger: []});
+      return {x, p: decideProcedure({asc: true, ...x, finalHead: HEAD_B, commitsAfter: () => 0})};
+    };
+    const completed = (kind, round, medium = 0) => ({status: 'completed', review: {kind, round, verdict: v(0, medium, 0)}});
+    for (const status of ['prepared', 'running', 'failed']) {
+      const incomplete = {status, review: {kind: 'remediation', round: 1}};
+      const {x, p} = collect([completed('initial', 0, 1), incomplete, completed('remediation', 2)]);
+      assert.deepEqual(x.reviews.map(r => r.status), ['completed', status, 'completed']);
+      assert.deepEqual(p.reviewFollowup, {initialHighMedium: true, firstRecheckHighMedium: null, state: 'incomplete'});
+    }
+    const part = (kind, round, head, scope, medium, status = 'completed') => ({status, targetHead: head,
+      diff: {paths: [scope], changedPathsSha256: 'd'.repeat(64)}, review: {kind, round, verdict: v(0, medium, 0)}});
+    const splitRecheck = collect([completed('initial', 0, 1),
+      part('remediation', 1, HEAD_B, 'a', 0), part('remediation', 1, HEAD_B, 'b', 1, 'failed')]);
+    assert.deepEqual(splitRecheck.p.reviewFollowup, {initialHighMedium: true, firstRecheckHighMedium: null, state: 'incomplete'});
+    const splitInitial = collect([part('initial', 0, HEAD_A, 'a', 0), part('initial', 0, HEAD_A, 'b', 1, 'failed')]);
+    assert.deepEqual(splitInitial.p.reviewFollowup, {initialHighMedium: true, firstRecheckHighMedium: null, state: 'incomplete'});
+    const unknownInitial = collect([{status: 'failed', review: {kind: 'initial', round: 0}}, completed('initial', 0)]);
+    assert.deepEqual(unknownInitial.p.reviewFollowup, {initialHighMedium: null, firstRecheckHighMedium: null, state: 'unknown'});
+    const knownInitial = collect([{status: 'failed', review: {kind: 'initial', round: 0, verdict: v(0, 1, 0)}}, completed('initial', 0)]);
+    assert.deepEqual(knownInitial.p.reviewFollowup, {initialHighMedium: true, firstRecheckHighMedium: null, state: 'incomplete'});
+    const unfinished = collect([completed('initial', 0), {status: 'prepared', review: {kind: 'initial', round: 0}}]);
+    assert.equal(unfinished.p.completed, false, '最後の未完了記録を以前の完了で隠さない');
+    const ordinary = collect([completed('initial', 0, 1), completed('remediation', 1), {status: 'completed'}]);
+    assert.equal(ordinary.x.reviews.length, 2, 'レビューでないsessionは対象外');
+    assert.deepEqual(ordinary.p.reviewFollowup, {initialHighMedium: true, firstRecheckHighMedium: false, state: 'completed'});
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
 test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行（規約の形・行だけ）を数え、文中の引用や別の語は数えない', () => {
   // 規約（light-path.md）の形：ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認
   assert.equal(hasLightLine('報告\nASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み\n'), true);
