@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import fs from 'node:fs';
-import os from 'node:os';
+import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {codexToolHook,runCodexHook} from '../src/codex-hook.mjs';
 import {codexSameResponse} from '../src/edit-context.mjs';
@@ -67,7 +67,7 @@ test('Codex tool requests are read completely and invalid requests stop safely',
 });
 
 test('notice recovery remains available when the host has no readable transcript',t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-codex-notice-'));
+ const dir=tempDir('asc-codex-notice-');
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'notice');
  const request={asc_host:'codex',hook_event_name:'PreToolUse',tool_use_id:'call_1'};
