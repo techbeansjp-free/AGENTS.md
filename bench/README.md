@@ -44,7 +44,7 @@ node bench/run.mjs quick
 
 - 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`。絶対pathだけ）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
 - `riskCheck`：最後の`ASC risk-check: path=<light|normal>`の行（Bashの結果の行頭だけ。Skillの説明文の`path=light`は数えない）。無ければ`none`。
-- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question。ledgerの結果から、ASCの`parseVerdict`（`src/review-evidence.mjs`。host-session・merge-checkと同じ）で読む：最後の空でない行で、強調・backtickの飾り、code fenceの囲い、後ろの対象情報の行（`HEAD: <sha>`・`sha256: <hex>`等2行まで）を許す。`question=<n>`は判定行の`low=<n>`の直後だけを読む。ledgerで読めなければ`status.json`の判定を使う）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`、読まないdirectoryの下にあり得れば`unknown`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。経路1と経路2のレビューは終わった時刻（経路1は起動の記録の開始時刻＋時間、経路2は`status.json`の`finishedAt`）の順に並べ、最後のものを最後のレビューとする（時刻の分からないレビューがあれば並べ替えず、経路1の後に経路2を置く）。
+- `reviewSessions`：host-sessionのレビュー記録数（経路1は一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない。経路2は読めたレビューの`status.json`の数で、準備・失敗など未完了の記録も含む）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question。ledgerの結果から、ASCの`parseVerdict`（`src/review-evidence.mjs`。host-session・merge-checkと同じ）で読む：最後の空でない行で、強調・backtickの飾り、code fenceの囲い、後ろの対象情報の行（`HEAD: <sha>`・`sha256: <hex>`等2行まで）を許す。`question=<n>`は判定行の`low=<n>`の直後だけを読む。ledgerで読めなければ`status.json`の判定を使う）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`、読まないdirectoryの下にあり得れば`unknown`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、読めたレビューの`status.json`から未完了を含めて加える。経路1と経路2のレビューは終わった時刻（経路1は起動の記録の開始時刻＋時間、経路2は`status.json`の`finishedAt`）の順に並べ、最後のものを最後のレビューとする（時刻の分からないレビューがあれば並べ替えず、経路1の後に経路2を置く）。
 - `lastReviewedHead`・`finalHead`・`unreviewedCommits`：最後のレビューの対象HEAD、判定したbranchのHEAD、その間のcommitの数（最後のレビューのHEADが祖先でなければ`null`）。
 - `remainingHighMedium`：最後のレビューにHigh・Mediumが残るか。`openQuestions`：判定行の`question=<n>`。判定行に`question`が無ければ0件ではなく`null`（`questionClassified: false`、区分なし）。質問が確認済みかはここでは判定しない。
 - `completed`：次のどれにも当たらなければ`true`（完了）。当たれば`false`で、理由は`reasons`。記録から決められなければ`null`（不明。理由は`unknown`。0件や完了とはしない）。
@@ -100,9 +100,9 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・往復を数えられない試行の数（`turnsUnmeasured`。拒否を道具の結果と対応付けられない試行。往復の合計は下限で、表では`≥`）・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。
 
-`--observe-permission-requests`（#2333）は任意の受動計測。試行の本体だけにSessionStartとPermissionRequestのcommand hookを追加し、試行外の記録fileに固定の印を保存する。道具の入力や承認・拒否の回答は記録しない。既存の許可規則・permission modeはそのまま使い、hookは承認も拒否も返さない。Hookの読込みを示すSessionStartの印が無い・試行が完了しない場合は`null`（欠測）、観測した要求の件数は`permissionRequestsObserved`に記録する。Standardでは中央値・最小・最大と欠測数を示す。Observerの有無は比較条件に含め、両腕で同じ設定を選ぶ。
+`--observe-permission-requests`（#2333）は任意の受動計測。試行の本体だけにSessionStartとPermissionRequestのcommand hookを追加し、試行外の記録fileに固定の印を保存する。道具の入力や承認・拒否の回答は記録しない。既存の許可規則・permission modeはそのまま使い、hookは承認も拒否も返さない。公式の`--include-hook-events`を使い、Hostの開始・終了event（ID、終了状態、記録成功の固定印のみ）と保存した印を照合する。要求の印の保存エラー、終了eventが無い、重複・不一致、試行の中断、読めないtraceは`null`（欠測）。SessionStartだけでは要求の観測経路が確かめられないため、その試行で正常なPermissionRequest eventが1件も確かめられない場合も欠測とする。観測・照合できた要求の件数は`permissionRequestsObserved`に記録し、Standardではその中央値・最小・最大と欠測数を示す。Observerの有無と計測方法は比較条件に含め、両腕で同じ設定を選ぶ。追加のhook lifecycle eventの入力・出力本文は保存しない。
 
-これは[Claude CodeのPermissionRequest event](https://code.claude.com/docs/en/hooks)の観測数。実際に利用者へ表示された確認や承認の回数とは区別する。headlessで回答者がいないときの拒否も含む。観測対象は本体sessionであり、子sessionやHostの別の確認UIは含まれない。実Hostでの観測経路・実際の利用者回答を含むT6の測定は別途確かめる。
+これは[Claude CodeのPermissionRequest event](https://code.claude.com/docs/en/hooks)の観測数。実際に利用者へ表示された確認や承認の回数とは区別する。headlessで回答者がいないときの拒否も含む。観測対象は本体sessionのIDと一致したeventであり、別sessionやHostの別の確認UIは含まれない。実Hostでの観測経路・実際の利用者回答を含むT6の測定は別途確かめる。
 
 - 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
 - 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。
@@ -340,3 +340,18 @@ modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-re
 - 各試行の前後で直下の名前とmtimeを比べ、試行が作った新しい名前と、既存の名前でmtimeが変わったもの（上書き。末尾に` (更新)`。名前だけ。`asc-bench-*`の作業領域と、Claude Code自身の`claude-<uid>`・`cc-socks`は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
 - 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験では専用のdirectoryを`TMPDIR`で渡して確かめる（利用者ごとの一時directoryは実機のもの）。
 - 制約（試行のBashの`mktemp -d`）：試行のBashには、benchが渡した`TMPDIR`・`TMP`・`TEMP`がそのまま届く（Claude Code 2.1.339で、`TMPDIR`を指定した`claude -p`のBashの`echo $TMPDIR`と`env`で確認）。それでもmacOSの`mktemp -d`（`-t`もtemplateも無し）は`TMPDIR`を見ず、利用者ごとの一時directoryに作る（OSの動作で、Claude Codeの渡し忘れではない）。benchからは変えられないので、代わりにその場所の直下も監視する。`tmp.*`には他のsessionのものも入り得る。mtimeの比べは直下の名前だけで、既存のdirectoryの下の変更は、その中でfileを足す・消す・改名したときだけdirectory自体のmtimeが変わって見える。既存fileの中身の上書きは見えない（`/tmp/req9.md`のような直下のfileの上書きは見える）。利用者ごとの一時directoryは誤検出が多いので、新規・更新とも`tmp.*`（`mktemp -d`の形）と既知の固定名だけを記録し、結果とその警告のpathは`<usertmp>`に伏せる。
+
+### #2268 probe・再確認1の報告
+
+追加の有償試行を伴わない集計用に、保存transcriptの集計へ`probeAttempts`
+（pre/post/unclassified、tool ID重複除去済み）を追加した。これは呼出しの試行数であり、
+成功数は証拠を判定していないため`successes: null`。記録されない展開されたCLI pathなどは
+数えられない。試行JSONでは`probeAttempts.scope`が`saved-transcripts`、`complete`は
+保存失敗・空の保存を区別する。`state`はobserved/partial/empty/missing/save-failed/parse-failed/read-failed。有効記録がない場合の件数はnullで、観測した0件とは区別する。記録のない旧JSONは0件へ読み替えない。
+
+`procedure.reviewFollowup`は既存の`groupReviews`で分割partをまとめ、最初の初回を固定し、その判定と
+その直後の再確認を報告する。`initialHighMedium: true`が分母（不完全な初回でもpartに既知H/Mがあれば保持）、
+`firstRecheckHighMedium: true`が残存の分子。missing/incomplete/interrupted/unknownは別件数で
+表示し、残存0へ含めない。最終判定は再確認1の代用にしない。保存された記録だけを対象にし、
+欠落したpartそのものの不存在は証明しない。旧JSONには本項目がないため、元記録なしに推定しない。
+本変更は計測準備であり、#2313の実測・品質比較・owner採否を代替せず、#2268を完了扱いにしない。

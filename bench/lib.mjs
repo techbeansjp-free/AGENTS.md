@@ -184,7 +184,7 @@ export const DEFAULT_PERMISSION_MODE = 'bypassPermissions';
 export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false, permissionMode = DEFAULT_PERMISSION_MODE, permissionObserverFile = null}) {
   return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', permissionMode,
     '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budgetUsd),
-    ...(permissionObserverFile ? ['--settings', JSON.stringify(permissionObserverSettings(permissionObserverFile))] : [])];
+    ...(permissionObserverFile ? ['--include-hook-events', '--settings', JSON.stringify(permissionObserverSettings(permissionObserverFile))] : [])];
 }
 // #2333: SessionStart is the witness that the observer was active in the trial, PermissionRequest counts requests.
 // Command-line hooks are merged with project hooks; no permission rules or decisions are set by this observer.
@@ -194,14 +194,66 @@ export function permissionObserverSettings(file) {
   return {hooks: {SessionStart: [{matcher: 'startup', ...hook('S')}], PermissionRequest: [hook('P')]}};
 }
 
-// The file contains only fixed event markers, never arguments, tool names, a user's decisions or a transcript.
-// As with other measurements, an incomplete trial or missing startup witness is missing data, not zero.
-export function observedPermissionRequests(file, {hasResult, isError, timedOut, startFailed, exitCode}) {
+// Only the lifecycle records used by the observer are needed from the extra Host stream events.
+// Reduce them before persisting the trace, including progress/error output and other hooks' content.
+const observationId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v) ? v : null;
+export function compactPermissionHookEvents(text) {
+  const lines = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { lines.push('<unreadable stream event>'); continue; }
+    if (e?.type !== 'system' || typeof e.subtype !== 'string' || !e.subtype.startsWith('hook_')) { lines.push(line); continue; }
+    if (!['hook_started', 'hook_response'].includes(e.subtype)) continue;
+    if (typeof e.hook_event !== 'string') { lines.push('<unreadable stream event>'); continue; }
+    if (!['SessionStart', 'PermissionRequest'].includes(e.hook_event)) continue;
+    const status = {type: 'system', subtype: e.subtype, hook_event: e.hook_event, hook_id: observationId(e.hook_id), session_id: observationId(e.session_id)};
+    if (e.subtype === 'hook_response') {
+      status.outcome = ['success', 'error', 'cancelled'].includes(e.outcome) ? e.outcome : null;
+      status.exit_code = Number.isInteger(e.exit_code) ? e.exit_code : null;
+      status.observerMarker = e.stderr === 'ASC_BENCH_OBSERVED_S\n' ? 'S' : e.stderr === 'ASC_BENCH_OBSERVED_P\n' ? 'P' : null;
+    }
+    lines.push(JSON.stringify(status));
+  }
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
+// The file contains only fixed event markers. Cross-check them with the independently emitted Host
+// lifecycle evidence. Require positive PermissionRequest capture in this session: a startup hook
+// alone does not establish that the request hook can fire and its failures will be reported.
+export function observedPermissionRequests(file, {hasResult, isError, timedOut, startFailed, exitCode}, traceText) {
   if (!hasResult || isError || timedOut || startFailed || exitCode !== 0) return null;
-  try {
-    const events = fs.readFileSync(file, 'utf8');
-    return /^SP*$/.test(events) ? events.length - 1 : null;
-  } catch { return null; }
+  const {events, unreadable} = parseStream(traceText);
+  const session = observationId(events.findLast(e => e?.type === 'result')?.session_id);
+  if (!session || unreadable) return null;
+  const pending = new Map(), finished = new Set();
+  let startup = 0, requests = 0;
+  for (const e of events) {
+    if (e?.type !== 'system' || !['hook_started', 'hook_response'].includes(e.subtype) || !['SessionStart', 'PermissionRequest'].includes(e.hook_event)) continue;
+    if (!observationId(e.session_id)) return null;
+    if (e.session_id !== session) continue;
+    if (!observationId(e.hook_id)) return null;
+    const id = `${e.hook_event}:${e.hook_id}`;
+    if (e.subtype === 'hook_started') {
+      if (pending.has(id) || finished.has(id)) return null;
+      pending.set(id, e.hook_event);
+      continue;
+    }
+    if (pending.get(id) !== e.hook_event) return null;
+    pending.delete(id);
+    finished.add(id);
+    if (e.hook_event === 'PermissionRequest') {
+      // Extra/ambiguous hooks and cancelled/failed observers prevent a complete count.
+      if (e.outcome !== 'success' || e.exit_code !== 0 || e.observerMarker !== 'P') return null;
+      requests++;
+    } else if (e.observerMarker === 'S') {
+      if (e.outcome !== 'success' || e.exit_code !== 0) return null;
+      startup++;
+    }
+  }
+  if (pending.size || startup !== 1 || requests === 0) return null;
+  try { return fs.readFileSync(file, 'utf8') === `S${'P'.repeat(requests)}` ? requests : null; }
+  catch { return null; }
 }
 
 function permissionRequestStats(rows) {
@@ -616,6 +668,7 @@ export function baselineOf(result, name, savedAt, problems = []) {
       unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null,
       // 手順の完了（#2179）。記録の無い結果ではnull。
       procedure: r.procedure ?? null,
+      probeAttempts:r.probeAttempts??null,
       // 確認の要る操作の拒否（--permission-mode）。記録の無い結果ではnull。
       permissionDenials: r.permissionDenials ?? null,
       ...('permissionRequestsObserved' in r ? {permissionRequestsObserved: r.permissionRequestsObserved} : {})})),
@@ -688,7 +741,7 @@ export function conditionKey(c) {
     modelsObserved: c?.modelsObserved?.length ? [...c.modelsObserved].sort().join(',') : null,
     claudeVersion: c?.claudeVersion ?? null,
     permissionMode: c?.permissionMode ?? null,
-    observePermissionRequests: !!c?.observePermissionRequests,
+    observePermissionRequests: c?.observePermissionRequests ? c.permissionRequestObservationMethod ?? 'markers' : false,
     settingSources: c?.settingSources ?? null,
     budgetUsdPerTrial: c?.budgetUsdPerTrial ?? null,
     timeoutSec: c?.timeoutSec ?? null,
