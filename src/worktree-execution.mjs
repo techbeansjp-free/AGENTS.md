@@ -7,6 +7,7 @@ import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {editHookRegistered} from './project-assets.mjs';
+import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
@@ -27,7 +28,8 @@ const git=(repo,...args)=>gitRaw(repo,args,'utf8').trim();
 export function startWorktree(directory,paths=[]){
  let location;
  try{location=projectLocation(directory);}catch(error){throw mainCheckoutHint(directory,error);}
- return describeProject(location,paths);
+ const dirs=location.gitManaged&&process.env.CLAUDECODE==='1'?[mainCheckout(location.repo),location.repo]:[location.repo];
+ return {...describeProject(location,paths,()=>dirs),hostSandbox:hostSandboxGuidance(dirs.filter(Boolean))};
 }
 // #2179: `start` on the main checkout names the exact worktree-create call, so the Agent does not look up its usage
 // (--help, references/workspace.md) on the common path. The original message stays first; other errors pass unchanged.
@@ -133,8 +135,8 @@ function mainCheckout(repo){
   return path.basename(common)==='.git'?path.dirname(common):null;
  }catch{return null;}
 }
-function describeProject({repo,gitManaged},paths){
- const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs:()=>gitManaged?[mainCheckout(repo),repo]:[repo]});
+function describeProject({repo,gitManaged},paths,dirs=()=>gitManaged?[mainCheckout(repo),repo]:[repo]){
+ const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs});
  if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
@@ -250,6 +252,7 @@ export function createdView(created,start,next,environment=process.env,platform=
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
    ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
   ...(start&&start.gitManaged===false?{gitManaged:false}:{}),
+  ...(start?.hostSandbox?{hostSandbox:start.hostSandbox}:{}),
  };
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),

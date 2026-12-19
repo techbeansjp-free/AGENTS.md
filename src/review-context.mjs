@@ -115,17 +115,22 @@ function diffPath(raw){
  if(!name.startsWith('"'))return name;
  const bytes=[],body=name.slice(1,-1),escapes={a:7,b:8,t:9,n:10,v:11,f:12,r:13,'"':34,'\\':92};
  for(let i=0;i<body.length;i++){
-  if(body[i]!=='\\'){bytes.push(...Buffer.from(body[i]));continue;}
+  if(body[i]!=='\\'){
+   const next=body.indexOf('\\',i),end=next<0?body.length:next;
+   bytes.push(...Buffer.from(body.slice(i,end)));i=end-1;continue;
+  }
   const octal=/^[0-7]{3}/.exec(body.slice(i+1));
   if(octal){bytes.push(parseInt(octal[0],8));i+=3;}else{bytes.push(escapes[body[i+1]]??body.charCodeAt(i+1));i++;}
  }
  return Buffer.from(bytes).toString('utf8');
 }
 /** New-side line spans of each file's hunks in a unified diff; with addedOnly, a hunk that only removes lines (+N,0) adds
- * no span (otherwise it names the line before the removal); its file is still listed. */
-export function hunkSpans(diffText,{addedOnly=false}={}){
+ * no span (otherwise it names the line before the removal); its file is still listed. With includeRenames, a rename
+ * with no hunks is listed at its destination with an empty set of spans. */
+export function hunkSpans(diffText,{addedOnly=false,includeRenames=false}={}){
  const out=new Map();let file=null;
  for(const line of diffText.split('\n')){
+  if(includeRenames&&line.startsWith('rename to ')){const name=diffPath(line.slice(10));if(!out.has(name))out.set(name,[]);continue;}
   if(line.startsWith('+++ ')){const name=diffPath(line.slice(4));file=name.startsWith('b/')?name.slice(2):null;continue;}
   const h=/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
   if(h&&file){const start=Number(h[1]),count=h[2]===undefined?1:Number(h[2]);if(addedOnly&&count===0){if(!out.has(file))out.set(file,[]);continue;}(out.get(file)??out.set(file,[]).get(file)).push([start,start+Math.max(count,1)-1]);}

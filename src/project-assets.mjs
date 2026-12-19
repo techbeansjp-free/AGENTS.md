@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {TextDecoder} from 'node:util';
 import {hash,safeName} from './controller.mjs';
 import {projectLocation} from './project-location.mjs';
+import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
 import {READ_TRIGGER_MARK,launchesHookIn,OFF_VALUES,shellQuote,promptHookCommand} from './action-rules.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
@@ -871,7 +872,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  }
  const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
  const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',assetLimit:fileCount>maxAssets?assetBound:maxAssets,registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...hookRecords},null,2)+'\n');
- const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...Object.fromEntries(Object.entries(plans).map(([key,plan])=>[key,plan.result]))};
+ const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,hostSandbox:hostSandboxGuidance([repo],{hosts}),changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...Object.fromEntries(Object.entries(plans).map(([key,plan])=>[key,plan.result]))};
  if(!apply||conflicts.length)return result;
  // No candidate hooks, network, index changes, or global/session locks.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-assets-'));

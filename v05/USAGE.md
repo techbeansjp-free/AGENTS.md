@@ -824,7 +824,13 @@ repositoryの根で`.git`や親に一致し得る部分glob（`.gi?`・`.g*`・`
 
 ### 外部を変える操作を確認つきにする
 
-**この確認は安全の境界ではない。** commandの字句から実行内容を読む判定なので、shellの書き方によっては確認を経ずに外部を変え得る（許可の一覧でも拒否の一覧でも、字句の判定には抜け道が残る）。よくある操作で早めに利用者へ確認を出す補助の層であり、実行内容を確定できない形は確認に倒す。外部を変える操作を確実に止める境界は、Hostのsandboxと通信先の許可の一覧である：Claude Codeでは`/sandbox`でBashのsandboxを有効にし、通信はproxyを通して、許可していない接続先には承認を求める（[Claude Codeのsandbox](https://code.claude.com/docs/en/sandboxing)）。Codexは既定で通信を切ったsandboxで実行する。外部を変える操作を確実に止めたい利用先では、このhookに頼らずsandboxを有効にする。
+**この確認は安全の境界ではない。** hookはよくある操作で早めに利用者へ確認を出す補助である。実行・通信の制限にはHostのsandbox、権限設定と運用環境の通信制限を使う。
+
+`project-assets`と`start`（`worktree-create`のstartを含む）は`hostSandbox`に観測結果を示す。Claude Codeは利用者と対象checkoutの設定ファイルの`sandbox.enabled`を読み、`/sandbox`で実効状態を確認・有効化するよう案内する。設定ファイルの観測は、管理設定や起動時のoverrideを含む実効状態の証明ではない。Codexは起動環境のsandbox markerを観測し、`/permissions`で作業に必要な制限を選ぶよう案内する。markerが無い場合は未確認とする。どちらのHostについてもASCが設定や認可を変更することはない。
+
+通信先を許可するときは、利用者が必要性と送受信するデータを確かめ、対象ごとに承認する。開発先の候補はGitHubの`github.com`・`api.github.com`、npmの`registry.npmjs.org`。使う先だけを検討し、初めから一括・恒久許可しない。組織のregistry等は実際の接続先に置き換える。Claude Codeは未承認先に接続しない方針を選び、必要な`sandbox.network.allowedDomains`の項目を利用者が管理する。対応版では`sandbox.network.strictAllowlist`で未許可先を拒否できる。Codexは既定の通信制限を使い、必要な接続は個別承認する。
+
+ドメインを許可すると同じ接続先への送信や変更も技術的に可能になり得る。利用者の操作許可、対象を限定した認証情報、shell以外のMCP等の連携先の権限、運用環境の通信制限も確認する。Hostの手順と適用範囲は[Claude Codeのsandbox設定](https://code.claude.com/docs/en/sandbox-setup)と[Codexの権限と安全性](https://learn.chatgpt.com/docs/agent-approvals-security)を参照する。
 
 同じhookは、外部を変える次の操作を、案内より先に確認（`permissionDecision: "ask"`）にする。拒否（deny）はしない。利用者が確かめられない実行（`claude -p`等）では実行されず、計画（plan・diff・`--dry-run`等）を示して利用者に委ねる理由がAgentへ返る（下の観測）。
 
