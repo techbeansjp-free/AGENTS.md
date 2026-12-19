@@ -1,0 +1,185 @@
+// Shared fixtures for the independently executed review-run test files.
+import {tempDir} from './temp-dir.mjs';
+import {writeNodeExecutable} from './node-executable.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {runHostSession} from '../../src/host-session.mjs';
+import {ghIssue} from '../../src/review-run.mjs';
+import {runReviewRun,reviewStateDir,sessionEntries} from '../../src/review-run.mjs';
+
+
+const CLI=fileURLToPath(new URL('../../bin/asc-v05.mjs',import.meta.url));
+const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');
+const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+
+/** A repository with a base `main` and a feature commit, a fake Claude Code whose answer is `review.txt`, and the deps. */
+function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand}={}){
+ const root=tempDir('asc-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ git(repo,'init','-q','-b','main');git(repo,'config','user.email','t@example.com');git(repo,'config','user.name','t');git(repo,'config','commit.gpgsign','false');
+ fs.writeFileSync(path.join(repo,'README.md'),'# r\n');
+ // A test outside the repository that counts its runs and fails while `fail` exists (the project's declared test).
+ const counter=path.join(root,'test-runs'),testScript=path.join(root,'project-test.mjs');
+ fs.writeFileSync(testScript,`import fs from 'node:fs';fs.appendFileSync(${JSON.stringify(counter)},'x');const fail=fs.existsSync(${JSON.stringify(path.join(root,'fail'))});console.log(fail?'✖ add keeps strings (1ms)':'✔ add keeps strings (1ms)');console.log('ℹ tests 1');console.log('ℹ pass '+(fail?0:1));console.log('ℹ fail '+(fail?1:0));process.exit(fail?1:0);\n`);
+ if(testCommand){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:[process.execPath,testScript]}));}
+ git(repo,'add','.');git(repo,'commit','-qm','base');
+ git(repo,'checkout','-qb','feature');
+ const commit=(f,content,message='change')=>{fs.mkdirSync(path.dirname(path.join(repo,f)),{recursive:true});fs.writeFileSync(path.join(repo,f),content);git(repo,'add','.');git(repo,'commit','-qm',message);return git(repo,'rev-parse','HEAD');};
+ commit(file,text);
+ const calls=path.join(root,'calls.jsonl'),review=path.join(root,'review.txt'),executable=path.join(root,'claude');
+ writeNodeExecutable(executable,`import fs from 'node:fs';
+const args=process.argv.slice(2);
+if(args.includes('--help')){console.log(${JSON.stringify(HELP)});process.exit(0);}
+if(args[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
+const value=k=>args[args.indexOf(k)+1];
+let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>{
+ if(args.includes('--resume')){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}
+ fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify({args,input})+'\\n');
+ console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:fs.readFileSync(${JSON.stringify(review)},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',modelUsage:{}}));
+});`,0o700);
+ const launches=()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[];
+ const requestFile=path.join(root,'request.txt');
+ // The session record is replaced: these tests run inside Claude Code sessions whose own record must not be read.
+ const deps={host:'claude',runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('gh is not expected here');},sessionTexts:()=>({texts:null,reason:'test'})};
+ // Without a declared testCommand a first review needs --test-command (or --no-test); the shared test is given here.
+ const given=`${JSON.stringify(process.execPath)} ${JSON.stringify(testScript)}`;
+ const run=(args,extra={})=>runReviewRun([repo,'--base','main',...args,...(testCommand||args.some(a=>a==='--test-command'||a==='--no-test')?[]:['--test-command',given])],{...deps,...extra});
+ const testRuns=()=>fs.existsSync(counter)?fs.readFileSync(counter,'utf8').length:0,failTests=on=>on?fs.writeFileSync(path.join(root,'fail'),''):fs.rmSync(path.join(root,'fail'),{force:true});
+ return {root,repo,commit,review:text=>fs.writeFileSync(review,text),launches,requestFile,deps,run,testRuns,failTests,given};
+}
+const catalogue=items=>'```asc-findings\n'+JSON.stringify(items)+'\n```';
+const INITIAL=['Checked the calculation path. SENTINEL-REVIEWER-PROSE explains what was confirmed.','','## ASC findings','- M1 add ignores strings','- L1 naming',catalogue([
+ {id:'M1',severity:'Medium',basis:'requirement',where:'lib/calc.mjs:1',counterexample:"add('1',2) -> 3",expressible:'test',sameKind:[{where:'lib/calc.mjs:1',counterexample:"add(1,'2') -> 3"}]},
+ {id:'L1',severity:'Low',basis:'reviewer-judgment',where:'lib/calc.mjs:1',counterexample:'name add -> sum',expressible:'ai-only',sameKind:[]}]),'ASC-REVIEW high=0 medium=1 low=1',''].join('\n');
+const CLEAN='## ASC findings\nNone.\nASC-REVIEW high=0 medium=0 low=0\n';
+const stdoutFindings=out=>out.split('\n').filter(l=>l.startsWith('- '));
+
+// #2179 (x2179all, N=5): every parent added --issue, gh was not there, and the stop told it to write a file by hand, which
+// then failed the check against the record (2 lost turns, about 65k tokens). The request was in the record all along.
+const NO_GH={ghIssue:(cwd,n)=>{throw Error(`gh issue view ${n} failed (spawnSync gh ENOENT)`);}};
+
+/** (CodeRabbit 3rd on 970122229) The words after --review-status on each line that has it, read as a shell reads the
+ * single quotes shellArg writes (an apostrophe in a path is '\\''). */
+const reviewStatusLists=text=>text.split('\n').filter(line=>line.includes('--review-status ')).map(line=>{
+ const words=[...line.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map(m=>m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);
+ return words.slice(words.indexOf('--review-status')+1);
+});
+/** The words of a printed command after `review-run` (single quotes as shellArg writes them). */
+const shellWords=text=>{const words=[];let rest=text;while((rest=rest.trimStart())){const m=/^'((?:[^']|'\\'')*)'|^(\S+)/.exec(rest);words.push(m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);rest=rest.slice(m[0].length);}return words;};
+/** (CodeRabbit on 3fc827db8) The parts of a printed chain: split at ` && ` outside single quotes (a quoted path may hold
+ * one; shellArg writes an apostrophe as '\\''). */
+const splitChain=text=>{const parts=[];let cur='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];
+ if(!quoted&&c==='\\'){cur+=c+(text[i+1]??'');i++;continue;}
+ if(c==="'"){quoted=!quoted;cur+=c;continue;}
+ if(!quoted&&text.startsWith(' && ',i)){parts.push(cur);cur='';i+=3;continue;}
+ cur+=c;}parts.push(cur);return parts;};
+/** #2179 (x2179i): the chain of commitChain as printed (from its first `node`, or the `cd` of another Host's form), its parts in order. */
+const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '));assert(at>=0,line);return splitChain(line.slice(at+2));};
+/**
+ * Runs a printed chain as a shell would (each part only after the one before exited 0): review-run with the shell's
+ * directory (deps.cwd), and git (the message file placeholder filled with a file outside the worktree holding `msg`).
+ * Returns {exitCode, stdout, parts run}.
+ */
+// #2326: the chain names the worktree in each git (`git -C <wt>`), so it runs from any directory: by default one that is
+// in no Git repository (a git add or commit without -C fails there instead of committing another checkout).
+const MESSAGE_PLACEHOLDER='<commit messageのfile（worktreeの外）>';
+async function runChain(line,deps,{msg='fix: as printed',cwd=null}={}){
+ const out=[],ran=[];
+ const away=tempDir('asc-chain-cwd-'),message=path.join(away,'msg.txt');fs.writeFileSync(message,`${msg}\n`);
+ cwd??=away;
+ try{
+  for(const part of chainOf(line)){
+   const words=shellWords(part);ran.push(words[0]==='node'?`review-run${words.includes('--pre-commit')?' --pre-commit':''}`:words[0]==='cd'?'cd':words[0]==='git'&&words[1]==='-C'?`git ${words[3]}`:words.slice(0,2).join(' '));
+   if(words[0]==='cd'){cwd=words[1];continue;}
+   if(words[0]==='git'){const r=spawnSync('git',words.slice(1).map(w=>w===MESSAGE_PLACEHOLDER?message:w==='<msg>'?msg:w),{cwd,encoding:'utf8'});out.push(`${r.stdout}${r.stderr}`.trim());if(r.status!==0)return {exitCode:r.status,stdout:out.join('\n'),ran};continue;}
+   assert.equal(words[0],'node',part);
+   const r=await runReviewRun(words.slice(words.indexOf('review-run')+1),{...deps,cwd});out.push(r.stdout);
+   if(r.exitCode!==0)return {exitCode:r.exitCode,stdout:out.join('\n'),ran};
+  }
+  return {exitCode:0,stdout:out.join('\n'),ran};
+ }finally{fs.rmSync(away,{recursive:true,force:true});}
+}
+function commandWords(line){
+ const at=Math.max(line.lastIndexOf(' && node '),line.lastIndexOf(': node '));assert(at>=0,line);
+ const words=[];let rest=line.slice(line.indexOf('node ',at));
+ while((rest=rest.trimStart())){const m=/^'((?:[^']|'\\'')*)'|^(\S+)/.exec(rest);words.push(m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);rest=rest.slice(m[0].length);}
+ return words.slice(words.indexOf('review-run')+1);
+}
+
+// --- #2179 (astra H7, H6): the request is taken from the session's record, from the prompt that started the work ---
+// A synthetic record: an unrelated long prompt, this work's short prompt, worktree-create (the origin), then an addition.
+const OTHER='別の件の長い依頼。帳票の出力をCSVからPDFへ変える。余白は上下20mmにし、頁番号を右下に入れ、表の見出しは頁ごとに繰り返す。印刷のpreviewも直す。';
+const START='足し算で文字列の数も足せるようにする。',ADDED='空文字列はエラーにしてください。';
+function recorded(t,{sid='0123abcd-session',extra=[]}={}){
+ const config=tempDir('asc-review-run-config-');t.after(()=>fs.rmSync(config,{recursive:true,force:true}));
+ const project=path.join(config,'projects','-repo');fs.mkdirSync(path.join(project,sid,'subagents'),{recursive:true});
+ const at=ms=>new Date(ms).toISOString();
+ const records=[{type:'user',uuid:'u1',timestamp:at(1000),origin:{kind:'human'},message:{content:OTHER}},
+  {type:'user',uuid:'u2',timestamp:at(2000),origin:{kind:'human'},message:{content:[{type:'text',text:'<ide_opened_file>x</ide_opened_file>'},{type:'text',text:START}]}},
+  {type:'user',uuid:'r1',timestamp:at(2600),message:{content:[{type:'tool_result',content:'tool output that is long enough to count'}]},toolUseResult:{}},
+  {type:'user',uuid:'m1',timestamp:at(2700),isMeta:true,message:{content:'meta text that is long enough to count'}},
+  {type:'user',uuid:'n1',timestamp:at(2800),origin:{kind:'task-notification'},message:{content:'a notification that is long enough to count'}},
+  {type:'user',uuid:'c1',timestamp:at(2900),isCompactSummary:true,isVisibleInTranscriptOnly:true,message:{content:'Summary: 文字列も足せるようにする。'}},
+  {type:'user',uuid:'u3',timestamp:at(3000),origin:{kind:'human'},message:{content:ADDED}},...extra];
+ fs.writeFileSync(path.join(project,`${sid}.jsonl`),records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ fs.writeFileSync(path.join(project,sid,'subagents','agent-a1.jsonl'),JSON.stringify({type:'user',isSidechain:true,timestamp:at(2100),message:{content:'サブエージェントへの依頼の本文。親が書いた要約なので原文ではない。'}})+'\n');
+ const session=()=>sessionEntries({sessionId:sid,configDirectory:config});
+ return {sid,config,session,origin:{schema:'asc-review-origin/v1',sessionId:sid,createdAt:2500,base:'main',issue:null}};
+}
+
+// --- #2179: the counterexamples of the pre-integration check (astra H3-H6, H9, M1-M3) ---
+const RESOLVED_ALL='## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n';
+const stateOf=f=>reviewStateDir(f.repo),statusFile=(f,n='001')=>path.join(stateOf(f),n,'review','status.json');
+
+// ---- #2179 (one shape for a split review): a diff over the limit of one request is split by host-session in the run's
+// output directory (<NNN>/review: split.json and part-NN), and review-run, openChain, merge-check, the Stop hook and the
+// bench read that one shape. review-run prints no --diff-path route any more. ----
+const SPLIT_LINES=(seed,n)=>Array.from({length:n},(_,i)=>`export const ${seed}${i}='${'x'.repeat(40)}';`).join('\n')+'\n';
+/** setup whose host-session splits at 12000 bytes, with a change of five files over it (three parts). */
+function splitSetup(t,options){
+ const f=setup(t,options);const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,diffMaxBytes:12000});
+ for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);
+ return f;
+}
+
+// ---- #2324: what a review of the branch left open is carried by a new first review also from another worktree, from
+// an output directory outside the worktree's review-run record, and as a split review; merge-check refuses evidence that
+// neither continues nor carried it. Another branch's findings are not mixed in, and a lost record is not "resolved". ----
+const CARRY_SECTION=/## ASC open findings of an earlier review of this work[\s\S]*M1 add ignores strings/;
+const hostReview=async(f,target,out,name='repo 初回',extra=[],overrides={})=>{const {sessionOptions}=await import('../../src/host-session.mjs');return f.deps.runHostSession({...sessionOptions(['claude',target,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--output-dir',out,...extra]),...overrides});};
+
+// The Issue is read from the worktree's own repository (origin), whatever repository the caller's gh would choose
+// (GH_REPO, the current directory, gh's default): gh is a fake on PATH that answers for --repo, else GH_REPO, else its
+// own default, and with MOCK_IGNORE_REPO answers for that repository whatever it is given (a gh that resolves the
+// repository on its own). Nothing reaches the network.
+function fakeGh(t,{origin='https://github.com/own/proj.git',ghRepo='evil/other',ignoreRepo=false}={}){
+ const dir=tempDir('asc-review-run-gh-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const calls=path.join(dir,'calls.jsonl');
+ writeNodeExecutable(path.join(dir,'gh'),`import fs from 'node:fs';
+const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
+const at=args.indexOf('--repo'),parts=at<0?[]:args[at+1].split('/'),given=at<0?null:parts.slice(-2).join('/'),host=parts.length===3?parts[0]:'github.com';
+const repo=process.env.MOCK_IGNORE_REPO||given||process.env.GH_REPO||'default-owner/default';
+const n=args[2];
+console.log(JSON.stringify({title:'t',url:'https://'+host+'/'+repo+'/issues/'+n,body:repo+' の Issue '+n+' の受入条件：空欄はエラー。'}));
+`);
+ // ssh -G: the alias github-work stands for github.com; any other host is itself. Reads nothing, connects nowhere.
+ writeNodeExecutable(path.join(dir,'ssh'),`import fs from 'node:fs';
+const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(path.join(dir,'ssh.jsonl'))},JSON.stringify(args)+'\\n');
+const host=args.at(-1);console.log('user git');console.log('hostname '+(host==='github-work'?'github.com':host));
+`);
+ const saved={PATH:process.env.PATH,GH_REPO:process.env.GH_REPO,MOCK_IGNORE_REPO:process.env.MOCK_IGNORE_REPO};
+ t.after(()=>{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ process.env.PATH=`${dir}${path.delimiter}${process.env.PATH}`;process.env.GH_REPO=ghRepo;
+ if(ignoreRepo)process.env.MOCK_IGNORE_REPO='evil/other';else delete process.env.MOCK_IGNORE_REPO;
+ const f=setup(t);if(origin)git(f.repo,'config','remote.origin.url',origin);
+ return {f,calls:()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[]};
+}
+
+// The repository a reference in the start names is the worktree's, or the Issue is not read: a URL or owner/repo#N of
+// another repository (or one that cannot be read, or a worktree whose repository is unknown) stops before gh is asked.
+const startOnly=(text,extra={})=>{const e=(t2,at,uuid)=>({text:t2,at,uuid});return {session:()=>({sessionId:'s',entries:[e(text,2000,'u1')]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42}),ghIssue,...extra};};
+
+export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly};
