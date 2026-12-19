@@ -15,12 +15,14 @@
  * components), with bounds on the files, the bytes and the time; past a bound it says so in one line and stops checking.
  */
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {isCodePath,TEST_PATH} from './guidance-section.mjs';
 import {hunkSpans} from './review-context.mjs';
 
 export const SCRIPT_PATH=/\.(?:[cm]?[jt]sx?)$/i;
-const WARN_MAX=10,FILE_MAX=2_000_000;
+export const WARN_MAX=10;
+const FILE_MAX=2_000_000;
 /** The bounds of one check: files read, bytes read, milliseconds. */
 export const DESIGN_LIMITS=Object.freeze({files:5000,bytes:50_000_000,ms:20_000});
 const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','of','new','delete','void','throw','yield','await','instanceof']);
@@ -254,16 +256,16 @@ const within=(root,file)=>{
  const rel=path.relative(root,file);
  return rel!=='..'&&!rel.startsWith(`..${path.sep}`)&&!path.isAbsolute(rel);
 };
-function resolveImport(root,from,spec,safe){
+function resolveImport(root,from,spec,reader){
  const base=path.resolve(path.dirname(from),spec);
  for(const extension of EXTENSIONS){
   const f=base+extension;
   if(!within(root,f))return null;
-  if(safe(f)){try{if(fs.statSync(f).isFile())return f;}catch{/* next extension */}}
+  if(reader.safe(f)){try{if(fs.statSync(f).isFile())return f;}catch(error){if(!['ENOENT','ENOTDIR'].includes(error?.code))reader.markIncomplete();}}
  }
  // A TypeScript source imported by its emitted name (./a.js for a.ts).
  const ts=base.replace(/\.([cm]?)js$/,'.$1ts');
- try{if(ts!==base&&safe(ts)&&fs.statSync(ts).isFile())return ts;}catch{/* not found */}
+ try{if(ts!==base&&reader.safe(ts)&&fs.statSync(ts).isFile())return ts;}catch(error){if(!['ENOENT','ENOTDIR'].includes(error?.code))reader.markIncomplete();}
  return null;
 }
 /** The text of a regular file of at most FILE_MAX bytes; null for a link, a device, a directory or a larger file. */
@@ -272,10 +274,12 @@ const cutReason=(kind,lim)=>kind==='files'?`file ${lim.files}件`:kind==='bytes'
 
 /** One shared read/scan budget for both design checks. File names and their real paths must stay in the worktree. */
 function scriptReader(root,{read=readRegular,lim,now,started}){
- let realRoot;try{realRoot=fs.realpathSync(root);}catch{/* no readable root */}
+ let realRoot,incomplete=false;try{realRoot=fs.realpathSync(root);}catch{incomplete=true;}
+ const markIncomplete=()=>{incomplete=true;};
  const safe=file=>{
   if(!realRoot||!within(root,file))return false;
-  try{return within(realRoot,fs.realpathSync(file));}catch{return false;}
+  try{const inside=within(realRoot,fs.realpathSync(file));if(!inside)markIncomplete();return inside;}
+  catch(error){if(!['ENOENT','ENOTDIR'].includes(error?.code))markIncomplete();return false;}
  };
  const cache=new Map();let bytes=0,files=0,cut=null;
  const get=file=>{
@@ -291,10 +295,11 @@ function scriptReader(root,{read=readRegular,lim,now,started}){
    if(bytes>lim.bytes){cut=cutReason('bytes',lim);return null;}
    try{scanned=scanScript(text);}catch{/* a warning scan never prevents review */}
   }
+  if(scanned===null)markIncomplete();
   cache.set(file,scanned);
   return scanned;
  };
- return {get,safe,get cut(){return cut;}};
+ return {get,safe,markIncomplete,get incomplete(){return incomplete;},get cut(){return cut;}};
 }
 
 /**
@@ -313,7 +318,7 @@ export function importCycles(root,changed,{read=readRegular,added=()=>false,limi
   if(reader.cut)break;
   if(scanned===null){edges.set(f,[]);continue;}
   const list=[];
-  for(const {spec,line} of scanned.imports){const to=resolveImport(root,f,spec,reader.safe);if(to&&SCRIPT_PATH.test(to)){list.push({to,line});visit(to);}}
+  for(const {spec,line} of scanned.imports){const to=resolveImport(root,f,spec,reader);if(to&&SCRIPT_PATH.test(to)){list.push({to,line});visit(to);}}
   edges.set(f,list);
  }
  const out=e=>edges.get(e)??[];
@@ -374,32 +379,30 @@ export function importCycles(root,changed,{read=readRegular,added=()=>false,limi
 /** The question line, given with any changed code: the answers go to the PR body and to the review (--uncertain). */
 export const DESIGN_QUESTION='ASC review-run: 書く前の設計の問い（責務の層・境界、確立した方法、共通化、依存の向きと循環、securityの境界）への答えを1行ずつ、PR本文の「設計の確認」に書き、commitの後のreview-runに --uncertain \'設計: <問い>: <答え>\' で渡す（警告を残すなら、その理由も同じく渡す）。';
 const notChecked=why=>[`ASC review-run: 設計の警告の検査をしていない（${why}）。止めない。`,DESIGN_QUESTION];
+const unchecked=why=>({lines:notChecked(why),items:[],complete:false});
+const warningKey=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 
-/**
- * The warnings for the changed code of worktree over base (a ref; its merge base with HEAD is used): lines for the
- * review-run output, [] when there is no changed code. Never throws. The diff is read with fixed prefixes and unquoted
- * paths whatever the user's Git settings (diff.noprefix, diff.mnemonicPrefix, core.quotePath), the untracked files with
- * -z; a diff git cannot give is said in one line (not taken for no change). Bounds: DESIGN_LIMITS (or limits).
- */
-export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
- const lim={...DESIGN_LIMITS,...limits},started=now();
+/** Check one diff scope using the caller's shared reader. The display remains bounded; the snapshot distinguishes an
+ * empty result with no warnings from a scope whose inspection was incomplete or whose output was truncated. */
+function inspectScope(worktree,base,git,{reader,exactBase=false}){
  let spans,others;
  try{
-  const from=git(worktree,['merge-base',base,'HEAD'])??base;
+  const from=git(worktree,['merge-base',base,'HEAD']);
+  if(!from||exactBase&&from!==base)return unchecked('変更の起点を確かめられない');
   const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--find-renames','--diff-filter=AMR',from,'--']);
   others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
-  if(diff===null||others===null)return notChecked('変更の差分を読めない');
+  if(diff===null||others===null)return unchecked('変更の差分を読めない');
   // Only the lines the change added: a hunk that only removes lines (+N,0) adds none.
   spans=hunkSpans(diff,{addedOnly:true,includeRenames:true});
- }catch{return notChecked('変更の差分を読めない');}
- // The added lines as sorted ranges, not one entry per line (a large change of a file that is not code costs nothing).
+ }catch{return unchecked('変更の差分を読めない');}
  const added=new Map();
  for(const [file,list] of spans)added.set(file,[...list].sort((x,y)=>x[0]-y[0]));
  for(const f of others.split('\0').filter(Boolean))added.set(f,'all');
  // In path order, so a cycle is named from the same file whether its files are committed or not.
  const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
- if(!code.length)return [];
- const warnings=[],scripts=[],reader=scriptReader(worktree,{lim,now,started});let cut=null;
+ if(!code.length)return {lines:[],items:[],complete:true};
+ const items=[],scripts=[];let cut=null,count=0,complete=true;
+ const warn=(parts,line)=>{count++;if(items.length<WARN_MAX)items.push({key:warningKey(parts),line});};
  const isAdded=(rel,line)=>{
   const l=added.get(rel);if(l==='all')return true;if(!l)return false;
   let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>line)hi=m-1;else return true;}
@@ -408,32 +411,58 @@ export function designWarnings(worktree,base,git,{now=Date.now,limits={}}={}){
  for(const rel of code.filter(f=>SCRIPT_PATH.test(f))){
   const abs=path.join(worktree,rel),scanned=reader.get(abs);
   if(reader.cut){cut=reader.cut;break;}
-  if(scanned===null)continue;
+  if(scanned===null){complete=false;continue;}
   scripts.push(abs);
   try{
    for(const r of scanned.regexes){
     if(!isAdded(rel,r.line))continue;
-    for(const p of regexProblems(r.pattern,r.flags))warnings.push(`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
+    if(r.pattern.length>PATTERN_MAX)complete=false;
+    for(const p of regexProblems(r.pattern,r.flags))warn(['regex',rel,r.pattern,r.flags,p],`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
    }
-  }catch{/* no warning for this file */}
+  }catch{complete=false;}
  }
  if(!cut){
   try{
    const rels=f=>path.relative(worktree,f).split(path.sep).join('/');
-   // Both checks share the already scanned files and the same bounds.
    const r=importCycles(worktree,scripts,{reader,added:(f,line)=>isAdded(rels(f),line)});
    for(const {path:cycle,added:made} of r.cycles){
-    const shown=[...cycle.map(c=>`${rels(c.file)}:${c.line}`),rels(cycle[0].file)].join(' → ');
-    warnings.push(made?`- ${rels(cycle[0].file)} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${shown}`:`- ${rels(cycle[0].file)} import の既存の循環（この変更で足したimportは載らない）：${shown}`);
+    const names=cycle.map(c=>rels(c.file)),shown=[...cycle.map(c=>`${rels(c.file)}:${c.line}`),names[0]].join(' → ');
+    // The warning identity ignores line shifts, rotation and whether this scope added the edge; it retains the files of the path.
+    warn(['cycle',...[...names].sort()],made?`- ${names[0]} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${shown}`:`- ${names[0]} import の既存の循環（この変更で足したimportは載らない）：${shown}`);
    }
    cut=r.cut;
-  }catch{/* no warning */}
+  }catch{complete=false;}
  }
  const lines=[];
- if(warnings.length){
-  lines.push(`ASC review-run: 設計の警告（止めない。直すか、残す理由をPR本文の「設計の確認」に書く）${warnings.length>WARN_MAX?`。${warnings.length}件のうち${WARN_MAX}件`:''}:`,...warnings.slice(0,WARN_MAX));
- }
+ if(count)lines.push(`ASC review-run: 設計の警告（止めない。直すか、残す理由をPR本文の「設計の確認」に書く）${count>WARN_MAX?`。${count}件のうち${WARN_MAX}件`:''}:`,...items.map(item=>item.line));
  if(cut)lines.push(`ASC review-run: 設計の警告の検査を上限（${cut}）で打ち切った。以降は見ていない。止めない。`);
  lines.push(DESIGN_QUESTION);
+ return {lines,items,complete:complete&&!cut&&!reader.incomplete&&count<=WARN_MAX};
+}
+
+/** A first check uses one scope. A re-check gives warnings for the remediation since its previous HEAD, and computes
+ * the current full-PR observation for comparison. Both scopes share the same read/scan cache and total budget. */
+export function designWarningScopes(worktree,base,previousHead,git,{now=Date.now,limits={}}={}){
+ const lim={...DESIGN_LIMITS,...limits},started=now(),reader=scriptReader(worktree,{lim,now,started});
+ const correction=previousHead?inspectScope(worktree,previousHead,git,{reader,exactBase:true}):null;
+ const current=previousHead&&previousHead===base?correction:inspectScope(worktree,base,git,{reader});
+ return {current,correction:correction??current};
+}
+
+/** The warnings for the changed code of a worktree over base, with the existing CLI output format. */
+export function designWarnings(worktree,base,git,options={}){
+ return designWarningScopes(worktree,base,null,git,options).current.lines;
+}
+
+/** A re-check describes the correction scope and compares observations from complete full-PR snapshots. A prior line
+ * no longer observed is reported as a disappeared warning, not as proof of a correct fix or absence of all problems. */
+export function compareDesignWarnings({correction,current,previous}){
+ const lines=correction.lines.filter(line=>line!==DESIGN_QUESTION);
+ if(!previous||!previous.complete||!current.complete||!correction.complete){
+  lines.push('ASC review-run: 前回の設計警告との比較は未確認（機械記録が無い・検査が不完全・比較範囲が違う）。警告の消失は判定していない。');
+  return lines;
+ }
+ const present=new Set(current.items.map(item=>item.key));
+ for(const item of previous.items)if(!present.has(item.key))lines.push(`- 前回の警告が現在の全変更の検査結果にない（消失、解消の判断はReviewer）：${item.line.slice(2)}`);
  return lines;
 }
