@@ -38,6 +38,27 @@ test('summarizeTranscript: tool呼出しを名前ごとに、Readの対象と量
   assert.deepEqual(sub.reads, [{path: '@@ROOT@@/repo/src/b.js', offset: 10, limit: 5, bytes: 8, fileBytes: null}]);
 });
 
+test('summarizeTranscript: hookの追加文脈を記録から件数・UTF-8 byte数だけ集計し、欠測を0Bにしない（#2224）', () => {
+  const attachment = (uuid, content) => ({type: 'attachment', uuid, attachment: {type: 'hook_additional_context', content}});
+  const first = attachment('u1', ['合成', 'sample']);
+  const summary = summarizeTranscript([
+    first,
+    first, // 同じ記録の再出現
+    attachment('u2', ['合成', 'sample']), // 同じ本文が別の記録に現れた場合も数える
+    attachment('u3', ''),
+    attachment('u4', undefined),
+    attachment('u5', ['measurable', {}]),
+    {type: 'attachment', attachment: {type: 'hook_cancelled'}},
+  ].map(x => JSON.stringify(x)).join('\n'));
+  assert.deepEqual(summary.hookContext, {observedRecords: 5, measuredRecords: 3, bytes: 24});
+  assert.equal(JSON.stringify(summary).includes('sample'), false, '追加文脈の本文を出力しない');
+  assert.deepEqual(summarizeTranscript('learnt nothing').hookContext, {observedRecords: 0, measuredRecords: 0, bytes: null});
+  assert.deepEqual(summarizeTranscript(JSON.stringify(attachment('u', undefined))).hookContext, {observedRecords: 1, measuredRecords: 0, bytes: null});
+  const withoutUuid = JSON.stringify(attachment(undefined, '合成'));
+  assert.deepEqual(summarizeTranscript(`${withoutUuid}\n${withoutUuid}`).hookContext, {observedRecords: 2, measuredRecords: 2, bytes: 12});
+  assert.match(renderTranscriptSummary([{file: 's.jsonl', kind: 'session', ...summary}]), /hook追加文脈: 記録5件・量を計測3件 24B/);
+});
+
 test('ascSubcommands: nodeでの起動・直接実行・引用したpath・1つのcommandの複数の起動を数え、名前が出るだけのものは数えない（#2258）', () => {
   assert.deepEqual(ascSubcommands('node bin/asc-v05.mjs start /x --path a'), ['start']);
   assert.deepEqual(ascSubcommands('cd x && node "/p q/bin/asc-v05.mjs" review-run a; node ../../bin/asc-v05.mjs host-session claude'), ['review-run', 'host-session']);
