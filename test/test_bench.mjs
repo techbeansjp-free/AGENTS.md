@@ -1780,7 +1780,7 @@ console.log(JSON.stringify({type: 'system', subtype: 'init', permissionModeArg: 
 const trace = ${JSON.stringify(deniedTrace)};
 const trialId = require('node:path').basename(require('node:path').dirname(process.cwd()));
 // The second trial returns an error result with a zero process exit code.
-process.stdout.write((trialId === 'T1-2' ? trace.replace('\"subtype\":\"success\",\"is_error\":false', '\"subtype\":\"error_max_budget_usd\",\"is_error\":true') : trace) + '\\n');
+process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","is_error":false', '"subtype":"error_max_budget_usd","is_error":true') : trace) + '\\n');
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
     const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
