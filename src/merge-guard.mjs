@@ -504,8 +504,18 @@ export function ruleGate(input,options={}){
    continue;
   }
   const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
-  // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
-  if(!once(id,text,{delivered:!text})||!once.given(id)||!text)continue;
+  // An exclusive marker may have been created by another hook since the initial read.
+  // The losing call must wait for the rule too, even if the marker is already readable as delivered.
+  if(!once(id,text,{delivered:!text})){
+   if(text){
+    const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
+    if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
+    else siblings.push(SIBLING[id]);
+   }
+   continue;
+  }
+  // Other marker failures preserve the existing recovery behavior.
+  if(!once.given(id)||!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
  return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
