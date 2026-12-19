@@ -255,3 +255,22 @@ test('concurrent notice hooks both keep model selection pending',async t=>{
  const outputs=await Promise.all(inputs.map(input=>runHook(input,env)));
  for(const output of outputs)assert.equal(ctx(output).permissionDecision,'deny');
 });
+
+// The exclusive filesystem primitive is tested separately from the synthetic rule decisions above.
+test('concurrent real processes publish exactly one complete notice',async t=>{
+ const {d}=setup(t),target=path.join(d,'claim');
+ const moduleUrl=new URL('../src/notice-delivery.mjs',import.meta.url).href;
+ const source=`import {publishNotice} from ${JSON.stringify(moduleUrl)};
+ try{publishNotice(process.argv[1],process.argv[2]);console.log('published');}
+ catch(e){if(e.code!=='EEXIST')throw e;console.log('exists');}`;
+ const claim=content=>new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,['--input-type=module','-e',source,target,content]);
+  let out='';p.stdout.on('data',c=>{out+=c;});
+  p.on('error',reject);p.on('close',code=>code===0?resolve(out.trim()):reject(new Error(`claim process exit ${code}`)));
+ });
+ const notices=['first complete notice','second complete notice'];
+ const results=await Promise.all(notices.map(claim));
+ assert.deepEqual([...results].sort(),['exists','published']);
+ assert.equal(fs.readFileSync(target,'utf8'),notices[results.indexOf('published')]);
+ assert.equal(fs.readdirSync(d).some(name=>name.startsWith('.notice-')),false);
+});

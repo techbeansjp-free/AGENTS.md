@@ -20,6 +20,7 @@
  * Reads only the marker file and the end of the transcript (TAIL bytes); never throws. */
 import fs from 'node:fs';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 
 const ID=/^[\w-]{1,200}$/,PROBE=80,TAIL=2<<20,CLOCK_SLACK=1000;
 // The probe of a notice: the start of its own text (one line at most), which the output that gives it holds verbatim.
@@ -33,6 +34,16 @@ export function pendingContent(input,text){
  const tool=toolOf(input);
  if(input?.asc_host!=='codex'&&(!transcriptOf(input)||(!tool&&input?.hook_event_name!=='UserPromptSubmit')))return tool;
  return JSON.stringify({pending:tool,at:Date.now(),probe:probeOf(text)});
+}
+// Publish the fully written notice under its final name in one exclusive operation. A concurrent reader can
+// only observe an absent marker or the complete content, never a marker still being written.
+export function publishNotice(file,content){
+ const staging=path.join(path.dirname(file),`.notice-${randomUUID()}`);
+ const fd=fs.openSync(staging,'wx',0o600);
+ try{
+  try{fs.writeFileSync(fd,content);}finally{fs.closeSync(fd);}
+  fs.linkSync(staging,file);
+ }finally{try{fs.unlinkSync(staging);}catch{/* the published marker is already complete */}}
 }
 const deliveredContent=m=>JSON.stringify({delivered:m.tool});
 /** null (no marker) | {tool, pending, at, probe, raw}. A marker of another form (an empty file, a tool_use_id, a mark of
