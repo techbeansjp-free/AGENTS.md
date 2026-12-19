@@ -1086,3 +1086,19 @@ test('Codex registration preserves an existing inline hook configuration',t=>{
  assert.equal(fs.readFileSync(path.join(f.work,file),'utf8'),owner);
  assert.equal(fs.existsSync(path.join(f.work,'.codex/hooks.json')),false);
 });
+
+
+test('Codex registration preserves the same owner command with a different timeout and key order',t=>{
+ const f=fixture(t),file='.codex/hooks.json',options={packageRoot:f.pkg,registerSkill:true,apply:true};
+ assert(projectAssets(f.work,options).applied);
+ const installed=JSON.parse(fs.readFileSync(path.join(f.work,file)));
+ const entry=installed.hooks.PreToolUse[0];
+ const command=entry.hooks[0].command;
+ // Simulate a manually installed registration: another clean fixture, no ASC ownership record.
+ const manual=fixture(t);
+ const existing={hooks:{PreToolUse:[{hooks:[{timeout:20,command,type:'command'}],matcher:entry.matcher}]}};
+ manual.write(file,JSON.stringify(existing,null,2)+'\n');
+ assert(projectAssets(manual.work,{packageRoot:manual.pkg,registerSkill:true,apply:true}).applied);
+ const result=JSON.parse(fs.readFileSync(path.join(manual.work,file)));
+ assert.deepEqual(result.hooks.PreToolUse,existing.hooks.PreToolUse);
+});

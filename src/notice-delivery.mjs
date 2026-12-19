@@ -119,8 +119,8 @@ export function deliveryOf(lines,m,{cut=false}={}){
  return cut&&!seen?'unknown':'pending';
 }
 /** Codex's rollout records model-visible outputs differently from Claude's transcript.
- * A matching call output (or a developer message for a prompt hook) must contain the notice itself. */
-export function codexDeliveryOf(lines,m){
+ * A matching call output or trusted developer-context message must contain the notice itself. */
+export function codexDeliveryOf(lines,m,{cut=false}={}){
  let finished=false;
  for(const line of lines){
   let record;try{record=JSON.parse(line);}catch{continue;}
@@ -131,9 +131,9 @@ export function codexDeliveryOf(lines,m){
    finished=true;
   }
   // Hook context is supplied to the model as developer context; user text is not evidence.
-  if(!m.tool&&item?.type==='message'&&item.role==='developer'&&m.probe&&holds(item.content,m.probe))return 'delivered';
+  if(item?.type==='message'&&item.role==='developer'&&m.probe&&holds(item.content,m.probe))return 'delivered';
  }
- return finished?'lost':'pending';
+ return finished?'lost':cut?'unknown':'pending';
 }
 
 /** Removes the marker `file` only while it holds `raw` (CodeRabbit: a concurrent hook may have made a new one since the
@@ -158,8 +158,8 @@ export function noticeState(file,input,transcript){
  const tail=typeof transcript==='string'&&path.isAbsolute(transcript)?tailLines(transcript):null;
  // Not checkable (no transcript, or the call's records out of the part read): as before #2325. A gated rule pending for
  // ever would refuse every later call.
- if(!tail)return input?.asc_host==='codex'?'pending':'delivered';
- const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m):deliveryOf(tail.lines,m,{cut:tail.cut});
+ if(!tail)return 'delivered';
+ const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m,{cut:tail.cut}):deliveryOf(tail.lines,m,{cut:tail.cut});
  if(d==='unknown')return 'delivered';
  if(d==='delivered'){try{fs.writeFileSync(file,deliveredContent(m),{mode:0o600});}catch{/* checked again next time */}return 'delivered';}
  if(d==='lost'){

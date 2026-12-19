@@ -3,12 +3,12 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {preToolUse} from './edit-context.mjs';
 import {specCheckHookOutput} from './spec-check.mjs';
-import {readHookInput} from './resume-context.mjs';
+import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function edits(input){
- if(input.tool_name==='Bash')return typeof input.tool_input?.command==='string'&&typeof input.cwd==='string'?[input]:[];
+ if(input.tool_name==='Bash')return [input];
  if(input.tool_name!=='apply_patch'||typeof input.tool_input?.command!=='string')return [];
  const patch=input.tool_input.command;
  const files=[...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(match=>match[1]);
@@ -28,18 +28,32 @@ export function codexToolHook(input,{edit=preToolUse,spec=specCheckHookOutput}={
 }
 
 const EVENTS={'edit-context':'PreToolUse','spec-check':'PostToolUse','resume-context':'SessionStart','secret-guard':'UserPromptSubmit','prompt-context':'UserPromptSubmit','delegation-stop':'Stop'};
+const INPUT_LIMITS={'edit-context':8*1024*1024,'spec-check':8*1024*1024,'secret-guard':4*1024*1024,'prompt-context':1024*1024,'delegation-stop':1024*1024,'resume-context':65536};
+const unreadableToolInput=()=>({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:'ASC could not read the complete tool request. Shorten the input and retry, or ask the owner to confirm the operation.'}});
 export async function runCodexHook(kind,stream=process.stdin,write=text=>process.stdout.write(text)){
+ if(!Object.hasOwn(EVENTS,kind))return;
+ const pre=kind==='edit-context';
+ let raw,text;
  try{
-  const raw=JSON.parse(await readHookInput(stream,{untilJson:true}));
-  const input=raw&&{...raw,asc_host:'codex'};
-  if(!input||!Object.hasOwn(EVENTS,kind)||input.hook_event_name!==EVENTS[kind])return;
-  if(kind==='edit-context'||kind==='spec-check'){
-   const result=codexToolHook(input);
+  text=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:INPUT_LIMITS[kind],untilJson:true});
+  raw=JSON.parse(text);
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.hook_event_name!==EVENTS[kind])throw Error('Invalid hook event');
+ }catch{
+  if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
+  return;
+ }
+ const input={...raw,asc_host:'codex'};
+ try{
+  if(pre||kind==='spec-check'){
+   // Bash retains its original safety-reader bound; a structured apply_patch is not a shell command.
+   const result=pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024?unreadableToolInput():codexToolHook(input);
    if(result)write(JSON.stringify(result)+'\n');
    return;
   }
-  const child=spawnSync(process.execPath,[cli,kind,'--hook'],{input:JSON.stringify(input),encoding:'utf8',timeout:25000,maxBuffer:1024*1024});
+  const child=spawnSync(process.execPath,[cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024});
   if(child.status===0&&child.stdout)write(child.stdout);
- }catch{/* A hook failure does not block unrelated work. */}
+ }catch{
+  if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
+ }
 }
 if(process.argv[2]&&Object.hasOwn(EVENTS,process.argv[2]))await runCodexHook(process.argv[2]);

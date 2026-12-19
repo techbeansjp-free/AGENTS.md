@@ -514,7 +514,7 @@ export const SETTINGS_HOOKS={
 export const CODEX_HOOK_PATH='.codex/hooks.json';
 // Codex starts hooks in the session cwd. Locate the installed project runtime from there,
 // including when the session begins in a subdirectory or in a non-Git project.
-const codexRunner="try{const fs=require('node:fs'),p=require('node:path'),b=Buffer.alloc(1048577);let n=0;while(n<b.length){const r=fs.readSync(0,b,n,b.length-n,null);if(!r)break;n+=r;try{JSON.parse(b.subarray(0,n));break}catch{}}if(n===b.length)process.exit(0);const input=b.subarray(0,n),cwd=JSON.parse(input).cwd;if(typeof cwd!=='string'||!p.isAbsolute(cwd))process.exit(0);let d=fs.realpathSync(cwd);for(;;){const f=p.join(d,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs');if(fs.existsSync(f)){const inventory=p.join(d,'.agent-skill-chain/managed-runtime/src/runtime-files.json');if(JSON.parse(fs.readFileSync(inventory,'utf8')).includes('src/codex-hook.mjs')){const r=require('node:child_process').spawnSync(process.execPath,[f,process.argv[1]],{cwd,input,stdio:['pipe','inherit','ignore'],timeout:['resume-context','delegation-stop'].includes(process.argv[1])?28000:8000});if(r.error)process.exit(0)}break}const parent=p.dirname(d);if(parent===d||fs.existsSync(p.join(d,'.git')))break;d=parent}}catch{}";
+const codexRunner="try{const fs=require('node:fs'),p=require('node:path');let d=fs.realpathSync(process.cwd());for(;;){const f=p.join(d,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs');if(fs.existsSync(f)){const inventory=p.join(d,'.agent-skill-chain/managed-runtime/src/runtime-files.json');if(JSON.parse(fs.readFileSync(inventory,'utf8')).includes('src/codex-hook.mjs'))require('node:child_process').spawnSync(process.execPath,[f,process.argv[1]],{cwd:process.cwd(),stdio:['inherit','inherit','ignore'],timeout:['resume-context','delegation-stop'].includes(process.argv[1])?28000:8000});break}const parent=p.dirname(d);if(parent===d||fs.existsSync(p.join(d,'.git')))break;d=parent}}catch{}";
 const codexCommand='node -e "'+codexRunner+'"';
 const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[{type:'command',command:codexCommand+' '+kind,timeout}]});
 const CODEX_SETTINGS_HOOKS={
@@ -544,6 +544,14 @@ const registersHook=(settings,hook)=>{
  const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
  const runs=Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command))):[];
  return runs.length>0&&(hook.tools??[]).every(tool=>runs.some(e=>coversTools(e?.matcher,[tool])));
+};
+const registersCodexHook=(settings,hook)=>{
+ const entry=hook.entry(),list=settings?.hooks?.[hook.event];
+ if(!Array.isArray(list))return false;
+ const command=entry.hooks[0].command;
+ const runs=list.filter(item=>Array.isArray(item?.hooks)&&item.hooks.some(h=>h?.type==='command'&&h.command===command));
+ if(!entry.matcher)return runs.some(item=>item.matcher===undefined||item.matcher===''||item.matcher==='*');
+ return entry.matcher.split('|').every(tool=>runs.some(item=>coversTools(item.matcher,[tool])));
 };
 // #2179: whether the edit-time hook gives the ASC guidance in Claude Code for these directories (the main checkout and the
 // worktree: Claude Code reads the project settings of the directory it was started in, and settings.local.json is usually
@@ -666,7 +674,8 @@ function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
   if(settings===null)return manual(`${hookPath} is not in the exact 2-space JSON form ASC can extend without changing other bytes (comments, other indentation, CRLF, BOM or duplicate keys); add the hook by hand if wanted`);
   if(settings.disableAllHooks===true)return manual(`${hookPath} sets disableAllHooks; hooks do not run here`);
   if(settings.hooks!==undefined&&!plainObject(settings.hooks)||plainObject(settings.hooks)&&settings.hooks[hook.event]!==undefined&&!Array.isArray(settings.hooks[hook.event]))return manual(`${hookPath} has an unexpected hooks shape; add the hook by hand if wanted`);
-  if(hookPath===CODEX_HOOK_PATH?settings?.hooks?.[hook.event]?.some(entry=>JSON.stringify(entry)===JSON.stringify(hook.entry())||Array.isArray(entry?.hooks)&&entry.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&/asc-hook\.mjs(?:[\s"']|$)/.test(h.command))):registersHook(settings,hook))return {result:{...result,present:hookPath},current:null,after:null,present:true};
+  if(hookPath===CODEX_HOOK_PATH?registersCodexHook(settings,hook):registersHook(settings,hook))return {result:{...result,present:hookPath},current:null,after:null,present:true};
+  if(hookPath===CODEX_HOOK_PATH&&settings?.hooks?.[hook.event]?.some(entry=>Array.isArray(entry?.hooks)&&entry.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&/asc-hook\.mjs(?:[\s"']|$)/.test(h.command))))return manual('An existing local ASC hook uses this event; review its coverage before registering another hook');
  }
  const next=structuredClone(settings);next.hooks??={};next.hooks[hook.event]??=[];next.hooks[hook.event].push(hook.entry());
  const after=Buffer.from(canonicalJson(next));

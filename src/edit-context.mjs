@@ -859,7 +859,8 @@ export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS,si
 // Codex logs response completion and individual call results. A response generated after the
 // earlier result is evidence that another model response could see the rule.
 export function codexSameResponse(transcript,earlier,current){
- if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return true;
+ if(earlier&&earlier===current)return true;
+ if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current)return false;
  try{
   const fd=fs.openSync(transcript,'r');let raw;
   try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
@@ -870,8 +871,8 @@ export function codexSameResponse(transcript,earlier,current){
    if(r.type==='response_item'&&['function_call_output','custom_tool_call_output'].includes(item?.type)&&item.call_id===earlier)result=true;
    if(result&&r.type==='event_msg'&&item?.type==='raw_response_completed')return false;
   }
- }catch{/* unknown: the next call cannot assume delivery in an earlier response */}
- return true;
+  return result;
+ }catch{return false;}
 }
 function responseIds(transcript,earlier,current,sidechain=false){
  const fd=fs.openSync(transcript,'r');let raw;
