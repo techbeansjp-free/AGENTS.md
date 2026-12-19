@@ -340,3 +340,18 @@ modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-re
 - 各試行の前後で直下の名前とmtimeを比べ、試行が作った新しい名前と、既存の名前でmtimeが変わったもの（上書き。末尾に` (更新)`。名前だけ。`asc-bench-*`の作業領域と、Claude Code自身の`claude-<uid>`・`cc-socks`は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
 - 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験では専用のdirectoryを`TMPDIR`で渡して確かめる（利用者ごとの一時directoryは実機のもの）。
 - 制約（試行のBashの`mktemp -d`）：試行のBashには、benchが渡した`TMPDIR`・`TMP`・`TEMP`がそのまま届く（Claude Code 2.1.339で、`TMPDIR`を指定した`claude -p`のBashの`echo $TMPDIR`と`env`で確認）。それでもmacOSの`mktemp -d`（`-t`もtemplateも無し）は`TMPDIR`を見ず、利用者ごとの一時directoryに作る（OSの動作で、Claude Codeの渡し忘れではない）。benchからは変えられないので、代わりにその場所の直下も監視する。`tmp.*`には他のsessionのものも入り得る。mtimeの比べは直下の名前だけで、既存のdirectoryの下の変更は、その中でfileを足す・消す・改名したときだけdirectory自体のmtimeが変わって見える。既存fileの中身の上書きは見えない（`/tmp/req9.md`のような直下のfileの上書きは見える）。利用者ごとの一時directoryは誤検出が多いので、新規・更新とも`tmp.*`（`mktemp -d`の形）と既知の固定名だけを記録し、結果とその警告のpathは`<usertmp>`に伏せる。
+
+### #2268 probe・再確認1の報告
+
+追加の有償試行を伴わない集計用に、保存transcriptの集計へ`probeAttempts`
+（pre/post/unclassified、tool ID重複除去済み）を追加した。これは呼出しの試行数であり、
+成功数は証拠を判定していないため`successes: null`。記録されない展開されたCLI pathなどは
+数えられない。試行JSONでは`probeAttempts.scope`が`saved-transcripts`、`complete`は
+保存失敗・空の保存を区別する。`state`はobserved/partial/empty/missing/save-failed/parse-failed/read-failed。有効記録がない場合の件数はnullで、観測した0件とは区別する。記録のない旧JSONは0件へ読み替えない。
+
+`procedure.reviewFollowup`は既存の`groupReviews`で分割partをまとめ、最初の初回を固定し、その判定と
+その直後の再確認を報告する。`initialHighMedium: true`が分母（不完全な初回でもpartに既知H/Mがあれば保持）、
+`firstRecheckHighMedium: true`が残存の分子。missing/incomplete/interrupted/unknownは別件数で
+表示し、残存0へ含めない。最終判定は再確認1の代用にしない。保存された記録だけを対象にし、
+欠落したpartそのものの不存在は証明しない。旧JSONには本項目がないため、元記録なしに推定しない。
+本変更は計測準備であり、#2313の実測・品質比較・owner採否を代替せず、#2268を完了扱いにしない。
