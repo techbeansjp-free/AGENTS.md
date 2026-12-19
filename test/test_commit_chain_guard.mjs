@@ -174,5 +174,7 @@ test('#2326: delegated direct commits on default branches stop, a dedicated work
  assert.equal(delegated('git commit -am x',wt),null);
  assert.equal(delegatedCommitDecision(call('git commit -am x',repo)),null,'parent retains Host policy');
  assert.equal(delegated('git status'),null);
+ assert.equal(delegated('git -C $WORKTREE commit -am x')?.decision,'ask');
+ assert.equal(delegated('git --work-tree=/tmp commit -am x')?.decision,'ask');
  assert(DECISIONS.includes(delegatedCommitDecision));
 });

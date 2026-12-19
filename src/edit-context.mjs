@@ -652,23 +652,41 @@ function chainDeny(wt,why,how){
 }
 /** #2326: prevent an accidental direct commit by a delegated Claude agent on the default branch.
  * Uses the existing Host agent_id and top-level Git parser. This is guidance enforcement, not a
- * security boundary: scripts and expanded commands remain subject to the Host's own permissions. */
-export function delegatedCommitDecision(input){
- if(input?.tool_name!=='Bash'||typeof input.agent_id!=='string'||!input.agent_id)return null;
- const cwd=input.cwd;
- if(typeof cwd!=='string'||!path.isAbsolute(cwd))return null;
+ * security boundary. An uncertain parsed commit target asks the Host; scripts without a top-level
+ * Git commit remain subject to the Host's own permissions. Preceding commands are accepted only
+ * through the existing explicit worktree commit-chain contract, not by simulating shell state. */
+export function delegatedCommitDecision(input,options={}){
+ if(input?.tool_name!=='Bash'||input.agent_id===undefined)return null;
  const command=String(input.tool_input?.command??'');
  if(!RUNS_GIT.test(command))return null;
  const commands=simpleCommands(command);
- if(commands.some(words=>MOVES.has(commandWords(words)[0]?.v)))return null;
+ const commits=commands.filter(words=>words[0]?.v==='git'&&!words[0].expand&&gitCall(words).sub==='commit');
+ if(!commits.length)return null;
+ const ask=()=>({decision:'ask',reason:'ASC：委譲commitの対象を確定できない。操作を分け、専用worktreeの絶対pathを明示したcommitを確認してから続ける。通常はreview-run --pre-commitからの同じworktreeの鎖を使う。'});
+ const cwd=input.cwd;
+ if(typeof input.agent_id!=='string'||!input.agent_id||typeof cwd!=='string'||!path.isAbsolute(cwd))return ask();
+ let chainTarget=null,uncertain=false;
  for(const words of commands){
-  if(words[0]?.v!=='git'||words[0].expand)continue;
+  const args=commandWords(words).map(w=>w.v),asc=ascArgs(args);
+  if(asc&&args.includes('review-run')&&args.includes('--pre-commit')&&!uncertain){
+   const at=words.findIndex(w=>w.v==='review-run'),wt=words[at+1];
+   if(wt&&!wt.expand&&path.isAbsolute(wt.v))chainTarget=path.resolve(wt.v);
+   else uncertain=true;
+   continue;
+  }
+  if(words[0]?.v!=='git'||words[0].expand){uncertain=true;continue;}
   const g=gitCall(words);
-  if(g.sub!=='commit'||g.redirected||g.dirs.some(d=>!d||d.expand||!d.v))continue;
+  const known=!g.redirected&&g.dirs.every(d=>d&&!d.expand);
   let target=cwd;
-  for(const d of g.dirs)target=path.resolve(target,d.v);
-  const reason=commitBranchStop(target,'origin/main');
-  if(reason)return {decision:'deny',reason};
+  if(known)for(const d of g.dirs)if(d.v)target=path.resolve(target,d.v);
+  if(g.sub==='commit'){
+   if(!known||uncertain)return ask();
+   if(chainTarget&&(target!==chainTarget||commitChainDecision(input,options)))return ask();
+   const reason=commitBranchStop(target,'origin/main');
+   if(reason)return {decision:'deny',reason};
+   // A second commit is not evaluated against a branch observed before the first.
+   uncertain=true;
+  }else if(!(g.sub==='add'&&known&&chainTarget===target))uncertain=true;
  }
  return null;
 }
