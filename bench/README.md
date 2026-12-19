@@ -100,9 +100,9 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・往復を数えられない試行の数（`turnsUnmeasured`。拒否を道具の結果と対応付けられない試行。往復の合計は下限で、表では`≥`）・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。
 
-`--observe-permission-requests`（#2333）は任意の受動計測。試行の本体だけにSessionStartとPermissionRequestのcommand hookを追加し、試行外の記録fileに固定の印を保存する。道具の入力や承認・拒否の回答は記録しない。既存の許可規則・permission modeはそのまま使い、hookは承認も拒否も返さない。Hookの読込みを示すSessionStartの印が無い・試行が完了しない場合は`null`（欠測）、観測した要求の件数は`permissionRequestsObserved`に記録する。Standardでは中央値・最小・最大と欠測数を示す。Observerの有無は比較条件に含め、両腕で同じ設定を選ぶ。
+`--observe-permission-requests`（#2333）は任意の受動計測。試行の本体だけにSessionStartとPermissionRequestのcommand hookを追加し、試行外の記録fileに固定の印を保存する。道具の入力や承認・拒否の回答は記録しない。既存の許可規則・permission modeはそのまま使い、hookは承認も拒否も返さない。公式の`--include-hook-events`を使い、Hostの開始・終了event（ID、終了状態、記録成功の固定印のみ）と保存した印を照合する。要求の印の保存エラー、終了eventが無い、重複・不一致、試行の中断、読めないtraceは`null`（欠測）。SessionStartだけでは要求の観測経路が確かめられないため、その試行で正常なPermissionRequest eventが1件も確かめられない場合も欠測とする。観測・照合できた要求の件数は`permissionRequestsObserved`に記録し、Standardではその中央値・最小・最大と欠測数を示す。Observerの有無と計測方法は比較条件に含め、両腕で同じ設定を選ぶ。追加のhook lifecycle eventの入力・出力本文は保存しない。
 
-これは[Claude CodeのPermissionRequest event](https://code.claude.com/docs/en/hooks)の観測数。実際に利用者へ表示された確認や承認の回数とは区別する。headlessで回答者がいないときの拒否も含む。観測対象は本体sessionであり、子sessionやHostの別の確認UIは含まれない。実Hostでの観測経路・実際の利用者回答を含むT6の測定は別途確かめる。
+これは[Claude CodeのPermissionRequest event](https://code.claude.com/docs/en/hooks)の観測数。実際に利用者へ表示された確認や承認の回数とは区別する。headlessで回答者がいないときの拒否も含む。観測対象は本体sessionのIDと一致したeventであり、別sessionやHostの別の確認UIは含まれない。実Hostでの観測経路・実際の利用者回答を含むT6の測定は別途確かめる。
 
 - 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
 - 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。

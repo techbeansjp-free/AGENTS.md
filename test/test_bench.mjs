@@ -11,7 +11,7 @@ import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardCond
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
 import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
-import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests} from '../bench/lib.mjs';
+import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests, compactPermissionHookEvents} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -1715,38 +1715,75 @@ test('compareRuns・renderComparison: permission modeの違う結果は比べず
   assert.match(renderComparison(c), /permission mode（bypassPermissions と acceptEdits）が違う結果は比べない/);
 });
 
-test('permission request observation: event markers only, missing differs from zero', () => {
+test('permission request observation: Host lifecycle and marker agreement, otherwise missing', () => {
   const d = tempDir('bench-permission-observer-');
   try {
     const log = path.join(d, "request events' log");
     const hooks = permissionObserverSettings(log).hooks;
     const completed = {hasResult: true, isError: false, timedOut: false, startFailed: false, exitCode: 0};
-    assert.equal(observedPermissionRequests(log, completed), null);
-    const invoke = event => {
-      const r = spawnSync(hooks[event][0].hooks[0].command, {shell: true, input: JSON.stringify({hook_event_name: event, tool_input: {synthetic: 'NOT_A_MARKER'}}), encoding: 'utf8'});
+    const session = 'parent-session';
+    const result = {type: 'result', session_id: session};
+    const start = (event, id, sid = session) => ({type: 'system', subtype: 'hook_started', hook_event: event, hook_id: id, session_id: sid, hook_name: 'PRIVATE-HOOK-NAME'});
+    const response = (event, id, ack, extra = {}) => ({...start(event, id), subtype: 'hook_response', outcome: 'success', exit_code: 0, stdout: 'PRIVATE-CONTENT', stderr: ack, output: 'PRIVATE-CONTENT', ...extra});
+    const encode = events => compactPermissionHookEvents([...events, result].map(e => JSON.stringify(e)).join('\n'));
+    const observe = (events, state = completed) => observedPermissionRequests(log, state, encode(events));
+    const invoke = (event, settings = hooks) => spawnSync(settings[event][0].hooks[0].command, {shell: true, input: JSON.stringify({hook_event_name: event, tool_input: {synthetic: 'NOT_A_MARKER'}}), encoding: 'utf8'});
+    const started = invoke('SessionStart');
+    assert.equal(started.status, 0, started.stderr);
+    assert.equal(started.stdout, '');
+    const s = [start('SessionStart', 's'), response('SessionStart', 's', started.stderr)];
+    assert.equal(observe(s), null, 'startup events alone do not prove PermissionRequest capture');
+    const p = [];
+    for (const id of ['p1', 'p2']) {
+      const r = invoke('PermissionRequest');
       assert.equal(r.status, 0, r.stderr);
       assert.equal(r.stdout, '');
-      assert.equal(r.stderr, '');
-    };
-    invoke('SessionStart');
-    assert.equal(observedPermissionRequests(log, completed), 0);
-    invoke('PermissionRequest');
-    invoke('PermissionRequest');
-    assert.equal(fs.readFileSync(log, 'utf8'), 'SPP');
-    assert.equal(observedPermissionRequests(log, completed), 2);
-    for (const incomplete of [{hasResult: false}, {isError: true, subtype: 'error_max_budget_usd'}, {isError: true, subtype: 'error_during_execution'}, {timedOut: true}, {startFailed: true}, {exitCode: 1}, {exitCode: null}]) {
-      assert.equal(observedPermissionRequests(log, {...completed, ...incomplete}), null, JSON.stringify(incomplete));
+      p.push(start('PermissionRequest', id), response('PermissionRequest', id, r.stderr));
     }
+    const ok = [...s, ...p];
+    assert.equal(fs.readFileSync(log, 'utf8'), 'SPP');
+    assert.equal(observe(ok), 2);
+    const compacted = encode([...ok, {...p[1], subtype: 'hook_progress'}, {...p[1], hook_event: 'PreToolUse'}]);
+    assert(!compacted.includes('PRIVATE-CONTENT'));
+    assert(!compacted.includes('PRIVATE-HOOK-NAME'));
+    assert(!compacted.includes('ASC_BENCH_OBSERVED'));
+    assert.equal(observedPermissionRequests(log, completed, compacted), 2);
+    const foreign = [...p.slice(0, 2)].map(e => ({...e, session_id: 'child-session'}));
+    assert.equal(observe([...ok, ...foreign]), 2);
+    for (const incomplete of [{hasResult: false}, {isError: true, subtype: 'error_max_budget_usd'}, {isError: true, subtype: 'error_during_execution'}, {timedOut: true}, {startFailed: true}, {exitCode: 1}, {exitCode: null}]) {
+      assert.equal(observe(ok, {...completed, ...incomplete}), null, JSON.stringify(incomplete));
+    }
+    for (const incomplete of [
+      [], s, [...s, ...p.slice(0, 2)], ok.slice(0, -1), [...s, ...p.slice(1)], [...ok, p[0]],
+      [...s, ...p.slice(0, -1), {...p.at(-1), outcome: 'cancelled'}],
+      [...s, ...p.slice(0, -1), {...p.at(-1), exit_code: 1}],
+      [...s, ...p.slice(0, -1), {...p.at(-1), stderr: 'unrecognized'}],
+      [...s, ...p.slice(0, -1), {...p.at(-1), hook_id: null}],
+    ]) assert.equal(observe(incomplete), null);
+    assert.equal(observedPermissionRequests(log, completed, compacted + '<unreadable stream event>\n'), null);
+    // A PermissionRequest hook can fail to save its marker after startup succeeded.
+    const badPath = path.join(d, 'directory');
+    fs.mkdirSync(badPath);
+    const failed = invoke('PermissionRequest', permissionObserverSettings(badPath).hooks);
+    assert.equal(failed.status, 1);
+    assert.equal(failed.stdout, '');
+    assert.equal(failed.stderr, 'ASC_BENCH_OBSERVATION_FAILED\n');
+    fs.writeFileSync(log, 'S');
+    const failure = response('PermissionRequest', 'p1', failed.stderr, {outcome: 'error', exit_code: failed.status});
+    assert.equal(observe([...s, p[0], failure]), null, 'a missing P marker must not become zero');
+    fs.writeFileSync(log, 'SPP');
     fs.appendFileSync(log, 'unknown');
-    assert.equal(observedPermissionRequests(log, completed), null);
-    const rows = [0, 2, null].map(n => ({...trial('T1', true, 1, 0.1, 10), permissionRequestsObserved: n}));
-    const summary = {n: 2, median: 1, min: 0, max: 2, unmeasured: 1};
+    assert.equal(observe(ok), null);
+    const rows = [1, 3, null].map(n => ({...trial('T1', true, 1, 0.1, 10), permissionRequestsObserved: n}));
+    const summary = {n: 2, median: 2, min: 1, max: 3, unmeasured: 1};
     assert.deepEqual(totals(rows).permissionRequestsObserved, summary);
     assert.deepEqual(aggregateStandard(rows, ['T1'])[0].permissionRequestsObserved, summary);
-    assert.match(renderTable(rows, 1), /確認要求の観測数 1（0〜2）（欠測1試行）/);
-    assert.match(renderStandardTable(aggregateStandard(rows, ['T1']), 1, 3), /確認要求の観測数 1（0〜2）（欠測1試行）/);
-    assert.deepEqual(baselineOf(runOf(cond({observePermissionRequests: true}), rows, 3), 'n', 's').trials.map(t => t.permissionRequestsObserved), [0, 2, null]);
-    assert.deepEqual(compareConditions(cond({}), cond({observePermissionRequests: true})).map(m => m.field), ['observePermissionRequests']);
+    assert.match(renderTable(rows, 1), /確認要求の観測数 2（1〜3）（欠測1試行）/);
+    assert.match(renderStandardTable(aggregateStandard(rows, ['T1']), 1, 3), /確認要求の観測数 2（1〜3）（欠測1試行）/);
+    const method = {observePermissionRequests: true, permissionRequestObservationMethod: 'markers+hook-events'};
+    assert.deepEqual(baselineOf(runOf(cond(method), rows, 3), 'n', 's').trials.map(t => t.permissionRequestsObserved), [1, 3, null]);
+    assert.deepEqual(compareConditions(cond({}), cond(method)).map(m => m.field), ['observePermissionRequests']);
+    assert.deepEqual(compareConditions(cond({observePermissionRequests: true}), cond(method)).map(m => m.field), ['observePermissionRequests']);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
@@ -1772,12 +1809,17 @@ const a = process.argv.slice(2);
 if (a[0] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
 const {spawnSync} = require('node:child_process');
 const settings = JSON.parse(a[a.indexOf('--settings') + 1]);
+if (!a.includes('--include-hook-events')) process.exit(2);
+let hookId = 0;
 for (const event of ['SessionStart', 'PermissionRequest', 'PermissionRequest']) {
+  const base = {type: 'system', hook_event: event, hook_id: 'h' + ++hookId, session_id: 'parent-session'};
+  console.log(JSON.stringify({...base, subtype: 'hook_started'}));
   const r = spawnSync(settings.hooks[event][0].hooks[0].command, {shell: true, input: '{}', encoding: 'utf8'});
-  if (r.status !== 0 || r.stdout || r.stderr) process.exit(2);
+  if (r.status !== 0 || r.stdout || !r.stderr) process.exit(2);
+  console.log(JSON.stringify({...base, subtype: 'hook_response', outcome: 'success', exit_code: r.status, stderr: r.stderr, output: 'PRIVATE-HOOK-PAYLOAD'}));
 }
 console.log(JSON.stringify({type: 'system', subtype: 'init', permissionModeArg: a[a.indexOf('--permission-mode') + 1]}));
-const trace = ${JSON.stringify(deniedTrace)};
+const trace = ${JSON.stringify(deniedTrace)}.replace('"type":"result"', '"type":"result","session_id":"parent-session"');
 const trialId = require('node:path').basename(require('node:path').dirname(process.cwd()));
 // The second trial returns an error result with a zero process exit code.
 process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","is_error":false', '"subtype":"error_max_budget_usd","is_error":true') : trace) + '\\n');
@@ -1786,11 +1828,17 @@ process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","i
     const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
-    for (const id of ['T1-1', 'T1-2']) assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /"permissionModeArg":"acceptEdits"/, id);
+    for (const id of ['T1-1', 'T1-2']) {
+      const trace = fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8');
+      assert.match(trace, /"permissionModeArg":"acceptEdits"/, id);
+      assert(!trace.includes('PRIVATE-HOOK-PAYLOAD'));
+      assert(!trace.includes('ASC_BENCH_OBSERVED'));
+    }
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(result.conditions.permissionMode, 'acceptEdits');
     assert.deepEqual(result.trials.map(t => t.permissionDenials.count), [1, 1]);
     assert.equal(result.conditions.observePermissionRequests, true);
+    assert.equal(result.conditions.permissionRequestObservationMethod, 'markers+hook-events');
     assert.deepEqual(result.trials.map(t => [t.exitCode, t.isError, t.permissionRequestsObserved]), [[0, false, 2], [0, true, null]]);
     assert.deepEqual(result.summary[0].permissionRequestsObserved, {n: 1, median: 2, min: 2, max: 2, unmeasured: 1});
     assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, turnsUnmeasured: 0, measured: 2, unmeasured: 0});
