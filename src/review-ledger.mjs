@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -29,7 +29,7 @@ const ENTRY_NAME=/^[0-9a-f]{64}\.json$/,HEX=/^[0-9a-f]{64}$/;
 const validHead=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
-const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
+const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const stop=(code,message)=>Object.assign(Error(message),{code});
 
 export {validBranchName} from './source-limits.mjs';
@@ -114,7 +114,7 @@ function retainedStatus(file,expectedHash,expectedResultHash,{allowIncomplete=fa
   status=JSON.parse(statusBytes.toString('utf8'));
   if(expectedResultHash!==undefined&&status.review?.resultSha256!==expectedResultHash)throw Error('The retained status disagrees with the ledger result');
  }
- const resultBytes=!allowIncomplete||status?.status==='completed'?readReviewEvidenceFile(resultFile,snapshots,{allowMissing:true}):null;
+ const resultBytes=!allowIncomplete||expectedResultHash!==undefined||status?.status==='completed'||status?.failure?.cause==='review-question-evidence'?readReviewEvidenceFile(resultFile,snapshots,{allowMissing:true}):null;
  if(resultBytes){
   const resultHash=status?.review?.resultSha256??expectedResultHash;
   if(typeof resultHash!=='string'||!HEX.test(resultHash))throw Error('The retained result has no valid recorded hash');
@@ -149,9 +149,10 @@ function retainedResultEvidence(commonDir,branches,file,targetHead,statusSha256)
  if(results.size>1)throw Error('The retained review records disagree on the result or detached associations');
  return results.values().next().value??null;
 }
+const partRetainsVerdict=part=>part?.status==='completed'||part?.status==='failed'&&part.cause==='review-question-evidence';
 /** An automatic part may itself have disappeared while its parent index remains. */
 function checkRetainedIndexResult(part,result){
- if(part&&result!==undefined&&(part.status!=='completed'||JSON.stringify(parseVerdict(result))!==JSON.stringify(part.verdict??null)))throw Error('The retained split index disagrees with the durable part result');
+ if(part&&result!==undefined&&(!partRetainsVerdict(part)||JSON.stringify(parseVerdict(result))!==JSON.stringify(part.verdict??null)))throw Error('The retained split index disagrees with the durable part result');
 }
 function retainedPartLocation(directory){
  const physical=resolveReviewLocation(directory,{allowMissing:true}),given=physical??directory,name=path.basename(given);
@@ -241,7 +242,11 @@ function cleanReviewScope(commonDir,open,snapshots){
   if(!roots.has(part.root))roots.set(part.root,[]);roots.get(part.root).push(part.name);recorded.set(part.file,offset);
  }
  for(const root of roots.keys())readReviewSplitSnapshot(root,snapshots);
- let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]),{snapshots})),missing=group.some(entry=>entry===null);
+ let group=open.files.map((file,index)=>{
+  const durableResult=open.results?.[index],entry=retainedStatus(file,open.statusSha256[index],durableResult===undefined?undefined:sha256(durableResult),{snapshots});
+  if(entry?.status.status==='failed'&&entry.result===undefined&&durableResult!==undefined)entry.result=durableResult;
+  return entry;
+ }),missing=group.some(entry=>entry===null);
  if(group.some(entry=>entry&&(
   !validDetachedBranches(entry.status.detachedBranches)||associationSet(entry.status.detachedBranches)!==associationSet(open.detachedBranches)
  )))return false;
@@ -251,10 +256,10 @@ function cleanReviewScope(commonDir,open,snapshots){
   readRetainedSplitIndex(root,(file,part)=>{
    const offset=recorded.get(file);
    if(offset!==undefined){checkRetainedIndexResult(part,open.results?.[offset]);return group[offset];}
-   const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
+   const result=partRetainsVerdict(part)&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
    if(result)retainedAssociations.add(result.association);
    checkRetainedIndexResult(part,result?.result);
-   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed',snapshots});
+   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:!partRetainsVerdict(part),snapshots});
   },retainedSplitOptions(commonDir,sourceBranches,open.targetHead,{names,association:associationSet(open.detachedBranches),retainedAssociations,snapshots}));
  }
  group=group.filter(Boolean);
@@ -267,7 +272,12 @@ function cleanReviewScope(commonDir,open,snapshots){
  const seen=new Set();
  for(let depth=0;group.length;depth++){
   if(depth>=64||!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
-  if(group.some(({status,statusSha256})=>status?.schema!=='asc-host-session/v1'||status.status!=='completed'||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256)))return false;
+  // Only a terminal debt record with a previously established committed scope may use verified failed-question evidence.
+  // All preceding groups and the successor used by merge-check still need completed evidence.
+  if(group.some(entry=>{
+   const {status,statusSha256}=entry,diagnostic=depth===0&&knownClean&&verifiedQuestionFailure(entry);
+   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
+  }))return false;
   for(const entry of group)seen.add(entry.statusSha256);
   const first=group[0].status;
   // Recheck records from a legitimate rename may have the earlier name; a claimed legacy prefix may be branchless.
@@ -278,10 +288,10 @@ function cleanReviewScope(commonDir,open,snapshots){
    const retainedAssociations=new Set();
    readRetainedSplitIndex(root,(file,part)=>{
     const known=group.find(entry=>entry.file===file);if(known)return known;
-    const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
+    const result=partRetainsVerdict(part)&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
     if(result)retainedAssociations.add(result.association);
     checkRetainedIndexResult(part,result?.result);
-    return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed',snapshots});
+    return retainedStatus(file,undefined,result?.hash,{allowIncomplete:!partRetainsVerdict(part),snapshots});
    },retainedSplitOptions(commonDir,sourceBranches,first.targetHead,{association:associationSet(first.detachedBranches),retainedAssociations,snapshots,requiredEntries:group,names:group.map(entry=>path.basename(path.dirname(entry.file)))}));
   }
   if(group.some(entry=>!names.includes(entry.status.branch)&&!(entry.status.branch===undefined&&terminal.every(item=>item.status.branch===undefined))))return false;
@@ -321,7 +331,15 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
-  const contains=reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
+  let baseCovered=reviewAncestor(commonDir,chainBase,open.scopeBase);
+  // A base can acquire the reviewed base through a merge with exactly the same tree. Whether that merge
+  // precedes the earlier reviewed HEAD or is on a sibling branch, the two tree snapshots cover the same diff.
+  // A base at or beyond the earlier reviewed HEAD cannot establish this broader review scope.
+  if(!baseCovered&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
+   const oldTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${open.scopeBase}^{tree}`]),newTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${chainBase}^{tree}`]);
+   baseCovered=oldTree.status===0&&newTree.status===0&&validHead(oldTree.stdout.trim())&&oldTree.stdout.trim()===newTree.stdout.trim();
+  }
+  const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
  }catch{return false;}
@@ -330,6 +348,118 @@ export const ledgerBranchDir=(commonDir,branch)=>path.join(commonDir,LEDGER_DIR,
 const keyOf=hashes=>sha256([...hashes].sort().join(' '));
 const expectedDir=(common,branch)=>path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,branch)));
 const settlement=(gitDir,hashes,kind='legacy-resolved-v2')=>path.join(gitDir,LEDGER_DIR,kind,keyOf(hashes));
+const questionFile=(gitDir,head)=>{
+ if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head??''))throw Error('Review questions require a full Git commit SHA');
+ return path.join(gitDir,LEDGER_DIR,'question-heads',head);
+};
+
+export function rememberQuestionHead(commonDir,head,source=null,branch=null,details={}){
+ const original=questionFile(commonDir,head);
+ if(source!==null&&(typeof source!=='string'||!HEX.test(source)||branch!==null&&!validBranchName(branch)))throw stop('ASC_CHAIN_BROKEN','Invalid review question identity');
+ const file=source?path.join(commonDir,LEDGER_DIR,'question-evidence',head,`${source}.json`):original;
+ publishQuestionRecord(commonDir,file,source?JSON.stringify({...details,head,source,branch})+'\n':head+'\n');
+}
+function publishQuestionRecord(commonDir,file,text){
+ fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+ // Publish the complete immutable record in one operation; a stopped writer leaves only an ignored staging directory.
+ const staging=fs.mkdtempSync(path.join(commonDir,LEDGER_DIR,'.question-write-'));
+ try{
+  const pending=path.join(staging,'record');fs.writeFileSync(pending,text,{flag:'wx',mode:0o600});
+  try{fs.linkSync(pending,file);}catch(error){if(error.code!=='EEXIST')throw error;if(fs.readFileSync(file,'utf8')!==text)throw stop('ASC_CHAIN_BROKEN','The existing review question record differs from its immutable identity');}
+ }finally{fs.rmSync(staging,{recursive:true,force:true});}
+}
+export function hasReviewQuestions(worktree,heads){
+ const common=commonDirOf(worktree);
+ return heads.filter(Boolean).some(head=>{
+  const file=questionFile(common,head);
+  try{if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN',`the review question record for ${head} is not a regular file`);return true;}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+  try{return fs.readdirSync(path.join(common,LEDGER_DIR,'question-evidence',head)).length>0;}
+  catch(error){if(error.code==='ENOENT')return false;throw error;}
+ });
+}
+function questionInventory(common){
+ const root=path.join(common,LEDGER_DIR),names=directory=>{try{return fs.readdirSync(directory).sort();}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const legacy=names(path.join(root,'question-heads')),targets=names(path.join(root,'question-evidence')).map(head=>[head,names(path.join(root,'question-evidence',head))]),claims=names(path.join(root,'question-claims'));
+ return {legacy,targets,claims,identity:JSON.stringify([legacy,targets,claims])};
+}
+function questionLedger(common,expected=null,snapshots){
+ const root=path.join(common,LEDGER_DIR),inventory=questionInventory(common),{legacy,targets,claims,identity}=inventory,records=[],seen=new Set();
+ if(expected!==null&&identity!==expected)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while its branch ownership was being checked. Run the same command again');
+ if(snapshots)retainReviewInventory(snapshots,`review questions:${common}`,()=>questionInventory(common).identity,identity);
+ for(const head of legacy){const file=questionFile(common,head);if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN','A legacy review question record is not a regular file');if(snapshots)readReviewEvidenceFile(file,snapshots);}
+ for(const [target,names] of targets)for(const name of names){
+  const file=path.join(root,'question-evidence',target,name),stat=fs.lstatSync(file);
+  if(!stat.isFile())throw stop('ASC_CHAIN_BROKEN','A review question record is not a regular file');
+  const bytes=readReviewEvidenceFile(file,snapshots).toString('utf8'),record=JSON.parse(bytes);
+  if(record.raisedAt==null){
+   record.raisedAt=stat.mtime.toISOString();
+   if(snapshots)retainReviewInventory(snapshots,`question record time:${file}`,()=>fs.lstatSync(file).mtime.toISOString(),record.raisedAt);
+  }
+  if(!validHead(target)||record.head!==target||typeof record.source!=='string'||!HEX.test(record.source)||name!==`${record.source}.json`||seen.has(record.source)||Object.hasOwn(record,'claimedBranch')||(record.branch!==null&&!validBranchName(record.branch))||!validDetachedBranches(record.detachedBranches)||(record.committedOnly!==undefined&&typeof record.committedOnly!=='boolean'))throw stop('ASC_CHAIN_BROKEN','A review question record cannot be trusted');
+  seen.add(record.source);
+  const claimName=`${record.source}.json`,claimIndex=claims.indexOf(claimName);
+  if(claimIndex>=0){
+   const claimFile=path.join(root,'question-claims',claimName),claimStat=fs.lstatSync(claimFile);
+   if(!claimStat.isFile())throw stop('ASC_CHAIN_BROKEN','A review question ownership record is not a regular file');
+   const claim=JSON.parse(readReviewEvidenceFile(claimFile,snapshots).toString('utf8'));
+   if(record.branch!==null||record.detachedBranches?.length||claim.head!==record.head||claim.source!==record.source||claim.recordSha256!==sha256(bytes)||!validBranchName(claim.branch))throw stop('ASC_CHAIN_BROKEN','The detached question ownership record cannot be trusted');
+   record.claimedBranch=claim.branch;claims.splice(claimIndex,1);
+  }
+  records.push(record);
+ }
+ if(claims.length)throw stop('ASC_CHAIN_BROKEN','An original review question ownership record is missing');
+ if(questionInventory(common).identity!==identity)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while being read. Run the same command again');
+ return {legacy,records,identity};
+}
+/** An unassociated detached question can be assigned only by an explicit exact status claim in its original worktree. */
+export function prepareDetachedReviewQuestionClaim(worktree,entry,branch){
+ const common=commonDirOf(worktree),status=entry?.status,source=entry?.statusSha256;
+ const actualHead=gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout);
+ if(!validBranchName(branch)||currentBranch(worktree)!==branch||status?.branch!==null||!status.gitDir||!status.gitCommonDir||status.detachedBranches?.length||!validDetachedBranches(status.detachedBranches)||reviewEntryProblem(entry)||!sameReviewRepository(common,[entry])||resolveReviewLocation(status.targetDirectory)!==resolveReviewLocation(worktree)||!reviewAncestor(common,status.targetHead,actualHead)||!(status.review.verdict?.question>0))return null;
+ const original=path.join(common,LEDGER_DIR,'question-evidence',status.targetHead,`${source}.json`),record=questionLedger(common).records.find(record=>record.source===source&&record.head===status.targetHead);
+ if(!record||record.branch!==null||record.detachedBranches?.length||record.count!==status.review.verdict.question||record.result!==entry.result||record.claimedBranch&&record.claimedBranch!==branch)return null;
+ const proof={head:record.head,source,branch,recordSha256:sha256(fs.readFileSync(original,'utf8'))},file=path.join(common,LEDGER_DIR,'question-claims',`${source}.json`);
+ return {common,file,proof,original};
+}
+export function publishDetachedReviewQuestionClaim({common,file,proof,original}){
+ if(sha256(fs.readFileSync(original,'utf8'))!==proof.recordSha256)throw stop('ASC_CHAIN_UNREADABLE','The original question record changed before its ownership could be published');
+ publishQuestionRecord(common,file,JSON.stringify(proof)+'\n');
+ if(!questionLedger(common).records.some(record=>record.source===proof.source&&record.claimedBranch===proof.branch))throw stop('ASC_CHAIN_UNREADABLE','The detached review question was already claimed by another branch');
+}
+function questionAncestor(worktree,target,head){
+ if(!validHead(target)||!validHead(head))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');
+ if(target===head)return true;
+ const answer=gitRun(worktree,['merge-base','--is-ancestor',target,head]);
+ if(answer.status!==0&&answer.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared');
+ return answer.status===0;
+}
+function questionInBase(worktree,target,head,base,committedOnly=true){
+ // Keep a known owner's question whenever Git cannot establish that its committed scope is in the base.
+ return committedOnly&&validHead(base)&&target!==head&&gitRun(worktree,['merge-base','--is-ancestor',target,base]).status===0;
+}
+/** Preserve the exact detached HEAD identity alongside any named associations and their verified aliases. */
+export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snapshots){
+ return branch===null?[...relatedReviewBranches(worktree,detachedBranches,snapshots),null]:relatedReviewBranches(worktree,[branch],snapshots);
+}
+/** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
+export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,snapshots}={}){
+ const standalone=!snapshots;snapshots??=new Map();
+ const {legacy,records}=questionLedger(commonDirOf(worktree),expectedInventory,snapshots);
+ const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
+ const selected=legacy.filter(target=>inside(target)).map(head=>({head,source:null}));
+ for(const record of records){
+  const owner=record.claimedBranch??record.branch;
+  if(owner!==null&&branches.includes(owner)){
+   // A named branch retains its questions across rebases, except reviews already contained by the base.
+   if(questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
+   selected.push(record);
+  }else if(record.branch===null&&(!record.claimedBranch||branches.includes(null)&&record.head===head)){
+   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches,snapshots))selected.push(record);
+  }else if(!branches.length&&inside(record.head,record.committedOnly!==false))selected.push(record);
+ }
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return selected;
+}
 
 export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
  if(!proof?.length)return;
@@ -439,7 +569,7 @@ export function relatedReviewBranches(worktree,branches,snapshots){
  if(!selected.size)return [...branches];
  const groups=[];
  // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
- const log=gitRun(worktree,['reflog','show','--all','--format=%gs']);
+ const log=gitRun(worktree,['reflog','show','--all','--format=%gs','--grep-reflog=^Branch: renamed ']);
  if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
  for(const line of log.stdout.split('\n')){
   const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s.exec(line);
@@ -498,7 +628,7 @@ function prReviewBranchMapping(worktree,repo,prBranch,snapshots){
  if(branches.some(row=>explicit.includes(row[0].slice(HEADS_PREFIX.length))&&destinations(row).some(([remote,ref])=>!matching.has(remote)||ref!==target)))throw stop('ASC_CHAIN_UNREADABLE','The local branch has conflicting remote destinations; establish its relationship to the PR branch');
  const selected=relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]);
  const localBranches=branches.map(([ref])=>ref.slice(HEADS_PREFIX.length));
- const result={selected,localBranches,branches,explicit,matching,independent,target,destinations};
+ const result={selected,localBranches,branches,explicit,matching,independent,target,destinations,read};
  if(snapshots){
   const identity=mapping=>JSON.stringify({selected:[...mapping.selected].sort(),branches:mapping.branches,explicit:mapping.explicit,matching:[...mapping.matching].sort(),independent:[...mapping.independent].sort(),target:mapping.target});
   retainReviewInventory(snapshots,`PR branch mapping:${worktree}:${repo}:${prBranch}`,()=>identity(prReviewBranchMapping(worktree,repo,prBranch)),identity(result),{deferred:true});
@@ -516,11 +646,14 @@ function ledgerInventory(common,branches=null){
  const keys=(branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key))).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
-export function prReviewBranches(worktree,repo,prBranch,snapshots=new Map()){
- const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,snapshots=new Map()}={}){
+ const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
+ const aliases=new Map();
+ const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],snapshots));return aliases.get(name);};
+ const independentBranch=name=>{const refs=branches.filter(([ref])=>aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -533,13 +666,29 @@ export function prReviewBranches(worktree,repo,prBranch,snapshots=new Map()){
   }
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
-  const ref=branches.find(([ref])=>ref===`${HEADS_PREFIX}${name}`);
-  if(ref&&destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target))))continue;
+  if(independentBranch(name))continue;
   if(readLedger(worktree,[name],{snapshots}).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
  }
- if(ledgerInventory(common)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
+ // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
+ // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
+ const questions=questionLedger(common,null,snapshots);
+ for(const record of questions.records){
+  const owners=record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
+  if(owners.some(name=>selected.includes(name)))continue;
+  const unknown=owners.filter(name=>!independentBranch(name));
+  if(!unknown.length)continue;
+  if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
+  const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
+   const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
+   if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review questions cannot be read');
+   retainReviewInventory(snapshots,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
+   return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
+  }));
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
+ }
+ if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
- return {branches:selected,localBranches,explicit:explicit.length>0};
+ return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
 
 /**
@@ -728,15 +877,17 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
 export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots){
  const associations=recordedDetachedBranches(entry);
  if(!validHead(entry.targetHead))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
+ const missingTarget=()=>{if(!associations.length)return false;const object=gitRun(worktree,['--no-replace-objects','cat-file','--batch-check'],{input:entry.targetHead+'\n'});return object.status===0&&object.stdout.trim()===`${entry.targetHead} missing`;};
+ const knownCommit=sha=>{const object=gitRun(worktree,['--no-replace-objects','cat-file','-t',sha]);return object.status===0&&object.stdout.trim()==='commit';};
  // A committed review entirely in the base is no longer an obligation of this change. Establish that before
  // evaluating launch-time branch relationships (older records may have no associations).
  if(base&&entry.committedOnly){
   const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
-  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
+  if(before.status!==0&&before.status!==1&&!(missingTarget()&&knownCommit(base)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
   if(before.status===0)return false;
  }
  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
- if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
+ if(r.status!==0&&r.status!==1&&!(missingTarget()&&knownCommit(head)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
  // The exact same detached HEAD has its own review obligation. For a different detached HEAD, use the
  // branches pointing at it; ancestry alone cannot establish ownership of another review.
  if(branches.includes(null)&&entry.targetHead===head)return true;

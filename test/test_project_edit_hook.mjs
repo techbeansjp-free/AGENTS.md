@@ -29,7 +29,7 @@ function fixture(t){
  fs.writeFileSync(path.join(repo,'app.txt'),'base');git('add','.');git('commit','-qm','base');
  const work=path.join(root,'work');git('worktree','add','-qb','task',work);
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
- for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
+ for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
 // The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.

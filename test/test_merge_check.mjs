@@ -1,13 +1,14 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,openRecord} from '../src/merge-check.mjs';
-import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord} from '../src/merge-check.mjs';
+import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview,readLedger,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain} from '../src/review-ledger.mjs';
+import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -86,7 +87,7 @@ function runner(w,log=[]){
   const onBase=query==='ref=main';
   if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:query!==`ref=${w.configRef??'main'}`||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   // The review evidence setting answers on the base like light-path.json (404 when unset).
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:!onBase||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:(!onBase&&query!==`ref=${w.branch.commit?.sha}`)||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
   // A changed file's text at ?ref=<head> or ?ref=<merge base> (never the base tip; absent at the base for an added file: 404; w.big gives an unreadable >1MB answer).
   const onOld=query===`ref=${MB}`;
@@ -284,6 +285,7 @@ test('revocation lines count only at line start outside fenced code',()=>{
  assert.equal(revocationLines('text then asc-merge-grant-revoked').length,0);
  assert.deepEqual(revocationLines('x\nasc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00'),['asc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00']);
  assert.equal(revocationLines('> ASC-merge-grant-revoked broken').length,1);
+ assert.equal(revocationLines('> ```\n> asc-merge-grant-revoked scope=o/r\n> ```').length,1);
  assert.equal(revocationLines('see `asc-merge-grant-revoked` here\n```\nasc-merge-grant-revoked scope=x\n```\n~~~~\nasc-merge-grant-revoked\n~~~~').length,0);
  assert.equal(revocationLines('```\nunclosed\nasc-merge-grant-revoked').length,0);
 });
@@ -302,6 +304,8 @@ test('a recorded grant is checked against the search hits and the target PR, by 
  // The target PR is read directly even when the search misses it.
  const direct=world();direct.issues[7].comments=1;direct.comments[7]=[{id:2,body:line,created_at:'2026-11-29T00:00:00Z',updated_at:'2026-11-29T00:00:00Z'}];
  assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'fail');
+ direct.comments[7][0].body='``` bad`\n'+line;assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'fail');
+ direct.comments[7][0].body='``` good\n'+line+'\n```';assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'pass');
 });
 
 test('a revocation without a time, at the grant time or in a review edited after the grant counts',()=>{
@@ -667,15 +671,25 @@ const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.r
 function reviewChain(specs){
  const entries=[],root=tempDir('chain-',REVIEW_FIXTURES);
  for(const [index,spec] of specs.entries()){
-  const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
+  const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
+  const accepted=spec.answers===false?[]:Array.isArray(spec.inScope)?spec.inScope.map(([, , id])=>id):Array.isArray(spec.inScopeRaw)?spec.inScopeRaw.map(q=>q?.id).filter(Boolean):[];
+  let result=`${accepted.map(id=>`- ${id}: resolved\n`).join('')}${spec.result??defaults}`;
+  const question=Number(parseVerdict(result)?.question??0);
+  if(question&&!result.includes('## ASC questions')&&!spec.missingQuestions)result=result.replace(/(^ASC-REVIEW)/m,`## ASC questions\n${Array.from({length:question},(_,i)=>`Q${i+1} fixture question`).join('\n')}\n$1`);
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
-   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256('a\0b'),coveredPathList:spec.covered??['a','b']},
+  const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
+   diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
     ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
+    // #2179 independent review M1: inScope [[entry index, question number, id]] as host-session --in-scope-question records
+    // it; inScopeRaw any value as is (the fail-closed cases).
+    ...(Array.isArray(spec.inScope)?{inScopeQuestions:spec.inScope.map(([at,question,id])=>({id,statusSha256:entries[at].statusSha256,question}))}:{}),
+    ...('inScopeRaw' in spec?{inScopeQuestions:spec.inScopeRaw}:{}),
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+
   const bytes=JSON.stringify(status);
   const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
   entries.push({file,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
@@ -706,6 +720,22 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  const evidence=result.items.find(i=>i.name==='reviewEvidence');
  assert.equal(evidence.status,'pass');assert.equal(evidence.reviewed,HEAD);assert.match(evidence.detail,/initial at b{12} -> remediation 1 at a{12}; the last reports high=0 medium=0 low=2 \(record the Low/);
  assert.equal(status(result,'reviewedHead'),'pass');
+ // #2179 C3: a chain without questions (question=0, the old verdict form of an older Reviewer, or both mixed) gives the
+ // same items, texts and gh calls as before the questions were checked: no item is added and nothing more is read.
+ const calls=specs=>{
+  const log=[],entries=reviewChain(specs),r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(evidenceWorld(),log),sleep:()=>{}});
+  // Receipt identity must change with the actual status bytes, even if the optional zero question has no effect on the gate.
+  assert.deepEqual(r.items.find(item=>item.name==='reviewEvidence').statusSha256,entries.map(entry=>entry.statusSha256));
+  const items=r.items.map(item=>{const copy={...item};delete copy.statusSha256;return copy;});return {items,ghCalls:r.ghCalls,log};
+ };
+ const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
+ assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ for(const [first,last] of [[' question=0',' question=0'],['',' question=0'],[' question=0','']]){
+  const zero=calls([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=1${last}\n`}]);
+  assert.deepEqual(zero,old,`${first}|${last}`);
+ }
+ // High or Medium in the last review still fails first, with or without questions.
+ assert.match(detail(withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{result:'M2\nASC-REVIEW high=0 medium=1 low=0 question=1\n'}])),'reviewEvidence'),/reports high=0 medium=1/);
  // A first review with no High or Medium is evidence on its own.
  // The first review must start at the merge base of its own HEAD: here GitHub reports another merge base for HEAD.
  const moved=evidenceWorld();moved.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MAIN}};
@@ -718,6 +748,323 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  // A re-check is one run: two entries of one round are refused.
  const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1,result:'distinct recheck\nASC-REVIEW high=0 medium=0 low=0\n'}]);
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/a re-check is one host-session run/);
+});
+// #2179 C3 items 3 and 4: the questions of the reviews (question=<n> in the verdict lines) against the PR body's records
+// and the decision owner's PR comments. The first review asks `first` questions and the re-check `second`; the re-check
+// was asked to confirm r0-Q1 (--in-scope-question), the 対象内 of BOTH below, unless spec says otherwise.
+const asking=(first,second=0,spec={})=>reviewChain([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0 question=${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=0 question=${second}\n`,finishedAt:'2026-12-10T00:00:00Z',...(first?{inScope:[[0,1,'r0-Q1']]}:{}),...spec}]);
+function questions(body,entries=asking(2),change=()=>{},{bind=true}={}){
+ const w=evidenceWorld(),log=[];w.pr.body=body;w.branch={protected:false,commit:{sha:MAIN}};w.compare[`${MAIN}...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'a',status:'modified'},{filename:'b',status:'modified'}]};change(w);
+ w.pr.comments={totalCount:w.issues[7].comments};
+ if(bind){
+  const records=verifyEvidenceChain(entries).questions??[];
+  const sourceLines=records.map(q=>`asc-question-source ${q.id} ${q.source}`).join('\n');
+  w.pr.body+=`\n${sourceLines}\n`;
+  for(const entry of w.comments[7]??[])if(typeof entry.body==='string')entry.body+=`\n${sourceLines}\n`;
+ }
+ const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w,log),sleep:()=>{}});
+ return {result,log,found:result.items.find(i=>i.name==='questions'),read:route=>log.some(args=>args[1].split('?')[0]===route)};
+}
+const comment=(id,body,author_association='OWNER',at='2026-12-09T00:00:00Z')=>({id,body,author_association,user:{id:41,login:'u'},created_at:at,updated_at:at});
+const withComments=(...list)=>w=>{w.comments[7]=list;w.issues[7].comments=list.length;};
+const BOTH='Relates to #1\n\n- asc-question r0-Q1 対象内\n- asc-question r0-Q2 未確認 探した場所: 要求の文、Issue #1、src/a.mjsの呼出し元\n';
+test('questions: only ordinary prose can declare a disposition, source, decision, question or answer',()=>{
+ const wraps=[
+  marker=>`[ref]: https://example.org "Example\n${marker}\nend"`,
+  marker=>`[text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`[text\n${marker}\nend](https://example.org)`,
+  marker=>`![text](https://example.org "Example\n${marker}\nend")`,
+  marker=>`![text\n${marker}\nend](https://example.org)`,
+  marker=>`[text\n${marker}\nend][ref]\n\n[ref]: https://example.org`
+ ];
+ const entries=asking(2),sources=verifyEvidenceChain(entries).questions.map(q=>`asc-question-source ${q.id} ${q.source}`);
+ const body=BOTH+'\n'+sources.join('\n'),decision='asc-question-decision r0-Q2 対象外',explicit=decision+'\n'+sources[1];
+ const checked=(text,owner)=>questions(text,entries,withComments(comment(1,owner)),{bind:false});
+ assert.equal(checked(body,explicit).result.passed,true);
+ for(const wrap of wraps){
+  const hidden=wrap(decision),denied=checked(body,hidden+'\n\n'+sources[1]);assert.equal(denied.result.passed,false,hidden);assert.match(denied.found.detail,/without a decision/);
+  assert.equal(checked(body,hidden+'\n\n'+explicit).result.passed,true,hidden);
+ }
+ for(const wrap of wraps.slice(0,2)){
+  const disposition=checked('asc-question r0-Q1 対象内\n\n'+wrap('asc-question r0-Q2 未確認 探した場所: src/a.mjs')+'\n\n'+sources.join('\n'),explicit);
+  assert.equal(disposition.result.passed,false);assert.match(disposition.found.detail,/no record of r0-Q2/);
+  const source=checked(BOTH+'\n'+sources[0]+'\n\n'+wrap(sources[1]),explicit);
+  assert.equal(source.result.passed,false);assert.match(source.found.detail,/needs "asc-question-source r0-Q2/);
+  const ownerSource=checked(body,decision+'\n\n'+wrap(sources[1]));assert.equal(ownerSource.result.passed,false);assert.match(ownerSource.found.detail,/without a decision/);
+  const hiddenQuestion=reviewChain([{result:'## ASC questions\n\n'+wrap('Q1 reach')+'\n\nASC-REVIEW high=0 medium=0 low=0 question=1'}]);
+  assert.match(detail(questions('',hiddenQuestion).result,'reviewEvidence'),/must list Q1 through Q1/);
+  const hiddenAnswer=asking(1,0,{answers:false,result:wrap('    - r0-Q1: resolved')+'\n\nASC-REVIEW high=0 medium=0 low=0'});
+  assert.match(detail(questions('asc-question r0-Q1 対象内',hiddenAnswer).result,'reviewEvidence'),/exactly one visible answer/);
+  const actualAnswer=asking(1,0,{answers:false,result:wrap('    - r0-Q1: resolved')+'\n\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0'});
+  assert.equal(questions('asc-question r0-Q1 対象内',actualAnswer).result.passed,true);
+ }
+ const marked='Relates to #1\n\n- **asc-question r0-Q1 対象内**\n1. __asc-question r0-Q2 未確認 探した場所: src/a.mjs__\n\n'+sources.map(s=>`- **${s}**`).join('\n');
+ assert.equal(checked(marked,explicit).result.passed,true);
+});
+test('questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched',()=>{
+ const none=questions('Relates to #1');
+ assert.equal(none.result.passed,false);assert.equal(none.found.status,'fail');
+ assert.match(none.found.detail,/question=2 \(r0-Q1, r0-Q2\).*no record of r0-Q1, r0-Q2.*Check once whether each input is reached.*asc-question <id> 対象内.*asc-question <id> 未確認 探した場所: /);
+ // The records failed, so no comment and no project setting is read.
+ assert(!none.read(`repos/${REPO}/issues/7`)&&!none.read(`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`));
+ const problem=(body,pattern,entries)=>{const r=questions(body,entries);assert.equal(r.found.status,'fail',body);assert.match(r.found.detail,pattern,body);};
+ problem('asc-question r0-Q1 対象内\nasc-question r1-Q1 対象内\n',/r1-Q1 is not a question of these reviews; no record of r0-Q2/);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',/r0-Q1 is recorded more than once/);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認\n',/r0-Q2: 未確認 needs 探した場所: /);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所:  \n',/r0-Q2: 未確認 needs 探した場所: /);
+ // The parent does not decide 対象外; any other value fails too.
+ for(const value of ['対象外','保留','done'])problem(`asc-question r0-Q1 対象内\nasc-question r0-Q2 ${value}\n`,/r0-Q2: the disposition is .*, not 対象内 or 未確認/);
+ problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form; no record of r0-Q1/);
+ // A record inside a code block, in a line's middle, or a decision line in the body is no record.
+ problem('```\nasc-question r0-Q1 対象内\n```\nsee asc-question r0-Q2 対象内\nasc-question-decision r0-Q2 対象外\n',/no record of r0-Q1, r0-Q2/);
+ problem('Example\n2. item\n   ```text\n    ```\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n```\n',/no record of r0-Q1, r0-Q2/);
+ // Each review's ids start at Q1 and carry the round; the parts of a first review split with --diff-path carry their order.
+ problem('asc-question r0-Q1 対象内\n',/question=2 \(r0-Q1, r1-Q1\).*no record of r1-Q1/,asking(1,1));
+ const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],result:'Q\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],result:'Q\nASC-REVIEW high=0 medium=0 low=0 question=1\n'},{round:1,result:'- r0.1-Q1: resolved\n- r0.2-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n'}]);
+ const link=e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:REVIEWED}),asked=(...list)=>list.map(([e,id])=>({id,statusSha256:e.statusSha256,question:1}));
+ parts[2].status.review.previous=parts.slice(0,2).map(link);
+ parts[1].status.review.carriedQuestions=[{source:parts[0].statusSha256,count:1,result:parts[0].result,raisedAt:null}];
+ assert.equal(verifyEvidenceChain(parts,{allowOpenLast:true}).ok,true);
+ problem('asc-question r0-Q1 対象内\n',/question=2 \(r0\.1-Q1, r0\.2-Q1\)/,parts);
+ // 対象内 passes only through the re-check asked about each (#2179 independent review M1).
+ assert.equal(questions('asc-question r0.1-Q1 対象内\n**asc-question r0.2-Q1 対象内**\n',parts).result.passed,false);
+ parts[2].status.review.inScopeQuestions=asked([parts[0],'r0.1-Q1'],[parts[1],'r0.2-Q1']);
+ assert.equal(questions('asc-question r0.1-Q1 対象内\n**asc-question r0.2-Q1 対象内**\n',parts).result.passed,true);
+ // M3: the parts are numbered in the order the first re-check named them (its --previous-review), whatever order
+ // merge-check is given, so host-session's id and merge-check's agree; an id recorded for another number fails the chain.
+ const swapped=[parts[1],parts[0],parts[2]];
+ assert.equal(questions('asc-question r0.1-Q1 対象内\nasc-question r0.2-Q1 対象内\n',swapped).result.passed,true);
+ parts[2].status.review.previous=[link(parts[1]),link(parts[0])];
+ assert.match(detail(questions('',parts).result,'reviewEvidence'),/records r0\.1-Q1 for the question this chain numbers r0\.2-Q1/);
+ parts[2].status.review.inScopeQuestions=asked([parts[1],'r0.1-Q1'],[parts[0],'r0.2-Q1']);
+ assert.equal(questions('asc-question r0.1-Q1 対象内\nasc-question r0.2-Q1 対象内\n',parts).result.passed,true);
+ // --reviewed has no status.json to match: a PR that records questions does not pass round the check that way.
+ const malformed=world();malformed.pr.body=[BOTH];assert.equal(run(malformed).passed,false);
+ const legacy=world();legacy.pr.body=BOTH;
+ const bypass=run(legacy);assert.equal(bypass.passed,false);assert.match(detail(bypass,'questions'),/--reviewed has no review record to match them with: pass every host-session review in order with --review-status/);
+ assert.equal(run(world()).items.some(i=>i.name==='questions'),false);
+});
+test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
+ // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.
+ const both=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]});
+ const fixed=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',both),plain=questions('Relates to #1',asking(0));
+ assert.equal(fixed.result.passed,true,JSON.stringify(fixed.found));assert.equal(fixed.found.status,'pass');assert.equal(fixed.result.ghCalls,plain.result.ghCalls);assert.equal(plain.found,undefined);
+ // #2179 independent review M1: a later re-check that was not asked about r0-Q2 confirms nothing of it.
+ const unaskedEntries=asking(2),unasked=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',unaskedEntries);
+ assert.equal(unasked.result.passed,false);assert.match(unasked.found.detail,/^r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium; fix it with its test, commit, and run the re-check that confirms it:/);
+ assert(unasked.found.detail.includes(`host-session ... --previous-review ${shellArg(path.dirname(unaskedEntries[1].file))} --in-scope-question r0-Q2 `));
+ // A question the last review raised and the parent found reachable: the next re-check is asked about it.
+ const lateEntries=asking(0,1),late=questions('asc-question r1-Q1 対象内\n',lateEntries);
+ assert.equal(late.result.passed,false);assert.match(late.found.detail,/r1-Q1 is 対象内, a Medium, and no re-check that was asked about it /);
+ assert(late.found.detail.includes(`--previous-review ${shellArg(path.dirname(lateEntries[1].file))} --in-scope-question r1-Q1`));
+ // One unconfirmed question without a decision: the count leads the reason, which says what the decision owner records.
+ const open=questions(BOTH);
+ assert.equal(open.result.passed,false);assert.equal(open.found.status,'fail');
+ assert.match(open.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); the decision owner records, for each, one line in a PR comment: "asc-question-decision <id> 対象内".*"asc-question-decision <id> 対象外".*"asc-question-decision <id> 保留".*A merge grant, also a standing one, is not consent.*"allowUnconfirmedQuestions": true/);
+ assert.deepEqual(open.found.undecided,['r0-Q2']);assert(!open.read(`repos/${REPO}/issues/7/comments`)); // the PR reports zero comments
+ // The decision owner's line in a PR comment: 対象外 and 保留 let the merge pass; 保留 stays counted.
+ for(const decisions of [['対象外','対象内'],['対象内','対象外']]){const conflict=questions(BOTH,asking(2),withComments(...decisions.map((d,i)=>comment(i+1,`asc-question-decision r0-Q2 ${d}`))));assert.equal(conflict.result.passed,false);assert.match(conflict.found.detail,/Conflicting decisions at the same update time/);}
+ const out=questions(BOTH,asking(2),withComments(comment(1,'確認した。\nasc-question-decision r0-Q2 対象外')));
+ assert.equal(out.result.passed,true,JSON.stringify(out.found));assert.deepEqual(out.found.decisions,[{id:'r0-Q2',decision:'対象外',by:'u',at:'2026-12-09T00:00:00.000Z',where:'comment 1'}]);
+ assert(!out.read(`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`),'a decided question reads no project setting');
+ const deferred=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 保留')));
+ assert.equal(deferred.result.passed,true);assert.deepEqual(deferred.found.deferred,['r0-Q2']);assert.match(deferred.found.detail,/1 保留: the decision is still open/);
+ // 対象内 by the decision owner is a Medium: it needs a re-check asked about it that ended after the decision.
+ const sameHead=reviewChain([{head:HEAD,result:'## ASC questions\nQ1 First reach\nQ2 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=2'},{head:HEAD,mergeBase:HEAD,finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}]);
+ const same=questions(BOTH,sameHead,w=>{withComments(comment(1,'asc-question-decision r0-Q2 対象内'))(w);w.compare[`${HEAD}...${HEAD}`]={status:'identical',files:[],merge_base_commit:{sha:HEAD}};w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:[{filename:'a',status:'modified'},{filename:'b',status:'modified'}]};});assert.equal(same.result.passed,true,detail(same.result,'reviewEvidence')+' '+JSON.stringify(same.found));
+ const before=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
+ assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
+ const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
+ assert.equal(notAsked.result.passed,false);assert.match(notAsked.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it \(--in-scope-question\) ended without High or Medium after the decision/);
+ for(const hidden of ['記載例: '+String.fromCharCode(92,92,96)+'\nasc-question-decision r0-Q2 対象外\n`','記載例: `\nasc-question-decision r0-Q2 対象外\n`','- > quoted\nasc-question-decision r0-Q2 対象外','<pre\n>\nasc-question-decision r0-Q2 対象外\n</pre>','> quoted\nasc-question-decision r0-Q2 対象外','<!--\nasc-question-decision r0-Q2 対象外\n-->','<pre>\nasc-question-decision r0-Q2 対象外\n</pre>','asc-question-decision r0-Q2 対象外\nasc-question-decision r0-Q2 対象内','Example\n2. item\n   ```text\n    ```\nasc-question-decision r0-Q2 対象外\n```','> Example\n>     continued\nasc-question-decision r0-Q2 対象外','<!DOCTYPE html\nasc-question-decision r0-Q2 対象外\n>']){
+  assert.equal(questions(BOTH,both,withComments(comment(8,hidden))).result.passed,false);
+ }
+ assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),created_at:['2026-12-09T00:00:00Z']})).result.passed,false);
+ assert.equal(questions(BOTH,both,withComments({...comment(9,'asc-question-decision r0-Q2 対象外'),updated_at:null})).result.passed,false);
+ for(const prefix of ['> # quoted heading\n','> quoted paragraph\n>\n','> quoted paragraph\n> ===\n'])assert.equal(questions(BOTH,both,withComments(comment(9,prefix+'asc-question-decision r0-Q2 対象外'))).result.passed,true,prefix);
+ const allIn='asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内';
+ assert.equal(questions(allIn,both).result.passed,true);
+ const invalidTime=questions(allIn,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z'],inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}));
+ assert.equal(invalidTime.result.passed,false);assert.match(invalidTime.found.detail,/no re-check that was asked about it/);
+ const changedBase=questions(allIn,both,w=>{w.pr.baseRefOid='f'.repeat(40);});
+ assert.equal(changedBase.result.passed,false);assert.match(changedBase.found.detail,/base SHA changed/);
+ const hiddenAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'例: `\n- r0-Q1: resolved\n- r0-Q2: resolved\n`\nASC-REVIEW high=0 medium=0 low=0'});
+ assert.equal(questions(allIn,hiddenAnswer).result.passed,false);
+ const hiddenListAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'Example\n2. item\n   ```text\n    ```\n- r0-Q1: resolved\n- r0-Q2: resolved\n```\nASC-REVIEW high=0 medium=0 low=0'});
+ assert.equal(questions(allIn,hiddenListAnswer).result.passed,false);
+ const after=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
+ assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no re-check that was asked about it .* after the decision/);
+ assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined,inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');
+ // The newest comment decides, whatever its place; an edit counts as its time.
+ const newest=withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-12T00:00:00Z'),comment(2,'asc-question-decision r0-Q2 対象外','MEMBER','2026-12-11T00:00:00Z'));
+ assert.equal(questions(BOTH,asking(2),newest).result.passed,false);
+ // A comment by someone outside the repository, a line in code, an unknown value or another id decides nothing.
+ for(const [text,association,why] of [['asc-question-decision r0-Q2 対象外','NONE',/author association NONE/],['asc-question-decision r0-Q2 対象外','CONTRIBUTOR',/author association/],['asc-question-decision r0-Q2 ok','OWNER',/not "asc-question-decision <id> /]]){
+  const r=questions(BOTH,asking(2),withComments(comment(1,text,association)));
+  assert.equal(r.result.passed,false,text);assert.deepEqual(r.found.undecided,['r0-Q2']);assert.match(r.found.ignored[0].why,why);
+ }
+ assert.equal(questions(BOTH,asking(2),withComments(comment(1,'```\nasc-question-decision r0-Q2 対象外\n```'))).result.passed,false);
+ // A malformed newer comment or a duplicated page must not leave an earlier decision in force.
+ const earlier=comment(41,'asc-question-decision r0-Q2 対象外','OWNER','2026-12-10T00:00:00Z');
+ const later=comment(42,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z');
+ assert.equal(questions(BOTH,both,withComments(earlier,later)).result.passed,false);
+ for(const body of [null,[],{}])assert.equal(questions(BOTH,both,withComments(earlier,{...later,body})).found.status,'unreadable');
+ assert.equal(questions(BOTH,both,withComments(earlier,{...later,id:earlier.id})).found.status,'unreadable');
+ // Comments that cannot be read are not read as no decision made: unreadable, not a pass.
+ const unreadable=questions(BOTH,asking(2),w=>{w.issues[7].comments=1;w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
+ assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
+});
+test('questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths',()=>{
+ const allow=config=>w=>{w.evidenceConfig=config;};
+ const allowed=questions(BOTH,asking(2),allow({required:false,allowUnconfirmedQuestions:true}));
+ assert.equal(allowed.result.passed,true,JSON.stringify(allowed.found));assert.equal(allowed.found.allowed,true);assert.deepEqual(allowed.found.undecided,['r0-Q2']);
+ assert.match(allowed.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); main allows merging with them .*Keep the count at the head of every report/);
+ // Off, absent, or not a boolean: the default stops; an unreadable setting is unreadable.
+ for(const config of [{required:true},{required:false,allowUnconfirmedQuestions:false}])assert.equal(questions(BOTH,asking(2),allow(config)).result.passed,false,JSON.stringify(config));
+ for(const config of ['{','[]','{"allowUnconfirmedQuestions":"yes"}'])assert.match(questions(BOTH,asking(2),allow(config)).found.detail,/is not an object with "allowUnconfirmedQuestions": true\|false/,config);
+ const unreadable=questions(BOTH,asking(2),w=>{w.evidenceConfigError='HTTP 502';});
+ assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
+ // The setting is read on the base only: the runner answers 404 for any other ref, so a PR cannot allow itself.
+ assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${MAIN}`));
+ // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
+ const on={required:false,allowUnconfirmedQuestions:true};
+ for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/acl.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
+  const stopped=questions(BOTH,asking(2,0,{covered:['a',file]}),allow(on));
+  assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches protected paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
+ }
+ for(const file of ['src/syntax.mjs','src/feedback.mjs','src/payload.mjs','src/reorder.mjs','docs/guide.md'])assert.equal(stopArea(file),false,file);
+ // The actual PR can contain a base-side change not present in the recorded re-check paths.
+ const actualOnly='src/billing/base-side.mjs';
+ for(const file of [{filename:actualOnly,status:'removed'},{filename:'src/guide.mjs',previous_filename:actualOnly,status:'renamed'}]){
+  const checked=questions(BOTH,asking(2),w=>{allow(on)(w);w.compare[`${MAIN}...${HEAD}`].files=[file];});
+  assert.equal(checked.result.passed,false);assert.deepEqual(checked.found.stopArea,[actualOnly]);
+ }
+ const incomplete=questions(BOTH,asking(2),w=>{allow(on)(w);w.compare[`${MAIN}...${HEAD}`].files=Array.from({length:100},(_,i)=>({filename:`docs/guide-${i}.md`,status:'modified'}));});
+ assert.equal(incomplete.result.passed,false);assert.match(incomplete.found.detail,/area is unknown/);
+ for(const change of [c=>{c.files=[{filename:'docs/guide.md',status:['renamed']}];},c=>{c.files=[{filename:'docs/guide.md',status:'renamed'}];},c=>{c.merge_base_commit.sha=[MAIN];}]){
+  const malformed=questions(BOTH,asking(2),w=>{allow(on)(w);change(w.compare[`${MAIN}...${HEAD}`]);});
+  assert.equal(malformed.result.passed,false);assert.match(malformed.found.detail,/area is unknown/);
+ }
+ const unknown=asking(2);delete unknown[1].status.diff.coveredPathList;
+ for(const entries of [unknown,asking(2,0,{covered:[]})])assert.match(questions(BOTH,entries,allow(on)).found.detail,/a review has no list of the paths it covered, so the area is unknown/);
+ // The decision owner's own record passes in that area too: the choice is what the area limits, not the decision.
+ const decided=questions(BOTH,asking(2,0,{covered:['src/billing/plan.mjs']}),w=>{allow(on)(w);withComments(comment(1,'asc-question-decision r0-Q2 保留'))(w);});
+ assert.equal(decided.result.passed,true,JSON.stringify(decided.found));
+});
+test('questions: a base merge resolution gives its questions identifiers distinct from earlier questions',()=>{
+ const question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ const entries=reviewChain([{head:REVIEWED,result:question},{kind:'merge-resolution',round:0,follow:true,merges:1,result:question}]);
+ const chain=verifyEvidenceChain(entries);
+ assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>q.id),['r0-Q1',`r0-${HEAD}-Q1`]);
+ const phased=reviewChain([{head:REVIEWED,medium:1},{head:REVIEWED,medium:1},{head:REVIEWED},{kind:'merge-resolution',round:0,follow:true,merges:1,result:question},{head:HEAD,mergeBase:HEAD,round:1,follow:true,inScope:[[3,1,`r0-${HEAD}-Q1`]]}]);
+ const rechecked=verifyEvidenceChain(phased);assert.equal(rechecked.ok,true,rechecked.reason);assert.equal(rechecked.questions[0].askedBy.at(-1).clean,true);
+ const legacy=reviewChain([{head:REVIEWED},{kind:'merge-resolution',round:0,follow:true,merges:1,medium:1},{head:HEAD,mergeBase:HEAD,round:1,follow:true,result:question}]);
+ const previous=previousReviews([path.dirname(legacy.at(-1).file)],{inScopeIds:[`r1-${HEAD}-Q1`]});assert.equal(previous.inScope[0].id,`r1-${HEAD}-Q1`);
+});
+test('questions: nested automatic and manual parts retain distinct identifiers',()=>{
+ const id='f'.repeat(64),question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ const parts=reviewChain(['a','b','c'].map((file,index)=>({head:HEAD,kind:'initial',round:0,previous:[],mergeBase:MB,changedPaths:3,paths:[index<2?`:(literal)${file}`:file],covered:[file],result:question,...(index<2?{split:{id,index:index+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}}:{})})));
+ const chain=verifyEvidenceChain(parts);assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>q.id),[`r0.1-${id}-Q1`,`r0.2-${id}-Q1`,'r0.3-Q1']);
+});
+test('questions: a decision and its PR record must identify the review that raised the question',()=>{
+ const reviews=asking(2);
+ const sources=verifyEvidenceChain(reviews).questions.map(q=>`asc-question-source ${q.id} ${q.source}`).join('\n');
+ const missing=questions(BOTH,reviews,()=>{},{bind:false});
+ assert.match(missing.found.detail,/needs "asc-question-source r0-Q2 /);
+ const decisions=[
+  comment(1,'asc-question-decision r0-Q2 対象外'),
+  {...comment(1,`asc-question-decision r0-Q2 対象外\n${sources}`),user:null},
+  comment(1,`asc-question-decision r0-Q2 対象外\n${sources}`,'OWNER','2026-12-07T00:00:00Z'),
+  comment(1,`> asc-question-decision r0-Q2 対象外\n${sources}`)
+ ];
+ for(const candidate of decisions){
+  const result=questions(`${BOTH}\n${sources}`,reviews,withComments(candidate),{bind:false});
+  assert.equal(result.result.passed,false);
+  assert.deepEqual(result.found.undecided,['r0-Q2']);
+ }
+});
+// #2179 independent review M1: how a question is held × what follows the review that raised it. 対象内 (the parent's or
+// the decision owner's) passes only through a re-check that was asked about it (--in-scope-question) and ended without
+// High or Medium; a later review that was not asked about it confirms nothing.
+test('questions: the table of a question\'s state and the re-check that follows decides the merge',()=>{
+ const Q='Q1 x\nASC-REVIEW high=0 medium=0 low=0 question=1\n',raised={head:REVIEWED,result:`M1\n${Q.replace('medium=0','medium=1')}`};
+ const later={
+  none:()=>reviewChain([{head:HEAD,mergeBase:MB,result:Q}]),
+  notAsked:()=>reviewChain([raised,{finishedAt:'2026-12-10T00:00:00Z'}]),
+  askedFixed:()=>reviewChain([raised,{finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1']]}]),
+  askedUnfixed:()=>reviewChain([raised,{finishedAt:'2026-12-10T00:00:00Z',medium:1,inScope:[[0,1,'r0-Q1']]}]),
+ };
+ const held={
+  unconfirmed:['asc-question r0-Q1 未確認 探した場所: 要求の文',null],
+  parentOut:['asc-question r0-Q1 対象外',null],
+  parentIn:['asc-question r0-Q1 対象内',null],
+  ownerOut:['asc-question r0-Q1 未確認 探した場所: 要求の文','対象外'],
+  ownerIn:['asc-question r0-Q1 未確認 探した場所: 要求の文','対象内'],
+ };
+ // 'pass', or the item that stops the merge: questions, or reviewEvidence when the asked re-check left a Medium.
+ const Q_='questions',E='reviewEvidence';
+ const want={
+  unconfirmed:{none:Q_,notAsked:Q_,askedFixed:Q_,askedUnfixed:E},
+  parentOut:{none:Q_,notAsked:Q_,askedFixed:Q_,askedUnfixed:E},
+  parentIn:{none:Q_,notAsked:Q_,askedFixed:'pass',askedUnfixed:E},
+  ownerOut:{none:'pass',notAsked:'pass',askedFixed:'pass',askedUnfixed:E},
+  ownerIn:{none:Q_,notAsked:Q_,askedFixed:'pass',askedUnfixed:E},
+ };
+ const outcome=result=>{const failed=result.items.filter(i=>!['pass','info','not-applicable'].includes(i.status)).map(i=>i.name);return result.passed?'pass':failed.includes(E)?E:failed.join(',');};
+ const got={};
+ for(const [state,[body,decision]] of Object.entries(held)){
+  got[state]={};
+  // The first review alone reviewed the PR HEAD, from the merge base.
+  for(const [after,chain] of Object.entries(later))got[state][after]=questions(body,chain(),w=>{w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(decision)withComments(comment(1,`asc-question-decision r0-Q1 ${decision}`))(w);}).result;
+  for(const after of Object.keys(later))got[state][after]=outcome(got[state][after]);
+ }
+ assert.deepEqual(got,want);
+ // Two re-checks: the one asked about it leaves a Medium, so the next is asked again; one not asked again confirms nothing.
+ const three=inScope=>reviewChain([raised,{head:REVIEWED,medium:1,inScope:[[0,1,'r0-Q1']]},{round:2,finishedAt:'2026-12-10T00:00:00Z',...(inScope?{inScope}:{})}]);
+ assert.equal(questions('asc-question r0-Q1 対象内',three([[0,1,'r0-Q1']])).result.passed,true);
+ const dropped=questions('asc-question r0-Q1 対象内',three(null));
+ assert.equal(dropped.result.passed,false);assert.match(dropped.found.detail,/r0-Q1 is 対象内.*2 re-checks are done: report to the decision owner and start again with a new first review/);
+});
+test('questions: a re-check\'s record of the questions it was asked about is matched fail-closed',()=>{
+ const Q='M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n';
+ const chain=raw=>reviewChain([{head:REVIEWED,result:Q},{inScopeRaw:raw}]);
+ const first=reviewChain([{head:REVIEWED,result:Q}])[0].statusSha256,entry=(over={})=>({id:'r0-Q1',statusSha256:first,question:1,...over});
+ assert.equal(questions('asc-question r0-Q1 対象内',chain([entry()])).result.passed,true);
+ for(const [raw,why] of [[null,/not a non-empty list/],['r0-Q1',/not a non-empty list/],[[],/not a non-empty list/],[{},/not a non-empty list/],
+  [[null],/not \{id, statusSha256, question\}/],[['r0-Q1'],/not \{id, statusSha256, question\}/],[[entry({id:undefined})],/not \{id, statusSha256, question\}/],
+  [[entry({question:0})],/not \{id, statusSha256, question\}/],[[entry({question:'1'})],/not \{id, statusSha256, question\}/],[[entry({statusSha256:1})],/not \{id, statusSha256, question\}/],
+  [[entry(),entry()],/names r0-Q1 more than once/],[[entry({statusSha256:'f'.repeat(64)})],/not a question of a review before it/],
+  [[entry({question:2,id:'r0-Q2'})],/not a question of a review before it/],[[entry({id:'r0-Q9'})],/not \{id, statusSha256, question\}/]]){
+  const r=questions('asc-question r0-Q1 対象内',chain(raw));
+  assert.equal(r.result.passed,false,JSON.stringify(raw));assert.match(detail(r.result,'reviewEvidence'),why,JSON.stringify(raw));
+ }
+ // A first review cannot have been asked about a question; nor can a re-check about its own.
+ const own=reviewChain([{head:REVIEWED,result:Q},{result:'Q1\nASC-REVIEW high=0 medium=0 low=0 question=1\n'}]);
+ own[1].status.review.inScopeQuestions=[{id:'r1-Q1',statusSha256:own[1].statusSha256,question:1}];
+ assert.match(detail(questions('',own).result,'reviewEvidence'),/not a question of a review before it/);
+ assert.match(detail(questions('',reviewChain([{result:'ok\nASC-REVIEW high=0 medium=0 low=0\n',inScopeRaw:[]}])).result,'reviewEvidence'),/not a non-empty list in a re-check/);
+ // Questions a Reviewer listed but did not count (no question= in the verdict line) do not escape the check.
+ const uncounted=reviewChain([{head:REVIEWED,result:'## ASC questions\nQ1 x\n## ASC findings\n- M1 y\nASC-REVIEW high=0 medium=1 low=0\n'},{}]);
+ const escaped=questions('Relates to #1',uncounted);
+ assert.equal(escaped.result.passed,false);assert(detail(escaped.result,'reviewEvidence').includes(`${uncounted[0].file}: result.txt lists 1 question(s) (Q<n>) under ## ASC questions, and its verdict line counts none`));
+});
+test('questions: every part of a split re-check must have been asked',()=>{
+ const answer=[[0,1,'r0-Q1']];
+ const build=second=>reviewChain([
+  {head:REVIEWED,result:'ASC-REVIEW high=0 medium=1 low=0 question=1\n'},
+  ...['a','b'].map((p,i)=>({round:1,paths:[`:(literal)${p}`],covered:[p],inScope:i===0||second?answer:undefined,
+   split:{id:'split',index:i+1,count:2,scopePaths:2,scopeSha256:sha256('a\0b')}})),
+ ]);
+ const body='asc-question r0-Q1 対象内';
+ assert.equal(questions(body,build(true)).result.passed,true);
+ assert.equal(questions(body,build(false)).result.passed,false);
+});
+test('questions: a clean verdict alone does not confirm a question that was never answered',()=>{
+ const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
+ assert.equal(result.result.passed,false);
+ assert.match(detail(result.result,'reviewEvidence'),/the reached question r0-Q1 needs exactly one visible answer line/);
 });
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{
@@ -732,6 +1079,13 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  // After a re-check without High or Medium, host-session runs no further re-check, so that is not the advice.
  assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it .*new first review/);
  assert.doesNotMatch(detail(late,'reviewedHead'),/needs one re-check/);
+ const questionAfter=evidenceWorld();questionAfter.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};
+ const reached=withEvidence(questionAfter,reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED}]));
+ assert.equal(reached.passed,false);assert.equal(status(reached,'reviewEvidence'),'pass');
+ assert.match(detail(reached,'reviewedHead'),/--in-scope-question <id>/);assert.doesNotMatch(detail(reached,'reviewedHead'),/runs no further re-check/);
+ const decidedLater=evidenceWorld();decidedLater.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};
+ const previouslyClean=withEvidence(decidedLater,reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED,inScope:[[0,1,'r0-Q1']]}]));
+ assert.equal(status(previouslyClean,'reviewEvidence'),'pass');assert.match(detail(previouslyClean,'reviewedHead'),/--in-scope-question <id>/);
  // #2310: the advice names the way a hand-resolved base merge is still checked; and a check of base merge resolutions
  // that left none is called that, not a re-check.
  assert.match(detail(late,'reviewedHead'),/of this HEAD\. Merges of main resolved by hand may follow it: host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone$/);
@@ -763,7 +1117,7 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
 });
 test('--review-status fails remaining High or Medium with the next step, a broken or partial chain and tampered evidence',()=>{
  const remainingChain=reviewChain([{head:REVIEWED,high:1},{medium:1}]),remaining=withEvidence(evidenceWorld(),remainingChain);
- assert.equal(remaining.passed,false);assert(detail(remaining,'reviewEvidence').includes(`medium=1; fix all findings together, then run one re-check: host-session ... --previous-review ${path.dirname(remainingChain[1].file)}`));
+ assert.equal(remaining.passed,false);assert(detail(remaining,'reviewEvidence').includes(`medium=1; fix all findings together, then run one re-check: host-session ... --previous-review ${shellArg(path.dirname(remainingChain[1].file))}`));
  const second=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{high:1}]));
  assert.match(detail(second,'reviewEvidence'),/two re-checks are done: stop and report the remaining findings to the decision owner/);
  const chain=reviewChain([{head:REVIEWED,high:1},{low:1}]);
@@ -1033,6 +1387,13 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
  const w=evidenceWorld();w.pr.headRefName='feature';
  const linkedResult=withEvidence(w,chain());assert.equal(linkedResult.passed,true,detail(linkedResult,'reviewEvidence'));
  fs.mkdirSync(path.join(repo,'existing'));
+ const recorded=targetDirectory=>[{status:{targetDirectory,gitCommonDir:common}}];
+ assert.equal(sameReviewRepository(common,recorded(repo+'/existing/..')),true);
+ assert.equal(sameReviewRepository(common,recorded(repo+'/absent/..')),false);
+ assert.equal(sameReviewRepository(common,recorded(root+'/removed-worktree')),true,'a genuinely removed worktree can retain its recorded repository');
+ assert.equal(sameReviewRepository(common,[{status:{targetDirectory:root+'/removed-worktree',gitCommonDir:common,gitDir:common+'/worktrees/removed'}}]),true);
+ assert.equal(sameReviewRepository(common,[{status:{targetDirectory:root+'/removed-worktree',gitCommonDir:common,gitDir:repo+'/absent/../.git'}}]),false,'absent worktree does not excuse an untraversable recorded Git directory');
+ assert.equal(sameReviewRepository(common,[{status:{targetDirectory:repo,gitCommonDir:repo+'/absent/../.git'}}]),false);
  assert.equal(withEvidence(w,chain('feature',{gitCommonDir:repo+'/existing/../.git'})).passed,true,'an actual alias names the same repository');
  for(const fields of [{gitCommonDir:repo+'/absent/../.git'},{gitDir:linkedGit+'/absent/..'},{target:linked+'/absent/..'}])assert.equal(withEvidence(w,chain('feature',fields)).passed,false,'an untraversable alias does not establish a review location');
  assert.match(detail(withEvidence(w,chain('other')),'reviewEvidence'),/different branches/);
@@ -1044,7 +1405,7 @@ test('#2340 H6: merge-check checks later worktree and repository identity, allow
 
 test('#2340 H6: merge-check rejects manual parts covering a different path set with the same count',()=>{
  const w=evidenceWorld();w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};
- const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a']},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second]}]);
+ const parts=(second)=>reviewChain([{head:HEAD,paths:['a'],covered:['a'],changedHash:sha256('a\0b')},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:[second],covered:[second],changedHash:sha256('a\0b')}]);
  assert.equal(withEvidence(w,parts('b')).passed,true);
  const wrong=withEvidence(w,parts('c'));assert.equal(wrong.passed,false);assert.match(detail(wrong,'reviewEvidence'),/path-set hash/);
  for(const second of ['b','c']){
@@ -1110,7 +1471,7 @@ test('#2324: merge-check reads every outstanding record across worktrees and ext
  git(repo,'commit','--allow-empty','-qm','new');const head=git(repo,'rev-parse','HEAD'),common=path.join(repo,'.git');
  const spec={head:oldHead,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,medium:1};
  const first=reviewChain([spec]),second=reviewChain([{...spec,result:'external\nASC-REVIEW high=0 medium=1 low=0\n'}]);
- const split=reviewChain([{...spec,paths:['a'],covered:['a']},{...spec,kind:'initial',round:0,previous:[],paths:['b'],covered:['b']}]);
+ const split=reviewChain([{...spec,paths:['a'],covered:['a'],changedHash:sha256('a\0b')},{...spec,kind:'initial',round:0,previous:[],paths:['b'],covered:['b'],changedHash:sha256('a\0b')}]);
  const record=(entries,branch='feature')=>{
   const source={dir:path.dirname(entries[0].file),files:entries.map(entry=>entry.file),statusSha256:entries.map(entry=>entry.statusSha256),high:0,medium:entries.length,results:entries.map(entry=>entry.result),scopeBase:baseSha,targetHead:oldHead,branch,committedOnly:true};
   recordReview({commonDir:common,branch,review:source});return source;
@@ -1391,7 +1752,7 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const splitRoot=path.join(root,'split-evidence');fs.mkdirSync(splitRoot);
  const names=['a','b'],scope={paths:2,sha256:sha256(names.join('\0'))},plan=names.map(name=>({paths:[`:(literal)${name}`]})),id=sha256(JSON.stringify({targetHead:head,mergeBase:baseSha,scope,parts:plan}));
  const dirs=names.map((name,index)=>{
-  const [entry]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,paths:plan[index].paths,covered:[name]}]);
+  const [entry]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common,paths:plan[index].paths,covered:[name],changedHash:scope.sha256}]);
   const dir=path.join(splitRoot,`part-0${index+1}`);fs.mkdirSync(dir);
   entry.status.diff.split={id,index:index+1,count:2,scopePaths:2,scopeSha256:scope.sha256};entry.status.review.carried={statusSha256:source.statusSha256,high:0,medium:1};
   fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(entry.status));fs.writeFileSync(path.join(dir,'result.txt'),entry.result);return dir;
@@ -1400,18 +1761,18 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const indexFile=path.join(splitRoot,'split.json');fs.writeFileSync(indexFile,JSON.stringify(index));
  const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
  const markerDir=path.join(common,'asc-review-open','resolved',sha256(source.statusSha256.join(' '))),markerFile=path.join(markerDir,fs.readdirSync(markerDir).find(name=>name.endsWith('.json')));
- const configFile=path.join(common,'config'),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
+ const configFile=path.join(common,'config'),questionFile=path.join(common,'asc-review-open','question-heads',head),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
  const original=new Map(files.map(file=>[file,fs.readFileSync(file)]));
- const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);};
+ const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);fs.rmSync(questionFile,{force:true});};
  const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
- fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
+ fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else if(process.env.ASC_TEST_CHANGE==='question'){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,path.basename(file)+'\\n');}else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
   save();const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
-  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping']]){
+  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping'],[questionFile,'question']]){
    save();fs.rmSync(flag,{force:true});
    const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
@@ -1458,9 +1819,23 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);
  assert.equal(hook()?.decision,'deny');
  shim(w);
+ rememberQuestionHead(path.join(root,'.git'),head);
+ const question=JSON.parse(run(REPO,'7',...full).stdout);
+ assert.equal(question.mergeEvidence.written,false);
+ assert.match(detail(question,'openFindings'),/recorded review questions/);
+ fs.rmSync(path.join(root,'.git','asc-review-open','question-heads',head));
  const other=spawnSync('git',['-C',root,'worktree','add','-q','-b','other',path.join(root,'other-worktree'),head],{encoding:'utf8'});
  assert.equal(other.status,0,other.stderr);
  const prRef=spawnSync('git',['-C',root,'update-ref',`refs/heads/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(prRef.status,0,prRef.stderr);
+ const questionSource='a'.repeat(64),questionArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
+ rememberQuestionHead(path.join(root,'.git'),head,questionSource,'other',{count:1,result:'Q1 reached?',committedOnly:true});
+ for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'fail','an unmapped question-only branch cannot bypass the gate');
+ const independentQuestion=spawnSync('git',['-C',root,'update-ref','refs/remotes/origin/other',head],{encoding:'utf8'});assert.equal(independentQuestion.status,0,independentQuestion.stderr);
+ const questionUpstream=spawnSync('git',['-C',root,'branch','--set-upstream-to=origin/other','other'],{encoding:'utf8'});assert.equal(questionUpstream.status,0,questionUpstream.stderr);
+ for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'pass','an explicitly independent question stays out of this PR');
+ const forgetMapping=spawnSync('git',['-C',root,'branch','--unset-upstream','other'],{encoding:'utf8'});assert.equal(forgetMapping.status,0,forgetMapping.stderr);
+ const removeRemote=spawnSync('git',['-C',root,'update-ref','-d','refs/remotes/origin/other'],{encoding:'utf8'});assert.equal(removeRemote.status,0,removeRemote.stderr);
+ fs.rmSync(path.join(root,'.git','asc-review-open','question-evidence',head,`${questionSource}.json`));
  recordReview({commonDir:path.join(root,'.git'),branch:'other',review:{dir:'/reviews/other',targetHead:head,files:['/reviews/other/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0']}});
  assert.equal(run(REPO,'7',...full).status,2,'a branch with unknown mapping cannot hide findings');

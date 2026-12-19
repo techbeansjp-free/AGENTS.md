@@ -103,7 +103,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/同じ種類の箇所をすべて直し（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
  assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
@@ -158,7 +158,7 @@ test('Low only, or no findings: report without fixing; the submission rules come
  assert.equal(low.exitCode,0);
  const next=low.stdout.split('\n').find(l=>l.startsWith('次: '));
  assert.match(next,/^次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。/);
- assert(!next.includes('認可'),'no authorization caveat for a diff that does not change authorization');
+ assert(next.includes('認可の過剰な許可の指摘は重要度の表記によらず直す'),'the exception applies independently of the diff wording');
  assert.equal(stdoutFindings(low.stdout).length,1);
  assert.match(low.stderr,/許可されたDraft PR提出とCI確認を行い/,'the submission rules (as risk-check light/normal) before the report');
  // astra: a normal verdict must not be headed as the light path.
@@ -177,7 +177,206 @@ test('a catalogue that does not match the verdict sends the parent to result.txt
   assert.match(findingLines({...status,review:{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0}}},'## ASC findings\n- A: resolved\nASC-REVIEW high=0 medium=1 low=0')[0],/数が判定行と合わない/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+for(const [label,fixture] of [['single',setup],['split',splitSetup]])for(const medium of [0,1])test(`review-run rejects a question count mismatch (${label}, medium=${medium}) and retries without dropping the question`,async t=>{
+ const f=fixture(t);fs.writeFileSync(f.requestFile,'原文');
+ const invalid=(n)=>`## ASC questions\nQ1 Check reach ${n}\n## ASC findings\n${medium?`M${n} retained finding ${n}\n`:''}ASC-REVIEW high=0 medium=${medium} low=0 question=0\n`;
+ const retry=result=>{const line=result.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(line,result.stdout);return commandWords(line);};
+ f.review(invalid(1));
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,2,first.stdout);assert.doesNotMatch(first.stdout,/次: 指摘なし/);
+ if(label==='split')fs.unlinkSync(path.join(stateOf(f),'001','review','split.json'));
+ let retryFrom=first;
+ if(medium){
+  f.review('No usable verdict in this attempt.\n');retryFrom=await runReviewRun(retry(first),f.deps);assert.equal(retryFrom.exitCode,2,retryFrom.stdout);
+  const interrupted=await runReviewRun(retry(retryFrom),{...f.deps,runHostSession:async options=>{throw Object.assign(Error('interrupted before writing status'),{hostSessionOutputDir:options.outputDir});}});assert.equal(interrupted.exitCode,2,interrupted.stdout);retryFrom=interrupted;
+ }
+ f.review(invalid(2));
+ const second=await runReviewRun(retry(retryFrom),f.deps);assert.equal(second.exitCode,2,second.stdout);
+ f.review('ASC-REVIEW high=0 medium=0 low=0\n');
+ const again=await runReviewRun(retry(second),f.deps);
+ assert.equal(again.exitCode,0,again.stdout);
+ const input=f.launches().at(-1).input;for(const n of [1,2]){assert(input.includes(`Q1 Check reach ${n}`));if(medium)assert(input.includes(`M${n} retained finding ${n}`));}
+});
+for(const [label,fixture] of [['single',setup],['split',splitSetup]])test(`an invalid ${label} re-check retries the same predecessor and preserves consecutive newly found Medium`,async t=>{
+ const f=fixture(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ if(label==='split')for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60).replaceAll('x'.repeat(40),'y'.repeat(40)),`fix ${name}`);
+ const invalid=n=>`## ASC questions\nQ1 retry question ${n}\n## ASC findings\nM${n} new finding\nASC-REVIEW high=0 medium=1 low=0 question=0\n`;
+ const retry=result=>{const line=result.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(line,result.stdout);return commandWords(line);};
+ f.review(invalid(2));
+ const failed=await f.run([]);assert.equal(failed.exitCode,2,failed.stdout);
+ if(label==='split'){const index=path.join(stateOf(f),'002','review','split.json');assert(fs.existsSync(index),'the failed re-check is actually split');fs.unlinkSync(index);}
+ f.review('No usable verdict in this attempt.\n');const noVerdict=await runReviewRun(retry(failed),f.deps);assert.equal(noVerdict.exitCode,2,noVerdict.stdout);
+ f.review(invalid(3));
+ const second=await runReviewRun(retry(noVerdict),f.deps);assert.equal(second.exitCode,2,second.stdout);
+ f.review(RESOLVED_ALL);
+ const done=await runReviewRun(retry(second),f.deps);assert.equal(done.exitCode,0,done.stdout);
+ const input=f.launches().at(-1).input;
+ for(const n of [2,3]){assert(input.includes(`M${n} new finding`));assert(input.includes(`Q1 retry question ${n}`));}
+});
+test('#2301 M11: a restarted invalid review can retry twice, but cannot authorize a different HEAD or unrelated hash',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const invalid='## ASC questions\nQ1 retry\n## ASC findings\nM1 finding\nASC-REVIEW high=0 medium=1 low=0 question=0\n';
+ const args=['--request-file',f.requestFile,'--restart'];f.review(invalid);
+ assert.equal((await f.run(args)).exitCode,2);
+ const launches=f.launches().length;
+ const {recordReview,readLedger,ledgerBranchDir}=await import('../src/review-ledger.mjs');
+ const common=path.dirname(stateOf(f)),head=git(f.repo,'rev-parse','HEAD');
+ const foreign=recordReview({commonDir:common,branch:'feature',review:{dir:'/unrelated',targetHead:head,files:['/unrelated/status.json'],statusSha256:['f'.repeat(64)],high:0,medium:1,results:[INITIAL]}});
+ const refused=await f.run(args);assert.equal(refused.exitCode,2);assert.equal(f.launches().length,launches);
+ fs.rmSync(foreign);fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledgerBranchDir(common,'feature')),path.basename(foreign)));
+ assert.equal(readLedger(f.repo,['feature']).length,1);
+ f.review('No usable verdict in this attempt.\n');const noVerdict=await f.run(args);assert.equal(noVerdict.exitCode,2);assert.equal(f.launches().length,launches+1);
+ const retryNoVerdict=noVerdict.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retryNoVerdict,noVerdict.stdout);
+ f.review(invalid);assert.equal((await runReviewRun(commandWords(retryNoVerdict),f.deps)).exitCode,2);assert.equal(f.launches().length,launches+2);
+ f.review(CLEAN);assert.equal((await f.run(args)).exitCode,0);assert.equal(f.launches().length,launches+3);
+ f.review(invalid);assert.equal((await f.run(args)).exitCode,2);
+ const before=f.launches().length;
+ const race=await f.run(args,{riskCheck:(w,b)=>{f.commit('lib/race.mjs','export const race=1;\n');return riskCheck(w,b);}});
+ assert.equal(race.exitCode,2,race.stdout);assert.equal(f.launches().length,before);assert.match(race.stdout,/再試行を確認したHEADまたはbranchが変わった/);
+ const retry=race.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,race.stdout);
+ const changed=await runReviewRun(commandWords(retry),f.deps);assert.equal(changed.exitCode,2);assert.equal(f.launches().length,before);
+});
+test('#2301 M11: restarted split with authentic invalid question statuses retries after the index is missing',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const invalid='## ASC questions\nQ1 Restarted reach\n## ASC findings\nM1 Retained debt\nASC-REVIEW high=0 medium=1 low=0 question=0\n';
+ f.review(invalid);const bad=await f.run(['--request-file',f.requestFile,'--restart']);assert.equal(bad.exitCode,2,bad.stdout);
+ fs.unlinkSync(path.join(stateOf(f),'002','review','split.json'));
+ const retry=bad.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,bad.stdout);
+ const before=f.launches().length;f.review(CLEAN);const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);
+ assert(f.launches().slice(before).every(call=>call.input.includes('M1 Retained debt')&&call.input.includes('Q1 Restarted reach')));assert.equal(openChain(f.repo),null);
+});
+test('review-run passes an in-scope question to the next committed review',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,0,first.stdout);
+ assert.match(first.stdout,/question=1/);
+ assert.match(first.stdout,/--in-scope-question <id>/);
+ assert.doesNotMatch(first.stdout,/次: 指摘なし/);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','resolve the reached question');
+ f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ const next=await f.run(['--in-scope-question','r0-Q1']);
+ assert.equal(next.exitCode,0,next.stdout);
+ assert.match(f.launches().at(-1).input,/r0-Q1/);
+ const status=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'002','review','status.json'),'utf8'));
+ assert.equal(status.review.inScopeQuestions[0].id,'r0-Q1');
+});
 
+test('#2301 M11: real split interruption after authentic invalid question status retries the same original request',{skip:process.platform==='win32'},async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Interrupted reach\n## ASC findings\nM1 Interrupted debt\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
+ const slow=path.join(f.root,'slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8').replace(JSON.stringify(path.join(f.root,'calls.jsonl')),JSON.stringify(path.join(f.root,'interrupted-calls.jsonl')));
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
+ fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
+ const mkdir=fs.mkdirSync;fs.mkdirSync=function(file,...args){if(typeof file==='string'&&file.endsWith(path.sep+'part-05'))process.kill(process.pid,'SIGKILL');return mkdir.call(fs,file,...args);};
+ await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
+ const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ const root=path.join(stateOf(f),'001','review');assert(!fs.existsSync(path.join(root,'split.json')));
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.status==='failed'&&entry.status.failure?.cause==='review-question-evidence'&&entry.status.review.verdict?.medium===1));assert(openChain(f.repo)?.medium>0);
+ const count=f.launches().length;f.review(CLEAN);const recovered=await f.run(['--request-file',f.requestFile]);assert.equal(recovered.exitCode,0,recovered.stdout);
+ assert(f.launches().slice(count).every(call=>call.input.includes('Interrupted debt')&&call.input.includes('Interrupted reach')));assert.equal(openChain(f.repo),null);
+});
+test('#2301 M12: earlier questions remain visible when a later review has zero new questions and on same-HEAD replay',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\n## ASC findings\nM1 fix calculation\nASC-REVIEW high=0 medium=1 low=0 question=1\n');
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0);assert.match(first.stdout,/各1回だけ到達を確かめる/);
+ const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const second=await f.run([]);assert.equal(second.exitCode,0,second.stdout);
+ const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
+ for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
+});
+test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
+ const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 First reach\nQ2 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('src/api/route.mjs','export const route=2;\n');f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');assert.equal((await f.run(['--in-scope-question','r0-Q1'])).exitCode,0);
+ f.commit('src/api/route.mjs','export const route=3;\n');const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;f.failTests(true);
+ const stopped=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(stopped.exitCode,0,stopped.stdout);assert.equal(f.launches().length,before);assert.doesNotMatch(stopped.stdout,/そのcommitを取り除く/);
+ const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
+ f.failTests(false);f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,before+1);assert.match(good.stdout,/質問 r0-Q2: 対象内の再確認済み/);
+ f.commit('src/api/route.mjs','export const route=4;\n');const closed=await f.run([]);assert.notEqual(closed.exitCode,0);assert.match(closed.stdout,/そのcommitを取り除く/);
+ const limit=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(limit.exitCode,0);assert.match(limit.stdout,/再確認の上限に達したため、対象内となった質問/);assert.equal(f.launches().length,before+1);
+});
+test('#2301 M1: adding a test to close a question retains its question ID in the recovery command',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile,'--no-test','testの無いproject'])).exitCode,0);
+ f.commit('test/calc.test.mjs','// a test\n','fix with test');const stopped=await runReviewRun([f.repo,'--in-scope-question','r0-Q1'],f.deps);assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1);
+ const line=stopped.stdout.split('\n').find(row=>row.includes('testの命令を付けて実行する:'));assert(line,stopped.stdout);const words=commandWords(line.replace("'<testの命令>'",shellArg(f.given)));assert(words.includes('r0-Q1'));assert(words.includes('--test-command'));
+ f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(words,f.deps);assert.equal(good.exitCode,0,good.stdout);assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);
+});
+test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
+ const status=round=>({review:{round,verdict:{high:0,medium:0,low:1,question:1}}});
+ for(const round of [0,1]){
+  const note=reviewRunModule.nextStep(status(round));
+  assert.match(note,/質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し/);
+  assert.match(note,/既に是正済みなら同じHEADのまま/);
+  assert.match(note,round?/認可の過剰な許可の指摘は判断者へ報告する/:/認可の過剰な許可の指摘は重要度の表記によらず直す/);
+ }
+ const final=reviewRunModule.nextStep(status(2));
+ assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
+ const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
+ assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+});
+
+test('an explicit reached question can be confirmed on the same HEAD without an artificial commit',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;assert.equal((await f.run([])).exitCode,0);assert.equal(f.launches().length,before);
+ f.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');const checked=await f.run(['--in-scope-question','r0-Q1']);assert.equal(checked.exitCode,0,checked.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(checked.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+1);
+ const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before+1);
+ // A decision after the first answer requires a new review of the same question and unchanged HEAD.
+ const again=await f.run(['--in-scope-question','r0-Q1']);assert.equal(again.exitCode,0,again.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(again.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+2);
+ const lastReplay=await f.run([]);assert.equal(lastReplay.exitCode,0,lastReplay.stdout);assert.equal(f.launches().length,before+2);
+ const limited=await f.run(['--in-scope-question','r0-Q1']);assert.notEqual(limited.exitCode,0,limited.stdout);assert.match(limited.stdout,/再確認の上限に達したため/);assert.equal(f.launches().length,before+2);
+});
+
+test('#2301 M11: a clean verdict without an asked question response retries the same predecessor without a new commit',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const before=git(f.repo,'rev-parse','HEAD'),bad=await f.run(['--in-scope-question','r0-Q1']);assert.equal(bad.exitCode,2,bad.stdout);assert.doesNotMatch(bad.stdout,/指摘なし。これ以上の検証・再実行は不要/);
+ const retry=bad.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,bad.stdout);
+ const file=statusFile(f,'002'),original=fs.readFileSync(file,'utf8'),forged=JSON.parse(original);
+ const wrongRound=JSON.parse(original);wrongRound.review.round=2;fs.writeFileSync(file,JSON.stringify(wrongRound));assert.equal(reviewRuns(stateOf(f))[1].state,'broken');fs.writeFileSync(file,original);
+ forged.review.inScopeQuestions[0].statusSha256='f'.repeat(64);fs.writeFileSync(file,JSON.stringify(forged));
+ const launched=f.launches().length;assert.equal((await runReviewRun(commandWords(retry),f.deps)).exitCode,2);assert.equal(f.launches().length,launched);fs.writeFileSync(file,original);
+ f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before);
+ assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert(good.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(good.stdout,/次: 指摘なし/);
+});
+test('#2301 M11: an automatic split predecessor with an unanswered reached question safely retries all exact links',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const prior=loadReviewStatus([path.join(stateOf(f),'001','review')]);assert(prior.length>1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const args=['--in-scope-question','r0.1-Q1'],head=git(f.repo,'rev-parse','HEAD'),bad=await f.run(args);assert.equal(bad.exitCode,2,bad.stdout);
+ const file=statusFile(f,'002'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);assert.equal(last.review.previous.length,prior.length);assert.equal(reviewRuns(stateOf(f))[1].state,'failed');
+ const retry=bad.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,bad.stdout);
+ const count=f.launches().length;
+ for(const invalid of [last.review.previous.slice(0,1),[...last.review.previous.slice(0,-1),{...last.review.previous.at(-1),outputDir:path.join(f.root,'missing')}],[...last.review.previous.slice(0,-1),last.review.previous[0]]]){
+  fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,previous:invalid}}));assert.equal(reviewRuns(stateOf(f))[1].state,'broken');assert.equal((await runReviewRun(commandWords(retry),f.deps)).exitCode,2);assert.equal(f.launches().length,count);
+ }
+ fs.writeFileSync(file,original);f.review('## ASC findings\n- r0.1-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,count+1);
+ assert.match(good.stdout,/質問 r0.1-Q1: 対象内の再確認済み/);
+});
+test('#2301 M11: a manual split predecessor requires every actual link before treating a missing answer as retryable',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.commit('lib/extra.mjs','export const extra=1;\n');
+ const dirs=['lib/calc.mjs','lib/extra.mjs'].map((_,i)=>path.join(f.root,`manual-${i}`));
+ for(const [i,file] of ['lib/calc.mjs','lib/extra.mjs'].entries()){
+  f.review(i===0?'## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n':CLEAN);
+  assert.equal((await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--diff-path',file,'--output-dir',dirs[i]]))).status,'completed');
+ }
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const output=path.join(stateOf(f),'001','review'),args=['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',dirs[0],'--previous-review',dirs[1],'--in-scope-question','r0.1-Q1'];
+ await f.deps.runHostSession(sessionOptions([...args,'--output-dir',output]));
+ const file=path.join(output,'status.json'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);assert.equal(last.review.previous.length,2);assert.equal(reviewRuns(stateOf(f))[0].state,'failed');
+ fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,previous:[last.review.previous[0],{...last.review.previous[1],statusSha256:'f'.repeat(64)}]}}));assert.equal(reviewRuns(stateOf(f))[0].state,'broken');fs.writeFileSync(file,original);
+ f.review('## ASC findings\n- r0.1-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const final=await f.deps.runHostSession(sessionOptions([...args,'--output-dir',path.join(f.root,'retry')]));assert.equal(final.status,'completed',JSON.stringify(final.failure));assert.equal(verifyEvidenceChain(loadReviewStatus([...dirs,final.outputDir])).ok,true);
+});
 // (review L) A split review whose part has no readable catalogue points to that part's result.txt (the split review's
 // own directory has none).
 test('a split review: a part whose catalogue cannot be read sends the parent to that part\'s result.txt',()=>{
@@ -608,7 +807,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
  assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
- assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
+ // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
+ // question retry tests and the failed-launch rows below each execute their printed command.
+ // M11: the retry snapshot's HEAD/branch race is covered by the restarted invalid-review test above.
+ assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,7,'the retryLine sites');
  const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
@@ -2441,18 +2643,14 @@ test('#2340: a renamed branch keeps the open findings of its former name',async 
  assert.equal((await hostReview(f,f.repo,path.join(f.root,'new-name'))).status,'completed');
  assert.equal(openChain(f.repo),null);
 });
-test('#2340 M8: review-run continues and replays a review after a real branch rename, refusing reused aliases',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
- const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
- git(f.repo,'branch','-m','renamed');
- const same=await f.run([]);assert.equal(same.exitCode,0,same.stdout);assert.match(same.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1);
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix: add');f.review(RESOLVED_ALL);
- const recheck=await f.run([]);assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);assert.equal(openChain(f.repo),null);
- const recheckStatus=JSON.parse(fs.readFileSync(statusFile(f,'002'),'utf8'));assert.equal(recheckStatus.review.kind,'remediation');
- git(f.repo,'branch','-m','renamed-again');
- const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
- git(f.repo,'branch','feature');
- const ambiguous=await f.run([]);assert.equal(ambiguous.exitCode,2,ambiguous.stdout);assert.equal(f.launches().length,2);
+test('#2301 M2: review-run continues and replays a Git-verified renamed branch, never an ambiguous reused name',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const first=loadReviewStatus([statusFile(f,'001')])[0];
+ git(f.repo,'branch','-m','renamed');const replayOpen=await f.run([]);assert.equal(replayOpen.exitCode,0,replayOpen.stdout);assert.match(replayOpen.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);const fixed=await f.run([]);assert.equal(fixed.exitCode,0,fixed.stdout);assert.equal(f.launches().length,2);
+ const last=loadReviewStatus([statusFile(f,'002')])[0].status;assert.equal(last.review.kind,'remediation');assert.equal(openChain(f.repo),null);assert.equal(last.branch,'renamed');assert.equal(last.review.previous[0].statusSha256,first.statusSha256);
+ git(f.repo,'branch','-m','renamed-again');const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
+ git(f.repo,'switch','-qc','unrelated');const other=await f.run([]);assert.equal(other.exitCode,2,other.stdout);assert.doesNotMatch(other.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);git(f.repo,'switch','-q','renamed-again');
+ git(f.repo,'branch','feature');const reused=await f.run([]);assert.equal(reused.exitCode,2,reused.stdout);assert.match(reused.stdout,/previously renamed branch name has been reused/);assert.equal(f.launches().length,2);
 });
 test('#2340: a finding published during verification stops an unapproved fresh review',async t=>{
  const {recordReview}=await import('../src/review-ledger.mjs');
@@ -2487,8 +2685,57 @@ test('#2340 M2: completion and same-HEAD replay both refuse submission when anot
   const clean=await f.deps.runHostSession(options);assert.equal(clean.status,'completed');
   f.review(INITIAL);const concurrent=await hostReview(f,f.repo,path.join(f.root,'concurrent'));assert.equal(concurrent.status,'completed');return clean;
  }});
- assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューに未解決の指摘/);assert(!result.stderr.includes('merge-check'));assert.equal(openChain(f.repo)?.medium,1);
- const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューに未解決の指摘/);assert(!replay.stderr.includes('merge-check'));assert.equal(f.launches().length,launches);
+ assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューに未解決の指摘/);assert.equal(result.stderr,'');assert.equal(openChain(f.repo)?.medium,1);
+ const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューに未解決の指摘/);assert.equal(replay.stderr,'');assert.equal(f.launches().length,launches);
+});
+test('#2301 M20: review-run refuses light guidance when external review questions are relevant',async t=>{
+ const {rememberQuestionHead}=await import('../src/review-ledger.mjs');const f=setup(t,{file:'docs/guide.md',text:'Guide\n'});fs.writeFileSync(f.requestFile,'原文');
+ const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD'),common=path.dirname(stateOf(f));git(f.repo,'branch','other');
+ rememberQuestionHead(common,base,'b'.repeat(64),'feature',{count:1,result:'Base question',committedOnly:true});rememberQuestionHead(common,head,'c'.repeat(64),'other',{count:1,result:'Unrelated question',committedOnly:true});
+ const light=await f.run([]);assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/path=light/);fs.rmSync(path.join(stateOf(f),LIGHT_FILE),{force:true});
+ f.review('## ASC questions\nQ1 Relevant question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside-question'))).status,'completed');const launched=f.launches().length;
+ const stopped=await f.run([]);assert.equal(stopped.exitCode,2,stopped.stdout);assert.match(stopped.stdout,/先行レビューの質問があるためlightで提出できない/);assert.equal(stopped.stderr,'');assert.equal(f.launches().length,launched);assert(!fs.existsSync(path.join(stateOf(f),LIGHT_FILE)));
+});
+test('#2301 M20: single and split rechecks carry questions from the full PR scope, excluding its base',async t=>{
+ const {rememberQuestionHead}=await import('../src/review-ledger.mjs');
+ for(const split of [false,true]){
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');const base=git(f.repo,'merge-base','main','HEAD'),common=path.dirname(stateOf(f)),initialHead=git(f.repo,'rev-parse','HEAD');
+  const baseSource='b'.repeat(64),otherSource='c'.repeat(64);git(f.repo,'branch','other');
+  rememberQuestionHead(common,base,baseSource,'feature',{count:1,result:'Base question',committedOnly:true});
+  rememberQuestionHead(common,initialHead,otherSource,'other',{count:1,result:'Unrelated question',committedOnly:true});
+  f.review('## ASC findings\n- L1 naming\nASC-REVIEW high=0 medium=0 low=1 question=0\n');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+  f.review('## ASC questions\nQ1 Concurrent question at first HEAD\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const concurrent=path.join(f.root,'concurrent-question');assert.equal((await hostReview(f,f.repo,concurrent)).status,'completed');const source=loadReviewStatus([concurrent])[0].statusSha256;
+  if(split){const launch=f.deps.runHostSession;f.deps.runHostSession=options=>launch({...options,diffMaxBytes:12000});for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60));}
+  else f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');
+  f.review(CLEAN);const good=await f.run([]);assert.equal(good.exitCode,0,good.stdout);assert(good.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert(!good.stdout.includes(baseSource));assert(!good.stdout.includes(otherSource));
+  const entries=loadReviewStatus([path.join(stateOf(f),'002','review')]);assert.equal(entries.length>1,split);for(const {status} of entries){assert.equal(status.diff.mergeBase,initialHead);assert.deepEqual(status.review.carriedQuestions.map(q=>q.source),[source]);}
+  const launched=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert(replay.stdout.includes(source));assert.equal(f.launches().length,launched);
+ }
+});
+test('completed question reporting remains visible when concurrent findings prevent submission',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const result=await f.run(['--request-file',f.requestFile],{runHostSession:async options=>{const own=await f.deps.runHostSession(options);f.review(INITIAL);assert.equal((await hostReview(f,f.repo,path.join(f.root,'concurrent-findings'))).status,'completed');return own;}});
+ const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
+ for(const checked of [result,await f.run([])]){assert.equal(checked.exitCode,2);assert(checked.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.equal(checked.stderr,'');}
+});
+
+test('#2301 M18: completion and replay stop on a concurrent question until its exact evidence is carried',async t=>{
+ const {questionRecordsInRange}=await import('../src/review-ledger.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const args=['--request-file',f.requestFile],head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
+ const first=await f.run(args);assert.equal(first.exitCode,0,first.stdout);assert.match(first.stderr,/Draft PR提出/);
+ const repeat=await f.run([]);assert.equal(repeat.exitCode,0,repeat.stdout);assert.match(repeat.stderr,/Draft PR提出/);
+ let source;
+ const result=await f.run([...args,'--restart'],{runHostSession:async options=>{
+  const clean=await f.deps.runHostSession(options);assert.equal(clean.status,'completed');
+  f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const output=path.join(f.root,'concurrent-question');
+  assert.equal((await hostReview(f,f.repo,output)).status,'completed');source=loadReviewStatus([output])[0].statusSha256;return clean;
+ }});
+ assert.equal(openChain(f.repo),null,'the concurrent review has a question but no High or Medium finding');
+ assert(questionRecordsInRange(f.repo,head,base,['feature']).some(record=>record.source===source));
+ assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューの質問が今回の証跡鎖に含まれていない/);assert.equal(result.stderr,'');assert.doesNotMatch(result.stdout,/次: 指摘なし/);
+ const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューの質問が今回の証跡鎖に含まれていない/);assert.equal(replay.stderr,'');assert.equal(f.launches().length,launches);
+ f.review(CLEAN);const carried=await f.run([...args,'--restart']);assert.equal(carried.exitCode,0,carried.stdout);assert(carried.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(carried.stderr,'');assert.doesNotMatch(carried.stdout,/次: 指摘なし/);
+ const after=f.launches().length,again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert(again.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(f.launches().length,after);
 });
 test('same-HEAD replay refuses a changed terminal review even if the chain itself remains valid',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
@@ -2517,12 +2764,13 @@ test('same-HEAD submission refuses a changed but valid split index and accepts i
  fs.writeFileSync(file,original);const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.match(stable.stderr,/許可されたDraft PR提出/);assert.equal(f.launches().length,launches);
 });
 test('submission output is held until the exact verified evidence is still valid after rendering',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');const low='## ASC findings\n- L1 naming\nASC-REVIEW high=0 medium=0 low=1\n';f.review(low);
- const file=statusFile(f,'001'),resultFile=path.join(path.dirname(file),'result.txt'),diffFile=path.join(path.dirname(file),'diff.patch'),read=fs.readFileSync;
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');const low=`## ASC findings\n${catalogue([{id:'L1',severity:'Low',basis:'requirement',where:'lib/calc.mjs:1',counterexample:'render-only-marker',expressible:'ai-only',sameKind:[]}])}\nASC-REVIEW high=0 medium=0 low=1\n`;f.review(low);
+ const file=statusFile(f,'001'),resultFile=path.join(path.dirname(file),'result.txt'),read=fs.readFileSync,parse=JSON.parse;
+ const rendering=value=>typeof value==='string'&&value.includes('render-only-marker')&&new Error().stack.includes('completedLines');
  const changedDuringOutput=async args=>{
-  let original,changed=false;const mock=t.mock.method(fs,'readFileSync',(name,...rest)=>{
-   if(!changed&&String(name)===diffFile&&new Error().stack.includes('completedLines')){changed=true;original=read(resultFile);fs.appendFileSync(resultFile,'changed during rendering');}
-   return read(name,...rest);
+  let original,changed=false;const mock=t.mock.method(JSON,'parse',(value,...rest)=>{
+   if(!changed&&rendering(value)){changed=true;original=read(resultFile);fs.appendFileSync(resultFile,'changed during rendering');}
+   return parse(value,...rest);
   });
   try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation/);}
   finally{mock.mock.restore();if(original)fs.writeFileSync(resultFile,original);}
@@ -2530,6 +2778,26 @@ test('submission output is held until the exact verified evidence is still valid
  await changedDuringOutput(['--request-file',f.requestFile]);
  const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.match(stable.stderr,/許可されたDraft PR提出/);
  await changedDuringOutput([]);assert.equal(f.launches().length,1);
+ const {rememberQuestionHead}=await import('../src/review-ledger.mjs'),common=path.dirname(stateOf(f)),head=git(f.repo,'rev-parse','HEAD'),source='f'.repeat(64);let published=false;
+ const duringOutput=t.mock.method(JSON,'parse',(value,...rest)=>{
+  if(!published&&rendering(value)){published=true;rememberQuestionHead(common,head,source,'feature',{count:1,result:'Q1 reach',committedOnly:true});}
+  return parse(value,...rest);
+ });
+ try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/review inventory changed during validation/);}
+ finally{duringOutput.mock.restore();fs.rmSync(path.join(common,'asc-review-open','question-evidence',head,`${source}.json`),{force:true});}
+ const restored=await f.run([]);assert.equal(restored.exitCode,0,restored.stdout);assert.equal(f.launches().length,1);
+});
+test('light submission and risk-check revoke their light record if a question is published during recording',async t=>{
+ const {rememberQuestionHead}=await import('../src/review-ledger.mjs'),f=setup(t,{file:'docs/guide.md',text:'Guide\n'}),state=stateOf(f),common=path.dirname(state),head=git(f.repo,'rev-parse','HEAD'),light=path.join(state,LIGHT_FILE),source='e'.repeat(64);
+ const record=path.join(common,'asc-review-open','question-evidence',head,`${source}.json`),legacy=path.join(common,'asc-review-open','question-heads',head),write=fs.writeFileSync;let published=false;
+ const mock=t.mock.method(fs,'writeFileSync',(file,...args)=>{const result=write(file,...args);if(!published&&String(file)===light){published=true;rememberQuestionHead(common,head,source,'feature',{count:1,result:'Q1 reach',committedOnly:true});}return result;});
+ try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert.match(denied.stdout,/inventory changed during validation/);assert(!denied.stderr.includes('merge-check'));assert(!fs.existsSync(light));}
+ finally{mock.mock.restore();fs.rmSync(record,{force:true});}
+ const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert(fs.existsSync(light));
+ const preload=path.join(f.root,'question-publication.cjs');fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),write=fs.writeFileSync;fs.writeFileSync=(file,...args)=>{const result=write(file,...args);if(String(file)===${JSON.stringify(light)}){fs.mkdirSync(path.dirname(${JSON.stringify(legacy)}),{recursive:true});write(${JSON.stringify(legacy)},${JSON.stringify(head+'\n')});}return result;};require('node:module').syncBuiltinESMExports();`);
+ const execute=mutate=>spawnSync(process.execPath,[...(mutate?['--require',preload]:[]),CLI,'risk-check',f.repo,'--base','main'],{encoding:'utf8'});
+ const denied=execute(true);assert.equal(denied.status,2,denied.stderr+denied.stdout);assert.match(denied.stdout,/inventory changed during validation/);assert(!fs.existsSync(light));
+ fs.rmSync(legacy,{force:true});const passed=execute(false);assert.equal(passed.status,0,passed.stderr+passed.stdout);assert(fs.existsSync(light));
 });
 test('#2340: a detached review in the same worktree does not carry onto an unrelated branch',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -2606,6 +2874,56 @@ test('#2340: a detached worktree refuses a re-check before launching any part',a
  git(detached,'switch','-q','-c','unrelated');
  await assert.rejects(f.deps.runHostSession(options),/must continue on the branch named by the previous review/);
  assert.equal(f.launches().length,launched);
+});
+test('#2301 M19: unassociated detached HEAD completes and replays its questions without adopting another branch',async t=>{
+ const {questionRecordsInRange,reviewQuestionBranches}=await import('../src/review-ledger.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Named branch question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const named=path.join(f.root,'named-review');
+ assert.equal((await hostReview(f,f.repo,named)).status,'completed');const namedSource=loadReviewStatus([named])[0].statusSha256;
+ git(f.repo,'checkout','-q','--detach');f.commit('lib/detached.mjs','export const detached=true;\n');const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
+ assert.deepEqual(reviewQuestionBranches(f.repo,null,[]),[null]);assert.deepEqual(questionRecordsInRange(f.repo,head,base,[null]),[],'an unrelated named branch question is not adopted by detached ancestry');
+ f.review('## ASC questions\nQ1 Detached question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');const args=['--request-file',f.requestFile];
+ const first=await f.run(args);assert.equal(first.exitCode,0,first.stdout);const own=loadReviewStatus([statusFile(f,'001')])[0];assert.deepEqual(own.status.detachedBranches,[]);assert.equal(own.status.branch,null);
+ assert(first.stdout.includes(`asc-question-source r0-Q1 ${own.statusSha256}`));assert(!first.stdout.includes(namedSource));assert.equal(first.stderr,'');
+ const launches=f.launches().length,again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert(again.stdout.includes(`asc-question-source r0-Q1 ${own.statusSha256}`));assert.equal(f.launches().length,launches);
+ f.review(CLEAN);const carried=await f.run([...args,'--restart']);assert.equal(carried.exitCode,0,carried.stdout);assert(carried.stdout.includes(`asc-question-source r0-${own.statusSha256}-Q1 ${own.statusSha256}`));assert(!carried.stdout.includes(namedSource));assert.equal(carried.stderr,'');
+ const after=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert(replay.stdout.includes(own.statusSha256));assert.equal(f.launches().length,after);
+});
+test('an explicitly claimed detached question carries to its named branch, not any other branch',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');const {questionRecordsInRange}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');git(f.repo,'checkout','-q','--detach');f.commit('lib/detached-question.mjs','export const value=1;\n');
+ f.review('## ASC questions\nQ1 Retain reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
+ git(f.repo,'switch','-c','claimed-topic');const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
+ assert.throws(()=>questionRecordsInRange(f.repo,head,base,['claimed-topic']),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ f.review(CLEAN);const output=path.join(f.root,'named-carry');const options=name=>sessionOptions(['claude',f.repo,'--name',name,'--prompt-file',f.requestFile,'--diff-base','main','--claim-legacy-review',source,'--output-dir',path.join(f.root,name)]);
+ const bad=sessionOptions(['claude',f.repo,'--name','invalid-claim','--prompt-file',f.requestFile,'--diff-base','main','--claim-legacy-review',source,'--claim-legacy-review','f'.repeat(64),'--output-dir',path.join(f.root,'invalid-claim')]);
+ await assert.rejects(f.deps.runHostSession(bad),/explicit legacy claim/);
+ assert.throws(()=>questionRecordsInRange(f.repo,head,base,['claimed-topic']),error=>error.code==='ASC_CHAIN_UNREADABLE','the refused combination did not assign the valid question');
+ const done=await f.deps.runHostSession(options('named-carry'));assert.equal(done.status,'completed',done.error);
+ const carried=loadReviewStatus([output])[0].status.review.carriedQuestions;assert.deepEqual(carried.map(question=>question.source),[source]);
+ git(f.repo,'switch','-c','other-topic');assert.deepEqual(questionRecordsInRange(f.repo,head,base,['other-topic']),[]);
+ await assert.rejects(f.deps.runHostSession(options('other-carry')),/explicit legacy claim/);
+});
+test('questions recorded on a detached HEAD remain owed by its original branch after amend',async t=>{
+ const {questionRecordsInRange}=await import('../src/review-ledger.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Retain question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ git(f.repo,'checkout','-q','--detach');
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ git(f.repo,'switch','-q','feature');const old=git(f.repo,'rev-parse','HEAD');git(f.repo,'commit','--amend','-m','amended question');
+ const head=git(f.repo,'rev-parse','HEAD');assert.notEqual(head,old);
+ const records=questionRecordsInRange(f.repo,head,git(f.repo,'merge-base','main','HEAD'),['feature']);
+ assert.equal(records.length,1);assert.match(records[0].result,/Retain question/);
+});
+test('questions from a committed detached base are excluded while dirty questions stay owed',async t=>{
+ const {questionRecordsInRange,rememberQuestionHead}=await import('../src/review-ledger.mjs');
+ const f=setup(t),base=git(f.repo,'rev-parse','HEAD');
+ const common=git(f.repo,'rev-parse','--path-format=absolute','--git-common-dir');
+ rememberQuestionHead(common,base,'a'.repeat(64),null,{count:1,result:'old committed question'});
+ rememberQuestionHead(common,base,'b'.repeat(64),null,{count:1,result:'dirty question',committedOnly:false,detachedBranches:['feature']});
+ f.commit('lib/next.mjs','export const next=1;\n');
+ const head=git(f.repo,'rev-parse','HEAD');
+ const records=questionRecordsInRange(f.repo,head,base,['feature']);
+ assert.deepEqual(records.map(record=>record.result),['dirty question']);
 });
 test('#2340: a detached review remains owed after the same branch amends its HEAD',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
@@ -3033,6 +3351,22 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  assert.equal(openChain(f.repo),null,'replaced once every part completed');
 });
 
+test('#2301 M1: initial review-run and split review guidance records excluded same-kind reasons at their exact sources',async t=>{
+ const cli=path.join(import.meta.dirname,'..','bin','asc-v05.mjs');
+ for(const split of [false,true]){
+  const f=split?splitSetup(t):setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  const first=await f.run(['--request-file',f.requestFile],{cli});assert.equal(first.exitCode,0,first.stdout);
+  const output=path.join(stateOf(f),'001','review'),entries=loadReviewStatus([output]);assert.equal(entries.length>1,split);
+  const text=fs.readFileSync(path.join(output,'result.txt'),'utf8');
+  for(const [index,entry] of entries.entries()){
+   const source=path.dirname(entry.file),expected=`probe pre ${shellArg(fs.realpathSync(f.repo))} --review ${shellArg(source)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>`;
+   assert(first.stdout.includes(expected),first.stdout);assert(text.includes(expected),text);
+   const reason=`excluded-same-kind-source-${index+1}`,record=spawnSync(process.execPath,[cli,'probe','pre',f.repo,'--review',source,'--not-applicable','M1:lib/calc.mjs:1','--reason',reason],{encoding:'utf8'});assert.equal(record.status,0,record.stderr+record.stdout);
+  }
+  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);const next=await f.run([], {cli});assert.equal(next.exitCode,0,next.stdout);
+  const request=f.launches().at(-1).input;for(const [index,entry] of entries.entries()){assert(request.includes(`excluded-same-kind-source-${index+1}`));assert(request.includes(path.dirname(entry.file)));}
+ }
+});
 test('#2301 M2: a verified failed split on another branch does not block independent full or light review',async t=>{
  for(const [interrupted,partial] of [[false,false],[true,false],[false,true],[true,true]]){
   const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(partial?INITIAL:CLEAN);
@@ -3090,7 +3424,7 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  assert.equal(fs.statSync(blank).size,0);assert(!fs.existsSync(path.join(root,'split.json')));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  const plan=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(planFile,plan);
- fs.writeFileSync(blank,'unverified result');assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.truncateSync(blank,0);
+ fs.writeFileSync(blank,'unverified result');assert.equal(reviewRuns(stateOf(f))[0].state,'failed');assert.deepEqual(reviewRuns(stateOf(f))[0].completedParts,[]);assert.equal(openChain(f.repo),null);fs.truncateSync(blank,0);
  const launched=f.launches().length;const verify=()=>{assert.fail('mismatched retry must stop before verification');};
  fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/other.mjs','export const other=true;\n');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'reset','--hard',head);
@@ -3114,10 +3448,18 @@ test('#2340 M1: a zero-finding initial retry still checks branch and merge base 
  }
  // A change between review-run's final inspection and host-session must also stop, for both single and split diffs.
  for(const {change,restore} of [...changes,{change:()=>git(f.repo,'branch','-f','main',narrow),restore:()=>git(f.repo,'branch','-f','main',main)}]){
-  const result=await f.run(args,{runHostSession:options=>{assert.deepEqual(options.retryInitialHashes,[]);change();return f.deps.runHostSession(options);}});assert.notEqual(result.exitCode,0,result.stdout);assert.match(result.stdout,/incomplete review changed/);assert.equal(f.launches().length,before);restore();
+  const result=await f.run(args,{runHostSession:options=>{assert.deepEqual(options.allowedRetryHashes,[]);assert(options.retryInitialBase);change();return f.deps.runHostSession(options);}});assert.notEqual(result.exitCode,0,result.stdout);assert.match(result.stdout,/incomplete review changed/);assert.equal(f.launches().length,before);restore();
  }
  const good=await f.run(args);assert.equal(good.exitCode,0,good.stdout);assert(f.launches().length>before);
 });
+test('retry of an unreadable Issue keeps the original request when only the retrieval diagnostic changes',async t=>{
+ const f=splitSetup(t);f.review(CLEAN);const original='Issue #42: '+ '請求の端数は切り捨てる。'.repeat(8);fs.writeFileSync(f.requestFile,original);
+ const context={origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42}),session:()=>({sessionId:'s',entries:[{text:original,at:2000,uuid:'u1'}]})},args=['--issue','42','--request-file',f.requestFile];
+ const first=await f.run(args,{...context,ghIssue:()=>{throw Error('timeout');},runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(first.exitCode,2,first.stdout);
+ const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
+ let verified=false;const retry=await f.run(args,{...context,ghIssue:()=>{throw Error('authentication');},runVerification:()=>{verified=true;return {ok:false,message:'verification probe'};}});assert.equal(retry.exitCode,2,retry.stdout);assert(verified,retry.stdout);
+});
+
 test('#2340 H14: an interrupted Issue review binds the actual title, URL and body before verification',async t=>{
  const f=splitSetup(t);f.review(CLEAN);
  const issue={title:'元の題名',url:'https://example.test/42',body:'元の受入条件の全文。'},ghIssue=()=>issue,args=['--issue','42'];
@@ -3153,7 +3495,7 @@ test('#2340 H14: a killed host process retains completed parts beside a planned 
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  for(const name of ['f','g','h','i','j','k','l','m'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const slow=path.join(f.root,'claude-slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync("," if(!input.includes('export const a0='))await new Promise(resolve=>setTimeout(resolve,4000));\n fs.appendFileSync("),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const open=fs.openSync;fs.openSync=function(file,...args){const fd=open.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-05','result.txt'))){
@@ -3171,6 +3513,28 @@ test('#2340 H14: a killed host process retains completed parts beside a planned 
  const planFile=path.join(root,'split-plan.json'),plan=fs.readFileSync(planFile,'utf8');fs.writeFileSync(planFile,'{}');assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(planFile,plan);
  f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
 });
+test('openChain reads a missing linked worktree through its retained administration directory',async t=>{
+ const f=setup(t),other=path.join(f.root,'other-worktree');fs.writeFileSync(f.requestFile,'原文');git(f.repo,'worktree','add','-qb','other',other,'main');
+ fs.writeFileSync(path.join(other,'other.mjs'),'export const other=1;\n');git(other,'add','other.mjs');git(other,'commit','-qm','another branch');
+ const head=git(other,'rev-parse','HEAD');f.review(INITIAL);const record=path.join(reviewStateDir(other),'001','review');assert.equal((await hostReview(f,other,record)).status,'completed');
+ fs.renameSync(other,path.join(f.root,'moved-worktree'));assert.equal(openChain(f.repo),null);assert.equal(openChain(f.repo,{branches:['other'],head,base:git(f.repo,'rev-parse','main')})?.medium,1);
+});
+
+test('an interrupted split part with retained output but no completed status can retry its exact plan',{skip:process.platform==='win32'},async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
+ const root=path.join(stateOf(f),'001','review'),first=path.join(root,'part-01','status.json'),slow=path.join(f.root,'slow-result'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(first)},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ const script=path.join(f.root,'interrupt-result.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
+ fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
+ const read=fs.readFileSync;fs.readFileSync=function(file,...args){const value=read.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-05','result.txt'))&&value.length>0)process.kill(process.pid,'SIGKILL');return value;};
+ await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
+ const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ const interrupted=path.join(root,'part-05');assert(fs.statSync(path.join(interrupted,'result.txt')).size>0);assert.equal(JSON.parse(fs.readFileSync(path.join(interrupted,'status.json'),'utf8')).status,'running');
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.review.verdict.medium>0));assert(openChain(f.repo)?.medium>0);
+ const before=git(f.repo,'rev-parse','HEAD');f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before);assert.equal(openChain(f.repo),null);
+});
+
 test('#2340: a completed part of a failed split survives ledger loss and can be resolved',async t=>{
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const root=path.join(stateOf(f),'001','review');

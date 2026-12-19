@@ -59,7 +59,7 @@ export function groupReviews(reviews) {
 
 // 判定行。読み方はASCの`parseVerdict`（src/review-evidence.mjs。host-sessionとmerge-checkが使う）をそのまま使う：
 // 最後の空でない行（後ろのcode fenceの閉じ、対象情報の行（`sha256: <hex>`等）2行までを除く）で、強調・backtickの飾りを許す。
-// 加えて、判定行の`low=<n>`の直後の` question=<n>`を読む（ASCのparseVerdictは読まないので、その行から外してから渡す）。
+// 加えて、判定行の`low=<n>`の直後の` question=<n>`を読む（ASCのparseVerdictも読むが、無い場合はkeyを省くだけなので、ここで読んで「区分なし」をnullで残し、その行から外してから渡す）。
 // questionの無い判定行は、0件ではなく「区分なし」（question: null）とする。判定行が無ければnull。
 export function parseVerdictLine(text) {
   const lines = String(text ?? '').split(/\r?\n/);
