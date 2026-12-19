@@ -1706,14 +1706,6 @@ export async function runReviewRun(args,deps={}){
   let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
   const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
   const foreign=named!==null?foreignIssue(identified.start,named,ownRepository):null;
-  // Prose can contain a repository or a path; do not infer which. The parent explicitly chooses the source.
-  if(pointed!==null&&o.issue===undefined&&o.requestFile===undefined&&repositoryAmbiguous(identified.start)){
-   let target;try{const r=ownRepository();target=`${r.host}/${r.repo} Issue #${pointed}`;}catch(error){target=`originを解決できない（${oneLine(error.message,200)}）`;}
-   stdout.push(`ASC review-run: 開始の発話にrepositoryまたはpathらしい表記がある。自由な文からrepositoryを推測しない。自動取得の候補: ${target}。Reviewerを起動していない。`,
-    `ASC review-run: originと元要求の参照先を確かめ、この候補が正しければ --issue ${pointed} を明示する: ${cmd('bare')} --issue ${pointed}`,
-    `ASC review-run: 別repositoryの要求なら、開始の発話の原文と「${BODY_HEADING(pointed)}」の下にその本文をfileへ書き、--request-fileで渡す: ${cmd('file')}`);
-   return done(2);
-  }
   if(o.issue!==undefined){let r;try{r=ownRepository();}catch{r={host:"未確認",repo:"origin"};}stdout.push(`ASC review-run: --issueの取得先: ${r.host}/${r.repo} Issue #${o.issue}（worktreeのorigin）。開始の発話が別の参照先を意図する場合は--request-fileでその原文と本文を渡す。`);}
   if(foreign!==null&&o.issue!==undefined){
    stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
@@ -1732,6 +1724,14 @@ export async function runReviewRun(args,deps={}){
   // 「## Issue #42 の本文（未取得）」 is not the heading, and a heading with nothing under it is no body.
   const lines=pointed!==null&&o.requestFile!==undefined?original.split(/\r?\n/):[],bodyAt=lines.findIndex(line=>line.trimEnd()===BODY_HEADING(pointed));
   const givenBody=bodyAt>=0&&lines.slice(bodyAt+1).join('\n').trim().length>0;
+  // Prose can contain a repository or a path; do not infer which. The parent explicitly chooses the source.
+  if(pointed!==null&&o.issue===undefined&&!(o.requestFile!==undefined&&(givenBody||ownRequest(fileRest)))&&repositoryAmbiguous(identified.start)){
+   let target;try{const r=ownRepository();target=`${r.host}/${r.repo} Issue #${pointed}`;}catch(error){target=`originを解決できない（${oneLine(error.message,200)}）`;}
+   stdout.push(`ASC review-run: 開始の発話にrepositoryまたはpathらしい表記がある。自由な文からrepositoryを推測しない。自動取得の候補: ${target}。Reviewerを起動していない。`,
+    `ASC review-run: originと元要求の参照先を確かめ、この候補が正しければ --issue ${pointed} を明示する: ${cmd('bare')} --issue ${pointed}`,
+    `ASC review-run: 別repositoryの要求なら、開始の発話の原文と「${BODY_HEADING(pointed)}」の下にその本文をfileへ書き、--request-fileで渡す: ${cmd('file')}`);
+   return done(2);
+  }
   // (CodeRabbit 2nd on #2313) What stands in for the body is only text the Reviewer gets that is this work's: the file
   // beside the start, this work's own prompts after it (both in the request), and a prompt before the start that names
   // the same Issue (one that does not may be another matter). Such a prompt is put in the request when a file is given.

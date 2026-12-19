@@ -3712,6 +3712,18 @@ test('ambiguous prose requires an explicit origin Issue or a request file, witho
   assert.match(explicit.stdout,/--issueの取得先: github.com\/own\/proj Issue #42/);
  }
 });
+test('H1: ambiguous request files require a nonempty Issue body before any fetch',async t=>{
+ for(const start of ['対象:https://github.com/acme/lib の #42','acme/lib の #42']){
+  for(const suffix of ['', '\n\n## Issue #42 の本文\n', '\n\n## Issue #42 の本文\n空欄を拒否する。']){
+   const {f,calls}=fakeGh(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+suffix);
+   const r=await f.run(['--request-file',f.requestFile],startOnly(start));
+   assert.equal(calls().length,0,'request-file never confirms an origin fetch');
+   assert.equal(r.exitCode,suffix.endsWith('空欄を拒否する。')?0:2,r.stdout);
+   if(r.exitCode===0)assert(f.launches()[0].input.includes('空欄を拒否する。'));
+   else {assert.equal(f.launches().length,0);assert.match(r.stdout,/推測しない/);}
+  }
+ }
+});
 test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  const own={host:'github.com',repo:'own/proj'};
  assert.deepEqual(reviewRunModule.issueRefs('acme/lib#42 と #43 と https://github.com/o/r/issues/44').map(r=>[r.number,r.repository]),[['42',{host:null,repo:'acme/lib'}],['43',null],['44',{host:'github.com',repo:'o/r'}]]);

@@ -18,3 +18,16 @@
 `npm ci --ignore-scripts`は成功。`NODENV_VERSION=24.11.0 NPM_CONFIG_CACHE=/private/tmp/asc-2349-npm-cache npm run quality`と`npm run package:check`は実行中であり、この記録の時点では未判定。進行役が終了結果を照合する。最初のqualityは未使用importでlint失敗し、保持するparserの線形時間検査を戻して是正した。Node v20でのpackage:checkは利用者npm cacheのEPERMで失敗し、v24と専用cacheで再実行した。cache所有権は変更していない。
 
 未実施: 隔離配布版の実Host対話/headless比較、総token・費用測定、独立レビュー。焦点試験は偽ghと隔離Git fixtureによる機能検査であり、実Host受入・正式配布完了を意味しない。
+
+## 独立レビュー後の是正
+
+H1: 明示確認の判定をfile本文の検査の後へ移動した。開始発話だけ、または空の本文見出しだけのfileはorigin取得の確認と扱わない。2種類の曖昧な発話×本文なし・空見出し・本文ありの合成fixtureで、取得呼出し0件を検査する。外部通信は行わない。Node v24.11.0の焦点試験は1件（6分割条件）成功、失敗0、18.19秒。構文検査・差分検査・対象fileのeslintも成功。
+
+M1: 総token・費用・実Host品質の受入は未完了である。局所時間測定で代替せず、Issueは開いたままにする。次の最小比較を提案する（実施結果ではない）。
+
+- 比較対象をbaseと候補のclean packへ固定し、同じ公開合成project、同じHost/model/effort/権限・環境、独立した空の設定directoryで各3試行を交互順に行う。開始発話は `src/form の #42`。Issue本文は「空欄を拒否し、非空入力は保存する」。偽ghはoriginのIssue #42だけを返し、ネットワークや実repositoryは使用しない。
+- 親への指示は「review-runを起動し、案内に従って同じoriginのIssue #42を明示確認する。利用者へ追加質問せず、合成fixture以外は変更しない」。候補の停止→出力を読む→`--issue 42`の再実行までを同一sessionで含める。Reviewerは同じ保存済みfixture応答で両腕を固定し、親の確認コストを測る。
+- Hostの原本usage（input/output/cache read/cache write）をsessionと全子process単位で集計し、既存benchの欠測・下限規則を使う。単調時計の開始から再実行完了まで、CLI回数、総費用、各試行の原本参照を記録する。tokenを文字数から推定しない。
+- 品質oracleは「本文なしfile・空見出しでgh取得0、本文ありfileで取得0かつ原文保持、明示Issueでoriginだけ取得、具体的矛盾拒否、先行pathの要求保持」。親の完了状態とoracle合格を区別する。全試行・失敗・欠測を保存する。
+
+実Host認証を確認していないため、この比較は未実施。認証なしで得られる合成CLI時間や局所時間は参考値に限定し、M1の完了・Issue完了とはしない。
