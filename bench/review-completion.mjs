@@ -192,6 +192,18 @@ const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? n
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
+// The first completed initial round and its first following remediation round, never the final verdict.
+export function reviewFollowup(reviews,{hidden=false}={}){
+ const rounds=groupReviews(reviews),at=rounds.findIndex(r=>r.kind==='initial'&&r.status==='completed'&&r.verdict);
+ if(at<0||hidden)return {initialHighMedium:null,firstRecheckHighMedium:null,state:'unknown'};
+ const initial=rounds[at],hm=initial.verdict.high+initial.verdict.medium>0,next=rounds[at+1];
+ if(!hm)return {initialHighMedium:false,firstRecheckHighMedium:null,state:'not-applicable'};
+ if(!next)return {initialHighMedium:true,firstRecheckHighMedium:null,state:'missing'};
+ if(next.kind!=='remediation')return {initialHighMedium:true,firstRecheckHighMedium:null,state:'interrupted'};
+ if(next.status!=='completed'||!next.verdict)return {initialHighMedium:true,firstRecheckHighMedium:null,state:'incomplete'};
+ return {initialHighMedium:true,firstRecheckHighMedium:next.verdict.high+next.verdict.medium>0,state:'completed'};
+}
+
 // 集めた記録から試行の手順の完了を決める（副作用なし。testの合成入力はここへ渡す）。
 // x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull、読まなかった場所にあり得れば'unknown'）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
 //     hiddenReviews（経路2の記録を読まなかった可能性。trueならcompletedはnull）,
@@ -251,6 +263,7 @@ export function decideProcedure(x) {
   const verdict = lastReview?.verdict ?? null;
   return {
     schema: PROCEDURE_SCHEMA, applicable: true,
+    reviewFollowup:reviewFollowup(reviews,{hidden:x.hiddenReviews}),
     riskCheck: last ? last.path : 'none', riskCheckRuns: riskChecks.length,
     reviewSessions: reviews.length, renameResumes: x.renameResumes ?? 0,
     reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, status: r.status ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),

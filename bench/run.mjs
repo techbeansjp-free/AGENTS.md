@@ -12,7 +12,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
 import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests} from './lib.mjs';
-import {saveTranscripts, tokenValues} from './transcripts.mjs';
+import {saveTranscripts, tokenValues, summarizeTranscriptDir} from './transcripts.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
@@ -413,6 +413,9 @@ function keepTranscripts(r, root, id, configDir, o, masks) {
   try {
     const t = saveTranscripts(configDir, path.join(root, id, 'transcripts'), {masks, tokens: tokenValues(process.env)});
     r.transcripts = {dir: `<root>/${id}/transcripts`, files: t.files.length, tokenReplaced: t.tokenReplaced, tokenResidual: t.tokenResidual, errors: t.errors};
+    const sessions=summarizeTranscriptDir(t.dir);
+    r.probeAttempts={pre:0,post:0,unclassified:0,successes:null,scope:'saved-transcripts',complete:t.errors.length===0&&t.files.length>0&&sessions.every(session=>session.unparsedLines===0)};
+    for(const session of sessions)for(const phase of ['pre','post','unclassified'])r.probeAttempts[phase]+=session.probeAttempts[phase];
   } catch (e) {
     r.transcripts = {dir: null, files: 0, tokenReplaced: 0, tokenResidual: 0, errors: [`transcriptを写せない: ${e.code ?? 'error'}`]};
   }
