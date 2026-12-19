@@ -11,7 +11,7 @@ import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardCond
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
 import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
-import {denialText, denialTotals} from '../bench/lib.mjs';
+import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -1715,6 +1715,38 @@ test('compareRuns・renderComparison: permission modeの違う結果は比べず
   assert.match(renderComparison(c), /permission mode（bypassPermissions と acceptEdits）が違う結果は比べない/);
 });
 
+test('permission request observation: event markers only, missing differs from zero', () => {
+  const d = tempDir('bench-permission-observer-');
+  try {
+    const log = path.join(d, "request events' log");
+    const hooks = permissionObserverSettings(log).hooks;
+    assert.equal(observedPermissionRequests(log, true), null);
+    const invoke = event => {
+      const r = spawnSync(hooks[event][0].hooks[0].command, {shell: true, input: JSON.stringify({hook_event_name: event, tool_input: {synthetic: 'NOT_A_MARKER'}}), encoding: 'utf8'});
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr, '');
+    };
+    invoke('SessionStart');
+    assert.equal(observedPermissionRequests(log, true), 0);
+    invoke('PermissionRequest');
+    invoke('PermissionRequest');
+    assert.equal(fs.readFileSync(log, 'utf8'), 'SPP');
+    assert.equal(observedPermissionRequests(log, true), 2);
+    assert.equal(observedPermissionRequests(log, false), null);
+    fs.appendFileSync(log, 'unknown');
+    assert.equal(observedPermissionRequests(log, true), null);
+    const rows = [0, 2, null].map(n => ({...trial('T1', true, 1, 0.1, 10), permissionRequestsObserved: n}));
+    const summary = {n: 2, median: 1, min: 0, max: 2, unmeasured: 1};
+    assert.deepEqual(totals(rows).permissionRequestsObserved, summary);
+    assert.deepEqual(aggregateStandard(rows, ['T1'])[0].permissionRequestsObserved, summary);
+    assert.match(renderTable(rows, 1), /確認要求の観測数 1（0〜2）（欠測1試行）/);
+    assert.match(renderStandardTable(aggregateStandard(rows, ['T1']), 1, 3), /確認要求の観測数 1（0〜2）（欠測1試行）/);
+    assert.deepEqual(baselineOf(runOf(cond({observePermissionRequests: true}), rows, 3), 'n', 's').trials.map(t => t.permissionRequestsObserved), [0, 2, null]);
+    assert.deepEqual(compareConditions(cond({}), cond({observePermissionRequests: true})).map(m => m.field), ['observePermissionRequests']);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
 test('run.mjs --permission-mode: 許した値だけを受け、試行の引数・条件・試行の結果に残し、modeの違う基準値とは比べない', {timeout: 120000}, () => {
   for (const bad of ['plan', 'yolo', '']) {
     const r = runCli('quick', '--no-asc', '--permission-mode', bad);
@@ -1735,17 +1767,26 @@ test('run.mjs --permission-mode: 許した値だけを受け、試行の引数�
     fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
 const a = process.argv.slice(2);
 if (a[0] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const {spawnSync} = require('node:child_process');
+const settings = JSON.parse(a[a.indexOf('--settings') + 1]);
+for (const event of ['SessionStart', 'PermissionRequest', 'PermissionRequest']) {
+  const r = spawnSync(settings.hooks[event][0].hooks[0].command, {shell: true, input: '{}', encoding: 'utf8'});
+  if (r.status !== 0 || r.stdout || r.stderr) process.exit(2);
+}
 console.log(JSON.stringify({type: 'system', subtype: 'init', permissionModeArg: a[a.indexOf('--permission-mode') + 1]}));
 process.stdout.write(${JSON.stringify(deniedTrace)} + '\\n');
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
-    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
     for (const id of ['T1-1', 'T1-2']) assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /"permissionModeArg":"acceptEdits"/, id);
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(result.conditions.permissionMode, 'acceptEdits');
     assert.deepEqual(result.trials.map(t => t.permissionDenials.count), [1, 1]);
+    assert.equal(result.conditions.observePermissionRequests, true);
+    assert.deepEqual(result.trials.map(t => t.permissionRequestsObserved), [2, 2]);
+    assert.deepEqual(result.summary[0].permissionRequestsObserved, {n: 2, median: 2, min: 2, max: 2, unmeasured: 0});
     assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, turnsUnmeasured: 0, measured: 2, unmeasured: 0});
     const cmp = result.comparisons[0];
     assert.equal(cmp.valid, false);
