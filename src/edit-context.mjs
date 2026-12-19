@@ -655,7 +655,7 @@ function chainDeny(wt,why,how){
  * security boundary. An uncertain parsed commit target asks the Host; scripts without a top-level
  * Git commit remain subject to the Host's own permissions. Preceding commands are accepted only
  * through the existing explicit worktree commit-chain contract, not by simulating shell state. */
-export function delegatedCommitDecision(input,options={}){
+export function delegatedCommitDecision(input){
  if(input?.tool_name!=='Bash'||input.agent_id===undefined)return null;
  const command=String(input.tool_input?.command??'');
  if(!RUNS_GIT.test(command))return null;
@@ -668,9 +668,9 @@ export function delegatedCommitDecision(input,options={}){
  let chainTarget=null,uncertain=false;
  for(const words of commands){
   const args=commandWords(words).map(w=>w.v),asc=ascArgs(args);
-  if(asc&&args.includes('review-run')&&args.includes('--pre-commit')&&!uncertain){
+  if(asc&&args.includes('review-run')&&args.includes('--pre-commit')){
    const at=words.findIndex(w=>w.v==='review-run'),wt=words[at+1];
-   if(wt&&!wt.expand&&path.isAbsolute(wt.v))chainTarget=path.resolve(wt.v);
+   if(wt&&!wt.expand&&path.isAbsolute(wt.v)){chainTarget=path.resolve(wt.v);uncertain=false;}
    else uncertain=true;
    continue;
   }
@@ -681,7 +681,9 @@ export function delegatedCommitDecision(input,options={}){
   if(known)for(const d of g.dirs)if(d.v)target=path.resolve(target,d.v);
   if(g.sub==='commit'){
    if(!known||uncertain)return ask();
-   if(chainTarget&&(target!==chainTarget||commitChainDecision(input,options)))return ask();
+   // The existing chain decision checks the binding/settings once; review-run checks
+   // the branch at runtime after the preceding edit. Do not observe it prematurely here.
+   if(chainTarget){if(target!==chainTarget)return ask();uncertain=true;continue;}
    const reason=commitBranchStop(target,'origin/main');
    if(reason)return {decision:'deny',reason};
    // A second commit is not evaluated against a branch observed before the first.
