@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -329,6 +329,15 @@ function splitStatus(first,index,outputDir,verdict){
 const sha256Of=text=>createHash('sha256').update(text).digest('hex');
 const usable=run=>run.state==='ok';
 const openOf=run=>{const v=run?.status?.review?.verdict;return v?v.high+v.medium:0;};
+// The result files of a split are authoritative individually, never its concatenated rendering.
+function runDesignEscalation(run){
+ if(!run||run.status?.review?.kind!=='remediation'||!openOf(run))return null;
+ try{
+  const items=loadReviewStatus([run.outputDir]);
+  if(items.some(entry=>entryProblem(entry)))return null;
+  return designEscalationGroup(items);
+ }catch{return null;}
+}
 // (astra・Fable on 970122229, M1) The way on that a stop names is one the next call takes: what follows a review is read
 // from the same table as the launch and merge-check (reviewTransitions), so a stop never names a refused re-check or --restart.
 const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.status.review.kind,round:run.status.review.round??0,open:openOf(run)}).recheck.refused==='limit'&&openOf(run)>0;
@@ -1083,7 +1092,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -1100,7 +1109,12 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
  // #2348: the machine checks of the design (a regular expression of square time, a cycle of relative imports) and the
  // line that asks for the answers to the design questions: warnings only, before the test, so a failed test shows them too.
- try{lines.push(...(warn??designWarnings)(worktree,base,designGit));}catch{/* a warning never stops the chain */}
+ try{
+  const warnings=(warn??designWarnings)(top,base,designGit);
+  // The CLI emits them before the synchronous test; callers without a stream retain the same returned lines.
+  if(emitDesign){try{await emitDesign(warnings);}catch{lines.push(...warnings);}}
+  else lines.push(...warnings);
+ }catch{/* a warning never stops the chain */}
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
@@ -1188,7 +1202,7 @@ const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
 /** #2348 (review M4): the design warnings of the change at HEAD (designWarnings; the same check --pre-commit printed),
  * for the Reviewer to judge against the parent's answers (--uncertain '設計: …'). */
 export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
-const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
+const designLines=(worktree,base,warn)=>{try{const top=gitPath(worktree,['rev-parse','--show-toplevel']);return top?(warn??designWarnings)(top,base,designGit).filter(l=>l!==DESIGN_QUESTION):[];}catch{return [];}};
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
 function stableRequestSource(source,issueNumber){
  const start=`\n### Issue #${issueNumber}（本文なし）\n\nIssue #${issueNumber} は読めなかった（`,end='）。会話の原文で依頼した。\n';
@@ -1325,8 +1339,9 @@ export function reviewRunCommands({cli,worktree,args}){
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
-export function nextStep(status,questions=[]){
+export function nextStep(status,questions=[],design=null){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
+ if(hm>0&&design?.kind==='escalate')return designEscalationLine(design);
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
   const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し';
@@ -1368,7 +1383,9 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  out.push(...findingLines(status,text,verified?.entries));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
  const reasons=probeNotApplicableGuidance(status,cli);if(reasons)out.push(reasons);
- out.push(nextStep(status,questions));
+ const design=verified?designEscalationGroup(verified.entries):status.parts?runDesignEscalation(run):designEscalationOf(status.review,text);
+ if(design?.kind==='invalid')out.push(designEscalationLine(design));
+ out.push(nextStep(status,questions,design));
  out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${(verified?.files??chainStatusFiles(run)).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
  // #2179 (CodeRabbit on #2313): the notes of this review (an unconfirmed verification) come before the lines below, so the
@@ -1378,8 +1395,8 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  // names the one command to run next.
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
-  if(!capped)out.push(disputeLine(cmd('dispute')));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':cmd('fix')}`);
+  if(!capped&&design?.kind!=='escalate')out.push(disputeLine(cmd('dispute')));
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':cmd('fix')}`);
  }
  return out;
 }
@@ -1466,6 +1483,7 @@ export async function runReviewRun(args,deps={}){
  if(owed){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
+   if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
    stdout.push(chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
     :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?LIMIT_REPORT:`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
@@ -1494,6 +1512,7 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  const recheck=Boolean(last);
+ if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  const chainDir=recheck?runs[Math.max(0,chainStart)]?.dir:null;
@@ -1537,7 +1556,7 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
-  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull});
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();
@@ -1928,6 +1947,7 @@ export async function runReviewRun(args,deps={}){
   // directory), so no stop here asks the parent to split it.
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
+  if(error?.code==='ASC_DESIGN_ESCALATION'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
