@@ -12,7 +12,7 @@
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result). Input and decision
  * failures ask for confirmation. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
- * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
+ * no network; delegated direct commits read Git branch metadata. Otherwise, of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
 import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
-import {requestCaptured} from './review-run.mjs';
+import {requestCaptured,commitBranchStop} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
@@ -650,6 +650,28 @@ function chainDeny(wt,why,how){
  const q=shellArg(wt.v||'<worktree>');
  return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
 }
+/** #2326: prevent an accidental direct commit by a delegated Claude agent on the default branch.
+ * Uses the existing Host agent_id and top-level Git parser. This is guidance enforcement, not a
+ * security boundary: scripts and expanded commands remain subject to the Host's own permissions. */
+export function delegatedCommitDecision(input){
+ if(input?.tool_name!=='Bash'||typeof input.agent_id!=='string'||!input.agent_id)return null;
+ const cwd=input.cwd;
+ if(typeof cwd!=='string'||!path.isAbsolute(cwd))return null;
+ const command=String(input.tool_input?.command??'');
+ if(!RUNS_GIT.test(command))return null;
+ const commands=simpleCommands(command);
+ if(commands.some(words=>MOVES.has(commandWords(words)[0]?.v)))return null;
+ for(const words of commands){
+  if(words[0]?.v!=='git'||words[0].expand)continue;
+  const g=gitCall(words);
+  if(g.sub!=='commit'||g.redirected||g.dirs.some(d=>!d||d.expand||!d.v))continue;
+  let target=cwd;
+  for(const d of g.dirs)target=path.resolve(target,d.v);
+  const reason=commitBranchStop(target,'origin/main');
+  if(reason)return {decision:'deny',reason};
+ }
+ return null;
+}
 export function commitChainDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
@@ -756,7 +778,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2314: after the merge guard, a `gh pr merge` bound to a HEAD without passed merge-check evidence is refused
 // (src/merge-evidence.mjs).
 // #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,commitChainDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,delegatedCommitDecision,commitChainDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).

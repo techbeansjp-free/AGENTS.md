@@ -7,9 +7,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
-import {commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
+import {delegatedCommitDecision,commitChainDecision,commitRuleDecision,bashRuleMatches,DECISIONS,toolDecision} from '../src/edit-context.mjs';
 import {commitChain} from '../src/guidance-section.mjs';
 
 // The user's own settings are not read by these tests (#2326 re-check: the hook reads the Host's settings files).
@@ -157,4 +158,21 @@ test('#2326 (review L1): the settings rules are applied only to a chain that sta
  fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git commit:*)']}}));
  assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'ask');
+});
+
+test('#2326: delegated direct commits on default branches stop, a dedicated worktree and parent calls pass',()=>{
+ const repo=tempDir('asc-2326-branch-');
+ const git=(...args)=>{const r=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r;};
+ git('init','-b','main');
+ git('-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-m','init');
+ const wt=path.join(repo,'task');
+ git('worktree','add','-b','fix/task',wt);
+ const delegated=(command,cwd=repo)=>delegatedCommitDecision({...call(command,cwd),agent_id:'worker'});
+ assert.equal(delegated('git commit -am x')?.decision,'deny');
+ assert.equal(delegated(`git -C ${repo} commit -am x`,wt)?.decision,'deny');
+ assert.equal(delegated(`git -C ${wt} commit -am x`),null);
+ assert.equal(delegated('git commit -am x',wt),null);
+ assert.equal(delegatedCommitDecision(call('git commit -am x',repo)),null,'parent retains Host policy');
+ assert.equal(delegated('git status'),null);
+ assert(DECISIONS.includes(delegatedCommitDecision));
 });
