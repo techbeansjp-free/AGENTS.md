@@ -447,7 +447,7 @@ export function modelGuidance(input,options={}){
 // rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
 // whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
 // given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
-// Without a session id, or when the marker cannot be made, nothing is refused (a lost marker would refuse for ever):
+// Missing identifiers or unavailable marker storage require Host confirmation rather than repeated denial:
 // the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
 const GATE={
  'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',

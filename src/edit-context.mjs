@@ -396,7 +396,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const state=noticeState(file,input,tr());if(state==='unknown'){const m=readMarker(file);if(m)removeIfSame(file,m.raw);return false;}return state!=='none';};
+ const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),state=noticeState(file,input,tr(),m);if(state==='unknown'){if(m)removeIfSame(file,m.raw);return readMarker(file)!==null;}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
@@ -823,7 +823,8 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  return Object.assign((id,text,{delivered=false}={})=>{
   try{
    ownDir(stateDir);
-   if(state(id)==='unknown'){const m=readMarker(at(id));if(m)removeIfSame(at(id),m.raw);}
+   const observed=readMarker(at(id));
+   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed)==='unknown'&&observed)removeIfSame(at(id),observed.raw);
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
    return true;

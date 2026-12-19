@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {editContext,preToolUse,toolDecision,defaultStateDir} from '../src/edit-context.mjs';
+import {editContext,preToolUse,toolDecision,onceGiven,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
@@ -366,4 +366,42 @@ test('unknown delivery confirmation preserves an existing safety confirmation re
  assert.equal(output.permissionDecision,'ask');
  assert.ok(output.permissionDecisionReason.includes(safety.reason));
  assert.match(output.permissionDecisionReason,/規則の配達を確認できない/);
+});
+
+test('unknown recovery only retires the observed notice generation',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('generation','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck')));
+ const peer={...write('generation','peer',file)};
+ const stat=fs.statSync;let injected=false;
+ t.after(()=>{fs.statSync=stat;});
+ fs.statSync=(target,...args)=>{
+  if(target===file&&!injected){injected=true;fs.writeFileSync(marker,pendingContent(peer,'peer notice'));}
+  return stat(target,...args);
+ };
+ const result_=editContext(write('generation','reader',file),o);
+ assert.equal(injected,true);
+ assert.ok(!result_.sections?.includes('precheck'),'new pending notice is not claimed again');
+ assert.equal(readMarker(marker).tool,'peer');
+});
+
+test('prompt guidance remains visible on storage failure without treating it as delivered',t=>{
+ const {stateDir,file}=setup(t),link=fs.linkSync;t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=()=>{const e=new Error('storage unavailable');e.code='EACCES';throw e;};
+ const input={session_id:'prompt-failure',hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file};
+ for(let n=0;n<2;n++)assert.match(ctx(promptContext(input,{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+});
+
+
+test('once-notice recovery retains a concurrently published pending generation',t=>{
+ const {file,stateDir,write:w}=setup(t);
+ const original=bash('once-generation','old','echo x',file);
+ assert.equal(onceGiven(original,stateDir)('custom','notice'),true);
+ w([use('old'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-custom')));
+ const peer=bash('once-generation','peer','echo x',file),stat=fs.statSync;let injected=false;
+ t.after(()=>{fs.statSync=stat;});
+ fs.statSync=(target,...args)=>{if(target===file&&!injected){injected=true;fs.writeFileSync(marker,pendingContent(peer,'notice'));}return stat(target,...args);};
+ assert.equal(onceGiven(bash('once-generation','reader','echo x',file),stateDir)('custom','notice'),false);
+ assert.equal(injected,true);assert.equal(readMarker(marker).tool,'peer');
 });

@@ -132,8 +132,7 @@ export function removeIfSame(file,raw){
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', 'unknown' (unconfirmed), or
  * 'pending' (the giving call may still be running). transcript: the absolute path of the transcript holding the calls of this thread. */
-export function noticeState(file,input,transcript){
- const m=readMarker(file);
+export function noticeState(file,input,transcript,m=readMarker(file)){
  if(!m)return 'none';
  if(m.unverified)return 'unknown';
  if(!m.pending)return 'delivered';
