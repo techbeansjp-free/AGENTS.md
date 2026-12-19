@@ -40,7 +40,7 @@ import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {readLedger,readDetachedLedger,detachedReviewRelevant,detachedBranchesAt,ledgerResolved,currentBranch,legacyResolved,relatedReviewBranches,validDetachedBranches,prepareLegacyReviewClaim,publishLegacyReviewClaim,prepareDetachedReviewQuestionClaim,publishDetachedReviewQuestionClaim,legacyReviewClaim,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches,DETACHED_LEDGER} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
-import {designWarnings,DESIGN_QUESTION} from './design-warnings.mjs';
+import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
 export function additionalBranchFindings(worktree,previous,branch=currentBranch(worktree)){
@@ -1189,6 +1189,39 @@ const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
  * for the Reviewer to judge against the parent's answers (--uncertain '設計: …'). */
 export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
 const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
+// #2348: the current full-PR observation accompanies the verified review record, separately from the cumulative prompt.
+// A sidecar is advisory; it cannot change a verdict or supply merge evidence. Missing or nonmatching data is unknown.
+export const DESIGN_SNAPSHOT_FILE='design-warnings.json';
+const DESIGN_SNAPSHOT_SCHEMA='asc-design-warning-snapshot/v1',DESIGN_SNAPSHOT_MAX=128*1024;
+const unknownDesign=lines=>({lines,items:[],complete:false});
+function reviewDesignScopes(worktree,base,previousHead,warn){
+ try{
+  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
+  if(!top||typeof base!=='string'||!base)throw Error('root or base unavailable');
+  if(warn){const current=unknownDesign(designLines(top,base,warn));return {current,correction:previousHead?unknownDesign(designLines(top,previousHead,warn)):current};}
+  return designWarningScopes(top,base,previousHead,designGit);
+ }catch{const unavailable=unknownDesign(['ASC review-run: 設計の警告の検査をしていない（worktreeと差分を確かめられない）。止めない。']);return {current:unavailable,correction:unavailable};}
+}
+const snapshotHashes=run=>Array.isArray(run?.statusHashes)&&run.statusHashes.length?[...run.statusHashes].sort():null;
+function validWarningItems(items){return Array.isArray(items)&&items.length<=WARN_MAX&&items.every(item=>item&&typeof item.key==='string'&&/^[a-f0-9]{64}$/.test(item.key)&&typeof item.line==='string'&&item.line.startsWith('- ')&&!/[\r\n]/.test(item.line));}
+export function priorDesignSnapshot(run,base){
+ if(!run||!snapshotHashes(run))return null;
+ try{
+  const file=path.join(run.dir,DESIGN_SNAPSHOT_FILE),st=fs.lstatSync(file);
+  if(!st.isFile()||st.size>DESIGN_SNAPSHOT_MAX)return null;
+  const {digest,...record}=JSON.parse(fs.readFileSync(file,'utf8'));
+  if(digest!==sha256Of(JSON.stringify(record))||record.schema!==DESIGN_SNAPSHOT_SCHEMA||record.head!==run.status.targetHead||record.base!==base||JSON.stringify(record.statusHashes)!==JSON.stringify(snapshotHashes(run))||typeof record.complete!=='boolean'||!validWarningItems(record.items))return null;
+  return {items:record.items,complete:record.complete};
+ }catch{return null;}
+}
+function retainDesignSnapshot(run,base,scope){
+ const statusHashes=snapshotHashes(run);
+ if(!statusHashes)return;
+ const valid=validWarningItems(scope.items),record={schema:DESIGN_SNAPSHOT_SCHEMA,head:run.status.targetHead,base,statusHashes,complete:valid&&scope.complete,items:valid?scope.items:[]};
+ if(Buffer.byteLength(JSON.stringify(record))+100>DESIGN_SNAPSHOT_MAX){record.complete=false;record.items=[];}
+ try{fs.writeFileSync(path.join(run.dir,DESIGN_SNAPSHOT_FILE),JSON.stringify({...record,digest:sha256Of(JSON.stringify(record))})+'\n',{flag:'wx',mode:0o600});}catch{/* no observation record; a future comparison reports it as unknown */}
+}
+
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
 function stableRequestSource(source,issueNumber){
  const start=`\n### Issue #${issueNumber}（本文なし）\n\nIssue #${issueNumber} は読めなかった（`,end='）。会話の原文で依頼した。\n';
@@ -1861,16 +1894,17 @@ export async function runReviewRun(args,deps={}){
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
  // A re-check with the parent's notes (a finding it disputes with its basis) or the user's later prompts: a request of
  // this run, the previous request unchanged plus them, so the Reviewer of the re-check judges them.
- // A re-check adds only the warnings its previous request does not hold already (not the same lines once per round).
- const held=recheck?fs.readFileSync(promptFile,'utf8'):'';
- const design=designLines(worktree,base,deps.designWarnings).filter(l=>!held.includes(l));
+ // The remediation's warnings use the previous reviewed HEAD. Only a complete, equal-base full-PR observation can
+ // establish that a previous warning is absent in the current check; old prompt headings are not warning items.
+ const designBase=r.mergeBase,designScopes=reviewDesignScopes(worktree,designBase,recheck?last.status.targetHead:null,deps.designWarnings);
+ const design=recheck?compareDesignWarnings({...designScopes,previous:priorDesignSnapshot(last,designBase)}):designScopes.current.lines.filter(l=>l!==DESIGN_QUESTION);
  if(recheck&&(o.uncertain.length||additions.length||verification||design.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`
    +(additions.length?additionParts(additions,'### 初回のレビューの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。元要求への追記として扱う。古い順）').join('\n')+'\n':'')
    +(verification?`### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n${bullets(verification.request,'- （記載なし）')}\n`:'')
    +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
-   +(design.length?`${DESIGN_HEADING.replace(/^## /,'### ')}\n${design.join('\n')}\n`:'');
+   +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'');
   const own=path.join(runDir,'request.md');fs.writeFileSync(own,fs.readFileSync(promptFile,'utf8')+notes,{flag:'wx',mode:0o600});promptFile=own;
   if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${additions.length}件を、追記として再確認の依頼に入れた。`);
  }
@@ -1955,6 +1989,7 @@ export async function runReviewRun(args,deps={}){
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
  const options={notes:notesOf(verified)},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
  stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli})));

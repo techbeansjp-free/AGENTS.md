@@ -1979,6 +1979,41 @@ test('#2326: M1\'s counterexamples no longer hold: review-run never commits, the
  assert.equal(f.testRuns(),2,'--pre-commit ran it twice here (two calls); the review did not run it again');assert.equal(f.launches().length,1);
 });
 
+test('#2348 re-check warning snapshots bind the immediate review, compare only full complete observations, and use the correction HEAD',async t=>{
+ const before="export const add=(a,b)=>a+b;\nexport const old=s=>s.replace(/a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\n";
+ const f=setup(t,{text:before,testCommand:true});fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
+ const lastRun=()=>reviewRuns(reviewStateDir(f.repo)).at(-1),firstRun=lastRun();
+ const fileOf=run=>path.join(run.dir,reviewRunModule.DESIGN_SNAPSHOT_FILE);
+ const initial=JSON.parse(fs.readFileSync(fileOf(firstRun),'utf8'));
+ assert.equal(initial.complete,true);assert.equal(initial.items.length,2);assert.equal(initial.head,firstRun.status.targetHead);assert.deepEqual(initial.statusHashes,[...firstRun.statusHashes].sort());
+ const changed="export const add=(a,b)=>a+b;\n// shifted lines\nexport const old=s=>s.replace(/^a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\nexport const extra=s=>s.replace(/c+$/,'');\n";
+ f.commit('lib/calc.mjs',changed);
+ f.review('## ASC findings\n- M1: unresolved (lib/calc.mjs:1, requirement)\n- L1 naming: resolved\nASC-REVIEW high=0 medium=1 low=0\n');
+ const second=await f.run([]);assert.equal(second.exitCode,0,second.stdout);
+ const secondRun=lastRun(),notes=f.launches()[1].input.split('## 再確認1の前の親の記載').at(-1).split('## ASC ')[0];
+ assert(notes.includes(firstRun.status.targetHead),'the warning section names the reviewed correction base');
+ assert.match(notes,/lib\/calc\.mjs:5 正規表現 \/c\+\$\//);assert.match(notes,/消失、解消の判断.*\/a\+\$\//);
+ assert.doesNotMatch(notes,/lib\/calc\.mjs:4 正規表現 \/b\+\$\//, 'unchanged warning is not repeated in the correction scope');
+ const current=JSON.parse(fs.readFileSync(fileOf(secondRun),'utf8'));assert.equal(current.complete,true);assert.equal(current.items.length,2);assert.equal(current.head,secondRun.status.targetHead);
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base).complete,true);
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,'a'.repeat(40)),null,'a different merge base cannot support absence');
+ const {digest,...stored}=current;
+ fs.writeFileSync(fileOf(secondRun),JSON.stringify({...stored,items:[],digest}));
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'the stored warning checksum detects a changed observation');
+ const wrongReview={...stored,statusHashes:['0'.repeat(64)]};
+ fs.writeFileSync(fileOf(secondRun),JSON.stringify({...wrongReview,digest:sha256(JSON.stringify(wrongReview))}));
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'even a consistent checksum cannot substitute a different review identity');
+ // A missing advisory sidecar is the legacy case. Even though the new diff removes a warning, no absence is claimed.
+ fs.rmSync(fileOf(secondRun));
+ f.commit('lib/calc.mjs',changed.replace('/c+$/','/^c+$/'));
+ f.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const final=await f.run([]);assert.equal(final.exitCode,0,final.stdout);
+ const finalNotes=f.launches()[2].input.split('## 再確認2の前の親の記載').at(-1).split('## ASC ')[0];
+ assert.match(finalNotes,/比較は未確認/);assert.doesNotMatch(finalNotes,/消失、解消の判断/);
+ assert.equal(f.launches().length,3,'one review per HEAD; the optional warning record never gates it');
+});
+
 test('#2326: --pre-commit refuses the default branch, the base\'s branch and a detached HEAD before the test',async t=>{
  const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const run=()=>runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:f.root});

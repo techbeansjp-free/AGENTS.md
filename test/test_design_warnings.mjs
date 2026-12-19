@@ -255,3 +255,67 @@ test('importCycles: reads only regular files whose real location is inside the w
  const result=dw.importCycles(root,[a],{read:f=>{reads.push(f);return fs.readFileSync(f,'utf8');}});
  assert.equal(result.cut,null);assert.deepEqual(reads,[a,path.join(root,'inside/b.mjs')]);
 });
+
+
+test('#2348 warning scopes: a re-check reports correction warnings and disappeared prior observations, not header changes',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const n=1;\n');g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ g('checkout','-qb','feature');
+ w('src/a.mjs',"export const n=1;\nexport const old=s=>s.replace(/a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\n");
+ g('add','.');g('commit','-qm','prior');const priorHead=git(root,['rev-parse','HEAD']);
+ const prior=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(prior.complete,true);assert.equal(prior.items.length,2);
+ const corrected="export const n=1;\n// moved to another line\nexport const old=s=>s.replace(/^a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\nexport const extra=s=>s.replace(/c+$/,'');\n";
+ w('src/a.mjs',corrected);g('add','.');g('commit','-qm','correction');
+ // Both scopes visit the same source only once; exactly one file's UTF-8 budget suffices for both inspections.
+ const scopes=dw.designWarningScopes(root,base,priorHead,git,{limits:{files:1,bytes:Buffer.byteLength(corrected)}});
+ assert.equal(scopes.current.complete,true);assert.equal(scopes.correction.complete,true);
+ assert.equal(scopes.current.items.length,2);assert.equal(scopes.correction.items.length,1);
+ assert(scopes.correction.items[0].line.includes('/c+$/'));
+ assert.equal(scopes.current.items.find(item=>item.line.includes('/b+$/')).key,prior.items[1].key,'line shift is not disappearance');
+ const lines=dw.compareDesignWarnings({...scopes,previous:prior});
+ assert.equal(lines.filter(line=>line.includes('消失、解消の判断')).length,1);
+ assert(lines.some(line=>line.includes('消失、解消の判断')&&line.includes('/a+$/')));
+ assert(!lines.some(line=>line.includes('消失、解消の判断')&&line.includes('/b+$/')));
+ assert(lines.some(line=>line.startsWith('ASC review-run: 設計の警告')),'the correction heading is displayed once');
+ assert.equal(lines.filter(line=>line.startsWith('ASC review-run: 設計の警告')).length,1);
+ for(const sample of [{...scopes,previous:null},{...scopes,previous:{...prior,complete:false}},{...scopes,previous:prior,current:{...scopes.current,complete:false}},{...scopes,previous:prior,correction:{...scopes.correction,complete:false}}]){
+  const output=dw.compareDesignWarnings(sample).join('\n');assert.match(output,/比較は未確認/);assert.doesNotMatch(output,/消失、解消の判断/);
+ }
+ const truncated=dw.designWarningScopes(root,base,priorHead,git,{limits:{bytes:1}});
+ assert.equal(truncated.current.complete,false);assert.equal(truncated.correction.complete,false);
+ w('src/a.mjs',Array.from({length:dw.WARN_MAX+1},(_,n)=>`export const f${n}=s=>s.replace(/d+$/,'');`).join('\n')+'\n');
+ const capped=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(capped.complete,false);assert.equal(capped.items.length,dw.WARN_MAX);assert.match(capped.lines[0],/11件のうち10件/);
+ w('src/a.mjs','// '+ 'a'.repeat(2_000_001)+'\n');
+ assert.equal(dw.designWarningScopes(root,base,null,git).current.complete,false,'unreadable or over-size changed source is not an empty complete check');
+});
+
+
+test('#2348 warning comparison preserves multiplicity of identical warning keys across movement and partial disappearance',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const n=1;\n');g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ g('checkout','-qb','feature');
+ const source=(first,second,comment='')=>`export const n=1;\n${comment}export const a=s=>s.replace(/${first}/,'');\nexport const b=s=>s.replace(/${second}/,'');\n`;
+ w('src/a.mjs',source('a+$','a+$'));g('add','.');g('commit','-qm','prior');
+ const priorHead=git(root,['rev-parse','HEAD']),previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,2);assert.equal(previous.items[0].key,previous.items[1].key);
+ const compare=(first,second)=>{
+  w('src/a.mjs',source(first,second,'// shifted locations\n'));
+  const scopes=dw.designWarningScopes(root,base,priorHead,git);
+  assert.equal(scopes.current.complete,true);assert.equal(scopes.correction.complete,true);
+  return {...scopes,previous};
+ };
+ const moved=compare('a+$','a+$');assert.equal(moved.current.items.length,2);
+ assert.notEqual(moved.current.items[0].line,previous.items[0].line);
+ assert.doesNotMatch(dw.compareDesignWarnings(moved).join('\n'),/消失、解消の判断/,'two remaining occurrences, even on new lines');
+ const one=compare('^a+$','a+$');assert.equal(one.current.items.length,1);
+ const partial=dw.compareDesignWarnings(one).filter(line=>line.includes('消失、解消の判断'));
+ assert.equal(partial.length,1);assert.match(partial[0],/消失1件.*前回2件→今回1件/);assert.match(partial[0],/位置の対応は未確定/);
+ const zero=compare('^a+$','^a+$');assert.equal(zero.current.items.length,0);
+ const entirely=dw.compareDesignWarnings(zero).filter(line=>line.includes('消失、解消の判断'));
+ assert.equal(entirely.length,2);for(const item of previous.items)assert(entirely.some(line=>line.endsWith(item.line.slice(2))));
+ for(const sample of [{...one,previous:null},{...one,previous:{...previous,complete:false}},{...one,current:{...one.current,complete:false}},{...one,correction:{...one.correction,complete:false}}]){
+  const output=dw.compareDesignWarnings(sample).join('\n');assert.match(output,/比較は未確認/);assert.doesNotMatch(output,/消失、解消の判断/);
+ }
+});
