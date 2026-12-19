@@ -462,7 +462,19 @@ export function compareDesignWarnings({correction,current,previous}){
   lines.push('ASC review-run: 前回の設計警告との比較は未確認（機械記録が無い・検査が不完全・比較範囲が違う）。警告の消失は判定していない。');
   return lines;
  }
- const present=new Set(current.items.map(item=>item.key));
- for(const item of previous.items)if(!present.has(item.key))lines.push(`- 前回の警告が現在の全変更の検査結果にない（消失、解消の判断はReviewer）：${item.line.slice(2)}`);
+ // A stable key identifies the warning's meaning, not its particular line. Preserve the multiplicity of each key.
+ const counts=new Map(),prior=new Map();
+ for(const item of current.items)counts.set(item.key,(counts.get(item.key)??0)+1);
+ for(const item of previous.items)(prior.get(item.key)??prior.set(item.key,[]).get(item.key)).push(item);
+ for(const [key,items] of prior){
+  const count=counts.get(key)??0;
+  if(count>=items.length)continue;
+  if(count===0){
+   for(const item of items)lines.push(`- 前回の警告が現在の全変更の検査結果にない（消失、解消の判断はReviewer）：${item.line.slice(2)}`);
+  }else{
+   // When some identical warnings remain, a shifted line cannot show which old occurrence disappeared.
+   lines.push(`- 同じ警告の観測数が減った（消失、解消の判断はReviewer）：消失${items.length-count}件（前回${items.length}件→今回${count}件。位置の対応は未確定。前回の例）：${items[0].line.slice(2)}`);
+  }
+ }
  return lines;
 }

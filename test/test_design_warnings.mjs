@@ -290,3 +290,32 @@ test('#2348 warning scopes: a re-check reports correction warnings and disappear
  w('src/a.mjs','// '+ 'a'.repeat(2_000_001)+'\n');
  assert.equal(dw.designWarningScopes(root,base,null,git).current.complete,false,'unreadable or over-size changed source is not an empty complete check');
 });
+
+
+test('#2348 warning comparison preserves multiplicity of identical warning keys across movement and partial disappearance',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const n=1;\n');g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ g('checkout','-qb','feature');
+ const source=(first,second,comment='')=>`export const n=1;\n${comment}export const a=s=>s.replace(/${first}/,'');\nexport const b=s=>s.replace(/${second}/,'');\n`;
+ w('src/a.mjs',source('a+$','a+$'));g('add','.');g('commit','-qm','prior');
+ const priorHead=git(root,['rev-parse','HEAD']),previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,2);assert.equal(previous.items[0].key,previous.items[1].key);
+ const compare=(first,second)=>{
+  w('src/a.mjs',source(first,second,'// shifted locations\n'));
+  const scopes=dw.designWarningScopes(root,base,priorHead,git);
+  assert.equal(scopes.current.complete,true);assert.equal(scopes.correction.complete,true);
+  return {...scopes,previous};
+ };
+ const moved=compare('a+$','a+$');assert.equal(moved.current.items.length,2);
+ assert.notEqual(moved.current.items[0].line,previous.items[0].line);
+ assert.doesNotMatch(dw.compareDesignWarnings(moved).join('\n'),/消失、解消の判断/,'two remaining occurrences, even on new lines');
+ const one=compare('^a+$','a+$');assert.equal(one.current.items.length,1);
+ const partial=dw.compareDesignWarnings(one).filter(line=>line.includes('消失、解消の判断'));
+ assert.equal(partial.length,1);assert.match(partial[0],/消失1件.*前回2件→今回1件/);assert.match(partial[0],/位置の対応は未確定/);
+ const zero=compare('^a+$','^a+$');assert.equal(zero.current.items.length,0);
+ const entirely=dw.compareDesignWarnings(zero).filter(line=>line.includes('消失、解消の判断'));
+ assert.equal(entirely.length,2);for(const item of previous.items)assert(entirely.some(line=>line.endsWith(item.line.slice(2))));
+ for(const sample of [{...one,previous:null},{...one,previous:{...previous,complete:false}},{...one,current:{...one.current,complete:false}},{...one,correction:{...one.correction,complete:false}}]){
+  const output=dw.compareDesignWarnings(sample).join('\n');assert.match(output,/比較は未確認/);assert.doesNotMatch(output,/消失、解消の判断/);
+ }
+});
