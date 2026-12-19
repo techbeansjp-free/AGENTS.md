@@ -94,7 +94,7 @@ test('the first subagent launch of a session is refused once with the model rule
 
 test('missing session stays advisory; unavailable notice storage requires Host confirmation',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,undefined);
+ assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,'ask');
  // A state directory that cannot be made (a file in its place): the marker is lost, so nothing is refused.
  const file=path.join(path.dirname(o.stateDir),'blocked');fs.writeFileSync(file,'');
  const lost={...o,stateDir:path.join(file,'state')};

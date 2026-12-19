@@ -182,9 +182,9 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
 test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
  const {stateDir,probe}=state(t);
  const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
- const open=fs.openSync;
- t.after(()=>{fs.openSync=open;});
- fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
+ const open=fs.openSync,link=fs.linkSync;
+ t.after(()=>{fs.openSync=open;fs.linkSync=link;});
+ fs.linkSync=(from,file)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return link(from,file);};
  const r=editContext(input,{stateDir,probe});
  assert.deepEqual(r.sections,['method','implementation'],'only the sections whose marker was made');
  assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
@@ -192,7 +192,7 @@ test('a marker that fails for another reason than EEXIST: that section is not pr
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
  assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
  assert.equal(markers,4,'the sections were read (and the facts marker tried); only their markers failed');
- fs.openSync=open;
+ fs.openSync=open;fs.linkSync=link;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
 
@@ -736,7 +736,7 @@ test('after compaction or /clear the once-per-session sections are given again; 
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
  // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
- const refused=()=>JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision==='deny';
+ const refused=()=>['deny','ask'].includes(JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision);
  assert(refused(),'the first launch is refused with the rule');
  assert(request(launch()),'unconfirmed delivery requires confirmation');assert(request(launch()),'without transcript evidence the rule remains available');
  assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');

@@ -4,7 +4,7 @@
  * Atomic publication prevents concurrent readers from observing incomplete markers. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 
 const ID=/^[\w-]{1,200}$/,PROBE=80,TAIL=2<<20,CLOCK_SLACK=1000;
 // The probe of a notice: the start of its own text (one line at most), which the output that gives it holds verbatim.
@@ -26,7 +26,6 @@ export function publishNotice(file,content){
   fs.linkSync(staging,file);
  }finally{try{fs.unlinkSync(staging);}catch{/* the published marker is already complete */}}
 }
-const deliveredContent=m=>JSON.stringify({delivered:m.tool});
 /** Decode notice markers. Legacy, malformed, and unreadable markers are unverified. */
 export function readMarker(file){
  let raw;try{raw=fs.readFileSync(file,'utf8');}catch(e){return e?.code==='ENOENT'?null:{tool:'',pending:false,unverified:true,raw:null};}
@@ -138,13 +137,15 @@ export function noticeState(file,input,transcript){
  if(!m)return 'none';
  if(m.unverified)return 'unknown';
  if(!m.pending)return 'delivered';
+ const proof=file+'-proof-'+createHash('sha256').update(m.raw).digest('hex');
+ try{if(fs.readFileSync(proof,'utf8')===m.raw)return 'delivered';}catch{/* not proved */}
  if(m.tool&&m.tool===toolOf(input))return 'pending';
  const tail=typeof transcript==='string'&&path.isAbsolute(transcript)?tailLines(transcript):null;
  // Lack of readable evidence never implies delivery. Callers choose advisory retry or Host confirmation.
  if(!tail)return 'unknown';
  const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m,{cut:tail.cut}):deliveryOf(tail.lines,m,{cut:tail.cut});
  if(d==='unknown')return 'unknown';
- if(d==='delivered'){try{fs.writeFileSync(file,deliveredContent(m),{mode:0o600});}catch{/* checked again next time */}return 'delivered';}
+ if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* evidence is still valid for this call */}return 'delivered';}
  if(d==='lost'){
   // Removed only while it is still the marker read (another hook may have made a new one since).
   removeIfSame(file,m.raw);

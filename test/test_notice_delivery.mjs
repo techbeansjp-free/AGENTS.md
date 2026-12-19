@@ -10,8 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {setTimeout} from 'node:timers';
-import {editContext,preToolUse,defaultStateDir} from '../src/edit-context.mjs';
+import {editContext,preToolUse,toolDecision,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
@@ -46,7 +45,7 @@ test('a section whose hook was cancelled after marking is given again by the nex
  assert.equal(editContext(write('s1','t3',file),o).output,'');
  // The delivered marker is kept as delivered (no transcript read later).
  const marker=fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'));
- assert.equal(readMarker(path.join(stateDir,marker)).pending,false);
+ assert.equal(readMarker(path.join(stateDir,marker)).pending,true,'immutable marker; delivery is established from transcript');
 });
 
 test('a call still running counts as given; a call never recorded while a later result is counts as lost (review M1)',t=>{
@@ -229,15 +228,17 @@ test('a real hook process killed after marking, before its output is taken: the 
  const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
  const dir=path.join(tmp,path.basename(defaultStateDir()));
  const sid='real-1',input=id=>({...write(sid,id,file),hook_event_name:'PreToolUse'});
- // Kill the first hook as soon as its precheck marker exists (the output, if written, is thrown away like the Host does).
- const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env,stdio:['pipe','ignore','ignore']});
- // Listened for from the start: the hook may end before the marker is seen (then the kill does nothing).
- const closed=new Promise(r=>p.on('close',r));
+ // Hold computed hook output at an IPC boundary: markers exist, stdout is still empty.
+ const source=`import fs from 'node:fs';import {preToolUse} from ${JSON.stringify(new URL('../src/edit-context.mjs',import.meta.url).href)};const output=preToolUse(JSON.parse(fs.readFileSync(0,'utf8')));process.send({ready:true});setInterval(()=>{},1000);`;
+ const p=spawn(process.execPath,['--input-type=module','-e',source],{env,stdio:['pipe','pipe','inherit','ipc']});
+ let stdout='';p.stdout.on('data',chunk=>{stdout+=chunk;});
+ const closed=new Promise(r=>p.on('close',(code,signal)=>r({code,signal})));
+ const ready=new Promise((resolve,reject)=>{p.once('message',resolve);p.once('error',reject);});
  p.stdin.end(JSON.stringify(input('t1')));
- const marked=()=>fs.existsSync(dir)&&fs.readdirSync(dir).some(n=>n.endsWith('.precheck'));
- for(let i=0;i<300&&!marked();i++)await new Promise(r=>setTimeout(r,10));
- assert.ok(marked(),'the hook marked the section');
- p.kill('SIGKILL');await closed;
+ await ready;
+ assert.equal(stdout,'','output has not been published');
+ assert.equal(p.kill('SIGKILL'),true);
+ assert.equal((await closed).signal,'SIGKILL');
  const name=fs.readdirSync(dir).find(n=>n.endsWith('.precheck'));
  assert.equal(readMarker(path.join(dir,name)).pending,true,'the marker is pending, not given');
  w([use('t1','Write'),cancelled('t1'),result('t1')]);
@@ -312,8 +313,57 @@ test('unknown delivery requires Host confirmation on every gated retry without m
 
 test('unknown delivery asks with every rule needed by a combined call',()=>{
  const once=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
- const result=ruleGate({session_id:'combined',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
+ const result=ruleGate({session_id:'combined',tool_use_id:'combined-call',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
  assert.equal(result.decision,'ask');
  assert.match(result.reason,/許可の段階と範囲/);
  assert.match(result.reason,/モデル/);
+});
+
+test('safety rules require valid identifiers and storage failures request Host confirmation',t=>{
+ const {stateDir,file}=setup(t),o={stateDir,decision:{env:{}}};
+ for(const key of ['session_id','tool_use_id'])for(const value of [undefined,null,'',12]){
+  const input={...agent('metadata','call',file),[key]:value};
+  assert.equal(ctx(preToolUse(input,o)).permissionDecision,'ask',`${key} ${value}`);
+ }
+ const link=fs.linkSync;t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=()=>{const e=new Error('unavailable');e.code='EACCES';throw e;};
+ for(const id of ['a','b'])assert.equal(ctx(preToolUse(agent('storage-failure',id,file),o)).permissionDecision,'ask');
+});
+
+test('delivery proof is cached for the exact immutable marker and survives bounded transcript loss',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const shown=editContext(write('cache-proof','one',file),o);
+ w([use('one','Write'),added('one',ctx(shown.output).additionalContext),result('one')]);
+ assert.equal(editContext(write('cache-proof','two',file),o).output,'');
+ w([]);
+ assert.equal(editContext(write('cache-proof','three',file),o).output,'');
+});
+
+test('read-path notices use delivery state while work facts retain existence semantics',t=>{
+ const {d,file,stateDir,write:w}=setup(t),cwd=path.join(d,'.worktrees','task');fs.mkdirSync(cwd,{recursive:true});
+ const tax=path.join(cwd,'tax.mjs');fs.writeFileSync(tax,'export const tax = price * 0.1;');
+ const o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const base={session_id:'read-retry',cwd,transcript_path:file,tool_name:'Write',tool_input:{file_path:path.join(cwd,'plain.mjs')}};
+ const first=editContext({...base,tool_use_id:'base'},o);
+ const proof=added('base',ctx(first.output).additionalContext);
+ w([use('base','Write'),proof,result('base')]);
+ const money=editContext({...base,tool_use_id:'money',tool_input:{file_path:tax}},o);
+ assert.ok(money.sections.includes('money'));
+ w([use('base','Write'),proof,result('base'),use('money','Write'),result('money')]);
+ const read=editContext({...base,tool_use_id:'read',tool_name:'Bash',tool_input:{command:'cat tax.mjs'}},o);
+ assert.ok(read.sections.includes('money'),'unconfirmed money notice remains a read candidate');
+ assert.ok(!read.sections.includes('precheck'),'proved base notice is retained');
+});
+
+
+test('unknown delivery confirmation preserves an existing safety confirmation reason',t=>{
+ const {stateDir,file,write:w}=setup(t),o={stateDir,decision:{env:{}}};
+ const command='terraform apply && node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o';
+ const first=bash('ask-reasons','one',command,file);
+ const safety=toolDecision(first,o.decision);assert.equal(safety.decision,'ask');
+ preToolUse(first,o);w([use('one'),result('one')]);
+ const output=ctx(preToolUse(bash('ask-reasons','two',command,file),o));
+ assert.equal(output.permissionDecision,'ask');
+ assert.ok(output.permissionDecisionReason.includes(safety.reason));
+ assert.match(output.permissionDecisionReason,/規則の配達を確認できない/);
 });

@@ -487,11 +487,14 @@ const SIBLING={
  * that call is in the same response as this one. */
 export function ruleGate(input,options={}){
  const once=options.once,sid=input?.session_id;
- if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
+ const needed=gatedRules(input,options);
+ if(!needed.length)return null;
+ const validId=value=>typeof value==='string'&&/^[\w-]{1,200}$/.test(value);
+ if(!validId(sid)||!validId(input?.tool_use_id)||typeof once?.given!=='function')return {decision:'ask',reason:needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。'};
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
  const shown=[],siblings=[],unconfirmed=[];
- for(const id of gatedRules(input,options)){
+ for(const id of needed){
   // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
   // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
   // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
@@ -507,7 +510,9 @@ export function ruleGate(input,options={}){
   const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
   // An exclusive marker may have been created by another hook since the initial read.
   // The losing call must wait for the rule too, even if the marker is already readable as delivered.
-  if(!once(id,text,{delivered:!text})){
+  const claim=once(id,text,{delivered:!text});
+  if(claim===null){unconfirmed.push(text);continue;}
+  if(!claim){
    if(text){
     const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
     if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
