@@ -856,6 +856,24 @@ export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS,si
   }
  }catch{return false;}
 }
+// Codex logs response completion and individual call results. A response generated after the
+// earlier result is evidence that another model response could see the rule.
+export function codexSameResponse(transcript,earlier,current){
+ if(earlier&&earlier===current)return true;
+ if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current)return false;
+ try{
+  const fd=fs.openSync(transcript,'r');let raw;
+  try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
+  let result=false;
+  for(const line of raw.split('\n')){
+   let r;try{r=JSON.parse(line);}catch{continue;}
+   const item=r.payload;
+   if(r.type==='response_item'&&['function_call_output','custom_tool_call_output'].includes(item?.type)&&item.call_id===earlier)result=true;
+   if(result&&r.type==='event_msg'&&item?.type==='raw_response_completed')return false;
+  }
+  return result;
+ }catch{return false;}
+}
 function responseIds(transcript,earlier,current,sidechain=false){
  const fd=fs.openSync(transcript,'r');let raw;
  try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
@@ -984,7 +1002,7 @@ function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{
   const stateDir=options.stateDir??defaultStateDir();let read=null;
-  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return input.asc_host==='codex'?codexSameResponse(t.file,earlier,input?.tool_use_id):sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
  }catch{return null;}
 }
 export function preToolUse(input,options={}){

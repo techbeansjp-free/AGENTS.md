@@ -26,10 +26,10 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 
 一部は`env`（個人だけなら`.claude/settings.local.json`）の`ASC_EXTERNAL_CHANGE_ASK=0`（外部変更の確認）、`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`・`ASC_REVIEW_STOP=0`（応答の停止）、`ASC_PROMPT_CONTEXT=0`（規則の添付）、`ASC_NOTIFY=0`（通知）、`ASC_MERGE_GUARD=0`（mergeの判定・拒否）で外せる。案内と再帰削除の判定、モデル指定の起動の拒否は残る。別セッション・独立レビューの起動の拒否は既定で無効（`ASC_SESSION_NAMING_DENY=1`・`ASC_REVIEW_WAIT=1`で有効）。
 
-採用後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の6つのhookと通知のうち）を取り除く。1つでも形が違えばhookはすべて残し、手で消す案内を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
+採用後に外すには、Host設定の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の6つのhookと通知のうち）を取り除く。1つでも形が違えばhookはすべて残し、手で消す案内を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
 
 既定で入らないもの：`notify`（確認待ち・入力待ちのOS通知。`--notify-hook`で加える）、Hostの許可設定（`permissions`。利用者が書く。[例](USAGE.md#取り消せない操作を確認つきにする)）。
-Slackへは`notify`を加え、秘密のURLを個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`に置けば送る（fileに書かない）。CodexにはASCはhookを登録しない。
+Slackへは`notify`を加え、秘密のURLを個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`に置けば送る（fileに書かない）。Codexは`.codex/hooks.json`（信頼承認要）。
 
 ## 利用者が決めること
 

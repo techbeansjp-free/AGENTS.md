@@ -448,7 +448,7 @@ test('distribution inventory remains bounded after adding a second Host',t=>{
 test('the inventory bound includes retained preimages as well as all seventeen registered Skills',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
- const bound=358,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
+ const bound=359,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
  assert.ok(active>=304&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
  const record='.agent-skill-chain/distribution.json';
  const retired=count=>JSON.stringify({schema:'asc-project-assets/v1',files:Object.fromEntries(Array.from({length:count},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))});
@@ -460,7 +460,7 @@ test('the inventory bound includes retained preimages as well as all seventeen r
 });
 
 test('a record from a release with a larger bound is read for rollback, keeping its unknown assets; broken records are still refused (#2166)',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=358;
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=359;
  const sha=value=>createHash('sha256').update(value).digest('hex');
  projectAssets(f.work,{...options,apply:true});
  const written=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(written.assetLimit,bound);
@@ -776,9 +776,9 @@ test('asset Git does not read the consumer repository config',t=>{
 
 test('a failed asset patch preparation names the exit status',t=>{
  const f=fixture(t),tools=path.join(f.root,'tools-no-index'),originalPath=process.env.PATH;fs.mkdirSync(tools);
- // Fail only git diff --no-index, which only the patch preparation runs; exit status 1 means a difference and is accepted.
+ // Fail the whole asset patch diff, leaving the individual settings previews alone; exit status 1 is a difference.
  const realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim();
- writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--no-index')){process.stderr.write('fatal: patch preparation refused\\n');process.exit(2);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
+ writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--no-index')&&args.at(-2)==='old'&&args.at(-1)==='new'){process.stderr.write('fatal: patch preparation refused\\n');process.exit(2);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
  try{process.env.PATH=tools+path.delimiter+originalPath;assert.throws(()=>projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true}),{message:'Cannot prepare asset patch (exit status 2)'});}finally{process.env.PATH=originalPath;}
  assert.equal(fs.existsSync(path.join(f.work,'.agent-skill-chain/distribution.json')),false);
 });
@@ -790,8 +790,9 @@ test('asset Git children read the patch from a private file instead of a stdin p
  writeNodeExecutable(path.join(tools,'git'),`import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2),stdin=fs.fstatSync(0),patch=args.includes('apply')&&args.at(-1)!=='-'?args.at(-1):null;\nfs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args,stdinStream:stdin.isFIFO()||stdin.isSocket(),patchMode:patch&&fs.statSync(patch).mode&0o777,patchDirMode:patch&&fs.statSync(path.dirname(patch)).mode&0o777})+'\\n');\nconst r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
  try{process.env.PATH=tools+path.delimiter+originalPath;assert.equal(projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true}).applied,true);}finally{process.env.PATH=originalPath;}
  const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
- const asset=calls.filter(call=>call.args.includes('apply')||call.args.includes('--bare')||call.args.includes('--no-index'));
- assert.equal(asset.length,3);for(const call of asset)assert.equal(call.stdinStream,false,call.args.join(' '));
+ const diffs=calls.filter(call=>call.args.includes('--no-index'));
+ const asset=calls.filter(call=>call.args.includes('apply')||call.args.includes('--bare')||call.args.includes('--no-index')&&call.args.at(-2)==='old'&&call.args.at(-1)==='new');
+ assert.equal(asset.length,3);for(const call of [...asset,...diffs])assert.equal(call.stdinStream,false,call.args.join(' '));
  const [apply]=asset.filter(call=>call.args.includes('apply'));
  assert.ok(path.isAbsolute(apply.args.at(-1))&&apply.args.at(-2)==='--'&&!apply.args.includes('-'));assert.equal(apply.patchMode,0o600);assert.equal(apply.patchDirMode,0o700);
  assert.equal(fs.existsSync(apply.args.at(-1)),false);
@@ -1029,4 +1030,75 @@ test('an edited embedded ASC entry conflicts and is not overwritten',t=>{
   const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[entry]);
   assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),edited);
  }
+});
+
+test('Codex hooks are previewed, registered, reused and removed without touching owner hooks', t=>{
+ const f=fixture(t),opts={packageRoot:f.pkg,registerSkill:true};
+ const file='.codex/hooks.json',owner={hooks:{Stop:[{hooks:[{type:'command',command:'owner-check'}]}]}};
+ f.write(file,JSON.stringify(owner,null,2)+'\n');
+ const preview=projectAssets(f.work,opts);
+ assert(preview.codexEditHook.onApply);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.work,file))).hooks.Stop.length,1);
+ assert(projectAssets(f.work,{...opts,apply:true}).applied);
+ const installed=JSON.parse(fs.readFileSync(path.join(f.work,file))),hooks=installed.hooks;
+ assert.equal(hooks.Stop.length,2);
+ assert.equal(hooks.PreToolUse.length,1);
+ assert.equal(hooks.UserPromptSubmit.length,2);
+ assert.equal(projectAssets(f.work,{...opts,apply:true}).recordChanged,false);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,file))),installed);
+ assert.equal(fs.existsSync(path.join(f.work,'.agents/skills/asc/SKILL.md')),true);
+ assert.equal(fs.existsSync(path.join(f.work,'.claude/settings.json')),false);
+ const invoke=(command,input)=>spawnSync(command,{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8',timeout:15000});
+ const hook=hooks.PreToolUse[0].hooks[0].command;
+ for(const [tool,expected] of [['git status --short',undefined],['terraform apply','deny']]){
+  const r=invoke(hook,{hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:tool},cwd:f.work,session_id:'11111111-1111-1111-1111-111111111111'});
+  assert.equal(r.status,0,r.stderr);assert.equal((r.stdout?JSON.parse(r.stdout):{}).hookSpecificOutput?.permissionDecision,expected,r.stdout);
+ }
+ assert(uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,file))),owner);
+});
+test('a declined Codex hook stays declined on later distribution updates',t=>{
+ const f=fixture(t),opts={packageRoot:f.pkg,registerSkill:true,apply:true};
+ assert(projectAssets(f.work,{...opts,noEditHook:true,noSecretHook:true}).applied);
+ const file=path.join(f.work,'.codex/hooks.json');
+ assert.equal(JSON.parse(fs.readFileSync(file)).hooks.PreToolUse,undefined);
+ assert.equal(JSON.parse(fs.readFileSync(file)).hooks.UserPromptSubmit.length,1);
+ assert(projectAssets(f.work,opts).applied);
+ assert.equal(JSON.parse(fs.readFileSync(file)).hooks.PreToolUse,undefined);
+});
+
+test('Claude-only registration leaves Codex project settings untouched',t=>{
+ const f=fixture(t),file='.codex/hooks.json',owner='{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"owner-check"}]}]}}';
+ f.write(file,owner);
+ const opts={packageRoot:f.pkg,registerClaudeSkill:true,apply:true};
+ const applied=projectAssets(f.work,opts);
+ assert(applied.applied);assert.equal(applied.codexEditHook,undefined);
+ assert.equal(fs.readFileSync(path.join(f.work,file),'utf8'),owner);
+ assert(uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied);
+ assert.equal(fs.readFileSync(path.join(f.work,file),'utf8'),owner);
+});
+test('Codex registration preserves an existing inline hook configuration',t=>{
+ const f=fixture(t),file='.codex/config.toml',owner='[[hooks.PreToolUse]]\nmatcher = "Bash"\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "owner-check"\n';
+ f.write(file,owner);
+ const opts={packageRoot:f.pkg,registerSkill:true,apply:true};
+ const result=projectAssets(f.work,opts);
+ assert(result.applied);assert(result.codexEditHook.manual);
+ assert.equal(fs.readFileSync(path.join(f.work,file),'utf8'),owner);
+ assert.equal(fs.existsSync(path.join(f.work,'.codex/hooks.json')),false);
+});
+
+
+test('Codex registration preserves the same owner command with a different timeout and key order',t=>{
+ const f=fixture(t),file='.codex/hooks.json',options={packageRoot:f.pkg,registerSkill:true,apply:true};
+ assert(projectAssets(f.work,options).applied);
+ const installed=JSON.parse(fs.readFileSync(path.join(f.work,file)));
+ const entry=installed.hooks.PreToolUse[0];
+ const command=entry.hooks[0].command;
+ // Simulate a manually installed registration: another clean fixture, no ASC ownership record.
+ const manual=fixture(t);
+ const existing={hooks:{PreToolUse:[{hooks:[{timeout:20,command,type:'command'}],matcher:entry.matcher}]}};
+ manual.write(file,JSON.stringify(existing,null,2)+'\n');
+ assert(projectAssets(manual.work,{packageRoot:manual.pkg,registerSkill:true,apply:true}).applied);
+ const result=JSON.parse(fs.readFileSync(path.join(manual.work,file)));
+ assert.deepEqual(result.hooks.PreToolUse,existing.hooks.PreToolUse);
 });
