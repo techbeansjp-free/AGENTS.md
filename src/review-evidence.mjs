@@ -889,6 +889,12 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
  if(review.worktree.tracked>0)return `${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`;
  return null;
 }
+/** Failed question results can retain debt; they never qualify as completed review evidence. */
+export function verifiedQuestionFailure(entry){
+ if(entry?.status?.status!=='failed'||entry.status.failure?.cause!=='review-question-evidence'||typeof entry.result!=='string')return false;
+ const mismatch=reviewQuestionProblem(entry.result,entry.status.review);
+ return Boolean(mismatch)&&entryProblem(entry,{allowQuestionFailure:true})===`${entry.file}: ${mismatch}`;
+}
 /**
  * The evidence chain for merge-check, in the order given: the first review (one run, or its parts), then each re-check.
  * A check of base merge resolutions (#2306) may stand after any review that left no High or Medium, and re-checks of
@@ -1227,6 +1233,7 @@ const splitPartName=offset=>`part-${String(offset+1).padStart(2,'0')}`;
 function validIndexVerdict(verdict){
  return Boolean(verdict)&&typeof verdict==='object'&&!Array.isArray(verdict)&&['high','medium','low'].every(key=>validCount(verdict[key]))&&Object.keys(verdict).every(key=>['high','medium','low','question'].includes(key))&&(verdict.question===undefined||validCount(verdict.question));
 }
+const questionFailurePart=part=>part?.status==='failed'&&part.cause==='review-question-evidence'&&validIndexVerdict(part.verdict);
 function summedIndexVerdict(parts){
  const verdicts=parts.map(part=>part.verdict),keys=['high','medium','low',...(verdicts.some(verdict=>Number.isInteger(verdict.question))?['question']:[])];
  return Object.fromEntries(keys.map(key=>[key,verdicts.reduce((sum,verdict)=>sum+(verdict[key]??0),0)]));
@@ -1241,13 +1248,13 @@ function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
  const listed=new Set(parts.map(part=>part.dir));
  if(fs.readdirSync(root).some(name=>PART_DIR.test(name)&&!listed.has(name)))return `${label}: retained parts are missing from the index`;
  if(!statusHash(split.id)||!Number.isSafeInteger(split.scope?.paths)||split.scope.paths<1||!statusHash(split.scope.sha256)||!fullGitSha(index.targetHead)||!fullGitSha(split.mergeBase)||!validRetainedReviewReference(index.targetDirectory,'directory')||split.maxBytes!==undefined&&(!Number.isSafeInteger(split.maxBytes)||split.maxBytes<1))return `${label}: invalid split index identity or scope`;
- if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&part.verdict!=null))return `${label}: invalid split part order, status or verdict`;
+ if(parts.some((part,offset)=>part.dir!==splitPartName(offset)||!Number.isSafeInteger(part.paths)||part.paths<1||part.segment!==undefined&&(!validPlanSegment(part.segment)||part.paths!==1)||!['completed','failed','prepared','running'].includes(part.status)||part.verdict!=null&&!validIndexVerdict(part.verdict)||part.status!=='completed'&&(part.verdict!=null||part.cause==='review-question-evidence')&&!(index.status==='failed'&&index.failure?.cause==='review-question-evidence'&&questionFailurePart(part))))return `${label}: invalid split part order, status or verdict`;
  const allCompleted=parts.every(part=>part.status==='completed'),allVerdicts=parts.every(part=>validIndexVerdict(part.verdict));
  if(requireCompleted&&(index.status!=='completed'||!allCompleted||!allVerdicts||!validIndexVerdict(index.review?.verdict)))return `${label}: the split index is not a completed review`;
  // A split may finish all host invocations yet fail overall when a question answer or verdict is unusable.
  const responseFailed=index.status==='failed'&&allCompleted&&(index.failure?.cause==='review-question-evidence'||index.failure?.cause==='review-verdict-missing'&&!allVerdicts);
  if((index.status==='completed')!==allCompleted&&!responseFailed)return `${label}: the split index status disagrees with its parts`;
- if(parts.some(part=>part.status==='completed')&&(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(index.review?.kind)||!validCount(index.review?.round)))return `${label}: invalid split index review kind or round`;
+ if(parts.some(part=>part.status==='completed'||questionFailurePart(part))&&(!['initial','remediation',MERGE_RESOLUTION_KIND].includes(index.review?.kind)||!validCount(index.review?.round)))return `${label}: invalid split index review kind or round`;
  if(index.status==='completed'&&allVerdicts){
   if(!sameJson(index.review?.verdict,summedIndexVerdict(parts)))return `${label}: its verdict does not match the parts' verdicts`;
  }else if(index.review?.verdict!=null)return `${label}: an incomplete split index has a completed verdict`;
@@ -1256,8 +1263,11 @@ function splitIndexStructureProblem(root,index,{requireCompleted=false}={}){
 /** Compare a retained status with its exact indexed part; an absent status does not establish a contradiction. */
 function indexedPartProblem(root,index,offset,entry){
  const label=path.join(root,SPLIT_INDEX_FILE),part=index.parts[offset],split=index.split,s=entry.status,record=s?.diff?.split;
- if(!s||resolveReviewLocation(path.dirname(entry.file))!==path.join(root,part.dir)||(part.status!==s.status&&!(part.status==='failed'&&['running','prepared'].includes(s.status)))||!sameJson(part.verdict??null,s.status==='completed'?s.review?.verdict??null:null)||!record||record.id!==split.id||record.index!==offset+1||record.count!==split.count||record.scopePaths!==split.scope.paths||record.scopeSha256!==split.scope.sha256||s.targetHead!==index.targetHead||!sameReviewLocation(s.targetDirectory,index.targetDirectory)||s.diff.mergeBase!==split.mergeBase||s.status==='completed'&&(s.review?.kind!==index.review.kind||s.review?.round!==index.review.round)||part.paths!==s.diff.coveredPathList?.length||!validPathList(s.diff.paths)||part.paths!==s.diff.paths.length||record.maxBytes!==split.maxBytes||record.planSchema!==split.planSchema)return `${label}: ${part.dir} status, verdict or scope disagrees with the index`;
- if(s.status==='completed'&&typeof entry.result==='string'&&!sameJson(parseVerdict(entry.result),s.review?.verdict??null))return `${label}: ${part.dir} retained result verdict disagrees with its status`;
+ const failedQuestion=questionFailurePart(part),hasVerdict=s?.status==='completed'||failedQuestion;
+ if(failedQuestion!==(s?.status==='failed'&&s.failure?.cause==='review-question-evidence'))return `${label}: ${part.dir} question failure disagrees with its status`;
+ if(!s||resolveReviewLocation(path.dirname(entry.file))!==path.join(root,part.dir)||(part.status!==s.status&&!(part.status==='failed'&&['running','prepared'].includes(s.status)))||!sameJson(part.verdict??null,hasVerdict?s.review?.verdict??null:null)||!record||record.id!==split.id||record.index!==offset+1||record.count!==split.count||record.scopePaths!==split.scope.paths||record.scopeSha256!==split.scope.sha256||s.targetHead!==index.targetHead||!sameReviewLocation(s.targetDirectory,index.targetDirectory)||s.diff.mergeBase!==split.mergeBase||hasVerdict&&(s.review?.kind!==index.review.kind||s.review?.round!==index.review.round)||part.paths!==s.diff.coveredPathList?.length||!validPathList(s.diff.paths)||part.paths!==s.diff.paths.length||record.maxBytes!==split.maxBytes||record.planSchema!==split.planSchema)return `${label}: ${part.dir} status, verdict or scope disagrees with the index`;
+ if(hasVerdict&&typeof entry.result==='string'&&!sameJson(parseVerdict(entry.result),s.review?.verdict??null))return `${label}: ${part.dir} retained result verdict disagrees with its status`;
+ if(failedQuestion&&typeof entry.result==='string'&&!verifiedQuestionFailure(entry))return `${label}: ${part.dir} has invalid question failure evidence`;
  const segment=s.diff.segment;
  if((part.segment===undefined)!==(segment===undefined)||segment!==undefined&&(!validSegment(segment)||!sameJson(part.segment,segmentPlan(segment))))return `${label}: ${part.dir} diff segment disagrees with the index`;
  return null;

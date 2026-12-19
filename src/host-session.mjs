@@ -1049,7 +1049,7 @@ export function remediationNote(state,cli=ascCli()){
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
  const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
- const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&hasQuestions?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
+ const head=`${REMEDIATION_NOTE_MARK}${inheritedNote}${question}${lastLow&&hasQuestions&&review.round>=MAX_RECHECKS?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
  if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。${review.round<MAX_RECHECKS?'以前の質問が対象内となった場合は、--in-scope-question <id>を指定して残り回数で再確認する。':'再確認はもう起動できない。'}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
@@ -1121,9 +1121,12 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
- if(!found&&!lowOnly&&hasQuestions)return `${head}${branchNote}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ if(!found&&hasQuestions){
+  const questionLow=verdict.low>0?`${lowOnly?'認可の過剰な許可の指摘は重要度の表記によらず直す。':'認可の過剰な許可は判断者へ報告する。'}質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。`:'';
+  return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ }
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
- if(lowOnly)return `${head}${hasQuestions?'通常のLowだけなら、記録で終える。質問が届いた場合は是正して再確認する。':'Lowだけ。'}認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（${hasQuestions?'通常のLowのみなら':''}再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
+ if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
@@ -1973,7 +1976,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   ...(verdicts.some(v=>Number.isInteger(v.question))?{question:sum('question')}:{})}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
  const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
- const first=states.find(state=>state.status==='completed');
+ const first=states.find(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
   ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{})};

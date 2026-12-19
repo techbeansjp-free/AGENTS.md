@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,SPLIT_PLAN_SCHEMA,readRetainedSplitIndex,verifyRetainedSplitSnapshots,verifyEvidenceChain,carriedProblem} from '../src/review-evidence.mjs';
 import {reviewScopeContains,recordReview,readLedger,readDetachedLedger,removeSuperseded,recordLegacyResolution,ledgerResolved,legacyResolved,sameReviewRepository,DETACHED_LEDGER,prReviewBranches} from '../src/review-ledger.mjs';
 
 function fixture(t){
@@ -37,6 +37,78 @@ test('a merged base snapshot with the identical tree covers a carried earlier re
  f.git('switch','-qc','changed-base',f.oldBase);fs.writeFileSync(path.join(f.repo,'base.txt'),'changed');f.git('add','base.txt');f.git('commit','-qm','change base');
  const different=f.git('rev-parse','HEAD'),differentJoined=f.git('commit-tree',tree,'-p',f.initialHead,'-p',different,'-m','integrate changed base');
  assert.equal(reviewScopeContains(f.common,source,different,differentJoined),false,'a different base tree is not equivalent');
+});
+
+test('a retained question failure keeps its committed scope without becoming completed review evidence',t=>{
+ const f=fixture(t),tree=f.git('rev-parse',`${f.oldBase}^{tree}`),equivalent=f.git('commit-tree',tree,'-p',f.oldBase,'-m','base merge with the same tree');
+ const joined=f.git('commit-tree',tree,'-p',f.initialHead,'-p',equivalent,'-m','integrate the equivalent base');
+ const invalidQuestion='## ASC questions\nQ1 Missing from the count\nASC-REVIEW high=0 medium=1 low=0 question=0\n';
+ const failed=(entry,dir,diff=entry.status.diff)=>{
+  const status={...entry.status,outputDir:dir,status:'failed',failure:{cause:'review-question-evidence'},diff,review:{...entry.status.review,resultSha256:sha256(invalidQuestion),verdict:parseVerdict(invalidQuestion)}};
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(status));
+  fs.writeFileSync(path.join(dir,'result.txt'),invalidQuestion);
+  return status;
+ };
+ const single=f.write(f.oldHead,f.oldBase),singleDir=path.dirname(single.file);failed(single,singleDir);
+ const singleEntry=loadReviewStatus([singleDir])[0],singleSource={...f.source(singleEntry),committedOnly:true};
+ const contains=record=>reviewScopeContains(f.common,record,equivalent,joined);
+ assert.equal(contains(singleSource),true);
+ assert.equal(verifyEvidenceChain([singleEntry]).ok,false,'a failed question review cannot provide merge evidence');
+ assert.equal(contains({...singleSource,committedOnly:false}),false);
+ fs.writeFileSync(path.join(singleDir,'result.txt'),'Changed retained result');assert.equal(contains(singleSource),false);
+ fs.writeFileSync(path.join(singleDir,'result.txt'),invalidQuestion);
+ const singleResult=path.join(singleDir,'result.txt');
+ fs.unlinkSync(singleResult);
+ assert.equal(contains(singleSource),true,'the exact durable result recovers a missing failed result');
+ assert.equal(contains({...singleSource,results:undefined}),false,'a missing failed result must have an exact durable copy');
+ assert.equal(contains({...singleSource,results:['Changed durable result']}),false,'the durable copy must match the retained status hash');
+ fs.writeFileSync(singleResult,invalidQuestion);
+
+ const root=path.join(f.root,'failed-split');fs.mkdirSync(root);
+ const paths=['a','b'],scope={paths:2,sha256:sha256(paths.join('\0'))},plan=paths.map(name=>({paths:[`:(literal)${name}`]}));
+ const id=sha256(JSON.stringify({targetHead:f.oldHead,mergeBase:f.oldBase,scope,parts:plan})),maxBytes=12000;
+ const rows=paths.map((name,offset)=>{
+  const entry=f.write(f.oldHead,f.oldBase,{paths:plan[offset].paths,covered:[name],changedPaths:2,changedPathsSha256:scope.sha256}),dir=path.join(root,`part-0${offset+1}`);fs.mkdirSync(dir);
+  const status=failed(entry,dir,{...entry.status.diff,split:{id,index:offset+1,count:2,scopePaths:2,scopeSha256:scope.sha256,maxBytes}});
+  return {dir:path.basename(dir),paths:1,status:status.status,cause:status.failure.cause,verdict:status.review.verdict};
+ });
+ const index={schema:'asc-host-session-split/v1',status:'failed',failure:{cause:'review-question-evidence'},targetDirectory:f.repo,targetHead:f.oldHead,split:{id,count:2,maxBytes,mergeBase:f.oldBase,scope},parts:rows,review:{kind:'initial',round:0,verdict:null}};
+ const indexFile=path.join(root,'split.json'),save=value=>fs.writeFileSync(indexFile,JSON.stringify(value));save(index);
+ const entries=loadReviewStatus([root],{allowIncompleteSplit:true});assert.equal(entries.length,2);assert(entries.every(entry=>entry.status?.status==='failed'));
+ const source={...f.source(entries[0]),dir:root,files:entries.map(entry=>entry.file),statusSha256:entries.map(entry=>entry.statusSha256),results:entries.map(entry=>entry.result),medium:2,committedOnly:true};
+ assert.equal(contains(source),true);
+ assert.equal(verifyEvidenceChain(loadReviewStatus([root])).ok,false,'a failed split cannot provide completed review evidence');
+ const covered=(old,hashes)=>f.write(joined,equivalent,{medium:0,carried:{statusSha256:hashes,high:0,medium:old.medium}});
+ for(const old of [singleSource,source]){
+  const complete=covered(old,old.statusSha256);
+  const options={scopeContains:(record,base,head)=>reviewScopeContains(f.common,record,base,head)};
+  assert.equal(carriedProblem([complete],[complete],old,[],options),null);
+  const incomplete=covered(old,old.statusSha256.slice(1));
+  assert(carriedProblem([incomplete],[incomplete],old,[],options),'every carried status hash is required');
+ }
+ save({...index,parts:[rows[0],{...rows[1],verdict:{...rows[1].verdict,medium:2}}]});assert.equal(contains(source),false,'the failed part verdict must match its retained status');
+ save({...index,parts:[rows[0],{...rows[1],cause:'review-verdict-missing'}]});assert.equal(contains(source),false,'the failed part cause must agree');
+ save({...index,parts:[rows[0],{...rows[1],verdict:null}]});assert.equal(contains(source),false,'the retained question failure needs its diagnostic verdict');
+ save({...index,parts:[rows[0],{...rows[1],cause:undefined,verdict:null}]});assert.equal(contains(source),false,'omitting the cause and verdict cannot hide a retained diagnostic');
+ save(index);assert.equal(contains(source),true);
+
+ // A completed sibling and a failed diagnostic sibling retain the same scope when the ledger records them separately.
+ const completed=entries[0],completedText='ASC-REVIEW high=0 medium=1 low=0\n',completedStatus={...completed.status,status:'completed',review:{...completed.status.review,resultSha256:sha256(completedText),verdict:parseVerdict(completedText)}};
+ delete completedStatus.failure;
+ fs.writeFileSync(completed.file,JSON.stringify(completedStatus));fs.writeFileSync(path.join(path.dirname(completed.file),'result.txt'),completedText);
+ save({...index,parts:[{dir:rows[0].dir,paths:1,status:'completed',verdict:completedStatus.review.verdict},rows[1]]});
+ const mixedEntries=loadReviewStatus([root],{allowIncompleteSplit:true});
+ const mixed={...source,statusSha256:mixedEntries.map(entry=>entry.statusSha256),results:mixedEntries.map(entry=>entry.result)};
+ assert.equal(contains(mixed),true);
+ const partial={...f.source(mixedEntries[0]),committedOnly:true},diagnostic={...f.source(mixedEntries[1]),committedOnly:true};
+ recordReview({commonDir:f.common,branch:'feature',review:diagnostic});
+ assert.equal(contains(partial),true);
+ const siblingResult=path.join(path.dirname(mixedEntries[1].file),'result.txt');
+ fs.unlinkSync(mixedEntries[1].file);
+ assert.equal(contains(partial),true,'the missing sibling status is corroborated by its durable result');
+ fs.writeFileSync(siblingResult,'Changed retained result');assert.equal(contains(partial),false,'a present sibling result cannot contradict its exact durable hash');
+ fs.writeFileSync(siblingResult,invalidQuestion);
+ assert.equal(contains(partial),true);
 });
 
 test('a standalone detached ledger read checks accepted ownership even when every finding was resolved',t=>{

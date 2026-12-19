@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -114,7 +114,7 @@ function retainedStatus(file,expectedHash,expectedResultHash,{allowIncomplete=fa
   status=JSON.parse(statusBytes.toString('utf8'));
   if(expectedResultHash!==undefined&&status.review?.resultSha256!==expectedResultHash)throw Error('The retained status disagrees with the ledger result');
  }
- const resultBytes=!allowIncomplete||status?.status==='completed'?readReviewEvidenceFile(resultFile,snapshots,{allowMissing:true}):null;
+ const resultBytes=!allowIncomplete||expectedResultHash!==undefined||status?.status==='completed'||status?.failure?.cause==='review-question-evidence'?readReviewEvidenceFile(resultFile,snapshots,{allowMissing:true}):null;
  if(resultBytes){
   const resultHash=status?.review?.resultSha256??expectedResultHash;
   if(typeof resultHash!=='string'||!HEX.test(resultHash))throw Error('The retained result has no valid recorded hash');
@@ -149,9 +149,10 @@ function retainedResultEvidence(commonDir,branches,file,targetHead,statusSha256)
  if(results.size>1)throw Error('The retained review records disagree on the result or detached associations');
  return results.values().next().value??null;
 }
+const partRetainsVerdict=part=>part?.status==='completed'||part?.status==='failed'&&part.cause==='review-question-evidence';
 /** An automatic part may itself have disappeared while its parent index remains. */
 function checkRetainedIndexResult(part,result){
- if(part&&result!==undefined&&(part.status!=='completed'||JSON.stringify(parseVerdict(result))!==JSON.stringify(part.verdict??null)))throw Error('The retained split index disagrees with the durable part result');
+ if(part&&result!==undefined&&(!partRetainsVerdict(part)||JSON.stringify(parseVerdict(result))!==JSON.stringify(part.verdict??null)))throw Error('The retained split index disagrees with the durable part result');
 }
 function retainedPartLocation(directory){
  const physical=resolveReviewLocation(directory,{allowMissing:true}),given=physical??directory,name=path.basename(given);
@@ -241,7 +242,11 @@ function cleanReviewScope(commonDir,open,snapshots){
   if(!roots.has(part.root))roots.set(part.root,[]);roots.get(part.root).push(part.name);recorded.set(part.file,offset);
  }
  for(const root of roots.keys())readReviewSplitSnapshot(root,snapshots);
- let group=open.files.map((file,index)=>retainedStatus(file,open.statusSha256[index],open.results===undefined?undefined:sha256(open.results[index]),{snapshots})),missing=group.some(entry=>entry===null);
+ let group=open.files.map((file,index)=>{
+  const durableResult=open.results?.[index],entry=retainedStatus(file,open.statusSha256[index],durableResult===undefined?undefined:sha256(durableResult),{snapshots});
+  if(entry?.status.status==='failed'&&entry.result===undefined&&durableResult!==undefined)entry.result=durableResult;
+  return entry;
+ }),missing=group.some(entry=>entry===null);
  if(group.some(entry=>entry&&(
   !validDetachedBranches(entry.status.detachedBranches)||associationSet(entry.status.detachedBranches)!==associationSet(open.detachedBranches)
  )))return false;
@@ -251,10 +256,10 @@ function cleanReviewScope(commonDir,open,snapshots){
   readRetainedSplitIndex(root,(file,part)=>{
    const offset=recorded.get(file);
    if(offset!==undefined){checkRetainedIndexResult(part,open.results?.[offset]);return group[offset];}
-   const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
+   const result=partRetainsVerdict(part)&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,open.targetHead):null;
    if(result)retainedAssociations.add(result.association);
    checkRetainedIndexResult(part,result?.result);
-   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed',snapshots});
+   return retainedStatus(file,undefined,result?.hash,{allowIncomplete:!partRetainsVerdict(part),snapshots});
   },retainedSplitOptions(commonDir,sourceBranches,open.targetHead,{names,association:associationSet(open.detachedBranches),retainedAssociations,snapshots}));
  }
  group=group.filter(Boolean);
@@ -267,7 +272,12 @@ function cleanReviewScope(commonDir,open,snapshots){
  const seen=new Set();
  for(let depth=0;group.length;depth++){
   if(depth>=64||!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
-  if(group.some(({status,statusSha256})=>status?.schema!=='asc-host-session/v1'||status.status!=='completed'||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256)))return false;
+  // Only a terminal debt record with a previously established committed scope may use verified failed-question evidence.
+  // All preceding groups and the successor used by merge-check still need completed evidence.
+  if(group.some(entry=>{
+   const {status,statusSha256}=entry,diagnostic=depth===0&&knownClean&&verifiedQuestionFailure(entry);
+   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
+  }))return false;
   for(const entry of group)seen.add(entry.statusSha256);
   const first=group[0].status;
   // Recheck records from a legitimate rename may have the earlier name; a claimed legacy prefix may be branchless.
@@ -278,10 +288,10 @@ function cleanReviewScope(commonDir,open,snapshots){
    const retainedAssociations=new Set();
    readRetainedSplitIndex(root,(file,part)=>{
     const known=group.find(entry=>entry.file===file);if(known)return known;
-    const result=part?.status==='completed'&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
+    const result=partRetainsVerdict(part)&&!fs.lstatSync(file,{throwIfNoEntry:false})?retainedResultEvidence(commonDir,sourceBranches,file,first.targetHead):null;
     if(result)retainedAssociations.add(result.association);
     checkRetainedIndexResult(part,result?.result);
-    return retainedStatus(file,undefined,result?.hash,{allowIncomplete:part?.status!=='completed',snapshots});
+    return retainedStatus(file,undefined,result?.hash,{allowIncomplete:!partRetainsVerdict(part),snapshots});
    },retainedSplitOptions(commonDir,sourceBranches,first.targetHead,{association:associationSet(first.detachedBranches),retainedAssociations,snapshots,requiredEntries:group,names:group.map(entry=>path.basename(path.dirname(entry.file)))}));
   }
   if(group.some(entry=>!names.includes(entry.status.branch)&&!(entry.status.branch===undefined&&terminal.every(item=>item.status.branch===undefined))))return false;

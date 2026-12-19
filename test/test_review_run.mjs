@@ -307,10 +307,29 @@ test('#2301 M1: adding a test to close a question retains its question ID in the
  const line=stopped.stdout.split('\n').find(row=>row.includes('testの命令を付けて実行する:'));assert(line,stopped.stdout);const words=commandWords(line.replace("'<testの命令>'",shellArg(f.given)));assert(words.includes('r0-Q1'));assert(words.includes('--test-command'));
  f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(words,f.deps);assert.equal(good.exitCode,0,good.stdout);assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);
 });
+test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
+ const status=round=>({review:{round,verdict:{high:0,medium:0,low:1,question:1}}});
+ for(const round of [0,1]){
+  const note=reviewRunModule.nextStep(status(round));
+  assert.match(note,/質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し/);
+  assert.match(note,/既に是正済みなら同じHEADのまま/);
+  assert.match(note,round?/認可の過剰な許可の指摘は判断者へ報告する/:/認可の過剰な許可の指摘は重要度の表記によらず直す/);
+ }
+ const final=reviewRunModule.nextStep(status(2));
+ assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
+ const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
+ assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+});
+
 test('an explicit reached question can be confirmed on the same HEAD without an artificial commit',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;assert.equal((await f.run([])).exitCode,0);assert.equal(f.launches().length,before);
  f.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');const checked=await f.run(['--in-scope-question','r0-Q1']);assert.equal(checked.exitCode,0,checked.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(checked.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+1);
+ const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before+1);
+ // A decision after the first answer requires a new review of the same question and unchanged HEAD.
+ const again=await f.run(['--in-scope-question','r0-Q1']);assert.equal(again.exitCode,0,again.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(again.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+2);
+ const lastReplay=await f.run([]);assert.equal(lastReplay.exitCode,0,lastReplay.stdout);assert.equal(f.launches().length,before+2);
+ const limited=await f.run(['--in-scope-question','r0-Q1']);assert.notEqual(limited.exitCode,0,limited.stdout);assert.match(limited.stdout,/再確認の上限に達したため/);assert.equal(f.launches().length,before+2);
 });
 
 test('#2301 M11: a clean verdict without an asked question response retries the same predecessor without a new commit',async t=>{

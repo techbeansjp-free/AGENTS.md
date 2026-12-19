@@ -1350,9 +1350,10 @@ export function nextStep(status,questions=[]){
   return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
  if(questions.length||v.question>0||status.review.carriedQuestions?.length){
-  const low=v.low>0?(round?'LowはPRに記録し、認可の過剰な許可の指摘は判断者へ報告する。':`認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外のLowはPRに記録する。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`):'';
-  if(questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean))return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
-  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として直し、編集後の test・commit・再確認の呼出しに --in-scope-question <id> を付ける。'}`;
+  const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
+  const low=v.low>0?`${round?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!round?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
+  if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
+  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&round)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足すと未レビューのcommitが残り、merge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
  if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
@@ -1604,8 +1605,8 @@ export async function runReviewRun(args,deps={}){
    verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
   }catch(error){return {problem:error.message};}
  };
- // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&(o.inScopeQuestions??[]).some(id=>!(last.status.review.inScopeQuestions??[]).some(question=>question.id===id));
+ // Replay an unchanged HEAD unless the caller explicitly requests a reached question to be rechecked.
+ const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&Boolean(o.inScopeQuestions?.length);
  if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion){
   const evidence=reviewChain(last);
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}

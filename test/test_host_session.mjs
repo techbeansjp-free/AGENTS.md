@@ -2065,7 +2065,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
-  if(round===0&&verdict.includes('medium=0')){assert(with_.includes(questionNote(round,n))&&with_.includes('質問が届いた場合は是正して再確認する')&&with_.includes('通常のLowのみなら再確認は不要'),with_);}
+  if(round===0&&verdict.includes('medium=0')){assert(with_.includes(questionNote(round,n))&&with_.includes('質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し')&&with_.includes('通常のLowだけなら再確認は不要'),with_);}
   else assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
@@ -2074,11 +2074,14 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  const inherited=[{source:'a'.repeat(64),count:1,result:'Q1 Reach'}];
  for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),round===2,note);if(round===1)assert(note.includes('最後の再確認をする'),note);}
  const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
- assert(alone.startsWith(`${MARK}${questionNote(0,2)}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review ')&&!alone.includes('probe '),alone);
+ assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて1回だけ再確認をする: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review ')&&!alone.includes('probe '),alone);
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with
  // --in-scope-question); after re-check 2 it goes to the decision owner.
+ const mixed=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
+ assert(mixed.includes('認可の過剰な許可の指摘は重要度の表記によらず直す。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。'),mixed);
+ assert(mixed.includes('既に是正済みなら同じHEADのまま'),mixed);
  const one=remediationNote(state(1,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
- assert(one.startsWith(`${MARK}${questionNote(1,1)}残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。届いた質問を直したら、同じ検証を通してcommitしてから最後の再確認をする: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --prompt-file'),one);
+ assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて最後の再確認をする: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --prompt-file'),one);
  assert.equal(remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs'),`${MARK}${questionNote(2,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts
  // only an asked re-check without them); after a clean one, none is carried.
