@@ -258,7 +258,9 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   } else if(command==='review-run'&&!args.some(a=>a==='--help'||a==='-h')){
     // #2179 (C1): risk-check, the request, host-session and the short result in one call (src/review-run.mjs). The rules
     // go to stderr first, so the summary line stays the last line of `2>&1`.
-    const result=await runReviewRun(args);process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});
+    process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});
+    // The pre-commit test is synchronous. Write its advisory warnings before it starts, without repeating them.
+    const result=await runReviewRun(args,{emitDesign:lines=>{if(lines.length)fs.writeSync(1,lines.join('\n')+'\n');}});
     if(result.stderr)process.stderr.write(result.stderr);
     await new Promise(done=>process.stdout.write(result.stdout+'\n',()=>done()));
     process.exitCode=result.exitCode;
