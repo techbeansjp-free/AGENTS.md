@@ -453,7 +453,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(taskDir(task), 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env, permissionObserverFile));
       const traceText = fs.readFileSync(tracePath, 'utf8');
       Object.assign(r, summarizeTrace(traceText));
-      if (permissionObserverFile) r.permissionRequestsObserved = observedPermissionRequests(permissionObserverFile, r.hasResult && !r.timedOut && !r.startFailed && r.exitCode === 0);
+      if (permissionObserverFile) r.permissionRequestsObserved = observedPermissionRequests(permissionObserverFile, r);
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
       // 手順の完了（#2179）の記録を、一時directoryと設定directoryを消す前に集める（最終HEADとの照合は判定の時）。設定directoryの中は読まない。

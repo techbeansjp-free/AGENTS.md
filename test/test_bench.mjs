@@ -1720,7 +1720,8 @@ test('permission request observation: event markers only, missing differs from z
   try {
     const log = path.join(d, "request events' log");
     const hooks = permissionObserverSettings(log).hooks;
-    assert.equal(observedPermissionRequests(log, true), null);
+    const completed = {hasResult: true, isError: false, timedOut: false, startFailed: false, exitCode: 0};
+    assert.equal(observedPermissionRequests(log, completed), null);
     const invoke = event => {
       const r = spawnSync(hooks[event][0].hooks[0].command, {shell: true, input: JSON.stringify({hook_event_name: event, tool_input: {synthetic: 'NOT_A_MARKER'}}), encoding: 'utf8'});
       assert.equal(r.status, 0, r.stderr);
@@ -1728,14 +1729,16 @@ test('permission request observation: event markers only, missing differs from z
       assert.equal(r.stderr, '');
     };
     invoke('SessionStart');
-    assert.equal(observedPermissionRequests(log, true), 0);
+    assert.equal(observedPermissionRequests(log, completed), 0);
     invoke('PermissionRequest');
     invoke('PermissionRequest');
     assert.equal(fs.readFileSync(log, 'utf8'), 'SPP');
-    assert.equal(observedPermissionRequests(log, true), 2);
-    assert.equal(observedPermissionRequests(log, false), null);
+    assert.equal(observedPermissionRequests(log, completed), 2);
+    for (const incomplete of [{hasResult: false}, {isError: true, subtype: 'error_max_budget_usd'}, {isError: true, subtype: 'error_during_execution'}, {timedOut: true}, {startFailed: true}, {exitCode: 1}, {exitCode: null}]) {
+      assert.equal(observedPermissionRequests(log, {...completed, ...incomplete}), null, JSON.stringify(incomplete));
+    }
     fs.appendFileSync(log, 'unknown');
-    assert.equal(observedPermissionRequests(log, true), null);
+    assert.equal(observedPermissionRequests(log, completed), null);
     const rows = [0, 2, null].map(n => ({...trial('T1', true, 1, 0.1, 10), permissionRequestsObserved: n}));
     const summary = {n: 2, median: 1, min: 0, max: 2, unmeasured: 1};
     assert.deepEqual(totals(rows).permissionRequestsObserved, summary);
@@ -1774,7 +1777,10 @@ for (const event of ['SessionStart', 'PermissionRequest', 'PermissionRequest']) 
   if (r.status !== 0 || r.stdout || r.stderr) process.exit(2);
 }
 console.log(JSON.stringify({type: 'system', subtype: 'init', permissionModeArg: a[a.indexOf('--permission-mode') + 1]}));
-process.stdout.write(${JSON.stringify(deniedTrace)} + '\\n');
+const trace = ${JSON.stringify(deniedTrace)};
+const trialId = require('node:path').basename(require('node:path').dirname(process.cwd()));
+// The second trial returns an error result with a zero process exit code.
+process.stdout.write((trialId === 'T1-2' ? trace.replace('\"subtype\":\"success\",\"is_error\":false', '\"subtype\":\"error_max_budget_usd\",\"is_error\":true') : trace) + '\\n');
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
     const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
@@ -1785,8 +1791,8 @@ process.stdout.write(${JSON.stringify(deniedTrace)} + '\\n');
     assert.equal(result.conditions.permissionMode, 'acceptEdits');
     assert.deepEqual(result.trials.map(t => t.permissionDenials.count), [1, 1]);
     assert.equal(result.conditions.observePermissionRequests, true);
-    assert.deepEqual(result.trials.map(t => t.permissionRequestsObserved), [2, 2]);
-    assert.deepEqual(result.summary[0].permissionRequestsObserved, {n: 2, median: 2, min: 2, max: 2, unmeasured: 0});
+    assert.deepEqual(result.trials.map(t => [t.exitCode, t.isError, t.permissionRequestsObserved]), [[0, false, 2], [0, true, null]]);
+    assert.deepEqual(result.summary[0].permissionRequestsObserved, {n: 1, median: 2, min: 2, max: 2, unmeasured: 1});
     assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, turnsUnmeasured: 0, measured: 2, unmeasured: 0});
     const cmp = result.comparisons[0];
     assert.equal(cmp.valid, false);

@@ -196,8 +196,8 @@ export function permissionObserverSettings(file) {
 
 // The file contains only fixed event markers, never arguments, tool names, a user's decisions or a transcript.
 // As with other measurements, an incomplete trial or missing startup witness is missing data, not zero.
-export function observedPermissionRequests(file, completed) {
-  if (!completed) return null;
+export function observedPermissionRequests(file, {hasResult, isError, timedOut, startFailed, exitCode}) {
+  if (!hasResult || isError || timedOut || startFailed || exitCode !== 0) return null;
   try {
     const events = fs.readFileSync(file, 'utf8');
     return /^SP*$/.test(events) ? events.length - 1 : null;
