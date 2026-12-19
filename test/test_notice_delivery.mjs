@@ -256,21 +256,45 @@ test('concurrent notice hooks both keep model selection pending',async t=>{
  for(const output of outputs)assert.equal(ctx(output).permissionDecision,'deny');
 });
 
-// The exclusive filesystem primitive is tested separately from the synthetic rule decisions above.
-test('concurrent real processes publish exactly one complete notice',async t=>{
- const {d}=setup(t),target=path.join(d,'claim');
- const moduleUrl=new URL('../src/notice-delivery.mjs',import.meta.url).href;
- const source=`import {publishNotice} from ${JSON.stringify(moduleUrl)};
- try{publishNotice(process.argv[1],process.argv[2]);console.log('published');}
- catch(e){if(e.code!=='EEXIST')throw e;console.log('exists');}`;
- const claim=content=>new Promise((resolve,reject)=>{
-  const p=spawn(process.execPath,['--input-type=module','-e',source,target,content]);
-  let out='';p.stdout.on('data',c=>{out+=c;});
-  p.on('error',reject);p.on('close',code=>code===0?resolve(out.trim()):reject(new Error(`claim process exit ${code}`)));
+// Run the actual notice claim and gate in separate processes, with only synthetic model selection inputs.
+// Synchronize the initial observations so the test checks the unsuccessful exclusive claim as well.
+test('both concurrent gate decisions refuse when only one notice claim succeeds',async t=>{
+ const {d,file,stateDir}=setup(t);
+ const guardUrl=new URL('../src/merge-guard.mjs',import.meta.url).href;
+ const onceUrl=new URL('../src/edit-context.mjs',import.meta.url).href;
+ const source=`import fs from 'node:fs';
+ import path from 'node:path';
+ import {ruleGate} from ${JSON.stringify(guardUrl)};
+ import {onceGiven} from ${JSON.stringify(onceUrl)};
+ const [dir,stateDir,file,id,peer]=process.argv.slice(1);
+ const input={session_id:'synthetic-gate',tool_use_id:id,transcript_path:file,
+  tool_name:'Agent',tool_input:{model:'synthetic'}};
+ const actual=onceGiven(input,stateDir);let first=true,initial,claimed;
+ const once=Object.assign((...args)=>{claimed=actual(...args);return claimed;},{
+  given:actual.given,source:actual.source,state:rule=>{
+   const state=actual.state(rule);
+   if(first){first=false;initial=state;
+    fs.writeFileSync(path.join(dir,id),'ready');
+    const deadline=Date.now()+5000;
+    while(!fs.existsSync(path.join(dir,peer))){
+     if(Date.now()>deadline)throw new Error('synthetic claim partner did not arrive');
+     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+    }
+   }
+   return state;
+  }
  });
- const notices=['first complete notice','second complete notice'];
- const results=await Promise.all(notices.map(claim));
- assert.deepEqual([...results].sort(),['exists','published']);
- assert.equal(fs.readFileSync(target,'utf8'),notices[results.indexOf('published')]);
- assert.equal(fs.readdirSync(d).some(name=>name.startsWith('.notice-')),false);
+ const result=ruleGate(input,{once});
+ console.log(JSON.stringify({initial,claimed,decision:result?.decision}));`;
+ const run=(id,peer)=>new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);
+  let out='',err='';p.stdout.on('data',c=>{out+=c;});p.stderr.on('data',c=>{err+=c;});
+  p.on('error',reject);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(new Error(`synthetic gate exit ${code}: ${err}`)));
+ });
+ const results=await Promise.all([run('first','second'),run('second','first')]);
+ assert.deepEqual(results.map(r=>r.initial),['none','none']);
+ assert.equal(results.filter(r=>r.claimed===true).length,1);
+ assert.equal(results.filter(r=>r.claimed===false).length,1);
+ assert.deepEqual(results.map(r=>r.decision),['deny','deny']);
+ assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
 });
