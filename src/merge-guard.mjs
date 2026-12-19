@@ -429,7 +429,7 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant','',{delivered:true});return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){return giveRule('merge-grant','merge-checkの結果に先立ち、このsessionで規則を示す',options);}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
@@ -447,7 +447,7 @@ export function modelGuidance(input,options={}){
 // rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
 // whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
 // given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
-// Without a session id, or when the marker cannot be made, nothing is refused (a lost marker would refuse for ever):
+// Missing identifiers or unavailable marker storage require Host confirmation rather than repeated denial:
 // the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
 const GATE={
  'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
@@ -487,16 +487,20 @@ const SIBLING={
  * that call is in the same response as this one. */
 export function ruleGate(input,options={}){
  const once=options.once,sid=input?.session_id;
- if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
+ const needed=gatedRules(input,options);
+ if(!needed.length)return null;
+ const validId=value=>typeof value==='string'&&/^[\w-]{1,200}$/.test(value);
+ if(!validId(sid)||!validId(input?.tool_use_id)||typeof once?.given!=='function')return {decision:'ask',reason:needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。'};
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
- const shown=[],siblings=[];
- for(const id of gatedRules(input,options)){
+ const shown=[],siblings=[],unconfirmed=[];
+ for(const id of needed){
   // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
   // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
   // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
   // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
   const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
+  if(st==='unknown'){unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));continue;}
   if(st==='pending'){siblings.push(SIBLING[id]);continue;}
   if(st==='delivered'){
    const earlier=once.source?.(id);
@@ -506,7 +510,9 @@ export function ruleGate(input,options={}){
   const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
   // An exclusive marker may have been created by another hook since the initial read.
   // The losing call must wait for the rule too, even if the marker is already readable as delivered.
-  if(!once(id,text,{delivered:!text})){
+  const claim=once(id,text,{delivered:!text});
+  if(claim===null){unconfirmed.push(text);continue;}
+  if(!claim){
    if(text){
     const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
     if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
@@ -515,10 +521,11 @@ export function ruleGate(input,options={}){
    continue;
   }
   // Other marker failures preserve the existing recovery behavior.
-  if(!once.given(id)||!text)continue;
+  if(!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
- return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
+ if(unconfirmed.length&&!shown.length&&!siblings.length)return {decision:'ask',reason:`ASC：規則の配達を確認できない。次の規則と今回の操作を確認してからHostの通常の確認で許可する。確認できなければ操作せず、会話記録が読めるsessionで再試行する。\n${unconfirmed.join('\n\n')}`};
+ return shown.length||siblings.length||unconfirmed.length?{decision:'deny',reason:[...shown,...siblings,...unconfirmed].join('\n\n')}:null;
 }
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
