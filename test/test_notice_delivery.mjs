@@ -13,6 +13,7 @@ import {spawn} from 'node:child_process';
 import {setTimeout} from 'node:timers';
 import {editContext,preToolUse,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
+import {ruleGate} from '../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
@@ -93,6 +94,18 @@ test('criterion 2: a merge-gate refusal whose hook was cancelled does not let th
  // Delivered this time (the refusal's reason is the call's result): the next response's merge runs.
  w([use('t1'),cancelled('t1'),result('t1','merged'),use('t2'),result('t2',`PreToolUse:Bash hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
  assert.equal(ctx(preToolUse(bash('g1','t3',merge,file),o)).permissionDecision,undefined);
+});
+
+test('a competing notice claim keeps a model-selection decision pending',t=>{
+ const {file}=setup(t);
+ for(const state of ['pending','delivered','none']){
+  let reads=0;
+  const once=Object.assign(()=>false,{given:()=>state!=='none',state:()=>reads++===0?'none':state});
+  const decision=ruleGate(agent('s','t',file),{once});
+  assert.equal(decision.decision,'deny');
+  assert.match(decision.reason,/モデル選択の規則/);
+  assert.equal(reads,2);
+ }
 });
 
 test('criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason',t=>{
@@ -232,4 +245,56 @@ test('a real hook process killed after marking, before its output is taken: the 
  const outs=await Promise.all([runHook(input('t2'),env),runHook(input('t3'),env)]);
  const giving=outs.filter(o=>o.includes('変更前の確認'));
  assert.equal(giving.length,1,'given once by the concurrent hooks');
+});
+
+// Only synthetic hook inputs are evaluated: neither subprocess launches an agent or performs external work.
+test('concurrent notice hooks both keep model selection pending',async t=>{
+ const {d,file}=setup(t),tmp=path.join(d,'tmp');fs.mkdirSync(tmp);
+ const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
+ const inputs=['a','b'].map(id=>({...agent('parallel-notice',id,file),hook_event_name:'PreToolUse'}));
+ const outputs=await Promise.all(inputs.map(input=>runHook(input,env)));
+ for(const output of outputs)assert.equal(ctx(output).permissionDecision,'deny');
+});
+
+// Run the actual notice claim and gate in separate processes, with only synthetic model selection inputs.
+// Synchronize the initial observations so the test checks the unsuccessful exclusive claim as well.
+test('both concurrent gate decisions refuse when only one notice claim succeeds',async t=>{
+ const {d,file,stateDir}=setup(t);
+ const guardUrl=new URL('../src/merge-guard.mjs',import.meta.url).href;
+ const onceUrl=new URL('../src/edit-context.mjs',import.meta.url).href;
+ const source=`import fs from 'node:fs';
+ import path from 'node:path';
+ import {ruleGate} from ${JSON.stringify(guardUrl)};
+ import {onceGiven} from ${JSON.stringify(onceUrl)};
+ const [dir,stateDir,file,id,peer]=process.argv.slice(1);
+ const input={session_id:'synthetic-gate',tool_use_id:id,transcript_path:file,
+  tool_name:'Agent',tool_input:{model:'synthetic'}};
+ const actual=onceGiven(input,stateDir);let first=true,initial,claimed;
+ const once=Object.assign((...args)=>{claimed=actual(...args);return claimed;},{
+  given:actual.given,source:actual.source,state:rule=>{
+   const state=actual.state(rule);
+   if(first){first=false;initial=state;
+    fs.writeFileSync(path.join(dir,id),'ready');
+    const deadline=Date.now()+5000;
+    while(!fs.existsSync(path.join(dir,peer))){
+     if(Date.now()>deadline)throw new Error('synthetic claim partner did not arrive');
+     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+    }
+   }
+   return state;
+  }
+ });
+ const result=ruleGate(input,{once});
+ console.log(JSON.stringify({initial,claimed,decision:result?.decision}));`;
+ const run=(id,peer)=>new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);
+  let out='',err='';p.stdout.on('data',c=>{out+=c;});p.stderr.on('data',c=>{err+=c;});
+  p.on('error',reject);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(new Error(`synthetic gate exit ${code}: ${err}`)));
+ });
+ const results=await Promise.all([run('first','second'),run('second','first')]);
+ assert.deepEqual(results.map(r=>r.initial),['none','none']);
+ assert.equal(results.filter(r=>r.claimed===true).length,1);
+ assert.equal(results.filter(r=>r.claimed===false).length,1);
+ assert.deepEqual(results.map(r=>r.decision),['deny','deny']);
+ assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
 });

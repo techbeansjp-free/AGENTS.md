@@ -28,7 +28,7 @@ import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
-import {noticeState,pendingContent,readMarker} from './notice-delivery.mjs';
+import {noticeState,pendingContent,readMarker,publishNotice} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -820,7 +820,14 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  if(!mark)return Object.assign(id=>!given(id),{given,source,state});
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
- return Object.assign((id,text,{delivered=false}={})=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{const c=delivered?typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'':pendingContent(input,text);if(c)fs.writeSync(fd,c);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source,state});
+ return Object.assign((id,text,{delivered=false}={})=>{
+  try{
+   ownDir(stateDir);
+   const c=delivered?typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'':pendingContent(input,text);
+   publishNotice(at(id),c);
+   return true;
+  }catch(e){return e?.code!=='EEXIST';}
+ },{given,source,state});
 }
 const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
 /** (astra H2) The transcript that holds the calls of this hook's thread: a subagent's (agent_id in the hook input) is its
