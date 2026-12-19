@@ -347,10 +347,10 @@ modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-re
 （pre/post/unclassified、tool ID重複除去済み）を追加した。これは呼出しの試行数であり、
 成功数は証拠を判定していないため`successes: null`。記録されない展開されたCLI pathなどは
 数えられない。試行JSONでは`probeAttempts.scope`が`saved-transcripts`、`complete`は
-保存失敗・空の保存を区別する。記録のない旧JSONは0件へ読み替えない。
+保存失敗・空の保存を区別する。`state`はobserved/partial/empty/missing/save-failed/parse-failed/read-failed。有効記録がない場合の件数はnullで、観測した0件とは区別する。記録のない旧JSONは0件へ読み替えない。
 
-`procedure.reviewFollowup`は既存の`groupReviews`で分割partをまとめ、最初の完了した初回と
-その直後の再確認を報告する。`initialHighMedium: true`が分母、
+`procedure.reviewFollowup`は既存の`groupReviews`で分割partをまとめ、最初の初回を固定し、その判定と
+その直後の再確認を報告する。`initialHighMedium: true`が分母（不完全な初回でもpartに既知H/Mがあれば保持）、
 `firstRecheckHighMedium: true`が残存の分子。missing/incomplete/interrupted/unknownは別件数で
 表示し、残存0へ含めない。最終判定は再確認1の代用にしない。保存された記録だけを対象にし、
 欠落したpartそのものの不存在は証明しない。旧JSONには本項目がないため、元記録なしに推定しない。

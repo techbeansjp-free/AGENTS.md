@@ -192,11 +192,15 @@ const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? n
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
-// The first completed initial round and its first following remediation round, never the final verdict.
+// The first initial round and its first following remediation round, never the final verdict.
 export function reviewFollowup(reviews,{hidden=false}={}){
- const rounds=groupReviews(reviews),at=rounds.findIndex(r=>r.kind==='initial'&&r.status==='completed'&&r.verdict);
+ const rounds=groupReviews(reviews),at=rounds.findIndex(r=>r.kind==='initial');
  if(at<0||hidden)return {initialHighMedium:null,firstRecheckHighMedium:null,state:'unknown'};
- const initial=rounds[at],hm=initial.verdict.high+initial.verdict.medium>0,next=rounds[at+1];
+ const initial=rounds[at],next=rounds[at+1];
+ const known=initial.members.some(part=>part.verdict&&part.verdict.high+part.verdict.medium>0);
+ const complete=initial.status==='completed'&&initial.verdict;
+ const hm=known?true:complete?false:null;
+ if(!complete)return {initialHighMedium:hm,firstRecheckHighMedium:null,state:hm===null?'unknown':'incomplete'};
  if(!hm)return {initialHighMedium:false,firstRecheckHighMedium:null,state:'not-applicable'};
  if(!next)return {initialHighMedium:true,firstRecheckHighMedium:null,state:'missing'};
  if(next.kind!=='remediation')return {initialHighMedium:true,firstRecheckHighMedium:null,state:'interrupted'};
