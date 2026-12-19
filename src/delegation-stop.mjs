@@ -163,7 +163,7 @@ function unreviewedHead({worktree,stateDir,origin},git){
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
   // Use the same durable obligations and resolution proofs as review-run. Incomplete or contradictory records
   // cannot be interpreted as no findings, while a valid successor can settle a previously incomplete review.
-  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start})&&!reviewQuestionsAtHead(worktree,head,start).length)return null;}catch{/* unresolved or unreadable review evidence */}}
+  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start})&&!reviewQuestionsAtHead(worktree,head,start).length)return null;}catch{/* unresolved or unreadable review evidence */}return head;}
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
  if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;

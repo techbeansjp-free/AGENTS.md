@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord} from '../src/merge-check.mjs';
-import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
@@ -862,6 +862,7 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.match(open.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); the decision owner records, for each, one line in a PR comment: "asc-question-decision <id> 対象内".*"asc-question-decision <id> 対象外".*"asc-question-decision <id> 保留".*A merge grant, also a standing one, is not consent.*"allowUnconfirmedQuestions": true/);
  assert.deepEqual(open.found.undecided,['r0-Q2']);assert(!open.read(`repos/${REPO}/issues/7/comments`)); // the PR reports zero comments
  // The decision owner's line in a PR comment: 対象外 and 保留 let the merge pass; 保留 stays counted.
+ for(const decisions of [['対象外','対象内'],['対象内','対象外']]){const conflict=questions(BOTH,asking(2),withComments(...decisions.map((d,i)=>comment(i+1,`asc-question-decision r0-Q2 ${d}`))));assert.equal(conflict.result.passed,false);assert.match(conflict.found.detail,/Conflicting decisions at the same update time/);}
  const out=questions(BOTH,asking(2),withComments(comment(1,'確認した。\nasc-question-decision r0-Q2 対象外')));
  assert.equal(out.result.passed,true,JSON.stringify(out.found));assert.deepEqual(out.found.decisions,[{id:'r0-Q2',decision:'対象外',by:'u',at:'2026-12-09T00:00:00.000Z',where:'comment 1'}]);
  assert(!out.read(`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`),'a decided question reads no project setting');
@@ -955,6 +956,8 @@ test('questions: a base merge resolution gives its questions identifiers distinc
  assert.deepEqual(chain.questions.map(q=>q.id),['r0-Q1',`r0-${HEAD}-Q1`]);
  const phased=reviewChain([{head:REVIEWED,medium:1},{head:REVIEWED,medium:1},{head:REVIEWED},{kind:'merge-resolution',round:0,follow:true,merges:1,result:question},{head:HEAD,mergeBase:HEAD,round:1,follow:true,inScope:[[3,1,`r0-${HEAD}-Q1`]]}]);
  const rechecked=verifyEvidenceChain(phased);assert.equal(rechecked.ok,true,rechecked.reason);assert.equal(rechecked.questions[0].askedBy.at(-1).clean,true);
+ const legacy=reviewChain([{head:REVIEWED},{kind:'merge-resolution',round:0,follow:true,merges:1,medium:1},{head:HEAD,mergeBase:HEAD,round:1,follow:true,result:question}]);
+ const previous=previousReviews([path.dirname(legacy.at(-1).file)],{inScopeIds:[`r1-${HEAD}-Q1`]});assert.equal(previous.inScope[0].id,`r1-${HEAD}-Q1`);
 });
 test('questions: nested automatic and manual parts retain distinct identifiers',()=>{
  const id='f'.repeat(64),question='## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n';

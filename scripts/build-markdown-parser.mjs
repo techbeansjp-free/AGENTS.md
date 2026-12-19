@@ -33,7 +33,7 @@ const formatted=await format(result.outputFiles[0].text,{parser:'babel'});
 for(const [name,contents] of [[bundle,formatted],[licenses,licenseText]]){
  const file=path.join(root,name);
  if(process.argv.includes('--check')){
-  if(fs.readFileSync(file,'utf8')!==contents)throw Error(`${name} differs from the pinned build; run node scripts/build-markdown-parser.mjs`);
+  if(fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n')!==contents.replace(/\r\n/g,'\n'))throw Error(`${name} differs from the pinned build; run node scripts/build-markdown-parser.mjs`);
  }else{
   fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,contents);
  }

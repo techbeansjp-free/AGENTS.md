@@ -2064,7 +2064,8 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
-  assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
+  if(round===0&&verdict.includes('medium=0')){assert(with_.includes(questionNote(round,n))&&with_.includes('質問が届いた場合は是正して再確認する')&&with_.includes('通常のLowのみなら再確認は不要'),with_);}
+  else assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
  // Questions alone get the line too (merge-check stops on them): a first review with the re-check command for a question

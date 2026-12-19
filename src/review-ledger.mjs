@@ -29,7 +29,7 @@ const ENTRY_NAME=/^[0-9a-f]{64}\.json$/,HEX=/^[0-9a-f]{64}$/;
 const validHead=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
-const gitRun=(cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv()});
+const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const stop=(code,message)=>Object.assign(Error(message),{code});
 
 export {validBranchName} from './source-limits.mjs';
@@ -321,7 +321,14 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
-  const contains=reviewAncestor(commonDir,chainBase,open.scopeBase)&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
+  let baseCovered=reviewAncestor(commonDir,chainBase,open.scopeBase);
+  // A base can acquire the reviewed base through a merge with exactly the same tree. A sibling base snapshot
+  // then covers the same diff, but a commit inside the earlier review's own history is still a narrower scope.
+  if(!baseCovered&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,chainBase,open.targetHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
+   const oldTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${open.scopeBase}^{tree}`]),newTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${chainBase}^{tree}`]);
+   baseCovered=oldTree.status===0&&newTree.status===0&&validHead(oldTree.stdout.trim())&&oldTree.stdout.trim()===newTree.stdout.trim();
+  }
+  const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
  }catch{return false;}
@@ -347,7 +354,7 @@ function publishQuestionRecord(commonDir,file,text){
  const staging=fs.mkdtempSync(path.join(commonDir,LEDGER_DIR,'.question-write-'));
  try{
   const pending=path.join(staging,'record');fs.writeFileSync(pending,text,{flag:'wx',mode:0o600});
-  try{fs.linkSync(pending,file);}catch(error){if(error.code!=='EEXIST')throw error;}
+  try{fs.linkSync(pending,file);}catch(error){if(error.code!=='EEXIST')throw error;if(fs.readFileSync(file,'utf8')!==text)throw stop('ASC_CHAIN_BROKEN','The existing review question record differs from its immutable identity');}
  }finally{fs.rmSync(staging,{recursive:true,force:true});}
 }
 export function hasReviewQuestions(worktree,heads){
@@ -551,7 +558,7 @@ export function relatedReviewBranches(worktree,branches,snapshots){
  if(!selected.size)return [...branches];
  const groups=[];
  // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
- const log=gitRun(worktree,['reflog','show','--all','--format=%gs']);
+ const log=gitRun(worktree,['reflog','show','--all','--format=%gs','--grep-reflog=^Branch: renamed ']);
  if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
  for(const line of log.stdout.split('\n')){
   const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s.exec(line);
@@ -859,15 +866,17 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
 export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots){
  const associations=recordedDetachedBranches(entry);
  if(!validHead(entry.targetHead))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
+ const missingTarget=()=>{if(!associations.length)return false;const object=gitRun(worktree,['--no-replace-objects','cat-file','--batch-check'],{input:entry.targetHead+'\n'});return object.status===0&&object.stdout.trim()===`${entry.targetHead} missing`;};
+ const knownCommit=sha=>{const object=gitRun(worktree,['--no-replace-objects','cat-file','-t',sha]);return object.status===0&&object.stdout.trim()==='commit';};
  // A committed review entirely in the base is no longer an obligation of this change. Establish that before
  // evaluating launch-time branch relationships (older records may have no associations).
  if(base&&entry.committedOnly){
   const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
-  if(before.status!==0&&before.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
+  if(before.status!==0&&before.status!==1&&!(missingTarget()&&knownCommit(base)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
   if(before.status===0)return false;
  }
  const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
- if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
+ if(r.status!==0&&r.status!==1&&!(missingTarget()&&knownCommit(head)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
  // The exact same detached HEAD has its own review obligation. For a different detached HEAD, use the
  // branches pointing at it; ancestry alone cannot establish ownership of another review.
  if(branches.includes(null)&&entry.targetHead===head)return true;

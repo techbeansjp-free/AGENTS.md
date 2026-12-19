@@ -27,6 +27,18 @@ function fixture(t){
  return {root,repo,common,git,broadBase,oldBase,oldHead,initialHead,laterHead,future,other,write,source};
 }
 
+test('a merged base snapshot with the identical tree covers a carried earlier review',t=>{
+ const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source={...f.source(old),committedOnly:true};
+ const tree=f.git('rev-parse',`${f.oldBase}^{tree}`),equivalent=f.git('commit-tree',tree,'-p',f.oldBase,'-m','base merge with the same tree');
+ const joined=f.git('commit-tree',tree,'-p',f.initialHead,'-p',equivalent,'-m','integrate the equivalent base');
+ assert.equal(reviewScopeContains(f.common,source,equivalent,joined),true);
+ assert.equal(reviewScopeContains(f.common,source,equivalent,f.initialHead),false,'the reviewed HEAD must contain the base');
+ assert.equal(reviewScopeContains(f.common,source,f.oldHead,joined),false,'an earlier reviewed commit does not qualify as a sibling base');
+ f.git('switch','-qc','changed-base',f.oldBase);fs.writeFileSync(path.join(f.repo,'base.txt'),'changed');f.git('add','base.txt');f.git('commit','-qm','change base');
+ const different=f.git('rev-parse','HEAD'),differentJoined=f.git('commit-tree',tree,'-p',f.initialHead,'-p',different,'-m','integrate changed base');
+ assert.equal(reviewScopeContains(f.common,source,different,differentJoined),false,'a different base tree is not equivalent');
+});
+
 test('a standalone detached ledger read checks accepted ownership even when every finding was resolved',t=>{
  const f=fixture(t),old=f.write(f.oldHead,f.oldBase,{branch:null,detachedBranches:['feature']}),source={...f.source(old),branch:DETACHED_LEDGER,detachedBranches:['feature'],committedOnly:true};
  recordReview({commonDir:f.common,branch:DETACHED_LEDGER,review:source});f.git('branch','-m','renamed');

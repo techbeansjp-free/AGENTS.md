@@ -274,6 +274,7 @@ test('#2301 M2: Stop refuses a previously recorded light verdict after a relevan
  const concurrent=path.join(f.root,'external-review');evidence(concurrent,head,{verdict,result,diff:{mergeBase:base},identity:{branch:'fix/1-x',targetDirectory:f.wt,gitDir:path.dirname(f.state),gitCommonDir:common}});
  rememberQuestionHead(common,head,linkTo(concurrent).statusSha256,'fix/1-x',{count:1,result,committedOnly:true});
  assert.equal(openChain(f.wt),null,'question-only evidence has no High or Medium debt');assert.equal(fs.readFileSync(file,'utf8'),before,'the original light record is still present');
+ fs.writeFileSync(path.join(f.state,FAILED_FILE),JSON.stringify({head,cause:'authentication'}));
  assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block');assert.equal(reviewStopDecision(f.stopInput({stop_hook_active:true}),f.options),null);
 });
 test('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not',t=>{

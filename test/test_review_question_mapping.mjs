@@ -74,6 +74,14 @@ test('question publication is atomic and recoverable when its original write is 
  assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']).map(record=>record.source),['a'.repeat(64)]);
 });
 
+test('a detached question with a known owner remains owed after its old commit is collected',t=>{
+ const f=fixture(t);f.git('switch','-c','local-topic');const old=f.commit('old review');f.record(old,null,'a',{detachedBranches:['local-topic']});
+ f.git('commit','--amend','--allow-empty','-m','amended');const head=f.git('rev-parse','HEAD');
+ f.git('reflog','expire','--expire=now','--expire-unreachable=now','--all');f.git('gc','--prune=now');
+ const missing=spawnSync('git',['-C',f.repo,'cat-file','-e',`${old}^{commit}`],{encoding:'utf8'});assert.notEqual(missing.status,0);
+ assert.equal(questionRecordsInRange(f.repo,head,f.base,['local-topic']).length,1);assert.equal(questionRecordsInRange(f.repo,head,f.base,['unrelated']).length,0);
+});
+
 test('a process interrupted at question publication leaves no partial record and a fresh writer can recover',async t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('review');f.record(head,'local-topic','a');
  const marker=path.join(f.repo,'publication-ready'),common=path.join(f.repo,'.git'),module=new URL('../src/review-ledger.mjs',import.meta.url).href;
@@ -90,6 +98,9 @@ rememberQuestionHead(common,head,'b'.repeat(64),'local-topic',{count:1,result:'Q
  assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']).map(record=>record.source),['a'.repeat(64)]);
  child.kill('SIGKILL');assert.equal((await stopped).signal,'SIGKILL');
  f.record(head,'local-topic','b');assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']).map(record=>record.source).sort(),['a'.repeat(64),'b'.repeat(64)]);
+ assert.doesNotThrow(()=>f.record(head,'local-topic','b'));
+ assert.throws(()=>f.record(head,'local-topic','b',{result:'Changed question'}),/immutable identity/);
+ assert.equal(questionRecordsInRange(f.repo,head,f.base,['local-topic']).find(record=>record.source==='b'.repeat(64)).result,'Q1 reach');
 });
 
 test('a new question after branch mapping invalidates its earlier snapshot and a write during reading is detected',t=>{

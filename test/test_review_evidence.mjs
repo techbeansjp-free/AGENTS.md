@@ -157,6 +157,9 @@ test('CommonMark token ranges preserve lazy quotes, declarations, inline code an
   for(const hidden of [`> Example\n>     continued\n${marker.startsWith('- ')?'> '+marker:marker}`,`<!DOCTYPE html\n${marker}\n>`,`<!-- first --> <!-- second\n${marker}\n-->`,`\`${marker}\``])assert(!questionRecordLines(hidden).some(line=>line.includes(marker)),hidden);
   assert(questionRecordLines(`<!DOCTYPE html\n${marker}\n>\n${marker}`).includes(marker));
   assert(questionRecordLines(`> # quoted heading\n${marker}`).includes(marker));
+  assert(questionRecordLines(`<svg />\n\n${marker}`).includes(marker));
+  assert(questionRecordLines(`<math />\n\n${marker}`).includes(marker));
+  assert(!questionRecordLines(`<div />\n\n${marker}`).includes(marker));
   assert(questionRecordLines(`> Example\n>     continued\n\n${marker}`).includes(marker));
  }
  const revoke='asc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00Z';
@@ -480,6 +483,9 @@ test('questionCountProblem checks the count and numbering of question labels out
  }
  const nestedHeading=`## ASC questions\n### Q1 Reach\n\n#### Q1 確認箇所\n\nChecked caller.\n${verdict}`;
  assert.equal(questionOccurrences(nestedHeading),1);assert.equal(questionCountProblem(nestedHeading,count),null);
+ const multiline=`## ASC questions\n-\n  Q1 Reach\n-\n  Q2 Another reach\nASC-REVIEW high=0 medium=0 low=0 question=2`;
+ assert.equal(questionOccurrences(multiline),2);assert.equal(questionCountProblem(multiline,{...count,question:2}),null);
+ for(const body of ['- Q1 Reach\n- > Example\n\n  Another reach','- Q1 Reach\n- ```text\n  Example\n  ```\n\n  Another reach']){const text=`## ASC questions\n${body}\n${verdict}`;assert.equal(questionOccurrences(text),2,text);assert.match(questionCountProblem(text,count),/without a Q<n> label/,text);}
  const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
  assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });

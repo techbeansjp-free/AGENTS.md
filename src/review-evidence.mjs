@@ -293,20 +293,24 @@ function markdownSource(text,{htmlPolicy=false}={}){
  const source=htmlPolicy?original.replace(/<\/(pre|script|style|textarea)[ \t]+>/gi,'</$1>'):original;
  const lines=original.split('\n'),starts=[];let offset=0;
  for(const line of source.split('\n')){starts.push(offset);offset+=line.length+1;}
- const tokens=[],prose=[],entryStarts=new Map();let outside=0,block=0,listDepth=0;
+ const tokens=[],prose=[],entryStarts=new Map(),itemAt=new Int32Array(lines.length).fill(-1);let outside=0,block=0,listDepth=0,topList=null;
  for(const [event,token] of postprocess(parse().document().write(preprocess()(source,undefined,true)))){
   const change=event==='enter'?1:-1;
   if(!PROSE_WRAPPERS.has(token.type))outside+=change;
   if(PROSE_BLOCK.has(token.type))block+=change;
-  if(token.type==='listOrdered'||token.type==='listUnordered')listDepth+=change;
+  if(token.type==='listOrdered'||token.type==='listUnordered'){
+   if(event==='enter'&&listDepth===0)topList=[];
+   listDepth+=change;
+   if(event==='exit'&&listDepth===0){for(const [index,start] of topList.entries())itemAt.fill(start,start,topList[index+1]??tokenLastLine(token));topList=null;}
+  }
   if(event==='enter'){
-   if(token.type==='listItemPrefix'&&listDepth===1)entryStarts.set(token.start.line-1,'item');
+   if(token.type==='listItemPrefix'&&listDepth===1){entryStarts.set(token.start.line-1,'item');topList.push(token.start.line-1);}
    else if(token.type==='paragraph'&&listDepth===0)entryStarts.set(token.start.line-1,'paragraph');
    tokens.push(token);
    if(token.type==='data'&&outside===0&&block>0)prose.push(token);
   }
  }
- return {source,lines,starts,tokens,prose,entryStarts};
+ return {source,lines,starts,tokens,prose,entryStarts,itemAt};
 }
 function tokenLastLine(token){return token.end.line-(token.end.column===1&&token.end.line>token.start.line?1:0);}
 /** Difference arrays keep nested block quotes from repeatedly scanning all their contained lines. */
@@ -346,14 +350,17 @@ function scanRecordHtml(fragment,state,block){
    let end=0;
    while(end<remaining.length){
     const char=remaining[end++];
-    if(state.pending.quote){if(char===state.pending.quote)state.pending.quote=null;}
-    else if(char==='"'||char==="'")state.pending.quote=char;
+    if(state.pending.quote){state.pending.last=char;if(char===state.pending.quote)state.pending.quote=null;}
+    else if(char==='"'||char==="'"){state.pending.last=char;state.pending.quote=char;}
     else if(char==='>')break;
+    else state.pending.last=char;
    }
    if(remaining[end-1]!=='>'||state.pending.quote)break;
    remaining=remaining.slice(end);
-   const {name,closing}=state.pending;state.pending=null;
+   const {name,closing,last}=state.pending;state.pending=null;
+   const foreign=name==='svg'||name==='math'||state.html.includes('svg')||state.html.includes('math');
    if(closing){const index=state.html.lastIndexOf(name);if(index>=0)state.html.length=index;}
+   else if(foreign&&last==='/')continue;
    else if(HTML_RAW.has(name))state.hidden=new RegExp(`</${name}\\s*>`,'i');
    else if(!HTML_VOID.has(name))state.html.push(name);
    continue;
@@ -417,7 +424,7 @@ function questionHeadingStarts(markdown){
 /** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ. */
 function questionLines(text){
  if(typeof text!=='string')return [];
- const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts}=markdown;
+ const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts,itemAt}=markdown;
  const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']),lists=coveredLines(markdown,['listOrdered','listUnordered']);
  const htmlFlow=coveredLines(markdown,['htmlFlow']);
  const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']),headings=questionHeadingStarts(markdown);
@@ -434,7 +441,7 @@ function questionLines(text){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
   if(containers[index])continue;
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
-  const entryKind=entryStarts.get(index);
+  const entryKind=entryStarts.get(index),item=itemAt[index];
   const heading=excluded||htmlFlow[index]||(lists[index]&&entryKind!=='item')?0:headings[index];
   // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
   // raw delimiter or unfinished tag may consume plain source; otherwise inspect actual HTML tokens exclusively.
@@ -443,9 +450,10 @@ function questionLines(text){
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
   // Question items have a structural boundary independent of the prose eligibility used for decision records.
   const entryStart=!hiddenAtStart&&!htmlFlow[index]&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
-  const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(!lists[index]||entryKind==='item')&&(entryKind||heading||!/^\s/.test(line));
+  const itemContent=item>=0&&!hiddenAtStart&&!htmlFlow[index]&&(ordinary.has(index)||entryKind==='item'&&line.replace(FIRST_RECORD_CHARACTER,'').trim().length>0);
+  const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(item>=0||!lists[index]&&(entryKind||heading||!/^\s/.test(line)));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
-   if(heading||entryStart||questionRecord)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord});
+   if(heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord,item,itemContent});
    continue;
   }
   const inUnmatched=unmatched!==0;
@@ -456,7 +464,7 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
-  if(record||heading||entryStart||questionRecord)accepted.push({line,index,heading,record,entryStart,entryKind,questionRecord});
+  if(record||heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record,entryStart,entryKind,questionRecord,item,itemContent});
  }
  return accepted;
 }
@@ -472,15 +480,18 @@ export function reviewTimestamp(value){
 /** The actual question occurrences under the questions heading, in source order. */
 function questionEntries(text){
  const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
- const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;let inside=false,questionHeading=0,questionListSeen=false;
- for(const {line,index,heading,record,entryStart,entryKind,questionRecord} of questionLines(result)){
+ const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;const seenItems=new Set();let inside=false,questionHeading=0,questionListSeen=false;
+ for(const {line,index,heading,record,entryStart,questionRecord,item,itemContent} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
-  const match=questionRecord&&(!questionHeading||(heading&&heading<=questionHeading)||entryKind==='item')&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
-  if(heading&&heading<=2&&!(inside&&entryKind==='item'&&(match||questionListSeen||!questions.length))){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=0;questionListSeen=false;continue;}
+  const isItem=item>=0;
+  if(isItem&&(!itemContent||seenItems.has(item)))continue;
+  if(isItem)seenItems.add(item);
+  const match=questionRecord&&(!questionHeading||(heading&&heading<=questionHeading)||isItem)&&/^[ \t>*_+\-\d.)[\]#`]*Q(\d{1,4})(?!\d)/.exec(line);
+  if(heading&&heading<=2&&!(inside&&isItem&&(match||questionListSeen||!questions.length))){inside=record&&heading===2&&/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''));questionHeading=0;questionListSeen=false;continue;}
   if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
-  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&entryKind!=='item'?heading:0;questionListSeen||=entryKind==='item';}
-  else if(heading>=3&&entryKind!=='item'&&((questionHeading&&heading<=questionHeading)||!questions.length)){questions.push({number:null,line});questionHeading=heading;}
-  else if(entryStart&&!questionHeading&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
+  if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&!isItem?heading:0;questionListSeen||=isItem;}
+  else if(heading>=3&&!isItem&&((questionHeading&&heading<=questionHeading)||!questions.length)){questions.push({number:null,line});questionHeading=heading;}
+  else if((entryStart||isItem)&&(!questionHeading||isItem&&questionListSeen)&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
  }
  return questions;
 }
@@ -696,11 +707,11 @@ export function readReviewOutput(dir,snapshots){
  * The review record host-session writes to status.json at preparation. The verdict and the result hash are filled in
  * when the result is saved. `previous` names the earlier review by the hash of its status.json.
  */
-export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[],targetHead=null,carriedQuestions=[]}){
+export function reviewRecord({previous,base,round,worktree,resolution=null,carried=null,inScope=[],targetHead=null,carriedQuestions=[],questionPhase=null}){
  // #2306: `resolution` (the base commit and the merges, newest first) makes it a check of base merge resolutions;
  // merge-check reads the same merges from GitHub.
  const prior=previous[0];
- const phase=resolution?targetHead:prior?.status?.review?.questionPhase??(prior?.status?.review?.kind===MERGE_RESOLUTION_KIND?prior.targetHead:null);
+ const phase=resolution?targetHead:questionPhase??prior?.status?.review?.questionPhase??(prior?.status?.review?.kind===MERGE_RESOLUTION_KIND?prior.targetHead:null);
  return {schema:REVIEW_EVIDENCE_SCHEMA,kind:resolution?MERGE_RESOLUTION_KIND:previous.length?'remediation':'initial',round,base:base??null,
   ...(phase?{questionPhase:phase}:{}),
   ...(carriedQuestions.length?{carriedQuestions}:{}),
@@ -791,15 +802,21 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=ne
  * numbered as merge-check numbers them. Unknown or repeated ids stop the re-check before it runs.
  */
 function inScopeQuestions(items,ids){
- const known=new Map();
+ const known=new Map(),groups=[];
  let group=items;
  for(let step=0;;step++){
   if(step>=64)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
+  groups.unshift(group);
+  if(group[0].status.review.kind==='initial')break;
+  group=linkedReviewGroup(group[0].status.review.previous).map(entry=>({...entry,outputDir:path.dirname(entry.file)}));
+ }
+ let phase=null;
+ for(const [step,group] of groups.entries()){
   const round=group[0].status.review.round;
-  const phase=group[0].status.review.questionPhase??(group[0].status.review.kind===MERGE_RESOLUTION_KIND?group[0].status.targetHead:null);
+  if(group[0].status.review.kind===MERGE_RESOLUTION_KIND)phase=group[0].status.targetHead;
   for(const [part,item] of partOrder(group).entries())for(const [n,id] of questionIdsForDiff(round,item.status.review.verdict.question??0,item.status.diff,group.length>1?part+1:null,phase).entries()){
    if(known.has(id))throw Error(`${item.outputDir}: question ${id} names more than one review; obtain a full review of the current HEAD`);
-   known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step>0,item});
+   known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step<groups.length-1,item});
   }
   for(const q of groupCarriedQuestions(group)){
    const occurrences=questionEntries(q.result),outputDir=`${group[0].outputDir} (source ${q.source})`;
@@ -810,10 +827,6 @@ function inScopeQuestions(items,ids){
     if(!known.has(id))known.set(id,{id,statusSha256:q.source,question:n,outputDir,carriedOccurrence,earlier:true,item:{...group[0],outputDir,result:q.result}});
    }
   }
-  if(group[0].status.review.kind==='initial')break;
-  const links=group[0].status.review.previous;
-  if(!Array.isArray(links)||!links.length)throw Error(`${group[0].outputDir}: its review record names no previous review, so the questions before it cannot be found`);
-  group=linkedReviewGroup(links).map(entry=>({...entry,outputDir:path.dirname(entry.file)}));
  }
  const chosen=[];
  for(const id of ids){

@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -89,6 +89,9 @@ function invalidQuestionEvidence(entry){
   const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(item=>item.file),{relatedBranches:relatedReviewBranches});
   const evidence=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
   if(!evidence.ok||evidence.last.items.length!==prior.length||entry.status.diff?.mergeBase!==evidence.last.targetHead)return false;
+  const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=kind===MERGE_RESOLUTION_KIND?transition.mergeResolution:transition.recheck;
+  const reopened=kind==='remediation'&&next.refused==='closed'&&last.round<MAX_RECHECKS&&asked?.length>0;
+  if((!reopened&&(next.refused||next.kind!==kind))||entry.status.review.round!==(reopened?last.round+1:next.round))return false;
   return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
  }catch{return false;}
 }
@@ -294,11 +297,11 @@ function interruptedSplit(run,parts,indexFile,snapshot,snapshots){
  if(inventory.length!==parts.length)return broken('missing split evidence with retained part results');
  const entries=inventory.filter(entry=>entry.status),blankParts=parts.filter((_,i)=>!inventory[i].status);
  // A blank result published before a status is recoverable only when it belongs to a persisted, exact split plan.
- // A nonempty result or a malformed/unreadable status is never discarded as a failed launch.
+ // A retained running part with an exact plan may be retried, but its unverified result never contributes to completed parts.
  const needsPlan=blankParts.length||Boolean(snapshot.plan)||entries.some(entry=>entry.status.diff?.split?.planSchema!==undefined);
  const plan=needsPlan?readInterruptedSplitPlan(run.outputDir,entries,blankParts,snapshots):null;
  if(needsPlan&&!plan)return broken('missing split evidence with retained part results');
- if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
+ if(entries.some(entry=>entryProblem(entry)&&(!plainFailure(entry)||!plan&&['running','prepared'].includes(entry.status.status)&&Boolean(entry.result?.length))))return broken('untrustworthy retained part result');
  if(!entries.length)return {...run,parts,completedParts:[],retryIdentity:splitRetryIdentity([],plan),state:'failed',problem:`${indexFile}: interrupted split review before evidence`};
  const identity=reviewGroupIdentityProblem(entries);if(identity)return broken(identity);
  const split=entries[0].status.diff?.split;
@@ -566,10 +569,23 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
   for(const record of list.stdout.split('\0\0')){
    const location=record.split('\0')[0];
    if(!location.startsWith('worktree '))continue;
-   const other=location.slice('worktree '.length),otherState=reviewStateDir(other);
+   const other=location.slice('worktree '.length);let otherState=reviewStateDir(other),reader=other;
+   if(!otherState&&record.split('\0').some(line=>line.startsWith('prunable '))){
+    const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+    const locate=()=>{
+     if(!common)return null;
+     try{fs.lstatSync(other);return null;}catch(error){if(error.code!=='ENOENT')throw error;}
+     const admin=path.join(common,'worktrees'),matches=fs.readdirSync(admin,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>path.join(admin,entry.name)).filter(dir=>{
+      const pointer=gitPathOutput(fs.readFileSync(path.join(dir,'gitdir'),'utf8'));
+      return pointer&&path.resolve(dir,pointer)===path.resolve(other,'.git');
+     });
+     return matches.length===1?path.join(matches[0],STATE_DIR):null;
+    };
+    try{otherState=locate();if(otherState){retainReviewInventory(snapshots,`removed worktree administration:${other}`,locate,otherState,{deferred:true});reader=worktree;}}catch{/* an unverified administration path must not stand in for review evidence */}
+   }
    if(!otherState)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
    if(otherState===stateDir)continue;
-   const legacy=openChain(other,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
+   const legacy=openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
    if(legacy)ledger.push(...legacy.entries);
   }
   ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
@@ -1187,6 +1203,11 @@ const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
 export const DESIGN_HEADING='## 設計の警告（ASCがHEADの変更に実行した機械検査。止めない。設計の問いへの答えと警告を残す理由は、親が上の不確実な点に「設計:」で書く）';
 const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(worktree,base,designGit).filter(l=>l!==DESIGN_QUESTION);}catch{return [];}};
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
+function stableRequestSource(source,issueNumber){
+ const start=`\n### Issue #${issueNumber}（本文なし）\n\nIssue #${issueNumber} は読めなかった（`,end='）。会話の原文で依頼した。\n';
+ const at=source.lastIndexOf(start);
+ return at>=0&&source.endsWith(end)?source.slice(0,at)+start+'取得不可'+end:source;
+}
 function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,requestFile}){
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
@@ -1325,7 +1346,7 @@ export function nextStep(status,questions=[]){
   return `次: ${what}（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
  if(questions.length||v.question>0||status.review.carriedQuestions?.length){
-  const low=v.low>0?(round?'LowはPRに記録し、認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外のLowはPRに記録する。'):'';
+  const low=v.low>0?(round?'LowはPRに記録し、認可の過剰な許可の指摘は判断者へ報告する。':`認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外のLowはPRに記録する。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`):'';
   if(questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean))return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
   return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として直し、編集後の test・commit・再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
@@ -1334,6 +1355,14 @@ export function nextStep(status,questions=[]){
  return '次: 指摘なし。これ以上の検証・再実行は不要。報告へ進む。';
 }
 
+/** Show the questions even when submission must stop. */
+function questionReportLines(status,questions){
+ const out=[],v=status.review.verdict;
+ if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||status.review.carriedQuestions?.length)))out.push(`未処置の質問${questionDispositionGuidance}`);
+ for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
+ if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
+ return out;
+}
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
 export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null}){
  const v=status.review?.verdict,out=[];
@@ -1345,11 +1374,9 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
   return out;
  }
  out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review)}）`);
- if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||status.review.carriedQuestions?.length)))out.push(`未処置の質問${questionDispositionGuidance}`);
+ out.push(...questionReportLines(status,questions));
  let text=verified?.entries[0]?.result??'';
  if(!verified)try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
- for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
- if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
  out.push(...findingLines(status,text,verified?.entries));
  if(status.authorizationRemediation)out.push(status.authorizationRemediation);
  const reasons=probeNotApplicableGuidance(status,cli);if(reasons)out.push(reasons);
@@ -1580,7 +1607,7 @@ export async function runReviewRun(args,deps={}){
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
   const options={cmd:nextCmd,again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
-  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`);return stopped();}
+  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
   stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
@@ -1779,15 +1806,18 @@ export async function runReviewRun(args,deps={}){
  // #2179 (astra A-M2, B-H3): how the chain was verified is in its binding (test: the parent's command, or null), read with
  // the binding itself (a binding that cannot be read stopped above), so a lost command is never "nothing to run".
  const requestSource=recheck?null:originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel}).join('\n');
- const requestSha256=requestSource===null?null:sha256Of(requestSource);
+ const requestSha256=requestSource===null?null:sha256Of(issueUnread?stableRequestSource(requestSource,issueNumber):requestSource);
  if(initialRetry&&initialRetry.bindings.some(({binding,requestFile})=>{
   if(String(binding.issue??'')!==String(issueNumber??'')||binding.base!==base||binding.requestFile!==(o.requestFile!==undefined?digest(original):null)||binding.session?.start!==(o.requestFile===undefined&&identified?.ok?identified.startDigest:undefined))return true;
-  if(binding.requestSha256!==undefined)return binding.requestSha256!==requestSha256;
+  if(binding.requestSha256===requestSha256)return false;
   // Older initial bindings lack the exact source hash. Only the original persisted request itself can establish it.
   try{
    const old=fs.readFileSync(requestFile,'utf8'),boundary=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}\n`;
    const offset=old.indexOf(boundary);
-   return offset<0||offset!==old.lastIndexOf(boundary)||old.slice(0,offset)!==requestSource;
+   if(offset<0||offset!==old.lastIndexOf(boundary))return true;
+   const prior=old.slice(0,offset);
+   if(binding.requestSha256!==undefined&&binding.requestSha256!==sha256Of(prior)&&binding.requestSha256!==sha256Of(stableRequestSource(prior,issueNumber)))return true;
+   return issueUnread?stableRequestSource(prior,issueNumber)!==stableRequestSource(requestSource,issueNumber):prior!==requestSource;
   }catch{return true;}
  })){
   stdout.push('ASC review-run: 未完了の分割初回レビューと元要求が一致しない。Reviewerを起動していない。');return stopped();
@@ -1926,7 +1956,7 @@ export async function runReviewRun(args,deps={}){
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  const options={notes:notesOf(verified)},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
- if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`);return done(2);}
+ if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
  stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli})));
  if(submission?.approved)stderr.push(actionRules('reviewed'));
  return done(run.status.review?.verdict?0:2);

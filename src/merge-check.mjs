@@ -472,7 +472,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
   if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
  }
  if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
- const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),ignored=[];
+ const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),conflicts=new Set(),ignored=[];
  if(expected.length&&prData.comments?.totalCount!==0){
   const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
   if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
@@ -497,10 +497,15 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
     else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
     else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
      ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
-    else if(updated>=(decisions.get(match[1])?.time??-Infinity))decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});
+    else{
+     const previous=decisions.get(match[1]);
+     if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
+     else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+    }
    }
   }
  }
+ if(conflicts.size)return item('questions','fail',`Conflicting decisions at the same update time (${[...conflicts].join(', ')}); the decision owner must record a newer unambiguous decision`,{...extra,conflicts:[...conflicts]});
  const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
  // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
  // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
