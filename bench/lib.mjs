@@ -616,6 +616,7 @@ export function baselineOf(result, name, savedAt, problems = []) {
       unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null,
       // 手順の完了（#2179）。記録の無い結果ではnull。
       procedure: r.procedure ?? null,
+      probeAttempts:r.probeAttempts??null,
       // 確認の要る操作の拒否（--permission-mode）。記録の無い結果ではnull。
       permissionDenials: r.permissionDenials ?? null,
       ...('permissionRequestsObserved' in r ? {permissionRequestsObserved: r.permissionRequestsObserved} : {})})),
