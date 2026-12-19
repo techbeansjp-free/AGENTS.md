@@ -8,11 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
+import {setTimeout} from 'node:timers';
 import {shellArg} from '../src/guidance-section.mjs';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
-import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../src/review-evidence.mjs';
+import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256,designEscalationOf,previousReviews,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import {ghIssue} from '../src/review-run.mjs';
 import * as reviewRunModule from '../src/review-run.mjs';
 import {openChain,additionalBranchFindings,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,mentionsIssue,chainStatusFiles,runVerification,commitBranchStop,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
@@ -307,6 +308,53 @@ test('#2301 M1: adding a test to close a question retains its question ID in the
  const line=stopped.stdout.split('\n').find(row=>row.includes('testの命令を付けて実行する:'));assert(line,stopped.stdout);const words=commandWords(line.replace("'<testの命令>'",shellArg(f.given)));assert(words.includes('r0-Q1'));assert(words.includes('--test-command'));
  f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(words,f.deps);assert.equal(good.exitCode,0,good.stdout);assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);
 });
+test('#2348 convergence: a verified same-kind new finding routes host-session and review-run to a design decision',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const [prior]=loadReviewStatus([reviewRuns(reviewStateDir(f.repo)).at(-1).outputDir]);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');
+ const marker={source:prior.statusSha256,resolved:'M1',newFinding:'M2',reason:'Repeated input-class finding',alternatives:['Centralize input normalization']};
+ const findings=`## ASC findings\n- M1 [source ${prior.statusSha256}]: resolved\n- L1 naming: resolved\n- M2 new calculation input class: unresolved (lib/calc.mjs:1, requirement)\n`;
+ const verdict='ASC-REVIEW high=0 medium=1 low=0\n';
+ f.review(`${findings}\n${DESIGN_ESCALATION_HEADING}\n${JSON.stringify(marker)}\n${verdict}`);
+ const result=await f.run([]);assert.equal(result.exitCode,0,result.stdout);
+ assert.match(result.stdout,/設計の見直しに切り替え/);assert.match(result.stdout,/未解決: M2。完了ではない。次の1つ: 設計の見直し/);
+ assert.doesNotMatch(result.stdout.split('\n').at(-1),/node .*review-run|git .*commit/);
+ const current=reviewRuns(reviewStateDir(f.repo)).at(-1),[entry]=loadReviewStatus([current.outputDir]);
+ assert.match(entry.result,/設計の見直しに切り替え/,'direct host-session also emits the owner report');
+ assert.equal(designEscalationOf(entry.status.review,entry.result).kind,'escalate');
+ assert.throws(()=>previousReviews([current.outputDir]),/設計の見直しに切り替え/);
+ assert.equal(verifyEvidenceChain([prior,entry],{allowOpenLast:true}).ok,true,'the escalation keeps valid open evidence');
+ assert.equal(verifyEvidenceChain([prior,entry]).ok,false,'open Medium still blocks merge');
+ for(const invalid of [{...marker,source:'0'.repeat(64)},{...marker,resolved:'M9'},{...marker,newFinding:'M9'},{...marker,alternatives:[]}]){
+  assert.equal(designEscalationOf(entry.status.review,`${findings}${DESIGN_ESCALATION_HEADING}\n${JSON.stringify(invalid)}\n${verdict}`).kind,'invalid');
+ }
+ assert.equal(designEscalationOf(entry.status.review,findings+verdict),null,'legacy result has no escalation');
+ assert.equal(designEscalationOf(entry.status.review,`${findings}\n\`\`\`text\n${DESIGN_ESCALATION_HEADING}\n${JSON.stringify(marker)}\n\`\`\`\n${verdict}`),null,'quoted code is not a marker');
+ const beforeTests=f.testRuns(),beforeLaunch=f.launches().length;
+ fs.appendFileSync(path.join(f.repo,'lib/calc.mjs'),'// design candidate\n');
+ const pre=await runReviewRun([f.repo,'--pre-commit','--base','main'],f.deps);
+ assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/設計の見直しに切り替え/);
+ assert.equal(f.testRuns(),beforeTests);assert.equal(f.launches().length,beforeLaunch);
+ assert.equal((await f.run(['--restart'])).exitCode,2,'cannot erase the open chain by restarting');
+});
+
+test('#2348 convergence: legacy and invalid marker keep the ordinary re-check path',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');
+ f.review(`## ASC findings\n- M1: unresolved (lib/calc.mjs:1, requirement)\n- L1 naming: resolved\n${DESIGN_ESCALATION_HEADING}\n{}\nASC-REVIEW high=0 medium=1 low=0\n`);
+ const result=await f.run([]);assert.equal(result.exitCode,0,result.stdout);
+ assert.match(result.stdout,/設計の見直しの記録を確かめられない/);
+ assert.match(result.stdout.split('\n').at(-1),/node .*review-run/);
+ const current=reviewRuns(reviewStateDir(f.repo)).at(-1);
+ assert.equal(previousReviews([current.outputDir]).round,2);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b); // verified change\n');
+ f.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const legacy=await f.run([]);assert.equal(legacy.exitCode,0,legacy.stdout);assert.match(legacy.stdout,/ASC-REVIEW high=0 medium=0/);
+ assert.equal(f.launches().length,3);
+});
+
 test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
  const status=round=>({review:{round,verdict:{high:0,medium:0,low:1,question:1}}});
  for(const round of [0,1]){
@@ -1978,6 +2026,63 @@ test('#2326: M1\'s counterexamples no longer hold: review-run never commits, the
  assert.equal(result.exitCode,0,result.stdout);assert.deepEqual(result.ran,['review-run --pre-commit','git add','git commit','review-run']);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before);assert.equal(git(f.repo,'log','-1','--format=%s'),'fix: route 2');assert.equal(git(f.repo,'status','--porcelain'),'');
  assert.equal(f.testRuns(),2,'--pre-commit ran it twice here (two calls); the review did not run it again');assert.equal(f.launches().length,1);
+});
+
+test('#2348 design warnings use the Git root from a subdirectory and reach stdout before a test',async t=>{
+ const f=setup(t,{testCommand:true}),sub=path.join(f.repo,'lib'),seen=path.join(f.root,'design-warning-seen');
+ fs.writeFileSync(path.join(sub,'calc.mjs'),"export const add=(a,b)=>a+b;\nexport const trim=s=>s.replace(/\\s+$/,'');\n");
+ // The synthetic declared test succeeds only if the parent has already observed the warning on stdout.
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(let n=0;n<500&&!fs.existsSync(seen);n++)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ const child=spawn(process.execPath,[CLI,'review-run',sub,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
+ const output=await new Promise((resolve,reject)=>{
+  let stdout='',stderr='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.includes('lib/calc.mjs:2 正規表現')&&!fs.existsSync(seen))fs.writeFileSync(seen,'seen');});
+  child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(output.code,0,output.stdout+output.stderr);assert(fs.existsSync(seen));
+ assert.equal(output.stdout.split('lib/calc.mjs:2 正規表現').length-1,1,'the streamed warning is not repeated with the test result');
+ git(f.repo,'add','-A');git(f.repo,'commit','-qm','warning fixture');
+ fs.writeFileSync(f.requestFile,'Original synthetic calculation request');f.review(CLEAN);
+ const post=await runReviewRun([sub,'--base','main','--request-file',f.requestFile],f.deps);
+ assert.equal(post.exitCode,0,post.stdout);assert.match(f.launches().at(-1).input,/lib\/calc\.mjs:2 正規表現/);
+});
+
+test('#2348 long cycle warning reaches the entire stdout pipe before the synchronous test',async t=>{
+ const f=setup(t,{testCommand:true}),seen=path.join(f.root,'long-cycle-warning-seen');
+ const directory=path.join(f.repo,'lib','cycle');fs.mkdirSync(directory);
+ const names=Array.from({length:768},(_,n)=>`${String(n).padStart(4,'0')}-${'m'.repeat(190)}.mjs`);
+ for(const [n,name] of names.entries())fs.writeFileSync(path.join(directory,name),`import './${names[(n+1)%names.length]}';\n`);
+ const files=names.map(name=>`lib/cycle/${name}`);
+ const line=`- ${files[0]} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${[...files.map(file=>`${file}:1`),files[0]].join(' → ')}\n`;
+ const expected=Buffer.from(line);assert(expected.length>128*1024,'exercise a pipe write larger than an ordinary pipe buffer');
+ // The separate test process can pass only after the parent has received every byte of the warning, including its tail.
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(let n=0;n<600&&!fs.existsSync(seen);n++)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ const child=spawn(process.execPath,[CLI,'review-run',f.repo,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
+ const output=await new Promise((resolve,reject)=>{
+  const chunks=[];let stdout=Buffer.alloc(0),stderr='',paused=false;child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{
+   chunks.push(chunk);stdout=Buffer.concat(chunks);
+   if(!paused){paused=true;child.stdout.pause();setTimeout(()=>child.stdout.resume(),50);}
+   if(stdout.includes(expected)&&!fs.existsSync(seen))fs.writeFileSync(seen,'complete');
+  });
+  child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(output.code,0,output.stdout.toString().slice(-2000)+output.stderr);assert(fs.existsSync(seen));
+ const at=output.stdout.indexOf(expected);assert(at>=0,'the exact full warning bytes reached the pipe');
+ assert.equal(output.stdout.indexOf(expected,at+expected.length),-1,'the streamed warning is not repeated');
+});
+
+test('#2348 pre-commit awaits an asynchronous warning emitter and retains warnings on emitter failure',async t=>{
+ const f=setup(t,{testCommand:true}),file=path.join(f.repo,'lib/calc.mjs');
+ fs.appendFileSync(file,"export const trim=s=>s.replace(/\\s+$/,'');\n");
+ const args=[f.repo,'--base','main','--pre-commit'];let completed=false;
+ const emitted=await runReviewRun(args,{...f.deps,emitDesign:async lines=>{
+  assert(lines.some(line=>line.includes('lib/calc.mjs:2 正規表現')));
+  await new Promise(resolve=>setTimeout(resolve,10));completed=true;
+ },testRun:(...params)=>{assert(completed,'the synchronous test follows the completed write');return spawnSync(...params);}});
+ assert.equal(emitted.exitCode,0,emitted.stdout);assert.doesNotMatch(emitted.stdout,/lib\/calc\.mjs:2 正規表現/);
+ const fallback=await runReviewRun(args,{...f.deps,emitDesign:async()=>{throw Error('synthetic stream failure');}});
+ assert.equal(fallback.exitCode,0,fallback.stdout);assert.match(fallback.stdout,/lib\/calc\.mjs:2 正規表現/);
 });
 
 test('#2326: --pre-commit refuses the default branch, the base\'s branch and a detached HEAD before the test',async t=>{
