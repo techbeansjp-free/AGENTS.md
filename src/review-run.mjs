@@ -1171,29 +1171,12 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
 /** Why a start that points at Issue `number` cannot be read as the worktree's Issue: a reference that names another
  * repository, or a repository named where the worktree's cannot be told (repository() throws). null when every reference
  * to `number` is the worktree's. */
-/** The repositories a text names apart from an Issue reference: a location host/owner/repo with or without a scheme,
- * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
- * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
-const REPO_AT=new RegExp(`(?<![A-Za-z0-9_.\\/@:-])(?:https?:\\/\\/)?(?:[^@\\s/]{1,256}@)?([A-Za-z0-9][A-Za-z0-9-]{0,62}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
-// Any character that cannot be in a name may come before the word (Japanese, brackets, ':'): the safe side.
-const REPO_WORD=new RegExp(`(?<![A-Za-z0-9_.\\/-])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
-// An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
-const REPO_SSH=new RegExp(`(?<![A-Za-z0-9_.\\/-])(?:ssh:\\/\\/)?[^@\\s/]{1,256}@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
-export const detachedRepositories=(text,{words=true}={})=>{
- const t=String(text),ssh=[...t.matchAll(REPO_SSH)],noSsh=t.replace(REPO_SSH,' '),located=[...noSsh.matchAll(REPO_AT)];
- const rest=noSsh.replace(REPO_AT,' ').replace(/https?:\/\/\S+/gi,' ');
- const at=m=>m[2]||!m[1].includes('.')?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`};
- // words 'paths': an owner/repo word that is no file path (no extension in its last part) still names a repository.
- const found=[...rest.matchAll(REPO_WORD)].filter(m=>words===true||!m[2].includes('.'));
- return [...ssh.map(at),...located.map(at),...(words?found.map(m=>({host:null,repo:`${m[1]}/${m[2]}`})):[])];
-};
+/** A location-like word is ambiguous prose, never a repository identity. */
+export const repositoryAmbiguous=text=>String(text).includes('/')||String(text).includes('@');
 // The text of a reference as shown in a reason: one with an @ (user information) is not shown.
 const refShown=text=>/@/.test(String(text))?'（user情報を含み得るので省略）':oneLine(text,120);
-export function foreignIssue(start,number,repository,{detached=false}={}){
- // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
- const named=[...issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null),
-  // A longer start (detached 'located') that names #N: a repository it locates (a URL, scp, ssh) is matched too, not its words.
- ...(detached&&(detached===true||issueRefs(start).some(r=>r.number===String(number)))?detachedRepositories(start,{words:detached===true}).map(repository=>({text:String(start),number:String(number),repository})):[])];
+export function foreignIssue(start,number,repository){
+ const named=issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null);
  if(!named.length)return null;
  let own;try{own=repository();}catch(error){return `「${refShown(named[0].text)}」 names a repository, and ${oneLine(error?.message,200)}`;}
  const other=named.find(r=>!sameRepository(r.repository,own));
@@ -1721,9 +1704,9 @@ export async function runReviewRun(args,deps={}){
   // A start that names the Issue's repository (a URL, owner/repo#N) is read only when that is the worktree's: the same
   // number of the worktree's repository is another Issue (foreign: why not). The worktree's repository, once.
   let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
-  // A longer start that names --issue's number in another repository is checked the same way (not only a start that only points).
   const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
-  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository,{detached:pointed!==null?true:'located'}):null;
+  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository):null;
+  if(o.issue!==undefined){let r;try{r=ownRepository();}catch{r={host:"未確認",repo:"origin"};}stdout.push(`ASC review-run: --issueの取得先: ${r.host}/${r.repo} Issue #${o.issue}（worktreeのorigin）。開始の発話が別の参照先を意図する場合は--request-fileでその原文と本文を渡す。`);}
   if(foreign!==null&&o.issue!==undefined){
    stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
     `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(named)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);
@@ -1741,13 +1724,21 @@ export async function runReviewRun(args,deps={}){
   // 「## Issue #42 の本文（未取得）」 is not the heading, and a heading with nothing under it is no body.
   const lines=pointed!==null&&o.requestFile!==undefined?original.split(/\r?\n/):[],bodyAt=lines.findIndex(line=>line.trimEnd()===BODY_HEADING(pointed));
   const givenBody=bodyAt>=0&&lines.slice(bodyAt+1).join('\n').trim().length>0;
+  // Prose can contain a repository or a path; do not infer which. The parent explicitly chooses the source.
+  if(pointed!==null&&o.issue===undefined&&!(o.requestFile!==undefined&&(givenBody||ownRequest(fileRest)))&&repositoryAmbiguous(identified.start)){
+   let target;try{const r=ownRepository();target=`${r.host}/${r.repo} Issue #${pointed}`;}catch(error){target=`originを解決できない（${oneLine(error.message,200)}）`;}
+   stdout.push(`ASC review-run: 開始の発話にrepositoryまたはpathらしい表記がある。自由な文からrepositoryを推測しない。自動取得の候補: ${target}。Reviewerを起動していない。`,
+    `ASC review-run: originと元要求の参照先を確かめ、この候補が正しければ --issue ${pointed} を明示する: ${cmd('bare')} --issue ${pointed}`,
+    `ASC review-run: 別repositoryの要求なら、開始の発話の原文と「${BODY_HEADING(pointed)}」の下にその本文をfileへ書き、--request-fileで渡す: ${cmd('file')}`);
+   return done(2);
+  }
   // (CodeRabbit 2nd on #2313) What stands in for the body is only text the Reviewer gets that is this work's: the file
   // beside the start, this work's own prompts after it (both in the request), and a prompt before the start that names
   // the same Issue (one that does not may be another matter). Such a prompt is put in the request when a file is given.
   // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
   // cannot be told).
   const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text,{words:'paths'}).every(r=>sameRepository(r,ownOrNull()))):[];
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)):[];
   const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
   if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));
