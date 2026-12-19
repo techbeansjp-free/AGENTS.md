@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 隔離試行（--isolated-config）のtranscriptの保存と集計（#2258）。
 // 保存：設定directory（CLAUDE_CONFIG_DIR）を消す前に、projects/の配下のjsonl（親・子session・サブエージェント）を試行の結果dirへ写す。
-// 集計：sessionごとのtool呼出し・Readの対象と量・Glob/Grepの回数・ASCのCLI（asc-v05.mjs）の呼出しを出す。
+// 集計：sessionごとのtool呼出し・Readの対象と量・Glob/Grepの回数・ASCのCLI（asc-v05.mjs）の呼出し・hook追加文脈の記録と量を出す。
 //   使い方: node bench/transcripts.mjs <transcriptsのdirectory> [--json]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,9 +104,21 @@ export function ascSubcommands(command) {
   return out;
 }
 
+// #2224: Claudeのhook_additional_contextのcontentは文字列の配列（文字列も受け付ける）。
+// 本文の量を確かめられない記録はnullとし、記録に現れない配信・実際の適用・token数は判定しない。
+function hookContextBytes(content) {
+  if (typeof content === 'string') return Buffer.byteLength(content);
+  if (Array.isArray(content) && content.every(s => typeof s === 'string')) {
+    return content.reduce((n, s) => n + Buffer.byteLength(s), 0);
+  }
+  return null;
+}
+
 // 1つのtranscript（jsonlの文字列）を集計する。tool_useはblockのidで、結果はtool_use_idで重複を除く。
 export function summarizeTranscript(text) {
   const uses = new Map(), results = new Map(), turns = new Set();
+  const hookRecords = new Set();
+  let hookObserved = 0, hookMeasured = 0, hookBytes = 0;
   let sessionId = null, agentId = null, bad = 0;
   for (const line of String(text).split('\n')) {
     if (!line.trim()) continue;
@@ -114,6 +126,19 @@ export function summarizeTranscript(text) {
     try { e = JSON.parse(line); } catch { bad++; continue; }
     sessionId ??= e?.sessionId ?? null;
     agentId ??= e?.agentId ?? null;
+    if (e?.type === 'attachment' && e.attachment?.type === 'hook_additional_context') {
+      // 同じ本文でも別の記録なら数え、同じ記録UUIDの再出現だけを重複から除く。
+      const uuid = typeof e.uuid === 'string' && e.uuid ? e.uuid : null;
+      if (!uuid || !hookRecords.has(uuid)) {
+        if (uuid) hookRecords.add(uuid);
+        hookObserved++;
+        const bytes = hookContextBytes(e.attachment.content);
+        if (bytes !== null) {
+          hookMeasured++;
+          hookBytes += bytes;
+        }
+      }
+    }
     const c = e?.message?.content;
     if (e?.type === 'assistant' && e.message?.id) turns.add(e.message.id);
     if (!Array.isArray(c)) continue;
@@ -139,7 +164,8 @@ export function summarizeTranscript(text) {
     }
     if (u.name === 'Bash') for (const s of ascSubcommands(u.input.command ?? '')) { asc[s] = (asc[s] ?? 0) + 1; ascCalls++; }
   }
-  return {sessionId, agentId, assistantTurns: turns.size, toolCalls, reads, readBytes: reads.reduce((n, r) => n + (r.bytes ?? 0), 0), glob, grep, ascCli: {calls: ascCalls, subcommands: asc}, unparsedLines: bad};
+  return {sessionId, agentId, assistantTurns: turns.size, toolCalls, reads, readBytes: reads.reduce((n, r) => n + (r.bytes ?? 0), 0), glob, grep, ascCli: {calls: ascCalls, subcommands: asc},
+    hookContext: {observedRecords: hookObserved, measuredRecords: hookMeasured, bytes: hookMeasured ? hookBytes : null}, unparsedLines: bad};
 }
 
 // transcriptsのdirectoryを集計する。sessionごと（fileごと）。subagents/の配下はサブエージェント、それ以外はsession（親・子session）とする。
@@ -156,6 +182,7 @@ export function renderTranscriptSummary(rows) {
     lines.push(`Glob ${r.glob}・Grep ${r.grep}・Read ${r.reads.length}件 ${r.readBytes}B`);
     for (const x of r.reads) lines.push(`  Read ${x.path}${x.offset !== undefined ? ` [${x.offset ?? ''}+${x.limit ?? ''}]` : ''} ${x.bytes ?? '-'}B`);
     lines.push(`ASCのCLI: ${r.ascCli.calls}回${r.ascCli.calls ? `（${Object.entries(r.ascCli.subcommands).map(([k, v]) => `${k} ${v}`).join('、')}）` : ''}`);
+    lines.push(`hook追加文脈: 記録${r.hookContext.observedRecords}件・量を計測${r.hookContext.measuredRecords}件 ${r.hookContext.bytes === null ? '不明' : `${r.hookContext.bytes}B`}`);
   }
   return lines.join('\n');
 }
