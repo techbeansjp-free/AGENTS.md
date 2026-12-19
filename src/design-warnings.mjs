@@ -62,9 +62,8 @@ function importTracker(){
    default:return null;
   }
  };
- const feed=(kind,value,at,line)=>{
-  // Bound a declaration, including named imports, just as the earlier from lookup was bounded.
-  if(current&&at-current.at>2000)current=null;
+ const feed=(kind,value,line)=>{
+  // The streaming state is constant-sized; comments and whitespace do not consume its token transitions.
   const next=current&&transition(kind,value);
   if(next==='found'||next==='dynamicFound'){
    found(next==='found'?value:current.spec);current=null;
@@ -73,7 +72,7 @@ function importTracker(){
    if(next==='argument')current.spec=value;
   }else{
    current=null;
-   if(kind==='word'&&previous!=='.'&&(value==='import'||value==='export'))current={kind:value,state:'start',at,line};
+   if(kind==='word'&&previous!=='.'&&(value==='import'||value==='export'))current={kind:value,state:'start',line};
   }
   previous=kind==='punct'?value:'';
  };
@@ -95,7 +94,7 @@ export function scanScript(source){
  const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
  // A template literal's text from `from` (after ` or the } that closes a ${): to its end `, or into the code of a ${.
  const template=from=>{
-  tracker.feed('opaque','',i,line);
+  tracker.feed('opaque','',line);
   let j=from;while(j<s.length&&s[j]!=='`'&&!(s[j]==='$'&&s[j+1]==='{'))j+=s[j]==='\\'?2:1;
   if(j<s.length&&s[j]==='$'){opened.push(depth);depth++;push(i,j+2);i=j+2;prev='{';word='';return;}
   const to=Math.min(j+1,s.length);push(i,to);i=to;prev='`';word='';
@@ -105,14 +104,14 @@ export function scanScript(source){
   if(c==='/'&&s[i+1]==='/'){const e=s.indexOf('\n',i);const to=e<0?s.length:e;blank(i,to);i=to;continue;}
   if(c==='/'&&s[i+1]==='*'){const e=s.indexOf('*/',i+2);const to=e<0?s.length:e+2;blank(i,to);i=to;continue;}
   if(c==='`'){template(i+1);continue;}
-  if(c==='{'){tracker.feed('punct',c,i,line);depth++;prev=c;word='';push(i,i+1);i++;continue;}
-  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}tracker.feed('punct',c,i,line);prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='{'){tracker.feed('punct',c,line);depth++;prev=c;word='';push(i,i+1);i++;continue;}
+  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}tracker.feed('punct',c,line);prev=c;word='';push(i,i+1);i++;continue;}
   if(c==='"'||c==="'"){
    let j=i+1;while(j<s.length&&s[j]!==c&&s[j]!=='\n')j+=s[j]==='\\'?2:1;
    const to=Math.min(j+1,s.length);
    // RegExp('...') with one plain string: the string is the pattern.
    if(/\bRegExp\s*\(\s*$/.test(s.slice(Math.max(0,i-40),i)))regexes.push({line,pattern:s.slice(i+1,j).replace(/\\([\s\S])/g,'$1'),flags:''});
-   tracker.feed(s[j]===c?'string':'opaque',s.slice(i+1,j),i,line);
+   tracker.feed(s[j]===c?'string':'opaque',s.slice(i+1,j),line);
    push(i,to);i=to;prev=c;word='';continue;
   }
   if(c==='/'&&i>unclosed&&s[i-1]!=='<'&&(prev===''||'(,=:[!&|?{};+-*%<>~^'.includes(prev)||KEYWORD_BEFORE_REGEX.has(word))){
@@ -120,7 +119,7 @@ export function scanScript(source){
    while(j<s.length&&s[j]!=='\n'&&(inClass||s[j]!=='/')){if(s[j]==='\\')j++;else if(s[j]==='[')inClass=true;else if(s[j]===']')inClass=false;j++;}
    if(j<s.length&&s[j]==='/'){
     let k=j+1;while(k<s.length&&/[a-z]/i.test(s[k]))k++;
-    regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});tracker.feed('opaque','',i,line);push(i,k);i=k;prev='/';word='';continue;
+    regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});tracker.feed('opaque','',line);push(i,k);i=k;prev='/';word='';continue;
    }
    unclosed=j;
   }
@@ -128,10 +127,10 @@ export function scanScript(source){
   words.lastIndex=i;const token=words.exec(s);
   if(token){
    word=token[0];const j=words.lastIndex;
-   tracker.feed('word',word,i,line);
+   tracker.feed('word',word,line);
    prev='a';push(i,j);i=j;continue;
   }
-  tracker.feed('punct',c,i,line);prev=c;word='';push(i,i+1);i++;
+  tracker.feed('punct',c,line);prev=c;word='';push(i,i+1);i++;
  }
  return {code:out.join(''),regexes,imports:tracker.imports};
 }

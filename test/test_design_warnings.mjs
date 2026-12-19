@@ -100,6 +100,10 @@ test('relativeImports: literal examples never become edges; actual import and re
   [String.raw`import \u540D from "./a.mjs";`, './a.mjs'],
   ['export const example = `note ${import("./a.mjs")} text`;', './a.mjs'],
  ];
+ const longComment='/*'+ 'x'.repeat(2200) +'*/';
+ actual.push([`import ${longComment} './a.mjs';`,'./a.mjs'],
+  [`import(${longComment} './a.mjs');`,'./a.mjs'],
+  [`export {a} ${longComment} from './a.mjs';`,'./a.mjs']);
  for(const [source,spec] of actual)assert.deepEqual(relativeImports(source),[{spec,line:1}],source);
 });
 
