@@ -1738,9 +1738,12 @@ export async function runReviewRun(args,deps={}){
   // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
   // cannot be told).
   const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)):[];
-  const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
-  if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&foreignIssue(text,pointed,ownRepository)===null):[];
+  // Earlier location-like prose can supply useful context, but cannot alone substitute for an unread Issue.
+  // An explicit Issue reference to the verified origin is evidence of identity; its number alone is ambiguous here.
+  const earlierBody=related.filter(text=>!repositoryAmbiguous(text)||issueRefs(text).some(r=>r.number===String(pointed)&&r.repository&&sameRepository(r.repository,ownOrNull())));
+  const elsewhere=pointed!==null&&(givenBody||[...earlierBody,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
+  if(pointed!==null&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));
    if(missing.length)added=[`### 作業開始より前の発話（Issue #${pointed} を挙げる。会話の記録からreview-runが取り込んだ原文。fileには無い。古い順）`,'',missing.join('\n\n---\n\n'),'',...added];
   }

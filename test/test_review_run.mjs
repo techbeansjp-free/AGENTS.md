@@ -1524,7 +1524,7 @@ test('CodeRabbit 2nd (review-run:871, 878): an earlier prompt stands in for an u
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,0);assert.match(stopped.stdout,/Issue #42 を指すだけで、その本文を読めない/);
  // A prompt before the start that names #42 and says what it needs: the review goes on, and that prompt reaches the
  // Reviewer also when the request comes from a file that holds the start alone.
- const req='#42 の要件：src/form の空欄はエラーにする。全角の数字も受け付ける。';
+ const req='#42 の要件：空欄はエラーにする。全角の数字も受け付ける。';
  const named={session:()=>({sessionId:'s',entries:[e(req,1000,'u0'),e('#42を実装して',2000,'u1')]}),origin:()=>origin};
  const g=setup(t);g.review(CLEAN);fs.writeFileSync(g.requestFile,'#42を実装して\n');
  const went=await g.run(['--request-file',g.requestFile],{...named,...NO_GH});
@@ -3711,6 +3711,29 @@ test('ambiguous prose requires an explicit origin Issue or a request file, witho
   assert.equal(explicit.exitCode,0,explicit.stdout);assert.equal(calls().length,1);
   assert.match(explicit.stdout,/--issueの取得先: github.com\/own\/proj Issue #42/);
  }
+});
+test('an unconfirmed prior location is context but cannot replace the unread Issue body',async t=>{
+ const origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};
+ const start='#42を実装して';
+ const captured=earlier=>({session:()=>({sessionId:'s',entries:[{text:earlier,at:1000,uuid:'u0'},{text:start,at:2000,uuid:'u1'}]}),origin:()=>origin});
+ const ambiguous='other/lib の #42 は空欄をエラーにし、保存を行わず、その理由を表示してください。';
+ for(const mode of ['auto','file','explicit']){
+  const f=setup(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+'\n');
+  const args=mode==='file'?['--request-file',f.requestFile]:mode==='explicit'?['--issue','42']:[];
+  const result=await f.run(args,{...captured(ambiguous),...NO_GH});
+  assert.equal(result.exitCode,2,result.stdout);assert.equal(f.launches().length,0);
+ }
+ const earlier='#42 の要件：src/formの空欄はエラーにして、全角の数字も受け付ける。';
+ const {f,calls}=fakeGh(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,start+'\n');
+ const result=await f.run(['--request-file',f.requestFile],{...captured(earlier),ghIssue});
+ assert.equal(result.exitCode,0,result.stdout);assert.equal(calls().length,1);
+ assert(f.launches()[0].input.includes(earlier));assert(f.launches()[0].input.includes(OWN));
+ const explicit=setup(t);explicit.review(CLEAN);fs.writeFileSync(explicit.requestFile,start+'\n\n## Issue #42 の本文\n空欄を拒否する。');
+ const supplied=await explicit.run(['--request-file',explicit.requestFile],{...captured(earlier),...NO_GH});
+ assert.equal(supplied.exitCode,0,supplied.stdout);assert(explicit.launches()[0].input.includes(earlier));
+ const confirmed=fakeGh(t).f;confirmed.review(CLEAN);
+ const established=await confirmed.run([],{...captured('own/proj#42 の要件：src/form の空欄を拒否して、保存しない。'),...NO_GH});
+ assert.equal(established.exitCode,0,established.stdout);
 });
 test('H1: ambiguous request files require a nonempty Issue body before any fetch',async t=>{
  for(const start of ['対象:https://github.com/acme/lib の #42','acme/lib の #42']){
