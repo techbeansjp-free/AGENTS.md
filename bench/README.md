@@ -351,7 +351,8 @@ modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-re
 
 `procedure.reviewFollowup`は既存の`groupReviews`で分割partをまとめ、最初の初回を固定し、その判定と
 その直後の再確認を報告する。`initialHighMedium: true`が分母（不完全な初回でもpartに既知H/Mがあれば保持）、
-`firstRecheckHighMedium: true`が残存の分子。missing/incomplete/interrupted/unknownは別件数で
-表示し、残存0へ含めない。最終判定は再確認1の代用にしない。保存された記録だけを対象にし、
+`firstRecheckHighMedium: true`が残存の分子。通常の集計表にはこの項目を表示しないため、
+試行JSONの`procedure.reviewFollowup`からmissing/incomplete/interrupted/unknownを別件数として集計し、
+残存0へ含めない。最終判定は再確認1の代用にしない。保存された記録だけを対象にし、
 欠落したpartそのものの不存在は証明しない。旧JSONには本項目がないため、元記録なしに推定しない。
 本変更は計測準備であり、#2313の実測・品質比較・owner採否を代替せず、#2268を完了扱いにしない。

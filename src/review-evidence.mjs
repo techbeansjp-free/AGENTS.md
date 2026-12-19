@@ -658,14 +658,14 @@ function openFindingIds(item){
 export function designEscalationOf(review,text,verifiedPrevious=null){
  if(!String(text).includes(DESIGN_ESCALATION_HEADING))return null;
  const lines=unfencedLines(text),indices=[];
- for(const [index,line] of lines.entries())if(line.trim()===DESIGN_ESCALATION_HEADING)indices.push(index);
+ for(const [index,line] of lines.entries())if(line===DESIGN_ESCALATION_HEADING)indices.push(index);
  if(!indices.length)return null;
  const invalid=reason=>({kind:'invalid',reason}),verdict=parseVerdict(text);
  if(indices.length!==1||review?.kind!=='remediation'||!verdict||verdict.high+verdict.medium===0)return invalid('設計の指摘の記録が再確認の未解決High・Mediumと一致しない');
  const at=indices[0]+1;let raw='';
  for(const line of lines.slice(at)){if(!line.trim())continue;raw=line;break;}
  let marker;
- try{marker=JSON.parse(raw);}catch{return invalid('設計の指摘の記録をJSONとして読めない');}
+ try{if(/^[ \t]/.test(raw))return invalid('設計の指摘の記録がトップレベルのJSON行でない');marker=JSON.parse(raw);}catch{return invalid('設計の指摘の記録をJSONとして読めない');}
  const useful=value=>typeof value==='string'&&value.trim().length>0&&value.length<=2000;
  if(!marker||!statusHash(marker.source)||!designId(marker.resolved)||!designId(marker.newFinding)||marker.resolved===marker.newFinding||!useful(marker.reason)||!Array.isArray(marker.alternatives)||!marker.alternatives.length||marker.alternatives.length>8||!marker.alternatives.every(useful))return invalid('設計の指摘の記録の項目が不正');
  if(!Array.isArray(review.previous)||!review.previous.some(link=>link?.statusSha256===marker.source))return invalid('設計の指摘の記録がこの再確認の発行元を指していない');
@@ -676,12 +676,21 @@ export function designEscalationOf(review,text,verifiedPrevious=null){
  const now=findingItems(text);
  const resolved=now.filter(f=>f.id===marker.resolved&&f.resolved&&f.line.includes(`[source ${marker.source}]`));
  const found=now.filter(f=>f.id===marker.newFinding&&!f.resolved);
+ if((marker.newFinding.startsWith('H')?verdict.high:verdict.medium)===0)return invalid('新規指摘の重要度が判定行の件数と一致しない');
  if(resolved.length!==1||found.length!==1)return invalid('設計の指摘に対応する是正済み・新規未解決の行がない');
  return {kind:'escalate',source:marker.source,resolved:marker.resolved,newFinding:marker.newFinding,reason:marker.reason,alternatives:marker.alternatives};
 }
 export function designEscalationGroup(items,verifiedPrevious=null){
  let invalid=null;
- for(const {status,result} of items){const outcome=designEscalationOf(status?.review,result,verifiedPrevious);if(outcome?.kind==='escalate')return outcome;if(outcome)invalid=outcome;}
+ for(const {status,result} of items){
+  const outcome=designEscalationOf(status?.review,result,verifiedPrevious);
+  if(outcome?.kind==='escalate'){
+   // Only these sibling parts belong to this recheck. Never combine separate successors.
+   const conflict=items.some(part=>findingItems(part.result).some(f=>f.id===outcome.resolved&&!f.resolved&&(!f.line.includes('[source ')||f.line.includes(`[source ${outcome.source}]`))));
+   if(!conflict)return outcome;
+   invalid={kind:'invalid',reason:'同じ発行元の是正済み指摘に未解決の判定が分割結果に残っている'};
+  }else if(outcome)invalid=outcome;
+ }
  return invalid;
 }
 export const designEscalationLine=outcome=>outcome?.kind==='escalate'?DESIGN_ESCALATION_REPORT:outcome?.kind==='invalid'?`ASC: 設計の見直しの記録を確かめられない（${outcome.reason}）。指摘の重要度と再確認の条件は維持する。`:null;
@@ -691,7 +700,7 @@ export function verdictSection(kind){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
  const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
-  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark the resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
+  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark the resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
  // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
  // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
  // record only"), security in general, destruction or data loss, and a value from a trust boundary, at the boundary the

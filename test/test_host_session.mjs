@@ -15,7 +15,7 @@ import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {verifyEvidenceChain,loadReviewStatus,parseVerdict,CLASS_FIX} from '../src/review-evidence.mjs';
+import {verifyEvidenceChain,loadReviewStatus,parseVerdict,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -2001,6 +2001,33 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
   assert(!recheck.includes('probe '),recheck);
  }
 });
+test('#2348 design escalation retains new and carried question guidance without an ordinary re-check',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC findings\n- M1 input handling\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ const [prior]=loadReviewStatus([first.outputDir]);
+ f.commit('marker.txt','REMEDIATED\n');
+ const marker={source:prior.statusSha256,resolved:'M1',newFinding:'M2',reason:'Repeated input class',alternatives:['Normalize inputs']};
+ const text=`## ASC findings\n- M1 [source ${marker.source}]: resolved\n- M2 input handling: unresolved (marker.txt:1, requirement)\n## ASC questions\nQ1 another caller\n${DESIGN_ESCALATION_HEADING}\n${JSON.stringify(marker)}\nASC-REVIEW high=0 medium=1 low=0 question=1\n`;
+ const second=await f.review(text,{previousReviews:[first.outputDir]});
+ assert.equal(second.status.status,'completed',second.status.error);
+ const result=fs.readFileSync(path.join(second.outputDir,'result.txt'),'utf8');
+ const note=result.split('\n').find(line=>line.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：'));
+ assert(note.includes(DESIGN_ESCALATION_REPORT),note);
+ assert(note.includes('質問1件（r1-Q1）')&&note.includes('asc-question <id> 対象内')&&note.includes('asc-question <id> 未確認 探した場所: <場所>')&&note.includes('asc-question-source <id> <hash>'),note);
+ assert(!note.includes('--previous-review')&&!note.includes(' host-session ')&&!note.includes('probe '),note);
+ assert(note.includes('承認された設計が決まるまでは')&&note.includes('是正と再確認の起動は待つ'),note);
+ // The aggregate split path supplies its already evaluated design escalation, with its aggregated question IDs.
+ const carried='a'.repeat(64),state={...second.status,designEscalation:{kind:'escalate'},review:{...second.status.review,carriedQuestions:[{source:carried,count:1,result:'Q1 earlier'}]},
+  split:{index:0,root:second.outputDir,questionIds:['r1.1-Q1']},resultText:text};
+ const combined=remediationNote(state,'/cli.mjs');
+ assert(combined.includes(DESIGN_ESCALATION_REPORT)&&combined.includes(`引き継いだ質問 r0-${carried}-Q1 の処置とasc-question-source`)&&combined.includes('質問1件（r1.1-Q1）'),combined);
+ assert(!combined.includes('--previous-review')&&!combined.includes(' host-session ')&&!combined.includes('probe '),combined);
+ const inheritedOnly=remediationNote({...state,resultText:text.replace('## ASC questions\nQ1 another caller\n','').replace(' question=1','')},'/cli.mjs');
+ assert(inheritedOnly.includes('未処置の質問')&&inheritedOnly.includes(`r0-${carried}-Q1`)&&!inheritedOnly.includes('--previous-review'),inheritedOnly);
+ const none=remediationNote({...state,review:{...state.review,carriedQuestions:[]},resultText:text.replace('## ASC questions\nQ1 another caller\n','').replace(' question=1','')},'/cli.mjs');
+ assert.equal(none,`ASCの是正（host-sessionが追記。Reviewerの文ではない）：${DESIGN_ESCALATION_REPORT}`);
+});
+
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the
 // second re-check, after which any High or Medium stops the loop; Low only gets no line.
 test('remediationNote: the re-check command for any High or Medium; a stop after the second re-check',()=>{

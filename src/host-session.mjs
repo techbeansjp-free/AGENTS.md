@@ -1040,7 +1040,6 @@ export function remediationNote(state,cli=ascCli()){
  // carries the line, from the summed verdict.
  if(state.split?.index)return null;
  const design=state.designEscalation??designEscalationOf(review,state.resultText);
- if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}`;
  // #2179 C3 items 3 and 4: with questions the line gives their ids, the one check of the reach and the two records
  // merge-check matches (review.md「質問の処置」); questions alone get the line too, since merge-check stops on them.
  // Without questions the line is as before. #2179 independent review M1: a reached one goes to the re-check by its id.
@@ -1050,6 +1049,8 @@ export function remediationNote(state,cli=ascCli()){
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
  const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
+ // Keep the question records required by merge-check, but the design decision takes precedence over launching another review.
+ if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}${hasQuestions?` ${inheritedNote}${question}承認された設計が決まるまでは、質問の到達の確認と記録を進め、是正と再確認の起動は待つ。`:''}`;
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
  const head=`${REMEDIATION_NOTE_MARK}${designEscalationLine(design)?`${designEscalationLine(design)} `:''}${inheritedNote}${question}${lastLow&&hasQuestions&&review.round>=MAX_RECHECKS?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the

@@ -382,26 +382,50 @@ const notChecked=why=>[`ASC review-run: 設計の警告の検査をしていな�
 const unchecked=why=>({lines:notChecked(why),items:[],complete:false});
 const warningKey=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 
+// The NUL-delimited status entries retain every destination path, even where Git emits no textual hunk.
+function changedPaths(statusText){
+ if(statusText==='')return [];
+ if(typeof statusText!=='string'||!statusText.endsWith('\0'))return null;
+ const fields=statusText.slice(0,-1).split('\0'),paths=[];
+ for(let i=0;i<fields.length;){
+  const status=fields[i++],rename=/^R\d{1,3}$/.test(status);
+  if(!rename&&!['A','M'].includes(status))return null;
+  if(rename&&!fields[i++])return null;
+  const file=fields[i++];if(!file)return null;
+  paths.push({file,rename,unchangedRename:status==='R100'});
+ }
+ return paths;
+}
+
 /** Check one diff scope using the caller's shared reader. The display remains bounded; the snapshot distinguishes an
  * empty result with no warnings from a scope whose inspection was incomplete or whose output was truncated. */
 function inspectScope(worktree,base,git,{reader,exactBase=false}){
- let spans,others;
+ let spans,others,changed;
  try{
   const from=git(worktree,['merge-base',base,'HEAD']);
   if(!from||exactBase&&from!==base)return unchecked('変更の起点を確かめられない');
   const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--find-renames','--diff-filter=AMR',from,'--']);
+  changed=changedPaths(git(worktree,['diff','--no-color','--no-ext-diff','--no-textconv','--find-renames','--diff-filter=AMR','--name-status','-z',from,'--']));
   others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
-  if(diff===null||others===null)return unchecked('変更の差分を読めない');
+  if(diff===null||others===null||changed===null)return unchecked('変更の差分を読めない');
   // Only the lines the change added: a hunk that only removes lines (+N,0) adds none.
-  spans=hunkSpans(diff,{addedOnly:true,includeRenames:true});
+  spans=hunkSpans(diff,{addedOnly:true});
  }catch{return unchecked('変更の差分を読めない');}
+ // A pure rename can have a known empty hunk scope. Missing textual scopes of other scripts are unknown, even if
+ // there are no visible code changes. Renamed files remain roots for the import-cycle inspection.
+ let missingScopes=0;
+ for(const {file,rename,unchangedRename} of changed){
+  if(spans.has(file))continue;
+  if(!unchangedRename&&SCRIPT_PATH.test(file)&&isCodePath(file)&&!TEST_PATH.test(file))missingScopes++;
+  if(rename)spans.set(file,[]);
+ }
  const added=new Map();
  for(const [file,list] of spans)added.set(file,[...list].sort((x,y)=>x[0]-y[0]));
  for(const f of others.split('\0').filter(Boolean))added.set(f,'all');
  // In path order, so a cycle is named from the same file whether its files are committed or not.
  const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
- if(!code.length)return {lines:[],items:[],complete:true};
- const items=[],scripts=[];let cut=null,count=0,complete=true;
+ if(!code.length)return missingScopes?unchecked('変更したscriptの行範囲を読めない'):{lines:[],items:[],complete:true};
+ const items=[],scripts=[];let cut=null,count=0,complete=missingScopes===0;
  const warn=(parts,line)=>{count++;if(items.length<WARN_MAX)items.push({key:warningKey(parts),line});};
  const isAdded=(rel,line)=>{
   const l=added.get(rel);if(l==='all')return true;if(!l)return false;
@@ -436,6 +460,7 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
  const lines=[];
  if(count)lines.push(`ASC review-run: 設計の警告（止めない。直すか、残す理由をPR本文の「設計の確認」に書く）${count>WARN_MAX?`。${count}件のうち${WARN_MAX}件`:''}:`,...items.map(item=>item.line));
  if(cut)lines.push(`ASC review-run: 設計の警告の検査を上限（${cut}）で打ち切った。以降は見ていない。止めない。`);
+ if(missingScopes)lines.push(`ASC review-run: 設計の警告の検査で変更したscript ${missingScopes}件の行範囲を読めない。警告の消失は判定していない。止めない。`);
  lines.push(DESIGN_QUESTION);
  return {lines,items,complete:complete&&!cut&&!reader.incomplete&&count<=WARN_MAX};
 }
