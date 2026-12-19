@@ -103,7 +103,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、通常のLowは既定どおり記録に残し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
  assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
@@ -269,14 +269,14 @@ test('#2301 M11: real split interruption after authentic invalid question status
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Interrupted reach\n## ASC findings\nM1 Interrupted debt\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
  for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const slow=path.join(f.root,'slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8').replace(JSON.stringify(path.join(f.root,'calls.jsonl')),JSON.stringify(path.join(f.root,'interrupted-calls.jsonl')));
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const mkdir=fs.mkdirSync;fs.mkdirSync=function(file,...args){if(typeof file==='string'&&file.endsWith(path.sep+'part-05'))process.kill(process.pid,'SIGKILL');return mkdir.call(fs,file,...args);};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
  const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
  const root=path.join(stateOf(f),'001','review');assert(!fs.existsSync(path.join(root,'split.json')));
- const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.status==='completed'&&entry.status.review.verdict?.medium===1));assert(openChain(f.repo)?.medium>0);
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.status==='failed'&&entry.status.failure?.cause==='review-question-evidence'&&entry.status.review.verdict?.medium===1));assert(openChain(f.repo)?.medium>0);
  const count=f.launches().length;f.review(CLEAN);const recovered=await f.run(['--request-file',f.requestFile]);assert.equal(recovered.exitCode,0,recovered.stdout);
  assert(f.launches().slice(count).every(call=>call.input.includes('Interrupted debt')&&call.input.includes('Interrupted reach')));assert.equal(openChain(f.repo),null);
 });
@@ -307,6 +307,12 @@ test('#2301 M1: adding a test to close a question retains its question ID in the
  const line=stopped.stdout.split('\n').find(row=>row.includes('testの命令を付けて実行する:'));assert(line,stopped.stdout);const words=commandWords(line.replace("'<testの命令>'",shellArg(f.given)));assert(words.includes('r0-Q1'));assert(words.includes('--test-command'));
  f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(words,f.deps);assert.equal(good.exitCode,0,good.stdout);assert.match(good.stdout,/質問 r0-Q1: 対象内の再確認済み/);
 });
+test('an explicit reached question can be confirmed on the same HEAD without an artificial commit',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;assert.equal((await f.run([])).exitCode,0);assert.equal(f.launches().length,before);
+ f.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');const checked=await f.run(['--in-scope-question','r0-Q1']);assert.equal(checked.exitCode,0,checked.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(checked.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+1);
+});
+
 test('#2301 M11: a clean verdict without an asked question response retries the same predecessor without a new commit',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
@@ -3399,7 +3405,7 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  assert.equal(fs.statSync(blank).size,0);assert(!fs.existsSync(path.join(root,'split.json')));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
  const plan=fs.readFileSync(planFile,'utf8');fs.rmSync(planFile);assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.writeFileSync(planFile,plan);
- fs.writeFileSync(blank,'unverified result');assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');fs.truncateSync(blank,0);
+ fs.writeFileSync(blank,'unverified result');assert.equal(reviewRuns(stateOf(f))[0].state,'failed');assert.deepEqual(reviewRuns(stateOf(f))[0].completedParts,[]);assert.equal(openChain(f.repo),null);fs.truncateSync(blank,0);
  const launched=f.launches().length;const verify=()=>{assert.fail('mismatched retry must stop before verification');};
  fs.writeFileSync(f.requestFile,'別の依頼');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD');f.commit('lib/other.mjs','export const other=true;\n');assert.equal((await f.run(['--request-file',f.requestFile],{runVerification:verify})).exitCode,2);git(f.repo,'reset','--hard',head);
@@ -3495,11 +3501,19 @@ test('openChain reads a missing linked worktree through its retained administrat
  fs.renameSync(other,path.join(f.root,'moved-worktree'));assert.equal(openChain(f.repo),null);assert.equal(openChain(f.repo,{branches:['other'],head,base:git(f.repo,'rev-parse','main')})?.medium,1);
 });
 
-test('an interrupted split part with retained output but no completed status can retry its exact plan',async t=>{
- const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);const root=path.join(stateOf(f),'001','review');
- const initial=await hostReview(f,f.repo,root);assert.equal(initial.status,'completed');const indexFile=path.join(root,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
- const file=path.join(root,index.parts.at(-1).dir,'status.json');const running=JSON.parse(fs.readFileSync(file,'utf8'));running.status='running';running.review.verdict=null;running.review.resultSha256=null;delete running.finishedAt;fs.writeFileSync(file,JSON.stringify(running));fs.rmSync(indexFile);
- const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.equal(run.completedParts.length,index.parts.length-1);
+test('an interrupted split part with retained output but no completed status can retry its exact plan',{skip:process.platform==='win32'},async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
+ const root=path.join(stateOf(f),'001','review'),first=path.join(root,'part-01','status.json'),slow=path.join(f.root,'slow-result'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(first)},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ const script=path.join(f.root,'interrupt-result.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
+ fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
+ const read=fs.readFileSync;fs.readFileSync=function(file,...args){const value=read.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-05','result.txt'))&&value.length>0)process.kill(process.pid,'SIGKILL');return value;};
+ await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
+ const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ const interrupted=path.join(root,'part-05');assert(fs.statSync(path.join(interrupted,'result.txt')).size>0);assert.equal(JSON.parse(fs.readFileSync(path.join(interrupted,'status.json'),'utf8')).status,'running');
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.review.verdict.medium>0));assert(openChain(f.repo)?.medium>0);
+ const before=git(f.repo,'rev-parse','HEAD');f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before);assert.equal(openChain(f.repo),null);
 });
 
 test('#2340: a completed part of a failed split survives ledger loss and can be resolved',async t=>{

@@ -166,6 +166,7 @@ test('CommonMark token ranges preserve lazy quotes, declarations, inline code an
  assert(unfencedLines('``` bad`\n'+revoke).includes(revoke),'an invalid fence must not hide a revocation');
  assert(!unfencedLines('```text\n'+revoke+'\n```').includes(revoke));
  assert(unfencedLines('> '+revoke).includes('> '+revoke),'quoted revocations remain visible to the conservative reader');
+ assert(unfencedLines('> ```\n> '+revoke+'\n> ```').includes('> '+revoke),'a quoted fence retains the revocation');
 });
 test('CommonMark record markers must start in data belonging to ordinary prose',()=>{
  const wrappers=[

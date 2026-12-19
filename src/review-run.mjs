@@ -80,7 +80,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
 // No approval to restart a different unresolved chain is inferred from a retry.
 function invalidQuestionEvidence(entry){
  const mismatch=entry?.status?.review&&(questionCountProblem(entry.result,entry.status.review.verdict)||questionResponseProblem(entry.result,entry.status.review));
- if(!mismatch||entryProblem(entry)!==`${entry.file}: ${mismatch}`||entry.status.review.worktree?.tracked!==0||entry.status.review.worktree?.untracked!==0||!validDetachedBranches(entry.status.detachedBranches))return false;
+ if(!mismatch||entryProblem(entry,{allowQuestionFailure:true})!==`${entry.file}: ${mismatch}`||entry.status.review.worktree?.tracked!==0||entry.status.review.worktree?.untracked!==0||!validDetachedBranches(entry.status.detachedBranches))return false;
  const {inScopeQuestions:asked,previous,kind}=entry.status.review;
  if(kind==='initial')return !asked?.length&&!previous?.length;
  // Resolve every actual preceding part before walking its full chain. An unreadable, altered or duplicated link
@@ -118,7 +118,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
   if(!entries.length)continue;
   identity??=attempt(entries[0]);
   if(entries.some(entry=>attempt(entry)!==identity))break;
-  const completed=entries.filter(entry=>entry.status.status==='completed'&&entry.status.review?.verdict);
+  const completed=entries.filter(entry=>entry.status.status==='completed'&&entry.status.review?.verdict||invalidQuestionEvidence(entry));
   mismatch||=completed.some(invalidQuestionEvidence);
   hashes.push(...completed.map(entry=>entry.statusSha256));
   if(marked)restarted=true;
@@ -228,7 +228,11 @@ export function judgeRun(dir,snapshots=new Map()){
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
 const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
-const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&((s.review.verdict==null&&parseVerdict(entry.result)===null)||invalidQuestionEvidence(entry))));};
+const plainFailure=entry=>{
+ const s=entry.status;
+ if(s?.status==='failed'&&s.failure?.cause==='review-question-evidence')return invalidQuestionEvidence(entry);
+ return s?.schema==='asc-host-session/v1'&&(['failed','running','prepared'].includes(s.status)||(s.status==='completed'&&s.review&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256&&((s.review.verdict==null&&parseVerdict(entry.result)===null)||invalidQuestionEvidence(entry))));
+};
 /** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
 function splitReview(run,snapshots=new Map()){
  try{
@@ -1342,8 +1346,8 @@ export function nextStep(status,questions=[]){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
-  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し、通常のLowは既定どおり記録に残し';
-  return `次: ${what}（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
+  const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し';
+  return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
  if(questions.length||v.question>0||status.review.carriedQuestions?.length){
   const low=v.low>0?(round?'LowはPRに記録し、認可の過剰な許可の指摘は判断者へ報告する。':`認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外のLowはPRに記録する。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`):'';
@@ -1601,7 +1605,8 @@ export async function runReviewRun(args,deps={}){
   }catch(error){return {problem:error.message};}
  };
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- if(last&&last.status.targetHead===r.head&&!retryHashes.length){
+ const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&(o.inScopeQuestions??[]).some(id=>!(last.status.review.inScopeQuestions??[]).some(question=>question.id===id));
+ if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion){
   const evidence=reviewChain(last);
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));

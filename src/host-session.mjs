@@ -315,14 +315,17 @@ export function planReviewParts({targetDirectory,targetHead,base,paths=[],maxByt
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
-export function remediationScope({targetDirectory,targetHead,previousHead,base}){
+export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
  try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review`);}
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
- if(previousHead===targetHead)throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
+ if(previousHead===targetHead){
+  if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:'The HEAD did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.'};
+  throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
+ }
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
  const merges=commits.filter(parts=>parts.length>2);
  if(!merges.length)return {diffBase:previousHead,paths:[],merges:0,note:null};
@@ -1086,7 +1089,8 @@ export function remediationNote(state,cli=ascCli()){
  // (CodeRabbit 3rd on 970122229) The Reviewer is Claude Code here, so the command says so: outside Claude Code review-run
  // asks for --host claude.
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
- const rule=review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}、それ以外のLowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ const rule=(review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}`)+
+  '、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し';
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
  if(viaReviewRun&&!hasQuestions&&!reached){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
@@ -1112,7 +1116,7 @@ export function remediationNote(state,cli=ascCli()){
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
  // Without a readable diff (codex without --diff-base) ASC cannot tell, so the line says so too (fail closed, #2179 review M2).
  // A part sees only its own diff, so it cannot tell whether the whole change touches authorization (#2315).
- // #2179 (v0.5.417 T4/T5): fixing a first review's out-of-requirement Lows bred the next findings, so Lows are recorded;
+ // #2179: include small, safe Low fixes in needed remediation; record other Lows without a separate review;
  // the over-permission rule stays in this line for an authorization diff (#2217).
  // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
@@ -1150,12 +1154,14 @@ function finalStatusText(state){
  try{
   if(!state.gitDir||!state.gitCommonDir||!('branch' in state)||state.branch!==null&&!validBranchName(state.branch)||!sameReviewRepository(state.gitCommonDir,[{status:state}]))throw Error('The prepared Git review does not establish its repository, worktree and branch ownership; prepare a new review in the current version');
   assertReviewBranch(state.targetDirectory,state.branch);
+  const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),questionProblem=reviewQuestionProblem(resultText,state.review);
+  if(questionProblem){state.status='failed';state.error=questionProblem;state.failure={cause:'review-question-evidence',action:QUESTION_RETRY_NOTE};}
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
   const scopeBase=state.review.kind==='initial'?state.diff?.mergeBase:completePreviousChain(state.review.previous)?.initial.items[0]?.status.diff?.mergeBase;
   const committedOnly=Boolean(scopeBase)&&state.review.worktree?.tracked===0&&state.review.worktree?.untracked===0;
-  const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),occurrences=questionOccurrences(resultText),missing=Math.max(0,(verdict?.question??0)-occurrences);
+  const occurrences=questionOccurrences(resultText),missing=Math.max(0,(verdict?.question??0)-occurrences);
   const questionCount=occurrences+(missing?1:0);
   // Preserve actual question occurrences even with duplicate labels. Missing question text is an explicit evidence
   // defect to disposition as a whole, never a series of invented Q labels.
@@ -1617,7 +1623,8 @@ export async function runHostSession(options){
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
- const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
+ const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
+ const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
@@ -1958,8 +1965,8 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
- const verdicts=states.map(state=>state.status==='completed'?state.review?.verdict??null:null);
- const invalidQuestion=states.findIndex(state=>state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review));
+ const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
+ const invalidQuestion=states.findIndex(state=>state.failure?.cause==='review-question-evidence'||state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review));
  const missingVerdict=states.findIndex(state=>state.status==='completed'&&!state.review?.verdict);
  const completed=states.every(state=>state.status==='completed'&&state.diff?.baseCommit===plan.baseCommit&&state.diff?.mergeBase===plan.mergeBase)&&invalidQuestion<0&&missingVerdict<0,sum=key=>verdicts.reduce((total,v)=>total+(v[key]??0),0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),

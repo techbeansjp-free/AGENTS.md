@@ -285,6 +285,7 @@ test('revocation lines count only at line start outside fenced code',()=>{
  assert.equal(revocationLines('text then asc-merge-grant-revoked').length,0);
  assert.deepEqual(revocationLines('x\nasc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00'),['asc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00']);
  assert.equal(revocationLines('> ASC-merge-grant-revoked broken').length,1);
+ assert.equal(revocationLines('> ```\n> asc-merge-grant-revoked scope=o/r\n> ```').length,1);
  assert.equal(revocationLines('see `asc-merge-grant-revoked` here\n```\nasc-merge-grant-revoked scope=x\n```\n~~~~\nasc-merge-grant-revoked\n~~~~').length,0);
  assert.equal(revocationLines('```\nunclosed\nasc-merge-grant-revoked').length,0);
 });
@@ -869,6 +870,8 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  const deferred=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 保留')));
  assert.equal(deferred.result.passed,true);assert.deepEqual(deferred.found.deferred,['r0-Q2']);assert.match(deferred.found.detail,/1 保留: the decision is still open/);
  // 対象内 by the decision owner is a Medium: it needs a re-check asked about it that ended after the decision.
+ const sameHead=reviewChain([{head:HEAD,result:'## ASC questions\nQ1 First reach\nQ2 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=2'},{head:HEAD,mergeBase:HEAD,finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}]);
+ const same=questions(BOTH,sameHead,w=>{withComments(comment(1,'asc-question-decision r0-Q2 対象内'))(w);w.compare[`${HEAD}...${HEAD}`]={status:'identical',files:[],merge_base_commit:{sha:HEAD}};w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:[{filename:'a',status:'modified'},{filename:'b',status:'modified'}]};});assert.equal(same.result.passed,true,detail(same.result,'reviewEvidence')+' '+JSON.stringify(same.found));
  const before=questions(BOTH,both,withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
  assert.equal(before.result.passed,true,'the re-check asked about r0-Q2 ended on 12-10, after the decision of 12-09');
  const notAsked=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
