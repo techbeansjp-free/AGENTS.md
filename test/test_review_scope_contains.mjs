@@ -39,6 +39,37 @@ test('a merged base snapshot with the identical tree covers a carried earlier re
  assert.equal(reviewScopeContains(f.common,source,different,differentJoined),false,'a different base tree is not equivalent');
 });
 
+test('an equivalent base strictly before the earlier reviewed commit covers its carried diff',t=>{
+ const f=fixture(t),tree=f.git('rev-parse',`${f.oldBase}^{tree}`);
+ const equivalent=f.git('commit-tree',tree,'-p',f.oldBase,'-m','integrate the unchanged base');
+ f.git('switch','-qc','prospective-review',equivalent);
+ fs.writeFileSync(path.join(f.repo,'reviewed.txt'),'earlier reviewed change');f.git('add','reviewed.txt');f.git('commit','-qm','earlier review');
+ const oldHead=f.git('rev-parse','HEAD'),changedTree=f.git('rev-parse','HEAD^{tree}');
+ const newHead=f.git('commit-tree',changedTree,'-p',oldHead,'-m','later full review');
+ assert.equal(f.git('diff','--name-only',equivalent,oldHead),'reviewed.txt');
+ assert.equal(f.git('diff','--name-only',f.oldBase,oldHead),'reviewed.txt');
+ const old=f.write(oldHead,f.oldBase,{covered:['reviewed.txt']}),source={...f.source(old),targetHead:oldHead,committedOnly:true};
+ const contains=(base,head=newHead,record=source)=>reviewScopeContains(f.common,record,base,head);
+ assert.equal(contains(equivalent),true,'the same tree strictly before the earlier reviewed HEAD retains its diff');
+ assert.equal(contains(oldHead),false,'the earlier reviewed HEAD itself is a narrower base');
+ assert.equal(contains(newHead),false,'a descendant of the earlier reviewed HEAD is a narrower base');
+ assert.equal(contains(equivalent,f.oldBase),false,'the new review must contain the earlier reviewed HEAD');
+ assert.equal(contains(equivalent,newHead,{...source,committedOnly:false}),false);
+ const reverse=f.git('commit-tree',tree,'-p',oldHead,'-m','restore the old base tree after the earlier review');
+ assert.equal(contains(reverse,reverse),false,'restoring the same tree after the earlier review is not an equivalent base');
+ const outsider=f.git('commit-tree',tree,'-m','unrelated base with the same tree'),joined=f.git('commit-tree',changedTree,'-p',oldHead,'-p',outsider,'-m','join unrelated history');
+ assert.equal(contains(outsider,joined),false,'tree equality alone cannot establish the earlier base ancestry');
+ const changedBase=f.git('commit-tree',changedTree,'-p',f.oldBase,'-m','base with a changed tree');
+ const changedTarget=f.git('commit-tree',changedTree,'-p',changedBase,'-m','earlier review after a changed base');
+ const changedSource={...f.source(f.write(changedTarget,f.oldBase)),targetHead:changedTarget,committedOnly:true};
+ assert.equal(contains(changedBase,changedTarget,changedSource),false,'a base with a changed tree does not cover the earlier diff');
+ const options={scopeContains:(record,base,head)=>reviewScopeContains(f.common,record,base,head)};
+ const full=f.write(newHead,equivalent,{medium:0,carried:{statusSha256:source.statusSha256,high:0,medium:source.medium}});
+ assert.equal(carriedProblem([full],[full],source,[],options),null);
+ const missing=f.write(newHead,equivalent,{medium:0});
+ assert(carriedProblem([missing],[missing],source,[],options),'the equivalent base does not excuse a missing carry');
+});
+
 test('a retained question failure keeps its committed scope without becoming completed review evidence',t=>{
  const f=fixture(t),tree=f.git('rev-parse',`${f.oldBase}^{tree}`),equivalent=f.git('commit-tree',tree,'-p',f.oldBase,'-m','base merge with the same tree');
  const joined=f.git('commit-tree',tree,'-p',f.initialHead,'-p',equivalent,'-m','integrate the equivalent base');

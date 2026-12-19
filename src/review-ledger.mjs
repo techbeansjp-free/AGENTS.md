@@ -332,9 +332,10 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
   let baseCovered=reviewAncestor(commonDir,chainBase,open.scopeBase);
-  // A base can acquire the reviewed base through a merge with exactly the same tree. A sibling base snapshot
-  // then covers the same diff, but a commit inside the earlier review's own history is still a narrower scope.
-  if(!baseCovered&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,chainBase,open.targetHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
+  // A base can acquire the reviewed base through a merge with exactly the same tree. Whether that merge
+  // precedes the earlier reviewed HEAD or is on a sibling branch, the two tree snapshots cover the same diff.
+  // A base at or beyond the earlier reviewed HEAD cannot establish this broader review scope.
+  if(!baseCovered&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
    const oldTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${open.scopeBase}^{tree}`]),newTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${chainBase}^{tree}`]);
    baseCovered=oldTree.status===0&&newTree.status===0&&validHead(oldTree.stdout.trim())&&oldTree.stdout.trim()===newTree.stdout.trim();
   }

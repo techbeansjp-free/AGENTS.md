@@ -2452,8 +2452,9 @@ test('remediationNote partition: round × verdict × authorization diff × route
     continue;
    }
    // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
-   assert.equal(note.includes('以前の質問が対象内となった場合は、--in-scope-question <id>を指定して残り回数で再確認する。'),round<2,cell);
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。')&&note.includes('未レビューのcommitが残り、merge-checkが止める。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
+   assert.equal(note.includes('以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。'),round<2,cell);
+   assert.equal(note.includes('再確認はもう起動できない。'),round===2,cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
   }
