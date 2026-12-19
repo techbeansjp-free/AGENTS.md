@@ -64,6 +64,11 @@ test('Codex tool requests are read completely and invalid requests stop safely',
  assert.notEqual(result?.hookSpecificOutput?.permissionDecision,'deny');
  assert.equal((await read(JSON.stringify({...benign,tool_input:{},metadata:' '.repeat(80*1024)}))).hookSpecificOutput.permissionDecision,'deny');
  assert.equal((await read('{')).hookSpecificOutput.permissionDecision,'deny');
+ const interrupted=new Readable({read(){this.destroy(new Error('fixture read failure'));}});
+ let response='';
+ await runCodexHook('edit-context',interrupted,part=>response+=part);
+ assert.equal(JSON.parse(response).hookSpecificOutput.permissionDecision,'deny');
+
 });
 
 test('notice recovery remains available when the host has no readable transcript',t=>{
