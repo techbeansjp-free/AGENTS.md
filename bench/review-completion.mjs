@@ -333,11 +333,12 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
       models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records, statusSha256: st ? shaOf.get(st) : null, ...partFields(st)});
   }
-  // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
+  // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。
+  // 読めたレビューの記録は未完了も残す（後の成功を最初の再確認の結果にしない）。
   const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
   for (const {status: st, sha} of statuses) {
-    if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
-    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
+    if (st.host !== 'claude-subagent' || !st.review) continue;
+    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: statusWord(st.status), targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
       models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], statusSha256: sha, at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0, ...partFields(st)});
   }
   // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。
