@@ -9,7 +9,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry,embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry,embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
@@ -23,6 +23,10 @@ function fixture(t){
  return {root,repo,work,pkg,write,git};
 }
 const asset='.agent-skill-chain/templates/specs/01_要求定義.md';
+test('registered hook identities are immutable for distribution retirement comparisons',()=>{
+ assert.ok(Object.isFrozen(SETTINGS_HOOKS));
+ for(const hook of Object.values(SETTINGS_HOOKS))assert.ok(Object.isFrozen(hook));
+});
 test('project asset install/update preserves owner files, dirty siblings and index without agents',t=>{
  const f=fixture(t),options={packageRoot:f.pkg};
  f.write('.agent-skill-chain/project/rules.md','Owner rule');f.write('docs/specs/API.md','Owner specification');f.write('.agent-skill-chain/templates/custom.md','Custom template');f.write('app.txt','Uncommitted app');
