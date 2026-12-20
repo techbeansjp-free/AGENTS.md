@@ -1,10 +1,11 @@
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /** #2116: the independent-review subagent (Agent/Task, asc-independent-reviewer) is refused unless it runs in the foreground
  * on a request prepared by `host-session claude-subagent` (an absolute request.md whose sibling status.json says prepared). */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {reviewWaitDecision,requestCandidates,toolDecision,preToolUse,DECISIONS} from '../src/edit-context.mjs';
+import {reviewWaitDecision,requestCandidates,toolDecision,preToolUse as rawPreToolUse,DECISIONS} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 function prepared(t,status={status:'prepared',request:'self'},write=true,sub=''){
@@ -14,6 +15,7 @@ function prepared(t,status={status:'prepared',request:'self'},write=true,sub='')
  if(write)fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({...status,...(status.request==='self'?{request}:{})}));
  return request;
 }
+const preToolUse=deliveredNotice(rawPreToolUse);
 const agent=(prompt,extra={},tool='Agent',type='asc-independent-reviewer')=>({session_id:'s',cwd:'/r',tool_name:tool,tool_input:{subagent_type:type,prompt,...extra}});
 // The refusal is opt-in since #2186; these tests turn it on unless they pass their own env.
 const decide=(input,env={ASC_REVIEW_WAIT:'1'})=>reviewWaitDecision(input,{env});
