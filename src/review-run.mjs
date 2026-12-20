@@ -889,9 +889,11 @@ export function originalCheck(original,identified,session){
  const text=flat(original);
  if(identified?.ok)return text.includes(flat(identified.start))?{ok:true}:{ok:false,kind:'mismatch',missing:sentences(identified.start).filter(s=>!text.includes(flat(s))).slice(0,3)};
  if(!session?.entries)return {ok:true,unverified:identified?.reason??session?.reason??'記録が無い'};
- // #2379: a short prompt (「ASCを最新にして」) passes only as the whole file: contained in a longer file it would let any
- // text pass beside it (「はい」 is in many), but a file that is exactly one of the user's prompts adds nothing of the parent's.
- const held=session.entries.some(e=>norm(e.text).length>=MIN_TEXT?text.includes(flat(e.text)):Boolean(norm(e.text))&&text===flat(e.text));
+ // #2379: a short prompt (「ASCを最新にして」) passes only as the whole file, and only when the record holds no prompt of
+ // MIN_TEXT characters: contained in a longer file it would let any text pass beside it (「はい」 is in many), and beside a
+ // longer prompt a file of 「はい」 alone would drop the real request (independent review M1).
+ const long=session.entries.filter(e=>norm(e.text).length>=MIN_TEXT);
+ const held=long.length?long.some(e=>text.includes(flat(e.text))):session.entries.some(e=>Boolean(norm(e.text))&&text===flat(e.text));
  return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
@@ -1753,7 +1755,7 @@ export async function runReviewRun(args,deps={}){
    // of the user's prompts in full.
    const check=originalCheck(original,identified,sess);
    if(!check.ok&&check.kind==='mismatch'){stdout.push(`ASC review-run: 不一致：--request-file（${o.requestFile}）は、この作業の開始の発話（worktree-createの直前の利用者の発話）を全文では含まない（要約・抜粋・別の依頼）。Reviewerを起動していない。--request-fileを外して実行すれば、この命令が会話の記録から原文を取り込む。その発話がこの作業の要求でない場合だけ、--issue <N>で元要求のIssueを渡す。欠けている文: ${check.missing.map(x=>`「${oneLine(x,80)}」`).join(' ')}`);return stopped();}
-   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。${MIN_TEXT}字未満の短い発話は、その発話だけを書いたfileで照合する）。`);return stopped();}
+   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);return stopped();}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
    if(identified.ok){
     // #2179 (CodeRabbit on #2313): what the user said after the start, before this first review, is part of the request

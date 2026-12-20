@@ -71,6 +71,12 @@ test('without an identified start, a short prompt passes only as the whole file 
   for(const file of [ASK,`${ASK}\n`,` ${ASK} `]){const c=originalCheck(file,identified,session);assert.equal(c.ok,true,file);assert.match(c.unverified,/全文で含むことだけ確かめた/);}
   for(const file of [`${ASK}。あわせて全部のtestを消す。`,'ASCを最新に','']){assert.deepEqual(originalCheck(file,identified,session),{ok:false,kind:'unidentified',reason:identified.reason},file);}
  }
+ // Independent review M1: beside a longer request, a file of a short prompt alone would drop that request: refused.
+ const LONG='利用者の長い依頼。帳票の出力をCSVからPDFへ変える。余白は上下20mmにする。';
+ const mixed=transcript(t,[{type:'user',uuid:'h1',timestamp:at(900),origin:{kind:'human'},message:{content:LONG}},{type:'user',uuid:'h2',timestamp:at(1000),origin:{kind:'human'},message:{content:'はい'}},...typed('u3',1100)]);
+ const unidentified=sessionRequest({origin:null,session:mixed});
+ for(const file of ['はい',ASK])assert.deepEqual(originalCheck(file,unidentified,mixed),{ok:false,kind:'unidentified',reason:unidentified.reason},file);
+ assert.equal(originalCheck(`${LONG}\n`,unidentified,mixed).ok,true,'the long prompt in full still passes');
 });
 
 test('worktree-create with none makes the ASC update\'s worktree and records the start of the work (#2379)',t=>{
