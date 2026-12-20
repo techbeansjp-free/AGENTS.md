@@ -35,7 +35,7 @@ export const PROMPT_WORDS={
 // surrounding free text is not interpreted; doubtful cases receive guidance.
 const CODE_LABEL=/(?:関数|メソッド|(?:^|[^A-Za-z0-9_$])(?:function|method))$/i;
 const CODE_PROPERTY=/[ \t]*の(?:戻り値|引数|定義|実装|型)/y;
-const PR_REFERENCE=/\b(?:PR|pull[ \t]+request)\b/i;
+const PR_REFERENCE=/(?:\b(?:PR|pull(?:[ \t]+|-)request)\b|プルリクエスト)/i;
 function explicitCodeReference(text,opening,closing,pullRequestMentioned){
  if(pullRequestMentioned)return false;
  let labelEnd=opening;

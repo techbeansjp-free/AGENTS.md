@@ -276,6 +276,13 @@ test('only an explicit code label or code property excludes a nonempty call in a
  assert(promptWants('merge-grant','`merge(squash)`して。関数`merge(x)`はnullを返す。'));
 });
 
+test('explicit pull-request structural words have the same conservative call-reference boundary',()=>{
+ for(const reference of ['PR','pull request','pull-request','プルリクエスト']){
+  for(const prompt of [`${reference} #12の関数\`merge(squash)\`を実行して`,`${reference} #12の\`merge(squash)\`の実装を進めて`])assert(promptWants('merge-grant',prompt),reference);
+  for(const prompt of [`${reference} #12のmerge-utils.jsを直して`,`${reference} #12のmerge()を呼んで`])assert(!promptWants('merge-grant',prompt),reference);
+ }
+});
+
 test('prompt merge classification scans repeated names and code spans in linear work',()=>{
  for(const [label,make] of [
   ['one long name',n=>'merge'.repeat(n)],

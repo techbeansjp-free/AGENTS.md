@@ -13,7 +13,9 @@ export function managedSettingsArgs(directory){
 // the same fixture into those children without a product-specific environment knob.
 export function managedSettingsEnv(env,directory){
  const [,preload]=managedSettingsArgs(directory);
- return {...env,NODE_OPTIONS:`--import=${preload}`};
+ const previous=env.NODE_OPTIONS;
+ const fixtureOption=`--import=${preload}`;
+ return {...env,NODE_OPTIONS:previous?`${previous} ${fixtureOption}`:fixtureOption};
 }
 const fixture=new URL(import.meta.url).searchParams.get('fixture');
 if(fixture){
