@@ -477,10 +477,32 @@ export function reviewTimestamp(value){
  return new Date(ms).toISOString()===canonical?ms:NaN;
 }
 
-/** The actual question occurrences under the questions heading, in source order. */
-function questionEntries(text){
+// #2378: how a Reviewer says "no questions". Brackets around the word (（なし）, (none), 「なし」, 【なし】) and a trailing
+// full stop are removed first; only the whole remaining line is compared, so a sentence that merely contains なし is not one.
+const NO_QUESTION_WORD=/^(?:none|no questions?|n\/a|なし|無し|ありません|該当なし|特になし|特にありません|質問なし|質問はありません|質問はなし)$/i;
+// Before #2378 only these words, with markers and emphasis removed, meant "no questions". Kept to read failures recorded then.
+const LEGACY_NO_QUESTION=/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i;
+/** 'none' when the line says there are no questions, 'noted' when it says so and adds a note in brackets (なし（…）), else null. */
+function noQuestionMarker(line){
+ let text=line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_`]/g,'').trim().replace(/[.。]$/,'').trim();
+ for(let pass=0;pass<3;pass++){
+  const wrapped=/^(?:（(.*)）|\((.*)\)|「(.*)」|【(.*)】)$/su.exec(text);
+  if(!wrapped)break;
+  text=(wrapped[1]??wrapped[2]??wrapped[3]??wrapped[4]).trim();
+ }
+ text=text.replace(/[.。]$/,'').trim();
+ if(NO_QUESTION_WORD.test(text))return 'none';
+ const noted=/^(.+?)\s*(?:（[^（）]*）|\([^()]*\))[.。]?$/su.exec(text);
+ return noted&&NO_QUESTION_WORD.test(noted[1].trim().replace(/[.。]$/,''))?'noted':null;
+}
+/**
+ * The actual question occurrences under the questions heading, in source order. A line that says there are no questions
+ * is not one. "なし（…）" counts only as a note when the verdict counts no question and the line is the section's only
+ * entry; otherwise it stays an unlabelled question. legacy reads with the rule before #2378 (failures recorded then).
+ */
+function questionEntries(text,{legacy=false}={}){
  const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
- const verdictAt=parseVerdict(result)?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;const seenItems=new Set();let inside=false,questionHeading=0,questionListSeen=false;
+ const verdict=parseVerdict(result),verdictAt=verdict?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;const seenItems=new Set();let inside=false,questionHeading=0,questionListSeen=false;
  for(const {line,index,heading,record,entryStart,questionRecord,item,itemContent} of questionLines(result)){
   if(verdictAt>=0&&index>=verdictAt)break;
   const isItem=item>=0;
@@ -491,9 +513,29 @@ function questionEntries(text){
   if(!inside||line.startsWith(REMEDIATION_NOTE_MARK))continue;
   if(match){questions.push({number:Number(match[1]),line});questionHeading=heading>2&&!isItem?heading:0;questionListSeen||=isItem;}
   else if(heading>=3&&!isItem&&((questionHeading&&heading<=questionHeading)||!questions.length)){questions.push({number:null,line});questionHeading=heading;}
-  else if((entryStart||isItem)&&(!questionHeading||isItem&&questionListSeen)&&!/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});
+  else if((entryStart||isItem)&&(!questionHeading||isItem&&questionListSeen)){
+   if(legacy){if(!LEGACY_NO_QUESTION.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});continue;}
+   const marker=noQuestionMarker(line);
+   if(marker!=='none')questions.push({number:null,line,noted:marker==='noted'});
+  }
  }
+ if(!legacy&&questions.length===1&&questions[0].noted&&verdict&&(verdict.question??0)===0)return [];
  return questions;
+}
+/**
+ * #2378: a remembered question record that holds no question under the current rule: its result counts none
+ * (question=0, so no missing text) and every line the earlier rule counted now reads as "no questions" (（なし）).
+ * Such a record, written before the fix, is no question debt; readers of the ledger skip it.
+ */
+export function emptyQuestionRecord(record){
+ if(typeof record?.result!=='string')return false;
+ const verdict=parseVerdict(record.result);
+ return Boolean(verdict)&&(verdict.question??0)===0&&questionEntries(record.result).length===0;
+}
+/** #2378: the text of each carried question occurrence (null when absent), so the coordinator can judge it without opening files. */
+export function carriedQuestionTexts(record){
+ const current=questionEntries(record.result),occurrences=current.length>=record.count?current:questionEntries(record.result,{legacy:true});
+ return Array.from({length:record.count},(_,n)=>occurrences[n]?.line.trim()||null);
 }
 const questionNumbers=text=>questionEntries(text).filter(question=>question.number!==null).map(question=>question.number);
 export const listedQuestions=text=>new Set(questionNumbers(text)).size;
@@ -502,9 +544,9 @@ export const questionOccurrences=text=>questionEntries(text).length;
 /**
  * Check that explicit question labels and the verdict agree, so merge-check never invents an ID for a different question.
  */
-export function questionCountProblem(text,verdict){
+export function questionCountProblem(text,verdict,{legacy=false}={}){
  if(!verdict)return null;
- const entries=questionEntries(text),ids=entries.filter(question=>question.number!==null).map(question=>question.number),counted=verdict.question??0;
+ const entries=questionEntries(text,{legacy}),ids=entries.filter(question=>question.number!==null).map(question=>question.number),counted=verdict.question??0;
  if(entries.length!==ids.length&&ids.length>=counted)return `result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`;
  if(ids.length>counted)return `result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`;
  if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return `result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`;
@@ -562,6 +604,17 @@ export function questionResponseProblem(result,review){
 export function reviewQuestionProblem(text,review){
  const verdict=review?.verdict??parseVerdict(text);
  return verdict?(questionCountProblem(text,verdict)||questionResponseProblem(text,{...review,verdict})):null;
+}
+/**
+ * #2378: the question problem a review recorded as failed (review-question-evidence) still shows. A failure recorded
+ * before #2378 (an unlabelled "（なし）") is judged by the rule of its time, so upgrading never turns that retained
+ * evidence into a contradiction. Results judged now, and completed reviews, use the current rule only.
+ */
+export function questionEvidenceProblem(text,status){
+ const review=status?.review,verdict=review?.verdict??parseVerdict(text);
+ if(!verdict)return null;
+ const failed=status?.status==='failed'&&status.failure?.cause==='review-question-evidence';
+ return questionCountProblem(text,verdict)||(failed?questionCountProblem(text,verdict,{legacy:true}):null)||questionResponseProblem(text,{...review,verdict});
 }
 
 /**
@@ -714,7 +767,7 @@ export function verdictSection(kind){
  // joins the finding and its remediation; one without is a Question (in a fixed-diff measurement such places undid the
  // split into questions), unless it is of the always-Medium kinds.
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them. A place of the same kind you cannot show reached is a Question (unless it is of the always-Medium kinds), not part of the finding. For a missed input in a decision that lists cases, name the class of inputs the decision must handle and how to handle that whole class, not only the example.':'';
- return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium and never a Question, even when you cannot tell whether it is reached (then say what you checked and what is unknown): authorization (over-permission whatever its label), other security (a secret leak, injection, privilege escalation, an untrusted value used unchecked), destruction or data loss, and a value from a trust boundary, as its writer can make it, where the diff touches the boundary or a changed function the value reaches (HTTP, CLI arguments, environment variables, external API responses, a user-supplied file, data another process or user can write, such as under /tmp, a shared config or database; not data only this code writes, edited by hand). List questions under ${QUESTIONS_HEADING}, before ${FINDINGS_HEADING}, each starting with its id (Q1, Q2, ...). Use one top-level list item per question, with any supporting details nested inside that item.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
+ return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium and never a Question, even when you cannot tell whether it is reached (then say what you checked and what is unknown): authorization (over-permission whatever its label), other security (a secret leak, injection, privilege escalation, an untrusted value used unchecked), destruction or data loss, and a value from a trust boundary, as its writer can make it, where the diff touches the boundary or a changed function the value reaches (HTTP, CLI arguments, environment variables, external API responses, a user-supplied file, data another process or user can write, such as under /tmp, a shared config or database; not data only this code writes, edited by hand). List questions under ${QUESTIONS_HEADING}, before ${FINDINGS_HEADING}, each starting with its id (Q1, Q2, ...). Use one top-level list item per question, with any supporting details nested inside that item. With no question, write only None there, without brackets.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
 }
 
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
@@ -891,7 +944,7 @@ function inScopeQuestions(items,ids){
    known.set(id,{id,statusSha256:item.statusSha256,question:n+1,outputDir:item.outputDir,earlier:step<groups.length-1,item});
   }
   for(const q of groupCarriedQuestions(group)){
-   const occurrences=questionEntries(q.result),outputDir=`${group[0].outputDir} (source ${q.source})`;
+   const current=questionEntries(q.result),occurrences=current.length>=q.count?current:questionEntries(q.result,{legacy:true}),outputDir=`${group[0].outputDir} (source ${q.source})`;
    for(let n=1;n<=q.count;n++){
     const id=carriedQuestionId(q.source,n),occurrence=occurrences[n-1];
     const carriedOccurrence=occurrence?`question occurrence ${n} (${occurrence.number===null?'original label missing':`original Q${occurrence.number}`}): ${occurrence.line.trim()}`:
@@ -953,7 +1006,8 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
  if(!verdict)return `${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`;
  if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return `${file}: the verdict in status.json does not match result.txt`;
  const identityProblem=questionIdentityProblem(review);if(identityProblem)return `${file}: ${identityProblem}`;
- const uncounted=questionCountProblem(entry.result,verdict);
+ const failedQuestion=allowQuestionFailure&&status.status==='failed'&&status.failure?.cause==='review-question-evidence';
+ const uncounted=questionCountProblem(entry.result,verdict)||(failedQuestion?questionCountProblem(entry.result,verdict,{legacy:true}):null);
  if(uncounted)return `${file}: ${uncounted}`;
  if(!deferQuestionResponse){const responseProblem=questionResponseProblem(entry.result,review);if(responseProblem)return `${file}: ${responseProblem}`;}
  // A missing or malformed record is not taken as clean.
@@ -964,7 +1018,7 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
 /** Failed question results can retain debt; they never qualify as completed review evidence. */
 export function verifiedQuestionFailure(entry){
  if(entry?.status?.status!=='failed'||entry.status.failure?.cause!=='review-question-evidence'||typeof entry.result!=='string')return false;
- const mismatch=reviewQuestionProblem(entry.result,entry.status.review);
+ const mismatch=questionEvidenceProblem(entry.result,entry.status);
  return Boolean(mismatch)&&entryProblem(entry,{allowQuestionFailure:true})===`${entry.file}: ${mismatch}`;
 }
 /**
@@ -1384,7 +1438,7 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,val
  const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
  for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
  const present=entries.filter(Boolean),plan=validateSplitPlan(root,present,{index},planSnapshot);validateIdentity({plan,index});
- if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
+ if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)||questionCountProblem(entry.result,entry.status.review?.verdict,{legacy:true})))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
  if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
   const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
   const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot,snapshots):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot,snapshots});
