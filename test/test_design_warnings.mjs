@@ -262,6 +262,22 @@ test('relativeImports: literal examples never become edges; actual import and re
  for(const [source,spec] of actual)assert.deepEqual(relativeImports(source),[{spec,line:1}],source);
 });
 
+test('TypeScript import types use literal relative specifiers at their physical lines',()=>{
+ const cases=[
+  ['type X = import("./b.ts").B;',[{spec:'./b.ts',line:1}]],
+  ['type X = typeof\n  import("./b.ts");',[{spec:'./b.ts',line:2}]],
+  ['type X = import("./b.ts");',[{spec:'./b.ts',line:1}]],
+  ['type X = import("./b.ts", { with: { type: "json" } }).B;',[{spec:'./b.ts',line:1}]],
+  ['type X = import("./b.ts").B<import("./c.ts").C>;',[{spec:'./b.ts',line:1},{spec:'./c.ts',line:1}]],
+  [String.raw`type X = import(".\u002fb.ts").B;`,[{spec:'./b.ts',line:1}]],
+  ['type X = import("external-package").B; const example = "import ./b.ts";',[]],
+ ];
+ for(const [source,imports] of cases){
+  const parsed=scanScript(source,'sample.ts');assert.equal(parsed.complete,true);assert.deepEqual(parsed.imports,imports);
+ }
+ assert.equal(scanScript('type X = import(moduleName);','sample.ts').complete,false);
+});
+
 test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
  assert.deepEqual(relativeImports("import a from './a.mjs';\nexport {b} from \"../b.js\";\nimport './c.mjs';\nconst d = await import('./d.mjs');\nimport fs from 'node:fs';").map(x=>[x.spec,x.line]),
   [['./a.mjs',1],['../b.js',2],['./c.mjs',3],['./d.mjs',4]]);
@@ -515,6 +531,32 @@ test('decoded line breaks remain in warning identity but are escaped in the snap
  const current=dw.designWarningScopes(root,base,null,git).current;
  assert.equal(current.complete,true);assert.equal(current.items[0].key,prior.items[0].key);
  assert(!dw.compareDesignWarnings({correction:current,current,previous:prior}).some(line=>line.includes('消失、解消の判断')));
+});
+
+test('type import rewrites retain the same cycle and warning identity across review scopes',t=>{
+ const {root,g,git,w}=repoOf(t);
+ const a='export interface A { value: number }\n';
+ w('src/a.ts',a);w('src/b.ts','import type {A} from "./a.ts";\nexport interface B { value: A }\n');
+ g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);g('checkout','-qb','feature');
+ const ordinary='import type {B} from "./b.ts";\nexport type X = B;\n';
+ w('src/a.ts',ordinary+a);g('add','.');g('commit','-qm','ordinary import');
+ let previousHead=git(root,['rev-parse','HEAD']);
+ let previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,1);
+ for(const rewritten of ['export type X = import("./b.ts").B;\n','// Type query\nexport type X = typeof import("./b.ts");\n']){
+  w('src/a.ts',rewritten+a);g('add','.');g('commit','-qm','type import');
+  const scopes=dw.designWarningScopes(root,base,previousHead,git);
+  for(const scope of [scopes.current,scopes.correction]){
+   assert.equal(scope.complete,true);assert.equal(scope.items.length,1);assert.equal(scope.items[0].key,previous.items[0].key);
+   assert(scope.items[0].line.includes('この変更で足したimportが載る'));
+  }
+  assert(!dw.compareDesignWarnings({...scopes,previous}).some(line=>line.includes('消失、解消の判断')));
+  previousHead=git(root,['rev-parse','HEAD']);previous=scopes.current;
+ }
+ w('src/a.ts','export type X = number;\n'+a);g('add','.');g('commit','-qm','remove import');
+ const removed=dw.designWarningScopes(root,base,previousHead,git);
+ assert.equal(removed.current.complete,true);assert.equal(removed.current.items.length,0);
+ assert(dw.compareDesignWarnings({...removed,previous}).some(line=>line.includes('消失、解消の判断')));
 });
 
 test('#2348 warning comparison preserves multiplicity of identical warning keys across movement and partial disappearance',t=>{

@@ -73,7 +73,7 @@ export function scanScript(source,file){
     else complete=false;
    }
   }
-  if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression'].includes(node.type)&&node.source?.type==='StringLiteral')recordImport(node,node.source.value);
+  if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression','TSImportType'].includes(node.type)&&node.source?.type==='StringLiteral')recordImport(node,node.source.value);
   if(node.type==='CallExpression'&&node.callee.type==='Import'&&node.arguments[0]?.type==='StringLiteral')recordImport(node,node.arguments[0].value);
   // AST edges only, excluding comment attachments and position metadata. Iterative to bound the JS call stack.
   const children=[];
@@ -210,7 +210,7 @@ export function regexProblems(pattern,flags=''){
  try{return inspectRegex(pattern,flags).problems;}catch{return ['正規表現の構文を解析できないため検査していない'];}
 }
 
-/** Relative specifiers of import/export ... from, import '...' and import('...') in source, with their lines. */
+/** Relative specifiers of import/export declarations, dynamic imports and TypeScript import types, with their lines. */
 export const relativeImports=source=>scanScript(source).imports;
 const EXTENSIONS=['','.mjs','.js','.cjs','.ts','.tsx','.mts','.cts','.jsx','/index.mjs','/index.js','/index.ts'];
 const within=(root,file)=>{
