@@ -15,7 +15,7 @@
  * (SETTINGS_HOOKS in src/project-assets.mjs) starts Node only when the input holds 起票, issue化, issueを or
  * "a/an/new issue" (also JSON-escaped, also with one space before 化・を) and is not a second stop. An answer that
  * reports a filing or decides not to file
- * is stopped too (the reason tells the Agent to end as it is).
+ * is stopped too (the reason tells the Agent not to file and to go on with the remaining work, or end if there is none).
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -46,7 +46,7 @@ const LOCAL_RECORD=`refs/remotes/origin/HEAD:${RECORD_PATH}`;
 const FILING=/起票|issue ?化|issue ?を(?:立て|作成|作)|\b(?:file|open|create|raise) an? (?:new )?issue/i;
 // No words try to tell a reported or declined filing apart: they also hid answers that leave the filing to the user
 // (「起票しないので、希望があれば…」, 「重複は見つかりませんでした。起票するかは…」). A wrong stop costs one more turn,
-// and the reason says to end as it is then.
+// and the reason says to go on with the remaining work then (or end if there is none).
 // A filed Issue's URL: the answer already reports the filing.
 const ISSUE_URL=/\/issues\/\d+/;
 // A vulnerability or a secret is asked about, not filed (coordination.md「委任の記録」): the hook stays out of it.
@@ -66,8 +66,8 @@ export function stopCheck({started,now=Date.now,check=delegationCheck}={}){
 /**
  * The hook's answer for a parsed Stop input: {decision:'block',reason} or null (let the stop happen). `git(cwd,args)`
  * reads the local record; `check(root)` runs delegation-check (tests pass fakes). Exceptions propagate to the caller,
- * which fails open. #2380: the block carries `mark`, the identity of its condition (the record's bytes, wherever in the
- * repository the session is); `seen(mark)` true (this session was stopped for it already) answers null before delegation-check,
+ * which fails open. #2380: the block carries `mark`, the identity of its condition (the repository's common Git directory
+ * and the record's bytes, wherever in the repository the session is); `seen(mark)` true (this session was stopped for it already) answers null before delegation-check,
  * so a repeated turn runs no fetch or GitHub read.
  */
 export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Date.now,cwd=process.cwd(),seen=()=>false}={}){
@@ -78,7 +78,10 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
  const dir=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:cwd;
  const record=git(dir,['cat-file','blob',LOCAL_RECORD]);
  if(record.error||record.status!==0||!markedFiling(record.stdout).filing.length)return null;
- const mark=stopIdentity('filing',record.stdout);if(seen(mark))return null;
+ // (independent review r0-Q1) The repository is part of the condition: two repositories can hold the same record bytes.
+ // Its common Git directory is the same from each of its worktrees; a failing call leaves the record alone.
+ const common=git(dir,['rev-parse','--path-format=absolute','--git-common-dir']);
+ const mark=stopIdentity('filing',common.error||common.status!==0?'':gitPathOutput(common.stdout),record.stdout);if(seen(mark))return null;
  if(typeof check!=='function')return null;
  const result=check(dir),at=now(),lines=checkedDelegationLines(result,at);
  if(result?.verdict!=='AUTHORIZED'||!lines)return null;
@@ -111,7 +114,7 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
 // (astra A-H7, B-H5, C-M3) The conversation is not read: words of the user's prompts (「レビューは省略しないでください」
 // was taken for a ban), "permission" in a failing test's name and a light line inside any tool result each exempted a
 // stop. A user who forbade the review, a Host that refused the call and a review made by other means cost one more
-// turn now (the reason says to end as it is then); ASC_REVIEW_STOP=0 switches the check off.
+// turn now (the reason says to report it and go on with the remaining work then); ASC_REVIEW_STOP=0 switches the check off.
 // Every other path (an unreadable state, a failing Git call, the second stop) prints nothing: fail open.
 const REVIEW_STATE='asc-review',ORIGIN_SCHEMA='asc-review-origin/v1',MAX_WORKTREES=32,MAX_RUNS=200;
 export const REVIEW_STOP_FILES={light:'light.json',failed:'launch-failed.json',origin:'origin.json'};
