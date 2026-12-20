@@ -422,14 +422,16 @@ function mainWorktree(root){
 }
 
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
+// #2379: issue null is a work without an Issue (the ASC update of asc-update.md): `<YYYYMMDD_HHMMSS>-<slug>` and `<type>/<slug>`,
+// made here like any other so that the start of the work is recorded (review-run takes its request from the conversation).
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
- demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
+ demand(issue===null||(Number.isSafeInteger(issue)&&issue>0),'Positive Issue number required (or none for a work without an Issue)');
  demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required: lowercase letters and digits, single hyphens between them, at most 80 characters');
  demand(['feature','fix','refactor','test','docs','chore'].includes(type),`Unsupported standard branch type ${JSON.stringify(type)}: use feature, fix, refactor, test, docs or chore`);
  demand(typeof base==='string'&&base&&!base.startsWith('-'),'Explicit base revision required');
  const origin=fs.realpathSync.native(source);
  demand(gitPath(origin,'rev-parse','--show-toplevel')===origin,'Repository root required');
- const head=git(origin,'rev-parse','--verify',`${base}^{commit}`).toString().trim(),branch=`${type}/${issue}-${slug}`;
+ const head=git(origin,'rev-parse','--verify',`${base}^{commit}`).toString().trim(),name=issue===null?slug:`${issue}-${slug}`,branch=`${type}/${name}`;
  const common=assertGitMetadataWritable(origin);assertGitWorktreesWritable(common);
  git(origin,'check-ref-format','--branch',branch);
  const refs=git(origin,'for-each-ref','--format=%(refname)',`refs/heads/${branch}`).toString().trim();demand(!refs,'Work branch already exists; choose a distinct slug');
@@ -456,7 +458,7 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  try{const st=fs.lstatSync(parent);demand(st.isDirectory()&&!st.isSymbolicLink(),'Worktree parent must be a real directory');}catch(error){if(error.code!=='ENOENT')throw error;fs.mkdirSync(parent);}
  demand(fs.realpathSync.native(parent)===parent,'Worktree parent alias forbidden');
  const exclude=excludeWorktrees(origin,common);
- const destination=path.join(parent,`${timestamp}-${issue}-${slug}`);
+ const destination=path.join(parent,`${timestamp}-${name}`);
  try{fs.lstatSync(destination);throw Error('Worktree destination already exists');}catch(error){if(error.code!=='ENOENT')throw error;}
  git(origin,'worktree','add','--no-checkout','-b',branch,'--',destination,head);
  // An interrupted creation is retained for inspection, never silently deleted/reset.

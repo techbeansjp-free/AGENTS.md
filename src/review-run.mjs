@@ -731,7 +731,50 @@ const unpasted=text=>text.replace(/<pasted_content(?:\s[^>]*)?>([\s\S]*?)<\/past
 const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
  &&record.rowSource!=='harness'&&record.rowSource!=='hook'&&(!record.origin||record.origin.kind==='human')
  ?textsOf(record.message?.content).map(unpasted).filter(t=>t.trim()&&!HARNESS_TAG.test(t)&&!WHOLE_ELEMENT.test(t)):[];
-const entriesOf=record=>humanTexts(record).map(text=>({text,at:Date.parse(record.timestamp??''),uuid:typeof record.uuid==='string'?record.uuid:null}));
+// #2379: a slash command the user typed (`/asc ASCを最新にして`) is recorded as one row of the command's own tags
+// (`<command-message>`, `<command-name>`, `<command-args>`, in either order), which HARNESS_TAG leaves out. Its arguments
+// are the user's text when the command sent a prompt to the model: the next row is then its companion, a meta row linked to
+// it (parentUuid, or the same promptId) that no tool use made (no sourceToolUseID) and that is not a tag (the Skill's body).
+// A local command (/rename, /model, /compact) has no such companion (its output is a <local-command-stdout> row) and is
+// still left out. The arguments the model passes to the Skill tool are never taken: that is an assistant tool_use, then a
+// tool result and a meta row with sourceToolUseID, and no command row (checked on Claude Code 2.1.336).
+// The whole row is one or more <command-message|name|args> elements and whitespace. Scanned element by element (each
+// closes at its first closing tag) in linear time: a regular expression with a repeated lazy body backtracks
+// exponentially on a row that almost matches (CodeRabbit on #2381).
+const COMMAND_OPEN=/<command-(message|name|args)>/y,COMMAND_ARGS=/<command-args>([\s\S]*?)<\/command-args>/;
+const commandRow=text=>{
+ let i=0,elements=0;
+ for(;;){
+  while(i<text.length&&/\s/.test(text[i]))i++;
+  if(i===text.length)return elements>0;
+  COMMAND_OPEN.lastIndex=i;const open=COMMAND_OPEN.exec(text);if(!open)return false;
+  const close=text.indexOf(`</command-${open[1]}>`,COMMAND_OPEN.lastIndex);if(close<0)return false;
+  i=close+`</command-${open[1]}>`.length;elements++;
+ }
+};
+const plainRow=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
+ &&record.rowSource!=='harness'&&record.rowSource!=='hook'&&(!record.origin||record.origin.kind==='human');
+// Only a non-empty id links two rows (fail-closed): a row without one, or '' on both, is no companion.
+const idOf=v=>typeof v==='string'&&v.trim()!=='';
+const promptCompanion=(row,next)=>next?.type==='user'&&next.isMeta===true&&!next.sourceToolUseID&&!next.toolUseResult&&!next.isSidechain
+ &&((idOf(row.uuid)&&next.parentUuid===row.uuid)||(idOf(row.promptId)&&next.promptId===row.promptId))
+ &&textsOf(next.message?.content).some(t=>t.trim()&&!/^\s*</.test(t));
+const commandArgs=(record,next)=>{
+ if(!plainRow(record))return [];
+ const texts=textsOf(record.message?.content);
+ if(texts.length!==1||!commandRow(texts[0])||!promptCompanion(record,next))return [];
+ const args=unpasted(texts[0].match(COMMAND_ARGS)?.[1]??'').trim();
+ return args&&!HARNESS_TAG.test(args)&&!WHOLE_ELEMENT.test(args)?[args]:[];
+};
+// A prompt the user sent while the model was working is recorded as an attachment row (`queued_command`), not a user
+// row: origin.kind 'human' and commandMode 'prompt' mark it; a task notification queued the same way has another origin
+// and mode and is never taken (checked on Claude Code 2.1.336).
+const queuedTexts=record=>{
+ const a=record?.type==='attachment'&&!record.isSidechain&&!record.isMeta?record.attachment:null;
+ if(!a||a.type!=='queued_command'||a.commandMode!=='prompt'||a.origin?.kind!=='human')return [];
+ return textsOf(a.prompt).map(unpasted).filter(t=>t.trim()&&!HARNESS_TAG.test(t)&&!WHOLE_ELEMENT.test(t));
+};
+const entriesOf=(record,next)=>[...humanTexts(record),...queuedTexts(record),...commandArgs(record,next)].map(text=>({text,at:Date.parse(record.timestamp??''),uuid:typeof record.uuid==='string'?record.uuid:null}));
 /** The user's prompts of this session in order: {sessionId, entries:[{text, at (ms, NaN when the record has no time), uuid}]},
  * or {sessionId, entries:null, reason} when there is no record to read. */
 export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){
@@ -744,7 +787,14 @@ export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,con
  for(const dir of dirs){
   const file=path.join(projects,dir.name,`${sessionId}.jsonl`);
   try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT)continue;
-   found=true;for(const line of fs.readFileSync(file,'utf8').split('\n')){if(!line)continue;let r;try{r=JSON.parse(line);}catch{continue;}entries.push(...entriesOf(r));}
+   found=true;const records=[];for(const line of fs.readFileSync(file,'utf8').split('\n')){if(!line)continue;try{records.push(JSON.parse(line));}catch{continue;}}
+   // #2379: a command row's companion is the next user row; any number of attachment or system rows (hook output and
+   // the like) may lie between, and an assistant row ends the search (r0-Q1).
+   const companion=i=>{for(let j=i+1;j<records.length;j++){const x=records[j];if(x?.type==='user')return x;if(x?.type==='assistant')return undefined;}return undefined;};
+   // A queued prompt may also be written again as a typed row: the attachment names that row by source_uuid. Only that
+   // id link drops the row (CodeRabbit on #2381); two inputs of the same text without the link are both kept.
+   const queuedSources=new Set(records.filter(r=>queuedTexts(r).length).map(r=>r.attachment.source_uuid).filter(idOf));
+   records.forEach((r,i)=>{if(r?.type==='user'&&idOf(r.uuid)&&queuedSources.has(r.uuid))return;entries.push(...entriesOf(r,r?.type==='user'?companion(i):undefined));});
   }catch{continue;}
  }
  if(!found)return none('このsessionの記録fileが無い');
@@ -865,7 +915,11 @@ export function originalCheck(original,identified,session){
  const text=flat(original);
  if(identified?.ok)return text.includes(flat(identified.start))?{ok:true}:{ok:false,kind:'mismatch',missing:sentences(identified.start).filter(s=>!text.includes(flat(s))).slice(0,3)};
  if(!session?.entries)return {ok:true,unverified:identified?.reason??session?.reason??'記録が無い'};
- const held=session.entries.some(e=>norm(e.text).length>=MIN_TEXT&&text.includes(flat(e.text)));
+ // #2379: a short prompt (「ASCを最新にして」) passes only as the whole file, and only when the record holds no prompt of
+ // MIN_TEXT characters: contained in a longer file it would let any text pass beside it (「はい」 is in many), and beside a
+ // longer prompt a file of 「はい」 alone would drop the real request (independent review M1).
+ const long=session.entries.filter(e=>norm(e.text).length>=MIN_TEXT);
+ const held=long.length?long.some(e=>text.includes(flat(e.text))):session.entries.some(e=>Boolean(norm(e.text))&&text===flat(e.text));
  return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
@@ -1731,7 +1785,7 @@ export async function runReviewRun(args,deps={}){
    // of the user's prompts in full.
    const check=originalCheck(original,identified,sess);
    if(!check.ok&&check.kind==='mismatch'){stdout.push(`ASC review-run: 不一致：--request-file（${o.requestFile}）は、この作業の開始の発話（worktree-createの直前の利用者の発話）を全文では含まない（要約・抜粋・別の依頼）。Reviewerを起動していない。--request-fileを外して実行すれば、この命令が会話の記録から原文を取り込む。その発話がこの作業の要求でない場合だけ、--issue <N>で元要求のIssueを渡す。欠けている文: ${check.missing.map(x=>`「${oneLine(x,80)}」`).join(' ')}`);return stopped();}
-   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない）。`);return stopped();}
+   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);return stopped();}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
    if(identified.ok){
     // #2179 (CodeRabbit on #2313): what the user said after the start, before this first review, is part of the request
