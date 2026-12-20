@@ -459,6 +459,20 @@ test('questionCountProblem checks the count and numbering of question labels out
  assert.match(questionCountProblem(malformed,{high:0,medium:0,low:0,question:1}),/without a Q<n> label/);
  assert.equal(questionCountProblem(malformed.replace('- missing','- **Q2** missing'),{high:0,medium:0,low:0,question:2}),null);
  assert.equal(questionCountProblem('## ASC questions\nなし。\n## ASC findings\n',{high:0,medium:0,low:0,question:0}),null);
+ // #2378: brackets, other words and a bracketed note mean no questions; the whole line is compared, not a substring.
+ const zero={high:0,medium:0,low:0,question:0},one={...zero,question:1};
+ for(const none of ['（なし）','(なし)','(none)','特になし','質問なし','- なし','- （なし）','「なし」','【なし】','　なし　','- 特になし。','None.','`なし`','N/A','質問はありません。','なし（質問はありません）','なし（今回の差分では該当なし）']){
+  const text=`## ASC questions\n${none}\n\n## ASC findings\n（なし）\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`;
+  assert.equal(questionOccurrences(text),0,none);assert.equal(questionCountProblem(text,zero),null,none);
+  assert(questionCountProblem(text.replace('question=0','question=1'),one),none);
+ }
+ for(const question of ['なしではない入力がある','Does none() reach the caller?','（src/a.mjs の呼出し元は未確認）']){
+  const text=`## ASC questions\n${question}\nASC-REVIEW high=0 medium=0 low=0 question=0\n`;
+  assert.equal(questionOccurrences(text),1,question);assert.match(questionCountProblem(text,zero),/without a Q<n> label/,question);
+ }
+ // A bracketed note is no question only as the section's sole line of a review counting none.
+ assert.equal(questionOccurrences('## ASC questions\n- Q1 Reach\n- なし（補足）\nASC-REVIEW high=0 medium=0 low=0 question=1\n'),2);
+ assert.equal(questionOccurrences('## ASC questions\n- なし（補足）\n- Another reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n'),2);
  const verdict='ASC-REVIEW high=0 medium=0 low=0 question=1',count={high:0,medium:0,low:0,question:1};
  for(const unlabelled of ['- `other()` has another reach',' Independent paragraph','- [A caller](https://example.org) has another reach','- Does <em>another caller</em> reach this?']){
   const text=`## ASC questions\n- Q1 First reach\n\n${unlabelled}\n## ASC findings\n${verdict}`;
