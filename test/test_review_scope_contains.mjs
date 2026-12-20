@@ -434,3 +434,11 @@ test('a consistent ledger read refuses a publication that changes its inventory'
  assert.equal(published,true);
  assert.equal(readLedger(f.repo,['feature']).length,2);
 });
+
+test('ordinary broader scope retirement does not read an unnecessary historical receipt',t=>{
+ const f=fixture(t),old=f.write(f.oldHead,f.oldBase),source=f.source(old),carried={statusSha256:source.statusSha256,high:0,medium:1};recordReview({commonDir:f.common,branch:'feature',review:source});
+ const proof=[f.write(f.initialHead,f.broadBase,{carried,medium:0})];
+ removeSuperseded({commonDir:f.common,branch:'feature',supersedes:source.statusSha256,canRemove:entry=>reviewScopeContains(f.common,entry,f.broadBase,f.initialHead),proof,verifiedReceipt:'f'.repeat(64)});
+ const lstat=fs.lstatSync;let reads=0;fs.lstatSync=(file,...args)=>{if(String(file).includes(path.sep+'review-settlements'+path.sep))reads++;return lstat(file,...args);};
+ try{assert.deepEqual(readLedger(f.repo,['feature']),[]);assert.equal(reads,0,'ordinary scope already proves the complete carried review');}finally{fs.lstatSync=lstat;}
+});
