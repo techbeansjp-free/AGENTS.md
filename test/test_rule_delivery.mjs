@@ -92,11 +92,13 @@ test('the prompt hook gives the merge rule on merge as a word, not on merge insi
   '`merge(squash)`して','PRを`merge(squash, no-ff)`してください','Please `merge(squash)` the PR','`merge(squash)`',
   'merge(a, b)の戻り値を直して','merge2(a, b)を直して','merge(squash)して',
   '`merge(squash)`をしてください','`merge(squash)`を実行して','`merge(squash, no-ff)`をお願いします','`merge(squash)`とpushをして',
-  '`merge(squash)`の実行をお願いします','`merge(squash)`はお願いします'];
+  '`merge(squash)`の実行をお願いします','`merge(squash)`はお願いします',
+  // A nonempty call in a code span without an explicit code label or property is ambiguous.
+  '`merge(x)`を直して','`merge(x)`が落ちる','`merge(x)`を呼んで','`merge(x)`は配列を返す'];
  const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
   'lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
   '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで',
-  'merge()を呼んで','`merge(x)`を直して','`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`を呼んで','`merge(x)`は配列を返す','merge2()を呼んで','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
+  'merge()を呼んで','関数`merge(x)`を直して','`merge(a, b)`の戻り値を直して','関数`merge(x)`が落ちる','関数`merge(x)`を呼んで','関数`merge(x)`は配列を返す','merge2()を呼んで','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
   'v2merge.tsを直して','x__merge__の定義を読んで'];
  words.forEach((p,k)=>assert(gives(p,`w${k}`),`a word: ${p}`));
  names.forEach((p,k)=>assert(!gives(p,`n${k}`),`a name: ${p}`));
@@ -214,11 +216,11 @@ test('the prompt hook is a default UserPromptSubmit hook whose shell starts Node
 });
 
 test('ordinary requests following a code span still receive merge guidance',()=>{
- for(const prompt of ['`merge(squash)`は必ずお願いします','`merge(squash)`はレビュー後にお願いします','`merge(squash)`が終わったら報告して','`merge(squash)`の許可を確認して'])assert.equal(promptWants('merge-grant',prompt),true,prompt);
- for(const prompt of ['`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`は配列を返す'])assert.equal(promptWants('merge-grant',prompt),false,prompt);
+ for(const prompt of ['`merge(squash)`は必ずお願いします','`merge(squash)`はレビュー後にお願いします','`merge(squash)`が終わったら報告して','`merge(squash)`の許可を確認して','`merge(x)`が落ちる','`merge(x)`は配列を返す'])assert.equal(promptWants('merge-grant',prompt),true,prompt);
+ for(const prompt of ['`merge(a, b)`の戻り値を直して','関数`merge(x)`が落ちる','関数`merge(x)`は配列を返す'])assert.equal(promptWants('merge-grant',prompt),false,prompt);
 });
 
-test('return descriptions depend on the predicate regardless of the returned value',()=>{
+test('an explicitly labelled code reference is independent of the explanatory wording and value',()=>{
  for(const value of ['配列','null','undefined','false','0','空文字列','Map<string, number>','入力を整形した値','null または false','`null`']){
   for(const ending of ['','。','ので呼出し側を直してください']){
    const prompt=`関数\`merge(x)\`は${value}を返す${ending}`;
@@ -238,7 +240,7 @@ test('a separate explanation cannot change the classification of an operation re
  const requests=['PR #12の`merge(squash)`が失敗したら再試行してください','PR #12の`merge(squash)`はレビュー後に進めてください','PR #12の`merge(squash)`はレビュー後に進めて'];
  for(const request of requests){
   assert(promptWants('merge-grant',request),request);
-  for(const explanation of ['（APIはnullを返すので注意）','(APIはnullを返すので注意)','【APIはnullを返すので注意】','。APIはnullを返すので注意','\nAPIはnullを返すので注意',' APIはnullを返すので注意',' 追加の説明はnullを返すので注意','（関数`merge(x)`はfalseを返す）']){
+  for(const explanation of ['（APIはnullを返すので注意）','(APIはnullを返すので注意)','【APIはnullを返すので注意】','。APIはnullを返すので注意','\nAPIはnullを返すので注意',' APIはnullを返すので注意',' 追加の説明はnullを返すので注意',' このAPIはnullを返すので注意',' そのAPIはnullを返すので注意',' こちらはnullを返すので注意','（関数`merge(x)`はfalseを返す）']){
    assert(promptWants('merge-grant',request+explanation),explanation);
   }
  }
@@ -247,7 +249,7 @@ test('a separate explanation cannot change the classification of an operation re
  assert(context(output).includes(blocks('merge-grant')[0]));
 });
 
-test('completed code descriptions include declarative past forms and grouped values',()=>{
+test('a labelled code description needs no particular predicate form or value syntax',()=>{
  for(const predicate of ['失敗した','失敗しました','落ちた','落ちました','例外を投げた','例外を出しました']){
   const description=`関数\`merge(x)\`が${predicate}。原因を調べてください`;
   assert.equal(promptWants('merge-grant',description),false,description);
@@ -256,8 +258,22 @@ test('completed code descriptions include declarative past forms and grouped val
   const description=`関数\`merge(x)\`は${value}を返す。関数\`merge(y)\`が失敗しました。`;
   assert.equal(promptWants('merge-grant',description),false,description);
  }
+ for(const description of ['関数`merge(x)`が失敗しましたので原因を調べてください','関数`merge(x)`は入力してくださいという文字列を返す'])assert.equal(promptWants('merge-grant',description),false,description);
  const output=promptContext({session_id:'past-code-description',prompt:'関数`merge(x)`が失敗しました。原因を調べてください'},{stateDir:tmp(),env:{}});
  assert.equal(context(output),'');
+});
+
+test('only an explicit code label or code property excludes a nonempty call in a span',()=>{
+ for(const label of ['関数','メソッド','function ','method ']){
+  for(const description of ['を直して','が失敗しましたので原因を調べてください','は入力してくださいという文字列を返す']){
+   assert.equal(promptWants('merge-grant',`${label}\`merge(x)\`${description}`),false);
+  }
+ }
+ for(const property of ['戻り値','引数','定義','実装','型'])assert.equal(promptWants('merge-grant',`\`merge(x)\`の${property}を確認して`),false);
+ for(const prompt of ['`merge(x)`を直して','`merge(x)`を呼んで','`merge(x)`が落ちる','`merge(x)`はnullを返す','PR #12の関数`merge(squash)`を実行して','PR #12の`merge(squash)`の実装を進めて'])assert.equal(promptWants('merge-grant',prompt),true,prompt);
+ for(const prompt of ['PR #12のmerge-utils.jsを直して','PR #12のmerge()を呼んで'])assert.equal(promptWants('merge-grant',prompt),false,prompt);
+ // An explicit code label belongs to its own span, not an earlier operation request.
+ assert(promptWants('merge-grant','`merge(squash)`して。関数`merge(x)`はnullを返す。'));
 });
 
 test('prompt merge classification scans repeated names and code spans in linear work',()=>{
@@ -265,9 +281,10 @@ test('prompt merge classification scans repeated names and code spans in linear 
   ['one long name',n=>'merge'.repeat(n)],
   ['one closed code span',n=>'`'+('merge(x) '.repeat(n))+'`の戻り値を直して'],
   ['many separated names',n=>('src/merge/file.ts ').repeat(n)],
-  ['many return descriptions',n=>('`merge(x)`はnullを返す。').repeat(n)],
+  ['many explicit code labels',n=>('関数`merge(x)`はnullを返す。').repeat(n)],
   ['many incomplete descriptions',n=>('`merge(x)`は長い説明の途中').repeat(n)],
   ['many separate explanations',n=>('`merge(squash)`は進めてください（APIはnullを返すので注意）').repeat(n)],
+  ['many label spaces',n=>('関数'+(' '.repeat(20))+'`merge(x)`。').repeat(n)],
  ])assertLinear(text=>promptWants('merge-grant',text),make,label,1000);
 });
 
