@@ -17,8 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput,gitPathFile,validBranchName} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -333,7 +333,7 @@ function baseReviewSegment(common,repo,segment,snapshots){
  const entries=loadReviewStatus(segment.status.map(item=>item.file),{snapshots});
  if(entries.length!==segment.status.length||entries.some((entry,index)=>entry.statusSha256!==segment.status[index].statusSha256))throw baseReviewError('review evidence changed');
  const receipt=readReviewSettlement(common,segment.receipt,entries,snapshots),chain=reviewRetirementChain(common,entries,null,snapshots),merged=segment.merged;
- if(!receipt||!chain||chain.counts.high||chain.counts.medium||receipt.baseReviews!==undefined||receipt.repo!==repo||receipt.headRepo!==repo||receipt.reviewed!==receipt.head||chain.reviewed!==receipt.head||chain.initial.items.some(({status})=>status.diff?.mergeBase!==receipt.baseSha)||receipt.mergeBase!==receipt.baseSha)throw baseReviewError('a complete clean independent review and its matching settlement are required');
+ if(!receipt||!chain||chain.counts.high||chain.counts.medium||(receipt.baseReviews!==undefined||receipt.baseReviewSuffix!==undefined)||receipt.repo!==repo||receipt.headRepo!==repo||receipt.reviewed!==receipt.head||chain.reviewed!==receipt.head||chain.initial.items.some(({status})=>status.diff?.mergeBase!==receipt.baseSha)||receipt.mergeBase!==receipt.baseSha)throw baseReviewError('a complete clean independent review and its matching settlement are required');
  if(!merged||merged.repo!==repo||merged.headRepo!==repo||merged.pr!==receipt.pr||merged.base!==receipt.base||merged.branch!==receipt.prBranch||merged.head!==receipt.head||!validHead(merged.commit)||typeof merged.mergedAt!=='string'||!Number.isFinite(Date.parse(merged.mergedAt)))throw baseReviewError('merged PR identity does not match the settlement');
  const ownership=prReviewBranchMapping(common,repo,receipt.prBranch,snapshots);
  if(!ownership.matching.size)throw baseReviewError('repository origin does not map to the merged PR');
@@ -343,9 +343,115 @@ function baseReviewSegment(common,repo,segment,snapshots){
  if(commit.status!==0||headTree.status!==0||parents!==`${receipt.baseSha} ${receipt.head}`||!validHead(tree)||tree!==headTree.stdout.trim())throw baseReviewError('the exact two-parent merge and reviewed tree are not available');
  return {base:receipt.baseSha,commit:merged.commit};
 }
+// A suffix is a separate full review chain of committed base changes. It supplies no PR verdict or permission.
+function baseReviewSuffixRange(common,suffix,from,snapshots,requireLive=false){
+ if(!suffix||!validHead(suffix.base)||suffix.base!==from||!validHead(suffix.head)||suffix.head===from||!validBranchName(suffix.branch)||
+  !Array.isArray(suffix.status)||!suffix.status.length||suffix.status.length>1024||
+  suffix.status.some(item=>typeof item?.file!=='string'||!path.isAbsolute(item.file)||typeof item.statusSha256!=='string'||!HEX.test(item.statusSha256)))throw baseReviewError('invalid suffix evidence identity or interval');
+ const entries=loadReviewStatus(suffix.status.map(item=>item.file),{snapshots});
+ if(entries.length!==suffix.status.length||entries.some((entry,index)=>entry.statusSha256!==suffix.status[index].statusSha256))throw baseReviewError('suffix review evidence changed');
+ const chain=reviewRetirementChain(common,entries,null,snapshots),first=entries[0]?.status;
+ if(!chain||chain.initial.kind!=='initial'||chain.groups.slice(1).some(group=>group.kind!=='remediation')||chain.reviewed!==suffix.head||chain.counts.high||chain.counts.medium||chain.questions.some(q=>!q.askedBy.at(-1)?.clean)||chain.last.items.some(({status})=>status.review.verdict.question!==0))throw baseReviewError('suffix needs a complete independent review chain without unresolved High, Medium or Questions');
+ for(const {status} of entries){
+  const {diff,review}=status;
+  if(status.branch!==suffix.branch||status.reviewLedger!==true||!status.gitDir||!status.gitCommonDir||
+   ['targetDirectory','gitDir','gitCommonDir'].some(field=>status[field]!==first[field])||
+   review.worktreeClean!==true||!Number.isSafeInteger(review.verdict.question)||review.verdict.question<0||review.carried||review.carriedQuestions?.length||
+   diff?.head!==status.targetHead||diff.untrackedFiles!==0||!Array.isArray(diff.nestedRepositories)||diff.nestedRepositories.length)throw baseReviewError('suffix review must use the same clean worktree and only committed base changes');
+ }
+ const live=resolveReviewLocation(first.targetDirectory,{allowMissing:true});
+ if(requireLive&&live===null)throw baseReviewError('the original suffix review worktree must exist at first submission');
+ if(live!==null){
+  if(currentBranch(live,snapshots)!==suffix.branch)throw baseReviewError('suffix review worktree branch changed');
+  const readHead=()=>{
+   const result=gitRun(live,['--no-replace-objects','rev-parse','--verify','HEAD']);
+   if(result.status!==0)throw baseReviewError('suffix review worktree HEAD is unreadable');
+   return result.stdout.trim();
+  };
+  if(readHead()!==suffix.head)throw baseReviewError('suffix review worktree HEAD changed');
+  if(snapshots)retainReviewInventory(snapshots,`suffix review worktree HEAD:${live}`,readHead,suffix.head,{deferred:true});
+  if(requireLive){
+   const status=gitRun(live,[...ISOLATED_GIT_ARGS,'--no-replace-objects','status','--porcelain','-z','--untracked-files=all'],{env:{...isolatedGitEnv(),GIT_OPTIONAL_LOCKS:'0'}});
+   if(status.status!==0||status.stdout)throw baseReviewError('the original suffix review worktree must be clean at first submission');
+  }
+ }
+ let previous=from,offset=0,previousEntries=[];
+ for(const [index,group] of chain.groups.entries()){
+  const items=entries.slice(offset,offset+group.parts);
+  const emptyQuestions=verifiedEmptyQuestionReview(chain,index,previousEntries,items);
+  verifySuffixGroup(common,items,previous,group.targetHead,snapshots,emptyQuestions);
+  previous=group.targetHead;offset+=group.parts;previousEntries=items;
+ }
+ verifySuffixObligations(common,suffix,from,entries,chain,snapshots);
+ return {base:from,commit:suffix.head};
+}
+// Use the same question identities and explicit answers that verifyEvidenceChain already authenticated. A no-change
+// re-check can confirm questions only when the preceding review had no remaining High or Medium findings.
+function verifiedEmptyQuestionReview(chain,index,previous,items){
+ const noFindings=({status})=>status.review.verdict.high===0&&status.review.verdict.medium===0;
+ if(index===0||chain.groups[index].kind!=='remediation'||!previous.every(noFindings))return false;
+ const confirmed=new Set(chain.questions.filter(q=>q.askedBy.some(answer=>answer.group===index&&answer.clean)).map(q=>`${q.source}\0${q.id}`));
+ return items.every(item=>{
+  const {review}=item.status;
+  return noFindings(item)&&review.verdict.question===0&&review.inScopeQuestions?.length>0&&review.inScopeQuestions.every(request=>confirmed.has(`${request.statusSha256}\0${request.id}`));
+ });
+}
+// Checking a retained settlement can itself read the branch's ledger. Refuse a recursive evidence dependency instead of
+// treating the record as resolved. The set exists only during a synchronous suffix judgement, never in ordinary reviews.
+const suffixObligationsInProgress=new Set();
+function verifySuffixObligations(common,suffix,from,entries,chain,snapshots){
+ const key=JSON.stringify([common,suffix.branch,from,suffix.head]);
+ if(suffixObligationsInProgress.has(key))throw baseReviewError('recursive suffix review evidence');
+ suffixObligationsInProgress.add(key);
+ try{
+  // The recorded common directory is still present after the dedicated worktree is removed. Limit named findings to
+  // the proof branch and its genuine aliases, and use the existing scope/ownership rules for detached evidence.
+  const branches=relatedReviewBranches(common,[suffix.branch],snapshots);
+  const open=[...readDetachedLedger(common,suffix.head,from,branches,snapshots),...readLedger(common,branches,{commonDir:common,snapshots})];
+  if(carriedProblem(chain.initial.items,entries,open.length?{entries:open}:null,chain.groups,{verifiedBase:from}))throw baseReviewError('an earlier open finding of the suffix review branch is not covered by this chain');
+  const questions=questionRecordsInRange(common,suffix.head,from,branches,{snapshots});
+  if(questionCoverageProblem(questions,entries,chain))throw baseReviewError('an earlier question of the suffix review branch is not covered by this chain');
+  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
+ }finally{suffixObligationsInProgress.delete(key);}
+}
+function verifySuffixGroup(common,entries,from,to,snapshots,emptyQuestions=false){
+ // Reconstruct the committed diff from immutable Git objects, with the same isolated Git options as host-session.
+ // This also works after the proof worktree is removed. Ref names and replacement objects do not provide evidence.
+ if(!validHead(to)||from===to&&!emptyQuestions)throw baseReviewError('suffix review group needs a nonempty committed interval or a verified question-only re-check');
+ const run=args=>{
+  const result=gitRun(common,[...ISOLATED_GIT_ARGS,'--no-replace-objects',...args],{env:isolatedGitEnv(),maxBuffer:16*1024*1024});
+  if(result.status!==0)throw baseReviewError('suffix Git objects or complete diff are unavailable');
+  return result.stdout;
+ };
+ if(run(['rev-parse','--verify',`${from}^{commit}`]).trim()!==from||run(['rev-parse','--verify',`${to}^{commit}`]).trim()!==to)throw baseReviewError('suffix endpoints must be exact commits');
+ if(from!==to){
+  const history=run(['rev-list','--first-parent','--ancestry-path',`${from}..${to}`]).trim().split('\n');
+  if(!history.length||!validHead(history.at(-1))||history[0]!==to||run(['show','-s','--format=%P',history.at(-1)]).trim().split(' ')[0]!==from)throw baseReviewError('suffix is not a continuous first-parent base interval');
+ }
+ const diffArgs=['diff','--no-color','--no-ext-diff','--no-textconv'];
+ const names=paths=>run([...diffArgs,'--name-only','--no-renames','-z',from,to,'--',...paths]).split('\0').filter(Boolean).sort();
+ const changed=names([]),changedHash=sha256(changed.join('\0')),coveredPaths=new Set();
+ const raw=run([...diffArgs,'--raw','--no-renames','-z',from,to,'--']).split('\0');
+ const numstat=run([...diffArgs,'--numstat','--no-renames','-z',from,to,'--']).split('\0');
+ if(raw.some((field,index)=>index%2===0&&/^:(?:160000 |[0-7]{6} 160000 )/.test(field))||numstat.some(field=>field.startsWith('-\t-\t')))throw baseReviewError('suffix contains binary or submodule changes; a complete text review cannot establish this interval');
+ for(const {status,file} of entries){
+  const diff=status.diff,covered=names(diff.paths);
+  if(diff.baseCommit!==from||diff.mergeBase!==from||diff.head!==to)throw baseReviewError('suffix review group does not match the complete committed interval');
+  for(const filePath of covered)coveredPaths.add(filePath);
+  if(!Array.isArray(diff.binary)||diff.binary.length||!changed.length&&!emptyQuestions||diff.changedPaths!==changed.length||diff.changedPathsSha256!==changedHash||JSON.stringify(diff.coveredPathList)!==JSON.stringify(covered))throw baseReviewError('suffix review does not cover the actual committed paths');
+  const committed=run([...diffArgs,from,to,'--',...diff.paths]);
+  const text=`### committed: git diff ${from} ${to}\n${committed}### uncommitted: git diff ${to}\n### untracked: 0 files\n`;
+  const patch=readReviewEvidenceFile(path.join(path.dirname(file),'diff.patch'),snapshots);
+  if(diff.file!=='diff.patch'||diff.bytes!==patch.length||diff.sha256!==sha256(patch))throw baseReviewError('suffix review patch changed');
+  if(diff.segment){
+   if(diff.segment.wholeSha256!==sha256(text)||diff.segment.wholeBytes!==Buffer.byteLength(text))throw baseReviewError('suffix segmented diff does not match the committed change');
+  }else if(!patch.equals(Buffer.from(text)))throw baseReviewError('suffix reviewed diff does not match the committed change');
+ }
+ if(JSON.stringify([...coveredPaths].sort())!==JSON.stringify(changed))throw baseReviewError('suffix review group leaves committed paths unreviewed');
+}
 /** Recheck retained proof locally. Only merge-check supplies the observed GitHub merge identities. */
-function verifiedBaseReviewRange(common,coverage,snapshots){
- if(!coverage||typeof coverage.repo!=='string'||!Array.isArray(coverage.segments)||!coverage.segments.length||coverage.segments.length>20)throw baseReviewError('invalid retained coverage');
+function verifiedBaseReviewRange(common,coverage,snapshots,requireLiveSuffix=false){
+ if(!coverage||typeof coverage.repo!=='string'||!Array.isArray(coverage.segments)||!coverage.segments.length||coverage.segments.length+(coverage.suffix===undefined?0:1)>20)throw baseReviewError('invalid retained coverage');
  const seen=new Set(),starts=[];let first,last;
  for(const segment of coverage.segments){
   if(seen.has(segment.receipt))throw baseReviewError('duplicate settlement');seen.add(segment.receipt);
@@ -353,10 +459,11 @@ function verifiedBaseReviewRange(common,coverage,snapshots){
   if(last!==undefined&&range.base!==last)throw baseReviewError('base intervals are not continuous');
   first??=range.base;starts.push(range.base);last=range.commit;
  }
+ if(coverage.suffix!==undefined){const suffix=baseReviewSuffixRange(common,coverage.suffix,last,snapshots,requireLiveSuffix);starts.push(suffix.base);last=suffix.commit;}
  return {first,last,starts};
 }
 /** Load proof locators and bind each segment to an official read-only PR observation. */
-export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=new Map()){
+export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=new Map(),suffixPaths=null,expectedBase=null){
  if(!Array.isArray(locators)||!locators.length||locators.length>20||typeof observe!=='function')throw baseReviewError('invalid proof input');
  const segments=[];
  for(const locator of locators){
@@ -367,7 +474,18 @@ export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=ne
   if(pr?.merged!==true||pr.state!=='closed'||pr.number!==receipt.pr||pr.base?.repo?.full_name!==repo||pr.head?.repo?.full_name!==repo||pr.head?.sha!==receipt.head||pr.base?.ref!==receipt.base||pr.head?.ref!==receipt.prBranch)throw baseReviewError('the official PR is not the expected merged change');
   segments.push({receipt:locator.receipt,status:entries.map(({file,statusSha256})=>({file,statusSha256})),merged:{repo,headRepo:pr.head.repo.full_name,pr:pr.number,base:pr.base.ref,branch:pr.head.ref,head:pr.head.sha,commit:pr.merge_commit_sha,mergedAt:pr.merged_at}});
  }
- const coverage={repo,segments};verifiedBaseReviewRange(common,coverage,snapshots);return coverage;
+ const coverage={repo,segments};
+ if(suffixPaths!==null){
+  if(!validHead(expectedBase)||!Array.isArray(suffixPaths)||!suffixPaths.length||suffixPaths.length>1024||suffixPaths.some(file=>typeof file!=='string'||!path.isAbsolute(file)))throw baseReviewError('invalid suffix review paths');
+  const entries=loadReviewStatus(suffixPaths,{snapshots}),first=entries[0]?.status;
+  coverage.suffix={base:segments.at(-1).merged.commit,head:expectedBase,branch:first?.branch,status:entries.map(({file,statusSha256})=>({file,statusSha256}))};
+ }
+ verifiedBaseReviewRange(common,coverage,snapshots,suffixPaths!==null);return coverage;
+}
+export function baseReviewCoverageOf(receipt){
+ if(!receipt?.baseReviews)return null;
+ if(receipt.baseReviewSuffix!==undefined&&receipt.baseReviewSuffix?.head!==receipt.mergeBase)return null;
+ return {repo:receipt.repo,segments:receipt.baseReviews,...(receipt.baseReviewSuffix!==undefined?{suffix:receipt.baseReviewSuffix}:{})};
 }
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
  * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
@@ -478,13 +596,13 @@ export function publishDetachedReviewQuestionClaim({common,file,proof,original})
 function questionAncestor(worktree,target,head){
  if(!validHead(target)||!validHead(head))throw stop('ASC_CHAIN_BROKEN','Invalid review question HEAD');
  if(target===head)return true;
- const answer=gitRun(worktree,['merge-base','--is-ancestor',target,head]);
+ const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,head]);
  if(answer.status!==0&&answer.status!==1)throw stop('ASC_CHAIN_UNREADABLE','The review question HEAD cannot be compared');
  return answer.status===0;
 }
 function questionInBase(worktree,target,head,base,committedOnly=true){
  // Keep a known owner's question whenever Git cannot establish that its committed scope is in the base.
- return committedOnly&&validHead(base)&&target!==head&&gitRun(worktree,['merge-base','--is-ancestor',target,base]).status===0;
+ return committedOnly&&validHead(base)&&target!==head&&gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,base]).status===0;
 }
 /** Preserve the exact detached HEAD identity alongside any named associations and their verified aliases. */
 export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snapshots){
@@ -575,7 +693,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       if(index!==0)return false;
       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
        const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
-       const coverage=receipt?.baseReviews?{repo:receipt.repo,segments:receipt.baseReviews}:null;
+       const coverage=baseReviewCoverageOf(receipt);
        if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
        if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
       }
@@ -950,11 +1068,11 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches,snapsho
  // A committed review entirely in the base is no longer an obligation of this change. Establish that before
  // evaluating launch-time branch relationships (older records may have no associations).
  if(base&&entry.committedOnly){
-  const before=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,base]);
+  const before=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',entry.targetHead,base]);
   if(before.status!==0&&before.status!==1&&!(missingTarget()&&knownCommit(base)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with the base');
   if(before.status===0)return false;
  }
- const r=gitRun(worktree,['merge-base','--is-ancestor',entry.targetHead,head]);
+ const r=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',entry.targetHead,head]);
  if(r.status!==0&&r.status!==1&&!(missingTarget()&&knownCommit(head)))throw stop('ASC_CHAIN_UNREADABLE','The detached review target cannot be compared with HEAD');
  // The exact same detached HEAD has its own review obligation. For a different detached HEAD, use the
  // branches pointing at it; ancestry alone cannot establish ownership of another review.

@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -509,6 +509,52 @@ test('questionCountProblem checks the count and numbering of question labels out
  const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
  assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });
+test('no-question notes keep exact bracket, verdict and legacy evidence boundaries',()=>{
+ const zero={high:0,medium:0,low:0,question:0};
+ const text=(line,count=0)=>`## ASC questions\n${line}\n## ASC findings\nASC-REVIEW high=0 medium=0 low=0 question=${count}\n`;
+ for(const line of ['なし（補足 (確認済み)）','None. (Checked （normal）)','【「(なし)」】','なし（補足）。','none ()']){
+  assert.equal(questionCountProblem(text(line),zero),null,line);
+  assert.equal(questionOccurrences(text(line)),0,line);
+ }
+ for(const line of ['なし（補足（追加））','none (checked) (additional note)','なし（補足)','none (checked) another question','None . (Checked)']){
+  const result=text(line);
+  assert.equal(questionOccurrences(result),1,line);
+  assert.match(questionCountProblem(result,zero),/without a Q<n> label/,line);
+  assert.equal(emptyQuestionRecord({result}),false,line);
+  assert.deepEqual(carriedQuestionTexts({result,count:1}),[line],line);
+ }
+ const line='なし（確認済み）',result=text(line);
+ assert.equal(emptyQuestionRecord({result}),true);
+ assert.match(questionCountProblem(result,zero,{legacy:true}),/without a Q<n> label/);
+ assert.deepEqual(carriedQuestionTexts({result,count:1}),[line]);
+ assert.equal(emptyQuestionRecord({result:text(line,1)}),false);
+ assert.equal(questionOccurrences(text(line,1)),1);
+ assert.match(questionCountProblem(text(line,1),{...zero,question:1}),/must list Q1 through Q1/);
+});
+
+test('no-question note boundary searches make a fixed number of bounded string scans',()=>{
+ const lastIndexOf=String.prototype.lastIndexOf,indexOf=String.prototype.indexOf;
+ for(const [line,open,close] of [['なし（確認済み）','（','）'],['None (Checked callers and documented examples)','(',')']]){
+  const calls=[];
+  String.prototype.lastIndexOf=function(search,from){
+   if(String(this)===line&&search===open)calls.push({kind:'last',from});
+   return lastIndexOf.call(this,search,from);
+  };
+  String.prototype.indexOf=function(search,from){
+   if(String(this)===line&&search===close)calls.push({kind:'first',from});
+   return indexOf.call(this,search,from);
+  };
+  let count;
+  try{count=questionOccurrences(`## ASC questions\n${line}\nASC-REVIEW high=0 medium=0 low=0 question=0\n`);}
+  finally{String.prototype.lastIndexOf=lastIndexOf;String.prototype.indexOf=indexOf;}
+  assert.equal(count,0,line);
+  const start=lastIndexOf.call(line,open);
+  assert.deepEqual(calls,[{kind:'last',from:line.length-2},{kind:'first',from:start+1}],line);
+  // A one-character lookup visits at most its search range, regardless of note length.
+  assert.ok(calls[0].from+1+line.length-calls[1].from<=2*line.length,line);
+ }
+});
+
 test('question sections end at actual CommonMark headings independent of explicit record prose',()=>{
  const count={high:0,medium:0,low:0,question:1};
  for(const heading of ['## [Related details](https://example.org)','# `Related details`','## ![Related](image.png)','## **Related**','## <em>Related</em>','Related details\n---------------','Related details\n===============','- ## Related details\n','- Related details\n  ---------------\n','123. ## Related details\n','123. Related details\n     ---------------\n']){

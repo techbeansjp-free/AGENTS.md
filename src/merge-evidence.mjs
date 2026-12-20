@@ -87,12 +87,13 @@ const digest=text=>createHash('sha256').update(text).digest('hex');
 const settlementFile=(common,id)=>path.join(common,EVIDENCE_DIR,'review-settlements',`${id}.json`);
 function settlementProblem(record,entries){
  if(record?.schema!==SETTLEMENT_SCHEMA||record.mode!=='before-merge'||record.passed!==true||!validRepo(record.repo)||!validRepo(record.headRepo)||!Number.isSafeInteger(record.pr)||record.pr<1||!fullSha(record.head)||!fullSha(record.baseSha)||!fullSha(record.reviewed)||!fullSha(record.mergeBase)||!validBranchName(record.base)||!validBranchName(record.prBranch)||typeof record.passedAt!=='string'||!Number.isFinite(Date.parse(record.passedAt)))return true;
+ if(record.baseReviewSuffix!==undefined&&(!Array.isArray(record.baseReviews)||!record.baseReviews.length||record.baseReviewSuffix?.head!==record.mergeBase))return true;
  return !Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HASH.test(hash))||record.statusSha256.length!==entries.length||entries.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]);
 }
 function writeReviewSettlement(common,result,entries,passedAt){
  const review=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!entries?.length||!review)return null;
- const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews}:{})};
+ const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews,...(review.baseReviewSuffix!==undefined?{baseReviewSuffix:review.baseReviewSuffix}:{})}:{})};
  if(settlementProblem(record,entries))return null;
  // The merge check must have run from the same repository's checkout. Legacy evidence without a recorded common
  // directory can still be verified while its original target exists.
