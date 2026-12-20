@@ -523,7 +523,9 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null,requ
  try{
   const pending=path.join(temp,'resolution.json');
   fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence,...(source?{source}: {})})+'\n',{flag:'wx',mode:0o600});
-  fs.renameSync(pending,file);
+  // The common completion reader verifies an EEXIST winner without replacing it.
+  if(requireVerifiedResolution){try{fs.linkSync(pending,file);}catch(error){if(error.code!=='EEXIST')throw error;}}
+  else fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
  return file;
 }
