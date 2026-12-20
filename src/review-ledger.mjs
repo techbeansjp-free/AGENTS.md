@@ -509,12 +509,15 @@ export function questionRecordsInRange(worktree,head,base,branches=[],{expectedI
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return selected;
 }
 
-export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
+export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null,requireVerifiedResolution=false){
  if(!proof?.length)return;
  const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
  // A valid marker for the same proof is immutable; a subsequent merge-check must not replace its own accepted input.
- if(fs.existsSync(file)&&resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return file;
+ if(fs.existsSync(file)){
+  if(resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return file;
+  if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The existing review resolution could not be verified and was preserved');
+ }
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
@@ -527,7 +530,7 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
 /** Publish one normalised old review resolution; strict callers verify this exact marker. */
 export function completeReviewResolution({gitDir,source,proof,kind,canRemove=()=>true,requireVerifiedResolution=false}){
  if(!canRemove(source)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review scope could not be verified before retirement');return false;}
- const file=recordLegacyResolution(gitDir,source.statusSha256,proof,kind,source);
+ const file=recordLegacyResolution(gitDir,source.statusSha256,proof,kind,source,requireVerifiedResolution);
  if(requireVerifiedResolution&&(!file||!resolvedMarker(path.dirname(file),keyOf(source.statusSha256),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file))))throw stop('ASC_CHAIN_BROKEN','The old review resolution could not be verified after publication');
  return true;
 }
