@@ -20,7 +20,7 @@ const RECORD=['# 委任の記録','','付与者: owner／付与の日時: 2026-1
  '- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。'].join('\n');
 const authorized={verdict:'AUTHORIZED',host:'github.com',repo:'example-org/sample',commit:'a'.repeat(40),lines:[{text:'Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」',problems:[]}]};
 const filing={env:{},now:()=>Date.parse('2026-12-06T10:00:00+09:00'),git:()=>({status:0,stdout:RECORD}),check:()=>authorized};
-const stop=(message,extra={})=>({hook_event_name:'Stop',session_id:'019b-codex',turn_id:'t1',cwd:'/nonexistent-asc-dir',transcript_path:null,stop_hook_active:false,last_assistant_message:message,...extra});
+const stop=(message,extra={})=>({hook_event_name:'Stop',session_id:'019b-codex',turn_id:'t1',cwd:'/',transcript_path:null,stop_hook_active:false,last_assistant_message:message,...extra});
 
 test('every answer the filing decision blocks reaches delegation-stop; ordinary answers are skipped',()=>{
  const blocked=['このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。','この不具合はIssue化していません。',
@@ -76,6 +76,11 @@ test('every stop the review decision blocks reaches delegation-stop, from any di
    assert.equal(reviewStopDecision(input(cwd),{env:{},cli:'/pkg/bin/asc-v05.mjs'})?.decision,'block',`fixture ${cwd}`);
    assert.equal(stopMayBlock(input(cwd),{env:{}}),true,`${JSON.stringify(shape)} ${cwd}`);
   }
+  // (review r0-Q1) A cwd through a symbolic link is judged from the real path, as Git does.
+  const link=path.join(f.root,'link');fs.symlinkSync(path.join(f.wt,'sub'),link);
+  assert.equal(reviewStopDecision(input(link),{env:{},cli:'/pkg/bin/asc-v05.mjs'})?.decision,'block');
+  assert.equal(stopMayBlock(input(link),{env:{}}),true,`${JSON.stringify(shape)} symbolic link`);
+  assert.equal(stopMayBlock(input(path.join(f.root,'missing')),{env:{}}),true,'a cwd that cannot be resolved');
   assert.equal(stopMayBlock(input(f.wt),{env:{ASC_REVIEW_STOP:'off'}}),false);
   // (A separate Git directory here ends in a space: only the newline of Git's answer is cut.)
   const answer=spawnSync('git',['-C',f.wt,'rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8'}).stdout.replace(/\n$/,'');

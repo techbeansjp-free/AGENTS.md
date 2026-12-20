@@ -52,7 +52,8 @@ const ORIGIN=path.join('asc-review','origin.json');
 /** The common Git directory of the repository holding `dir`, as Git finds it, or null outside a repository. Throws
  * where it cannot tell (an unreadable .git file). */
 export function commonGitDir(dir){
- for(let d=path.resolve(dir);;){
+ // (review r0-Q1) Git walks up from the real path: a cwd through a symbolic link is resolved first (an error throws).
+ for(let d=fs.realpathSync(path.resolve(dir));;){
   const dotGit=path.join(d,'.git');let st=null;
   try{st=fs.statSync(dotGit);}catch(error){if(error?.code!=='ENOENT'&&error?.code!=='ENOTDIR')throw error;}
   let gitDir=null;
