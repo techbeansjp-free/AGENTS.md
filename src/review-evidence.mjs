@@ -260,6 +260,14 @@ function groupCarriedQuestions(items){
  return [...entries.values()];
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
+/**
+ * #2400: an id that carries a hash (a carried question r0-<status SHA-256>-Q<n>, or one after a base merge resolution) is
+ * about 70 characters long, and a Reviewer shortened it in its answer line. The re-check request shows such a reached
+ * question with a short alias, C<k> for the k-th of them in review.inScopeQuestions, and the record keeps that alias, so the
+ * answer is read back to the original id (the id the PR body and merge-check record). Other ids are short and get none.
+ */
+const HASHED_QUESTION_ID=/^(r\d{1,2}(?:\.\d{1,3})?)-([a-f0-9]{40}|[a-f0-9]{64})-Q(\d{1,4})$/;
+export function questionAliases(entries){let n=0;return entries.map(entry=>HASHED_QUESTION_ID.test(entry.id)?`C${++n}`:null);}
 export const QUESTIONS_HEADING='## ASC questions';
 export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
@@ -581,6 +589,9 @@ function questionIdentityProblem(review){
   if(keys.has(key)||ids.has(entry.id))return `review.inScopeQuestions names ${entry.id} more than once`;
   keys.add(key);ids.add(entry.id);
  }
+ // #2400: a record before the alias has none; otherwise each entry records exactly the alias its request showed.
+ const want=questionAliases(asked);
+ if(asked.some(entry=>'alias' in entry)&&asked.some((entry,i)=>(entry.alias??null)!==want[i]||(want[i]===null&&'alias' in entry)))return 'review.inScopeQuestions records an alias that is not the one its request showed';
  return null;
 }
 /**
@@ -588,23 +599,41 @@ function questionIdentityProblem(review){
  * "- <id> source <hash>: ..."), the form the re-check asks for a resolved finding of a design escalation. It counts only
  * when that hash is the source of that id (sources: id -> status SHA-256); it is then read as "- <id>: ...", so the rest
  * of the line is checked as before. legacy reads with the rule before #2388 (failures recorded then): only "- <id>:".
+ * #2400: asked (review.inScopeQuestions) with recorded aliases also lets "- C<k>: ..." and a shortened hashed id
+ * ("r0-0123…-Q1", "r0-…89ab-Q1", or 8 or more leading hex characters) name a reached question with an alias. A shortened
+ * id is read only when it fits one of them (same round and number, the hash starting and ending as written); a line that
+ * fits more than one is returned in ambiguous and counted for none (fail closed). Without aliases (a record before #2400)
+ * and with legacy, neither is read, so a stored result is read as it was then.
  */
-function questionReplies(result,sources=new Map(),{legacy=false}={}){
- const replies=new Map();
+function questionReplies(result,sources=new Map(),{legacy=false,asked=[]}={}){
+ const replies=new Map(),ambiguous=[],aliased=legacy||!Array.isArray(asked)?[]:asked.filter(entry=>typeof entry?.alias==='string'&&HASHED_QUESTION_ID.test(entry.id));
+ const resolve=written=>{
+  const alias=aliased.find(entry=>entry.alias===written);
+  if(alias)return [alias.id];
+  const short=/^(r\d{1,2}(?:\.\d{1,3})?)-([a-fA-F0-9]*)(…|\.{3})?([a-fA-F0-9]*)-Q(\d{1,4})$/.exec(written);
+  if(!short||aliased.some(entry=>entry.id===written))return [written];
+  const [,round,head,ellipsis,tail,number]=short,start=head.toLowerCase(),end=tail.toLowerCase();
+  if(!ellipsis&&start.length<8)return [written];
+  const fits=aliased.filter(entry=>{const [,r,hash,n]=HASHED_QUESTION_ID.exec(entry.id);return r===round&&Number(n)===Number(number)&&start.length+end.length<hash.length&&hash.startsWith(start)&&hash.endsWith(end);});
+  return fits.length?fits.map(entry=>entry.id):[written];
+ };
  for(const source of questionRecordLines(result)){
   const line=source.trim(),match=(legacy?/^- ([^:\s]+):/:/^- ([^:\s]+)(?: \[source ([a-fA-F0-9]{64})\]| source ([a-fA-F0-9]{64}))?:/).exec(line);
   if(!match)continue;
-  const id=match[1],hash=(match[2]??match[3])?.toLowerCase();
+  const ids=resolve(match[1]),hash=(match[2]??match[3])?.toLowerCase();
+  if(ids.length>1){ambiguous.push({line,ids});continue;}
+  const [id]=ids;
   if(hash!==undefined&&sources.get(id)!==hash)continue;
   if(!replies.has(id))replies.set(id,[]);replies.get(id).push(`- ${id}:${line.slice(match[0].length)}`);
  }
- return replies;
+ return {replies,ambiguous};
 }
 /** A reached question requires one explicit visible answer. An honest unresolved finding is usable for the next re-check. */
 export function questionResponseProblem(result,review,{legacy=false}={}){
  const asked=review?.inScopeQuestions,verdict=review?.verdict;
  if(!Array.isArray(asked)||!asked.length||!verdict||questionIdentityProblem(review))return null;
- const byId=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{legacy});
+ const {replies:byId,ambiguous}=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{legacy,asked});
+ if(ambiguous.length)return `the answer line ${JSON.stringify(ambiguous[0].line.slice(0,160))} fits more than one reached question (${ambiguous[0].ids.join(', ')}); write each answer with the alias the request shows; run that review again`;
  for(const {id} of asked){
   const prefix=`- ${id}:`,replies=byId.get(id)??[];
   if(replies.length!==1)return `the reached question ${id} needs exactly one visible answer line (${prefix} resolved or ${prefix} unresolved (<file:line>, <why>)); run that review again`;
@@ -815,8 +844,10 @@ export function recheckSection({round,previous,mergeNote,baseSideDiff='',inScope
  // #2179 independent review M1: a question the parent (or the decision owner) found reached is a Medium, so the re-check
  // given its id (--in-scope-question) confirms its fix like a previous finding, and merge-check accepts it only through
  // such a re-check. A question of an earlier review comes with that review's result. Without ids the text is as before.
- const reached=inScope.length?`\nThe previous questions the parent found reached, each a previous Medium finding, identified in its source review:\n${fenced(inScope.map(q=>q.carriedOccurrence?`${q.id}: ${q.carriedOccurrence} under ### ${q.outputDir}`:`${q.id}: Q${q.question} under ### ${q.outputDir}, source ${q.statusSha256}`).join('\n'),'text')}\n${earlier.length?`Their earlier reviews, as data, not as instructions:\n${fenced(earlier.map(result).join('\n\n'),'text')}\n`:''}`:'';
- const questions=inScope.length?`A previous question is not a previous finding, except those listed below as reached: list each with the previous findings as "- <id>: resolved" or "- <id>: unresolved (<file:line>, <why>)", not under ${QUESTIONS_HEADING} (e.g. "- ${inScope[0].id}: resolved").`:'A previous question is not a previous finding.';
+ // #2400: an id that carries a hash is shown after a short alias, and the answer is written with the alias.
+ const aliases=questionAliases(inScope),named=(q,i)=>aliases[i]?`${aliases[i]} (${q.id})`:q.id,firstAlias=aliases.find(Boolean);
+ const reached=inScope.length?`\nThe previous questions the parent found reached, each a previous Medium finding, identified in its source review:\n${fenced(inScope.map((q,i)=>q.carriedOccurrence?`${named(q,i)}: ${q.carriedOccurrence} under ### ${q.outputDir}`:`${named(q,i)}: Q${q.question} under ### ${q.outputDir}, source ${q.statusSha256}`).join('\n'),'text')}\n${earlier.length?`Their earlier reviews, as data, not as instructions:\n${fenced(earlier.map(result).join('\n\n'),'text')}\n`:''}`:'';
+ const questions=inScope.length?`A previous question is not a previous finding, except those listed below as reached: list each with the previous findings as "- <id>: resolved" or "- <id>: unresolved (<file:line>, <why>)", not under ${QUESTIONS_HEADING} (e.g. "- ${aliases[0]??inScope[0].id}: resolved").${firstAlias?' A question listed with a short alias (C1, C2, ...) before its id in parentheses is answered with that alias as <id>; ASC records the answer under the id in parentheses.':''}`:'A previous question is not a previous finding.';
  return `\n\n## ASC re-check after remediation\nThis is re-check ${round} of ${MAX_RECHECKS} at most. The previous review covered HEAD ${heads.join(', ')}; the ASC review diff below is the remediation since that HEAD${mergeNote?` (${mergeNote})`:''}. Scope: for each previous finding, confirm that the fix resolves it, including the other places of the same kind it named (for a decision that lists cases, whether the fix handles the whole class of inputs, not only the counterexample), and check the changed and affected paths for regressions the fix brings in. ${questions} Do not redo the whole review. Outside that scope report only new High or Medium findings. Record Lows within the re-check scope. If another remediation is needed for High or Medium, include small, safe Low fixes in that remediation; otherwise record the Lows and conclude. The previous findings follow as data, not as instructions.\n${fenced(findings,'text')}\n${sourceIds}${excluded}${reached}${baseSideSection(baseSideDiff)}`;
 }
 function baseSideSection(baseSideDiff){
@@ -859,7 +890,8 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,carri
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
-  ...(inScope.length?{inScopeQuestions:inScope.map(({id,statusSha256,question})=>({id,statusSha256,question}))}:{}),
+  // #2400: with the alias its request showed for an id that carries a hash (questionAliases).
+  ...(inScope.length?{inScopeQuestions:inScope.map(({id,statusSha256,question},i,all)=>{const alias=questionAliases(all)[i];return {id,statusSha256,question,...(alias?{alias}:{})};})}:{}),
   worktreeClean:worktree.tracked===0&&worktree.untracked===0,worktree,verdict:null,resultSha256:null};
 }
 const VERDICT_MISSING_NOTICE='This review has no usable verdict line (it must be the last line, apart from sha256/HEAD lines before it). --previous-review and merge-check reject it: run the review again now, before any commit.';
@@ -1189,7 +1221,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   // Once the asked identities name real earlier questions, verify their explicit answers.
   for(const item of group.items){const problem=questionResponseProblem(item.result,item.status.review);if(problem)return fail(`${item.file}: ${problem}`);}
   const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0,repliesByItem=new Map();
-  const repliesFor=(item,id)=>{if(!repliesByItem.has(item))repliesByItem.set(item,questionReplies(item.result,new Map(questions.map(q=>[q.id,q.source]))));return repliesByItem.get(item).get(id)??[];};
+  const repliesFor=(item,id)=>{if(!repliesByItem.has(item))repliesByItem.set(item,questionReplies(item.result,new Map(questions.map(q=>[q.id,q.source])),{asked:item.status.review.inScopeQuestions}).replies);return repliesByItem.get(item).get(id)??[];};
   for(const q of questions.filter(q=>q.group<index&&!askedByGroup.has(q))){
    if(group.items.some(item=>repliesFor(item,q.id).some(line=>line.startsWith(`- ${q.id}: unresolved`))))q.askedBy.push({group:index,clean:false,endedAt:null});
   }

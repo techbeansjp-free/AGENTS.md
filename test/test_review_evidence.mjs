@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -223,6 +223,41 @@ test('reached questions require exactly one visible and verdict-consistent answe
  const result=unresolved+'\nASC-REVIEW high=0 medium=0 low=0\n',status={schema:'asc-host-session/v1',status:'completed',targetHead:'a'.repeat(40),review:{schema:'asc-review-evidence/v1',round:1,previous:[],worktree:{tracked:0},resultSha256:sha256(result),...review}};
  assert.match(entryProblem({file:'/review/status.json',status,result}),/reports no High or Medium/);
 });
+test('#2400: a carried question is answered by the alias the request shows or by a shortened id that fits it alone',()=>{
+ // Two carried questions share their first 12 hex characters and their number; r1-Q1 has no hash and gets no alias.
+ const sa='0123456789ab'+'c'.repeat(48)+'1111',sb='0123456789ab'+'d'.repeat(48)+'2222',sr='e'.repeat(64);
+ const ida=`r0-${sa}-Q1`,idb=`r0-${sb}-Q1`,zero={high:0,medium:0,low:0};
+ const asked=[{id:ida,statusSha256:sa,question:1,alias:'C1'},{id:'r1-Q1',statusSha256:sr,question:1},{id:idb,statusSha256:sb,question:1,alias:'C2'}];
+ const review={kind:'remediation',inScopeQuestions:asked,verdict:zero},rest='\n- r1-Q1: resolved';
+ const ok=text=>assert.equal(questionResponseProblem(text,review),null,text);
+ ok('- C1: resolved\n- C2: resolved'+rest);
+ ok(`- ${ida}: resolved\n- ${idb}: resolved`+rest);
+ ok(`- C1 [source ${sa}]: resolved\n- C2 source ${sb.toUpperCase()}: resolved`+rest);
+ // A shortened id is read only when it fits one reached carried question of the same round and number.
+ for(const short of [`r0-${sa.slice(0,13)}…-Q1`,`r0-${sa.slice(0,13)}...-Q1`,`r0-…${sa.slice(-4)}-Q1`,`r0-0123…1111-Q1`,`r0-${sa.slice(0,16)}-Q1`,`r0-${sa.slice(0,16).toUpperCase()}…-Q1`])ok(`- ${short}: resolved\n- C2: resolved`+rest);
+ // Fail closed: a line that fits two questions, or two lines for one question, is no answer.
+ for(const short of ['r0-…-Q1','r0-...-Q1',`r0-${sa.slice(0,12)}…-Q1`,`r0-${sa.slice(0,12)}-Q1`])assert.match(questionResponseProblem(`- ${short}: resolved\n- C1: resolved\n- C2: resolved`+rest,review),/fits more than one reached question/,short);
+ assert.match(questionResponseProblem(`- C1: resolved\n- ${ida}: resolved\n- C2: resolved`+rest,review),new RegExp(`${ida} needs exactly one visible answer`));
+ assert.match(questionResponseProblem(`- r0-…1111-Q1: resolved\n- C1: resolved\n- C2: resolved`+rest,review),/exactly one visible answer/);
+ // Not a shortening: a hash too short without an ellipsis, another number, a source of another question, an unknown alias.
+ for(const text of [`- r0-0123-Q1: resolved\n- C2: resolved`,`- r0-…1111-Q2: resolved\n- C2: resolved`,`- C1 [source ${sb}]: resolved\n- C2: resolved`,`- C3: resolved\n- C2: resolved`])assert.match(questionResponseProblem(text+rest,review),new RegExp(`${ida} needs exactly one visible answer`),text);
+ // A shortened id never names a question without a hash, nor does an alias.
+ assert.match(questionResponseProblem('- C1: resolved\n- C2: resolved\n- r1-…-Q1: resolved',review),/r1-Q1 needs exactly one visible answer/);
+ // The rest of the line is checked as before.
+ assert.match(questionResponseProblem('- C1: unresolved\n- C2: resolved'+rest,review),/malformed answer/);
+ assert.match(questionResponseProblem('- C1: unresolved (src/foo.mjs:12, still wrong)\n- C2: resolved'+rest,review),/reports no High or Medium/);
+ assert.equal(questionResponseProblem('- C1: unresolved (src/foo.mjs:12, still wrong)\n- C2: resolved'+rest,{...review,verdict:{high:0,medium:1,low:0}}),null);
+ // A status recorded before #2400 has no alias: it is read as then (neither an alias nor a shortened id is an answer).
+ const before={...review,inScopeQuestions:asked.map(({alias,...entry})=>entry)};
+ for(const text of ['- C1: resolved\n- C2: resolved'+rest,`- r0-…1111-Q1: resolved\n- r0-…2222-Q1: resolved`+rest])assert.match(questionResponseProblem(text,before),/exactly one visible answer/,text);
+ assert.equal(questionResponseProblem(`- ${ida}: resolved\n- ${idb}: resolved`+rest,before),null);
+ // The recorded alias must be the one the request showed (the n-th question with a hash is Cn).
+ const result='- C1: resolved\n- C2: resolved'+rest+'\nASC-REVIEW high=0 medium=0 low=0\n';
+ const status=entries=>({schema:'asc-host-session/v1',status:'completed',targetHead:'a'.repeat(40),review:{schema:'asc-review-evidence/v1',round:1,previous:[],worktree:{tracked:0},resultSha256:sha256(result),...review,inScopeQuestions:entries}});
+ assert.equal(entryProblem({file:'/review/status.json',status:status(asked),result}),null);
+ for(const entries of [asked.map(entry=>entry.alias?{...entry,alias:entry.alias==='C1'?'C2':'C1'}:entry),asked.map((entry,i)=>i?entry:{...entry,alias:undefined}),asked.map(entry=>entry.alias?entry:{...entry,alias:'C3'})])
+  assert.match(entryProblem({file:'/review/status.json',status:status(JSON.parse(JSON.stringify(entries))),result}),/alias/);
+});
 test('the CommonMark and design parser bundles are reproducible and run from an isolated packed installation',t=>{
  execFileSync(process.execPath,['scripts/build-markdown-parser.mjs','--check'],{stdio:'pipe'});
  execFileSync(process.execPath,['scripts/build-design-parser.mjs','--check'],{stdio:'pipe'});
@@ -420,9 +455,14 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  const carriedIds=[`r0-${duplicateSource}-Q2`,`r0-${missingSource}-Q1`,`r0-${partialSource}-Q2`];
  const retry=previousReviews([carried.dir],{inScopeIds:carriedIds});
  const carriedSection=recheckSection({round:retry.round,previous:retry.items,inScope:retry.inScope,earlier:retry.earlier});
- assert(carriedSection.includes(`${carriedIds[0]}: question occurrence 2 (original Q1): Q1 Second reach under ### ${carried.dir}`),carriedSection);
- assert(carriedSection.includes(`${carriedIds[1]}: recovery obligation 1: the original question text is absent.`),carriedSection);
- assert(carriedSection.includes(`${carriedIds[2]}: recovery obligation 2: the original question text is absent.`),carriedSection);
+ // #2400: each id with a hash is shown after its short alias, the alias the answer is written with and the record keeps.
+ assert(carriedSection.includes(`C1 (${carriedIds[0]}): question occurrence 2 (original Q1): Q1 Second reach under ### ${carried.dir}`),carriedSection);
+ assert(carriedSection.includes(`C2 (${carriedIds[1]}): recovery obligation 1: the original question text is absent.`),carriedSection);
+ assert(carriedSection.includes(`C3 (${carriedIds[2]}): recovery obligation 2: the original question text is absent.`),carriedSection);
+ assert(carriedSection.includes('not under ## ASC questions (e.g. "- C1: resolved"). A question listed with a short alias (C1, C2, ...) before its id in parentheses is answered with that alias as <id>; ASC records the answer under the id in parentheses.'),carriedSection);
+ assert.deepEqual(reviewRecord({previous:retry.items,base:'main',round:retry.round,worktree:{tracked:0,untracked:0},inScope:retry.inScope}).inScopeQuestions.map(q=>q.alias),['C1','C2','C3']);
+ assert(!section.includes('short alias'),'ids without a hash: the request is as before');
+ assert.deepEqual(reviewRecord({previous:back.items,base:'main',round:back.round,worktree:{tracked:0,untracked:0},inScope:back.inScope}).inScopeQuestions,back.inScope.map(({id,statusSha256,question})=>({id,statusSha256,question})),'and so is the record');
  assert(!carriedSection.includes(`${carriedIds[0]}: Q2 under`));
  assert(!carriedSection.includes(`${carriedIds[1]}: Q1 under`));
  assert(carriedSection.includes('Q1 First reach\nQ1 Second reach'));
