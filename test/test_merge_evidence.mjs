@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
-import {commonGitDir,writeEvidence,readReviewSettlement,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
+import {commonGitDir,writeEvidence,readReviewSettlement,revokeReviewSettlement,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
@@ -160,4 +160,33 @@ test('historical review settlement is bound to the exact successful merge check 
  assert.deepEqual(readReviewSettlement(common,id,entries),receipt,'historical resolution survives the expiring merge gate');
  const file=path.join(common,EVIDENCE_DIR,'review-settlements',`${id}.json`);fs.writeFileSync(file,JSON.stringify({...receipt,pr:13}));
  assert.equal(readReviewSettlement(common,id,entries),null,'changed receipt bytes cannot keep the original identity');
+});
+
+test('supplemental review settlement has the same byte limit as its reader and requires durable readable publication',t=>{
+ const {root}=repo(t),common=commonGitDir(root),entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:root}}];
+ const segments=Array.from({length:20},(_,segment)=>({receipt:String(segment).padStart(64,'0'),status:Array.from({length:16},(_,part)=>({file:`/tmp/review-${segment}/part-${part}/status.json`,statusSha256:'b'.repeat(64)})),merged:{repo:'o/r',headRepo:'o/r',pr:segment+1,base:'main',branch:`feature-${segment}`,head:H,commit:OTHER,mergedAt:new Date(T0).toISOString()}}));
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256),baseReviews:segments},result=passed({items:[review]});
+ const initial=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(initial.written,true);assert(initial.reviewSettlement);
+ const file=path.join(common,EVIDENCE_DIR,'review-settlements',initial.reviewSettlement+'.json'),size=fs.statSync(file).size;
+ segments[0].status[0].file+='x'.repeat(64*1024-size-1);
+ const below=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(below.written,true);assert.equal(fs.statSync(path.join(common,EVIDENCE_DIR,'review-settlements',below.reviewSettlement+'.json')).size,64*1024-1);assert(readReviewSettlement(common,below.reviewSettlement,entries));
+ segments[0].status[0].file+='x';const at=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(at.written,true);assert(readReviewSettlement(common,at.reviewSettlement,entries));
+ segments[0].status[0].file+='x';const above=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(above.written,false,'a record the reader refuses must not produce merge evidence');assert.equal(above.reviewSettlement,undefined);assert.equal(fs.existsSync(at.path),false,'a failed supplemental settlement revokes previous short-lived evidence');
+ segments[0].status[0].file='/tmp/review-0/part-0/status.json';
+ const rename=fs.renameSync,link=fs.linkSync,lstat=fs.lstatSync;
+ for(const failure of ['publication','readback']){
+  fs.renameSync=(from,to)=>{if(failure==='publication'&&String(to).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return rename(from,to);};
+  fs.linkSync=(from,to)=>{if(failure==='publication'&&String(to).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return link(from,to);};
+  fs.lstatSync=(file,...args)=>{if(failure==='readback'&&String(file).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return lstat(file,...args);};
+  try{const failed=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(failed.written,false,failure);assert.equal(failed.reviewSettlement,undefined);assert.equal(fs.existsSync(at.path),false);}finally{fs.renameSync=rename;fs.linkSync=link;fs.lstatSync=lstat;}
+ }
+ const reused=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(reused.written,true,'normal publication recovers');assert.equal(reused.reviewSettlement,initial.reviewSettlement);const original=fs.readFileSync(file),stat=fs.statSync(file);
+ for(const evidence of [reused,initial]){
+  revokeEvidence(['o/r','12','--head',H],{cwd:root});revokeReviewSettlement({...result,mergeEvidence:evidence});
+  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');
+  assert(readReviewSettlement(common,initial.reviewSettlement,entries),'neither participant may revoke a published supplemental receipt');assert.deepEqual(fs.readFileSync(file),original);assert.equal(fs.statSync(file).ino,stat.ino);assert.equal(fs.statSync(file).mtimeMs,stat.mtimeMs);
+ }
+ const fresh=writeEvidence(result,{cwd:root,now:T0+1,reviewStatus:entries});assert.notEqual(fresh.reviewSettlement,initial.reviewSettlement);revokeEvidence(['o/r','12','--head',H],{cwd:root});revokeReviewSettlement({...result,mergeEvidence:fresh});assert(readReviewSettlement(common,fresh.reviewSettlement,entries));
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');assert(readReviewSettlement(common,initial.reviewSettlement,entries));
+ fs.appendFileSync(file,'changed');assert.equal(readReviewSettlement(common,initial.reviewSettlement,entries),null,'retention does not accept altered evidence');
 });
