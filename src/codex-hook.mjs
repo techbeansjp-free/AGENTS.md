@@ -48,6 +48,11 @@ const off=switchedOff;
 // and "a issue", "an issue", "new issue" anywhere (so "file an issue", "open a new issue"). A test holds the superset.
 export const FILING_CANDIDATE=/起票|issue ?[化を]|(?:a|an|new) issue/i;
 const ORIGIN=path.join('asc-review','origin.json');
+// What Git accepts as a repository directory: HEAD, and objects and refs (a linked worktree's own directory names them
+// through commondir instead). A .git directory without them is passed over and Git looks further up (CodeRabbit on 2385).
+const isFile=p=>{try{return fs.statSync(p).isFile();}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return false;throw error;}};
+const isDir=p=>{try{return fs.statSync(p).isDirectory();}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return false;throw error;}};
+const gitRepositoryDir=p=>isFile(path.join(p,'HEAD'))&&(isFile(path.join(p,'commondir'))||isDir(path.join(p,'objects'))&&isDir(path.join(p,'refs')));
 
 /** The common Git directory of the repository holding `dir`, as Git finds it, or null outside a repository. Throws
  * where it cannot tell (an unreadable .git file). */
@@ -58,16 +63,17 @@ export function commonGitDir(dir){
   try{st=fs.statSync(dotGit);}catch(error){if(error?.code!=='ENOENT'&&error?.code!=='ENOTDIR')throw error;}
   let gitDir=null;
   // Git passes over a .git directory that is not a repository (no HEAD) and looks further up.
-  if(st?.isDirectory()&&fs.existsSync(path.join(dotGit,'HEAD')))gitDir=dotGit;
+  if(st?.isDirectory()&&gitRepositoryDir(dotGit))gitDir=dotGit;
   else if(st?.isFile()){
    // A linked worktree or a submodule: "gitdir: <path>", relative to the directory of the file; CRLF from Git for Windows.
    const line=fs.readFileSync(dotGit,'utf8').split('\n')[0].replace(/\r$/,'');
    if(!line.startsWith('gitdir: '))throw Error('unreadable .git file');
    gitDir=path.resolve(d,line.slice('gitdir: '.length));
-  }
+  }else if(!st&&gitRepositoryDir(d))gitDir=d;// A bare repository: the directory itself, as Git finds it.
   if(gitDir!==null){
    // A linked worktree's directory names the common one in commondir; any other is common itself.
-   try{return path.resolve(gitDir,fs.readFileSync(path.join(gitDir,'commondir'),'utf8').trim());}
+   // Only the line end is removed: a valid path may end in a space.
+   try{return path.resolve(gitDir,fs.readFileSync(path.join(gitDir,'commondir'),'utf8').replace(/\r?\n$/,''));}
    catch(error){if(error?.code==='ENOENT')return gitDir;throw error;}
   }
   const parent=path.dirname(d);

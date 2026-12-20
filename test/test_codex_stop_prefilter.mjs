@@ -131,9 +131,23 @@ test('a real Codex Stop that cannot block runs one Node process; a candidate sti
  const log=path.join(root,'spawns.log'),counter=path.join(root,'count.cjs');
  fs.writeFileSync(counter,`require('fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(1,3).join(' ')+'\\n');`);
  const hook=fileURLToPath(new URL('../src/codex-hook.mjs',import.meta.url));
- const runs=input=>{fs.writeFileSync(log,'');const r=spawnSync(process.execPath,[hook,'delegation-stop'],{cwd:root,input:JSON.stringify(input),encoding:'utf8',env:{...process.env,NODE_OPTIONS:`--require ${counter}`,ASC_DELEGATION_STOP:'',ASC_REVIEW_STOP:''}});
+ const runs=input=>{fs.writeFileSync(log,'');const r=spawnSync(process.execPath,[hook,'delegation-stop'],{cwd:root,input:JSON.stringify(input),encoding:'utf8',env:{...process.env,NODE_OPTIONS:`--require ${JSON.stringify(counter)}`,ASC_DELEGATION_STOP:'',ASC_REVIEW_STOP:''}});
   assert.equal(r.status,0,r.stderr);return fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean);};
  assert.equal(runs(stop('完了しました。',{cwd:root})).length,1,'codex-hook.mjs only');
  const candidate=runs(stop('起票するかは決めていません。',{cwd:root}));
  assert.equal(candidate.length,2);assert.match(candidate[1],/asc-v05\.mjs delegation-stop$/);
+});
+
+test('commonGitDir finds what Git finds: a bare repository, past a .git with only HEAD, and a commondir ending in a space (CodeRabbit on #2385)',{skip:process.platform==='win32'},t=>{
+ const root=fs.realpathSync(tempDir('asc-common-dir-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=dir=>{fs.mkdirSync(path.join(dir,'objects'),{recursive:true});fs.mkdirSync(path.join(dir,'refs'),{recursive:true});fs.writeFileSync(path.join(dir,'HEAD'),'ref: refs/heads/main\n');return dir;};
+ const bare=repo(path.join(root,'bare.git'));
+ assert.equal(commonGitDir(bare),bare,'a bare repository is its own common directory');
+ const parent=path.join(root,'parent');repo(path.join(parent,'.git'));
+ const inner=path.join(parent,'inner');fs.mkdirSync(path.join(inner,'.git'),{recursive:true});fs.writeFileSync(path.join(inner,'.git','HEAD'),'x\n');
+ assert.equal(commonGitDir(inner),path.join(parent,'.git'),'a .git with only HEAD is passed over');
+ const spaced=repo(path.join(root,'common '));
+ const admin=path.join(spaced,'worktrees','w');fs.mkdirSync(admin,{recursive:true});fs.writeFileSync(path.join(admin,'HEAD'),'x\n');fs.writeFileSync(path.join(admin,'commondir'),`${spaced}\n`);
+ const wt=path.join(root,'wt');fs.mkdirSync(wt);fs.writeFileSync(path.join(wt,'.git'),`gitdir: ${admin}\n`);
+ assert.equal(commonGitDir(wt),spaced,'the trailing space of the path is kept');
 });
