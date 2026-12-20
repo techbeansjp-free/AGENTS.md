@@ -1,4 +1,6 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+// A fresh directory under a test's own tempDir root (removed with it); test_temp_dir forbids mkdtemp.
+let subDirs=0;const subDir=root=>{const d=path.join(root,`tmp-${++subDirs}`);fs.mkdirSync(d);return d;};
 /**
  * The delegation Stop hook (#2125): an answer that leaves an AUTHORIZED filing to the user is stopped once. The decision
  * is tested with injected Git and delegation-check fakes; the registered command is run from a shell in a disposable
@@ -135,7 +137,7 @@ else process.exit(1);`);
  // The hook is on here whatever the developer's own ASC_DELEGATION_STOP is; the switch cases set it per run.
  const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1'};
  // #2380: the hook keeps its once-per-session marks under the OS temp directory; each run has its own unless given.
- const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,TMPDIR:fs.mkdtempSync(path.join(root,'tmp-')),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
+ const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,TMPDIR:subDir(root),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
  return {root,work,plain,command,head,run,nodeRuns};
 }
 const measured=[];
@@ -183,7 +185,7 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
  for(let i=0;i<5;i++){const r=run(input);assert.equal(JSON.parse(r.stdout).decision,'block');c.push(r.ms);cBytes=Buffer.byteLength(r.stdout);}
  // #2380 D1・D2 through the registered command and the real delegation-check: consecutive turns of one session with a
  // shared temp directory are blocked once; the string "true" passes the shell prefilter and Node prints nothing.
- {const tmp=fs.mkdtempSync(path.join(root,'tmp-')),turn=n=>JSON.stringify(stop(TRIAL,{cwd:work,session_id:'codex-thread',turn_id:`t${n}`,transcript_path:null}));
+ {const tmp=subDir(root),turn=n=>JSON.stringify(stop(TRIAL,{cwd:work,session_id:'codex-thread',turn_id:`t${n}`,transcript_path:null}));
   assert.equal(JSON.parse(run(turn(1),{TMPDIR:tmp}).stdout).decision,'block');
   for(const n of [2,3]){const r=run(turn(n),{TMPDIR:tmp});assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],`turn ${n}`);}
   const r=run(JSON.stringify(stop(TRIAL,{cwd:work,stop_hook_active:'true'})));assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],'stop_hook_active "true"');}
