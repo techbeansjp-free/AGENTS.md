@@ -1207,7 +1207,8 @@ const designLines=(worktree,base,warn)=>{try{return (warn??designWarnings)(workt
 // #2348: the current full-PR observation accompanies the verified review record, separately from the cumulative prompt.
 // A sidecar is advisory; it cannot change a verdict or supply merge evidence. Missing or nonmatching data is unknown.
 export const DESIGN_SNAPSHOT_FILE='design-warnings.json';
-const DESIGN_SNAPSHOT_SCHEMA='asc-design-warning-snapshot/v1',DESIGN_SNAPSHOT_MAX=128*1024;
+// v2 uses the established source and regular expression parsers. v1 observations cannot establish disappearance.
+const DESIGN_SNAPSHOT_SCHEMA='asc-design-warning-snapshot/v2',DESIGN_SNAPSHOT_MAX=128*1024;
 const unknownDesign=lines=>({lines,items:[],complete:false});
 function reviewDesignScopes(worktree,base,previousHead,warn){
  try{

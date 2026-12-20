@@ -135,7 +135,9 @@
     "skills/asc/references/project-rules.md",
     "skills/project-foundation/references/ui-dependencies.md",
     "vendor/markdown-parser.mjs",
-    "vendor/markdown-parser-LICENSES.txt"
+    "vendor/markdown-parser-LICENSES.txt",
+    "vendor/design-parser.mjs",
+    "vendor/design-parser-LICENSES.txt"
   ],
   "scripts": {
     "prepack": "node scripts/check-package-inventory.mjs",
@@ -165,5 +167,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 40
+  "qualityContractVersion": 41
 }
