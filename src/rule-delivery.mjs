@@ -33,17 +33,80 @@ export const PROMPT_WORDS={
 // A return description is identified by its object and predicate, regardless of
 // the value named as the object. A failure used as the condition of a request is
 // still an operation request; only a completed failure statement names code.
-// The sticky patterns start at the closing span. The object phrase is bounded by
-// a sentence or span boundary (a single marked value is also an object).
+// The clause after the closing span ends at a sentence, independent explanation,
+// request ending or next span. A grouped object immediately followed by the
+// return predicate is opaque: its contents cannot supply that predicate.
 const CODE_REFERENCES=/(?:を(?:直|修正|読|呼|使|書き|変更|消|削除|追加|足|テスト|調)|の(?:戻り値|引数|定義|実装|型))/y;
-const CODE_RETURN=/[はが](?:[ \t]*`[^`\r\n]+`[ \t]*|[^`、。！？!?\r\n]+?)を返(?:す|します|した|しました|さない|しません|している|しています)(?=$|[。．.!?！？\r\n]|ので|ため|から)/y;
-const CODE_FAILURE=/が(?:落ちる|落ちます|失敗する|失敗します|例外を(?:投げる|投げます|出す|出します))(?=[ \t]*(?:$|[。．.!?！？\r\n]))/y;
-function codeNamedAfter(text,offset){
- for(const pattern of [CODE_REFERENCES,CODE_RETURN,CODE_FAILURE]){
-  pattern.lastIndex=offset;
-  if(pattern.test(text))return true;
+const RU_FORM='(?:る|た|ます|ました|ない|なかった|ません|ませんでした|ている|ています|ていた|ていました)';
+const SURU_FORM='(?:する|した|します|しました|しない|しなかった|しません|しませんでした|している|しています|していた|していました)';
+const SU_FORM='(?:す|した|します|しました|さない|さなかった|しません|しませんでした|している|しています|していた|していました)';
+const RETURN_STATEMENT=new RegExp(`^${SU_FORM}(?=[ \\t]*(?:$|ので|ため|から))`);
+const CODE_FAILURE=new RegExp(`^が(?:落ち${RU_FORM}|失敗${SURU_FORM}|例外を(?:投げ${RU_FORM}|出${SU_FORM}))[ \\t]*$`);
+const REQUEST_END=/(?:ください|下さい|お願いします|お願いいたします|お願い致します|てほしい|て欲しい)/y;
+// A separate nominal topic after whitespace starts another clause. Hiragana
+// connectives inside a value phrase do not form such a topic.
+const TOPIC_AFTER_SPACE=/[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}\p{N}_ー々]+(?:の[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}\p{N}_ー々]+)*[はが]/uy;
+const CLAUSE_BOUNDARY=/[\p{Ps}\p{Pe}\p{Pi}\p{Pf}、。．！？!?；;：:,\r\n]/u;
+const PAIRS=new Map([['(',')'],['（','）'],['[',']'],['［','］'],['{','}'],['｛','｝'],['<','>'],['＜','＞'],['「','」'],['『','』'],['【','】'],['〈','〉'],['《','》'],['“','”'],['‘','’'],['"','"'],["'","'"]]);
+const QUOTES=new Set(['"',"'",'」','』','”','’']);
+const RETURN_OBJECT=/[ \t]*を返/y;
+function groupEnd(text,start){
+ const stack=[PAIRS.get(text[start])];
+ for(let i=start+1;i<text.length;i++){
+  const ch=text[i],expected=stack.at(-1);
+  if(ch==='`'||ch==='\r'||ch==='\n')return -1;
+  if(ch===expected){stack.pop();if(!stack.length)return i+1;}
+  else if(QUOTES.has(expected)&&ch==='\\'){
+   if(/[`\r\n]/.test(text[i+1]??''))return -1;
+   i++;
+  }
+  else if(QUOTES.has(expected))continue;
+  else if(PAIRS.has(ch))stack.push(PAIRS.get(ch));
+  else if(/[\p{Pe}\p{Pf}>]/u.test(ch))return -1;
  }
- return false;
+ return -1;
+}
+function localClause(text,offset){
+ let valueStart=offset+1;
+ while(/[ \t]/.test(text[valueStart]??''))valueStart++;
+ let end=offset,segment=offset;
+ const parts=[];
+ while(end<text.length){
+  const ch=text[end];
+  REQUEST_END.lastIndex=end;
+  if(REQUEST_END.test(text))break;
+  if(ch===' '||ch==='\t'){
+   let next=end+1;
+   while(/[ \t]/.test(text[next]??''))next++;
+   TOPIC_AFTER_SPACE.lastIndex=next;
+   if(end>offset+1&&TOPIC_AFTER_SPACE.test(text))break;
+   end=next;continue;
+  }
+  if(ch==='`'||PAIRS.has(ch)){
+   if(ch==='`'&&end!==valueStart)break;
+   const close=ch==='`'?text.indexOf('`',end+1)+1:groupEnd(text,end);
+   if(close<=end+1||ch==='`'&&/[\r\n]/.test(text.slice(end,close)))break;
+   RETURN_OBJECT.lastIndex=close;
+   if(!RETURN_OBJECT.test(text))break;
+   parts.push(text.slice(segment,end),'値');
+   end=close;segment=close;continue;
+  }
+  if(CLAUSE_BOUNDARY.test(ch)||ch==='.'&&(!text[end+1]||/\s/.test(text[end+1])))break;
+  end++;
+ }
+ parts.push(text.slice(segment,end));
+ return parts.join('');
+}
+function codeNamedAfter(text,offset){
+ CODE_REFERENCES.lastIndex=offset;
+ if(CODE_REFERENCES.test(text))return true;
+ if(!/[はが]/.test(text[offset]??''))return false;
+ const clause=localClause(text,offset);
+ // Only the first return predicate can describe this object. A conditional
+ // predicate is not replaced by a later declarative predicate in the clause.
+ const predicate=clause.indexOf('を返',1);
+ const returnsValue=predicate>1&&RETURN_STATEMENT.test(clause.slice(predicate+2));
+ return returnsValue||CODE_FAILURE.test(clause);
 }
 // Matches are visited in source order. Each name and code-span boundary is scanned
 // once even when it contains many occurrences of merge.

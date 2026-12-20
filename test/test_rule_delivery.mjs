@@ -214,7 +214,7 @@ test('ordinary requests following a code span still receive merge guidance',()=>
 });
 
 test('return descriptions depend on the predicate regardless of the returned value',()=>{
- for(const value of ['配列','null','undefined','false','0','空文字列','Map<string, number>','入力を整形した値','`null`']){
+ for(const value of ['配列','null','undefined','false','0','空文字列','Map<string, number>','入力を整形した値','null または false','`null`']){
   for(const ending of ['','。','ので呼出し側を直してください']){
    const prompt=`関数\`merge(x)\`は${value}を返す${ending}`;
    assert.equal(promptWants('merge-grant',prompt),false,prompt);
@@ -223,10 +223,36 @@ test('return descriptions depend on the predicate regardless of the returned val
 });
 
 test('conditional requests following a code span retain their guidance',()=>{
- for(const condition of ['が失敗したら再試行してください','が終わったら報告して','が失敗する場合は確認して','が失敗するので再試行してください','は結果を返したら報告して','は結果を返すまで待ってください']){
+ for(const condition of ['が失敗したら再試行してください','が終わったら報告して','が失敗する場合は確認して','が失敗するので再試行してください','は結果を返したら報告して','は結果を返すまで待ってください','は結果を返すまで待って次の結果を返す']){
   const prompt=`PR #12の\`merge(squash)\`${condition}`;
   assert.equal(promptWants('merge-grant',prompt),true,prompt);
  }
+});
+
+test('a separate explanation cannot change the classification of an operation request',()=>{
+ const requests=['PR #12の`merge(squash)`が失敗したら再試行してください','PR #12の`merge(squash)`はレビュー後に進めてください','PR #12の`merge(squash)`はレビュー後に進めて'];
+ for(const request of requests){
+  assert(promptWants('merge-grant',request),request);
+  for(const explanation of ['（APIはnullを返すので注意）','(APIはnullを返すので注意)','【APIはnullを返すので注意】','。APIはnullを返すので注意','\nAPIはnullを返すので注意',' APIはnullを返すので注意',' 追加の説明はnullを返すので注意','（関数`merge(x)`はfalseを返す）']){
+   assert(promptWants('merge-grant',request+explanation),explanation);
+  }
+ }
+ const stateDir=tmp();
+ const output=promptContext({session_id:'request-with-aside',prompt:requests[0]+'（APIはnullを返すので注意）'},{stateDir,env:{}});
+ assert(context(output).includes(blocks('merge-grant')[0]));
+});
+
+test('completed code descriptions include declarative past forms and grouped values',()=>{
+ for(const predicate of ['失敗した','失敗しました','落ちた','落ちました','例外を投げた','例外を出しました']){
+  const description=`関数\`merge(x)\`が${predicate}。原因を調べてください`;
+  assert.equal(promptWants('merge-grant',description),false,description);
+ }
+ for(const value of ['[1, 2]','配列(空の場合もある)','Map<string, number>','Array<Result[]>','`null`']){
+  const description=`関数\`merge(x)\`は${value}を返す。関数\`merge(y)\`が失敗しました。`;
+  assert.equal(promptWants('merge-grant',description),false,description);
+ }
+ const output=promptContext({session_id:'past-code-description',prompt:'関数`merge(x)`が失敗しました。原因を調べてください'},{stateDir:tmp(),env:{}});
+ assert.equal(context(output),'');
 });
 
 test('prompt merge classification scans repeated names and code spans in linear work',()=>{
@@ -236,5 +262,6 @@ test('prompt merge classification scans repeated names and code spans in linear 
   ['many separated names',n=>('src/merge/file.ts ').repeat(n)],
   ['many return descriptions',n=>('`merge(x)`はnullを返す。').repeat(n)],
   ['many incomplete descriptions',n=>('`merge(x)`は長い説明の途中').repeat(n)],
+  ['many separate explanations',n=>('`merge(squash)`は進めてください（APIはnullを返すので注意）').repeat(n)],
  ])assertLinear(text=>promptWants('merge-grant',text),make,label,1000);
 });
