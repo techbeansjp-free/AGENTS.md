@@ -1583,6 +1583,25 @@ test('#2378: a question failure recorded before the fix (an unlabelled （なし
  assert.equal(emptyQuestionRecord({count:1,result:'## ASC questions\n（なし）\n'}),false);
  assert.deepEqual(carriedQuestionTexts({count:2,result:'## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n'}),['Q1 Reach',null]);
 });
+test('#2388: a question failure recorded before the fix (an answer line with its source hash) stays valid failure evidence; the re-check runs after it',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC questions\nQ1 a null id\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIXED\n');
+ const firstSha=sha(fs.readFileSync(path.join(first.outputDir,'status.json')));
+ const failed=await f.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(failed.result.failure?.cause,'review-question-evidence',failed.result.error);
+ // Rewrite it as the version before #2388 recorded it: the answer carried its source hash, which that version did not read.
+ const text=`- M1 x: resolved\n- r0-Q1 [source ${firstSha}]: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,statusFile=path.join(failed.outputDir,'status.json');
+ const status=JSON.parse(fs.readFileSync(statusFile,'utf8'));status.review.resultSha256=evidenceSha256(text);
+ fs.writeFileSync(path.join(failed.outputDir,'result.txt'),text);fs.writeFileSync(statusFile,JSON.stringify(status,null,2)+'\n');
+ const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
+ // The current rule reads that answer; only the failure record is judged by the earlier rule as well.
+ assert.equal(verifiedQuestionFailure({...entry,status:{...entry.status,status:'completed',failure:undefined}}),false);
+ const again=await f.review(text,{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(again.result.status,'completed',again.result.error);
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,again.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[['r0-Q1',[true]]]);
+});
 test('recovery preserves individual duplicate question occurrences and identifies missing question text',async t=>{
  const f=recheckFixture(t);
  const invalid=await f.review('## ASC questions\nQ1 First reach\nQ1 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',{diffBase:f.branch});

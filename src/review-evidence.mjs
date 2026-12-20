@@ -581,12 +581,12 @@ function questionIdentityProblem(review){
  * #2388: an answer line may carry its question's source status hash after the id ("- <id> [source <hash>]: ..." or
  * "- <id> source <hash>: ..."), the form the re-check asks for a resolved finding of a design escalation. It counts only
  * when that hash is the source of that id (sources: id -> status SHA-256); it is then read as "- <id>: ...", so the rest
- * of the line is checked as before.
+ * of the line is checked as before. legacy reads with the rule before #2388 (failures recorded then): only "- <id>:".
  */
-function questionReplies(result,sources=new Map()){
+function questionReplies(result,sources=new Map(),{legacy=false}={}){
  const replies=new Map();
  for(const source of questionRecordLines(result)){
-  const line=source.trim(),match=/^- ([^:\s]+)(?: \[source ([a-fA-F0-9]{64})\]| source ([a-fA-F0-9]{64}))?:/.exec(line);
+  const line=source.trim(),match=(legacy?/^- ([^:\s]+):/:/^- ([^:\s]+)(?: \[source ([a-fA-F0-9]{64})\]| source ([a-fA-F0-9]{64}))?:/).exec(line);
   if(!match)continue;
   const id=match[1],hash=(match[2]??match[3])?.toLowerCase();
   if(hash!==undefined&&sources.get(id)!==hash)continue;
@@ -595,10 +595,10 @@ function questionReplies(result,sources=new Map()){
  return replies;
 }
 /** A reached question requires one explicit visible answer. An honest unresolved finding is usable for the next re-check. */
-export function questionResponseProblem(result,review){
+export function questionResponseProblem(result,review,{legacy=false}={}){
  const asked=review?.inScopeQuestions,verdict=review?.verdict;
  if(!Array.isArray(asked)||!asked.length||!verdict||questionIdentityProblem(review))return null;
- const byId=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])));
+ const byId=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{legacy});
  for(const {id} of asked){
   const prefix=`- ${id}:`,replies=byId.get(id)??[];
   if(replies.length!==1)return `the reached question ${id} needs exactly one visible answer line (${prefix} resolved or ${prefix} unresolved (<file:line>, <why>)); run that review again`;
@@ -614,7 +614,8 @@ export function reviewQuestionProblem(text,review){
  return verdict?(questionCountProblem(text,verdict)||questionResponseProblem(text,{...review,verdict})):null;
 }
 /**
- * #2378: the question problem a review recorded as failed (review-question-evidence) still shows. A failure recorded
+ * #2378: the question problem a review recorded as failed (review-question-evidence) still shows. #2388: likewise an
+ * answer line with its source hash, which the rule before #2388 did not read, is judged by that rule for such a failure. A failure recorded
  * before #2378 (an unlabelled "（なし）") is judged by the rule of its time, so upgrading never turns that retained
  * evidence into a contradiction. Results judged now, and completed reviews, use the current rule only.
  */
@@ -622,7 +623,7 @@ export function questionEvidenceProblem(text,status){
  const review=status?.review,verdict=review?.verdict??parseVerdict(text);
  if(!verdict)return null;
  const failed=status?.status==='failed'&&status.failure?.cause==='review-question-evidence';
- return questionCountProblem(text,verdict)||(failed?questionCountProblem(text,verdict,{legacy:true}):null)||questionResponseProblem(text,{...review,verdict});
+ return questionCountProblem(text,verdict)||(failed?questionCountProblem(text,verdict,{legacy:true}):null)||questionResponseProblem(text,{...review,verdict})||(failed?questionResponseProblem(text,{...review,verdict},{legacy:true}):null);
 }
 
 /**
@@ -1017,7 +1018,7 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
  const failedQuestion=allowQuestionFailure&&status.status==='failed'&&status.failure?.cause==='review-question-evidence';
  const uncounted=questionCountProblem(entry.result,verdict)||(failedQuestion?questionCountProblem(entry.result,verdict,{legacy:true}):null);
  if(uncounted)return `${file}: ${uncounted}`;
- if(!deferQuestionResponse){const responseProblem=questionResponseProblem(entry.result,review);if(responseProblem)return `${file}: ${responseProblem}`;}
+ if(!deferQuestionResponse){const responseProblem=questionResponseProblem(entry.result,review)||(failedQuestion?questionResponseProblem(entry.result,review,{legacy:true}):null);if(responseProblem)return `${file}: ${responseProblem}`;}
  // A missing or malformed record is not taken as clean.
  if(!validReviewWorktreeCounts(review.worktree))return `${file}: the review record has no working tree state (review.worktree.tracked/untracked); review that HEAD again with this version`;
  if(review.worktree.tracked>0)return `${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`;
@@ -1446,7 +1447,7 @@ export function readRetainedSplitIndex(root,readPart,{requireCompleted=false,val
  const entries=index.parts.map(part=>readPart(path.join(root,part.dir,'status.json'),part));
  for(const [offset,entry] of entries.entries())if(entry){const problem=indexedPartProblem(root,index,offset,entry);if(problem)throw Error(problem);}
  const present=entries.filter(Boolean),plan=validateSplitPlan(root,present,{index},planSnapshot);validateIdentity({plan,index});
- if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)||questionCountProblem(entry.result,entry.status.review?.verdict,{legacy:true})))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
+ if(index.status==='failed'&&index.parts.every(part=>part.status==='completed')&&index.failure?.cause==='review-question-evidence'&&entries.every(entry=>typeof entry?.result==='string')&&!entries.some(entry=>reviewQuestionProblem(entry.result,entry.status.review)||questionCountProblem(entry.result,entry.status.review?.verdict,{legacy:true})||questionResponseProblem(entry.result,entry.status.review,{legacy:true})))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the split index question failure disagrees with its parts`);
  if(index.status==='completed'&&validIndexVerdict(index.review?.verdict)&&entries.every(Boolean)){
   const allBytes=entries.every(entry=>entry.status.diff.segment===undefined||fs.lstatSync(path.join(path.dirname(entry.file),'diff.patch'),{throwIfNoEntry:false})?.isFile());
   const problem=entries.every(entry=>typeof entry.result==='string')&&allBytes?completedSplitProblem(root,index,entries,planSnapshot,snapshots):completedSplitCoverageProblem(root,index,entries,{allowMissingBytes:true,planSnapshot,snapshots});
