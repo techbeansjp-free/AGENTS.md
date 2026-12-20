@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {managedSettingsArgs,managedSettingsEnv} from './helpers/managed-settings.mjs';
 /**
  * #2039 C4改: edit-context --hook gives the guidance section of a change before it, at the first of (a) Edit/Write/MultiEdit,
  * (b) the ASC start in Bash (--path) or (c) a static write in Bash, once per section per session (exclusive marker files),
@@ -462,6 +463,8 @@ test('start names where the matching sections are (path, headings, bytes; not th
  // Both shapes of start's output: an ordinary directory, and a dedicated worktree (the main use). The repository
  // checkout itself is not used: in CI it is not a dedicated worktree, which start refuses.
  const base=tempDir('asc-start-guidance-');
+ const managedDir=path.join(base,'managed');fs.mkdirSync(managedDir);
+ const managedArgs=managedSettingsArgs(managedDir);
  try{
   const plain=path.join(base,'plain');fs.mkdirSync(plain);
   const repo=path.join(base,'repo');fs.mkdirSync(repo);
@@ -483,7 +486,7 @@ test('start names where the matching sections are (path, headings, bytes; not th
     for(const claude of [false,true]){
      // The user settings of the test (an empty CLAUDE_CONFIG_DIR), never the real ~/.claude (review M2 of #2179).
      const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE')),CLAUDE_CONFIG_DIR:base};
-     const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
+     const out=spawnSync(process.execPath,[...managedArgs,cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:managedSettingsEnv(claude?{...env,CLAUDECODE:'1'}:env,managedDir)});
      assert.equal(out.status,0,out.stderr);
      const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance,hook=claude&&registered;
      assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
@@ -495,9 +498,19 @@ test('start names where the matching sections are (path, headings, bytes; not th
     }
    }
   }
+  // Both registered directories retain their definitions while managed policy turns hooks off.
+  const managedFile=path.join(managedDir,'managed-settings.json');
+  for(const disabled of [true,false]){
+   fs.writeFileSync(managedFile,JSON.stringify({disableAllHooks:disabled}));
+   for(const dir of [plain,wt]){
+    const out=spawnSync(process.execPath,[...managedArgs,cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:managedSettingsEnv({...process.env,CLAUDE_CONFIG_DIR:base,CLAUDECODE:'1'},managedDir)});
+    assert.equal(out.status,0,out.stderr);const guidance=JSON.parse(out.stdout).guidance;
+    assert.equal(guidance.delivery,disabled?undefined:HOOK_DELIVERY,'synthetic managed on/off controls the existing CLI contract');
+   }
+  }
   // Registered in the worktree only (settings.local.json of the main checkout is not shared): not taken as registered.
   fs.rmSync(path.join(repo,'.claude'),{recursive:true});
-  const only=JSON.parse(spawnSync(process.execPath,[cli,'start',wt,'--path','src/a.mjs'],{encoding:'utf8',env:{...process.env,CLAUDECODE:'1'}}).stdout).guidance;
+  const only=JSON.parse(spawnSync(process.execPath,[...managedArgs,cli,'start',wt,'--path','src/a.mjs'],{encoding:'utf8',env:managedSettingsEnv({...process.env,CLAUDE_CONFIG_DIR:base,CLAUDECODE:'1'},managedDir)}).stdout).guidance;
   assert(only.path&&!only.delivery,'the main checkout does not register the hook');
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
