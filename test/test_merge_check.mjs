@@ -1978,7 +1978,7 @@ test('#2313 (merge-check:266): an older first review without gitDir passes with 
 });
 
 // Local Git and normal synthetic review/merge-check records only; no remote is contacted.
-function reviewedBaseFixture(t,{recheck=false}={}){
+function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
  const root=tempDir('asc-reviewed-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const repo=path.join(root,'repo');fs.mkdirSync(repo);
  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_AUTHOR_NAME:'fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'};
  const git=(...args)=>{const r=spawnSync('git',['-C',repo,'-c','core.hooksPath='+os.devNull,'-c','commit.gpgsign=false',...args],{encoding:'utf8',env});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -1990,17 +1990,18 @@ function reviewedBaseFixture(t,{recheck=false}={}){
  const metadata={target:repo,gitDir:common,gitCommonDir:common,changedPaths:1};
  const auxSpec={...metadata,branch:'base-change',head:firstHead,mergeBase:before,covered:['base.txt'],...(recheck?{medium:1}:{})};
  const auxiliary=reviewChain(recheck?[auxSpec,{...auxSpec,head:baseHead,mergeBase:firstHead,medium:0}]:[auxSpec]);
- const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1}]);
+ const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1,...(legacy==='part'?{paths:['work.txt'],split:{id:'a'.repeat(64),index:1,count:2,scopePaths:1,scopeSha256:sha256('work.txt'),maxBytes:12000}}:{})}]);
+ if(legacy){const dir=path.join(common,'asc-review','001','review',...(legacy==='part'?['part-01']:[]));fs.mkdirSync(dir,{recursive:true});for(const name of ['status.json','result.txt'])fs.copyFileSync(path.join(path.dirname(old[0].file),name),path.join(dir,name));old[0].file=path.join(dir,'status.json');}
  const owed={dir:path.dirname(old[0].file),files:old.map(entry=>entry.file),statusSha256:old.map(entry=>entry.statusSha256),high:0,medium:1,results:old.map(entry=>entry.result),scopeBase:before,targetHead:oldHead,branch:'feature',committedOnly:true};
  const current=reviewChain([{...metadata,branch:'feature',head,mergeBase:advanced,covered:['work.txt']}]);
- current[0].status.review.carried={statusSha256:owed.statusSha256,high:0,medium:1};const currentBytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,currentBytes);current[0].statusSha256=sha256(currentBytes);
+ current[0].status.review.carried={statusSha256:owed.statusSha256,high:0,medium:1,...(legacy?{files:owed.files,results:owed.results}:{})};const currentBytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,currentBytes);current[0].statusSha256=sha256(currentBytes);
  const w=evidenceWorld();Object.assign(w.pr,{headRefOid:baseHead,headRefName:'base-change',baseRefOid:before});w.compare[`main...${auxiliary[0].status.targetHead}`]={status:'ahead',files:[],merge_base_commit:{sha:before}};
  w.compare[`main...${baseHead}`]={status:'ahead',files:[],merge_base_commit:{sha:before}};
  if(recheck)w.compare[`${firstHead}...${baseHead}`]={status:'ahead',files:[],merge_base_commit:{sha:firstHead}};
  const auxiliaryCheck=mergeCheck({repo:REPO,pr:7,head:baseHead,base:'main',reviewStatus:auxiliary},{runner:runner(w),readOpen:()=>null,sleep:()=>{}});assert.equal(auxiliaryCheck.passed,true,JSON.stringify(auxiliaryCheck));
  const saved=writeEvidence(auxiliaryCheck,{cwd:repo,reviewStatus:auxiliary});assert.equal(typeof saved.reviewSettlement,'string');
  const baseReviews=[{receipt:saved.reviewSettlement,reviewStatus:auxiliary.map(entry=>entry.file)}];
- recordReview({commonDir:common,branch:'feature',review:owed});
+ if(!legacy)recordReview({commonDir:common,branch:'feature',review:owed});
  Object.assign(w.pr,{number:8,headRefOid:head,headRefName:'feature',baseRefOid:advanced});w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:advanced}};
  const merged={number:7,state:'closed',merged:true,merged_at:'2026-12-20T00:00:00Z',merge_commit_sha:advanced,base:{ref:'main',repo:{full_name:REPO}},head:{ref:'base-change',sha:baseHead,repo:{full_name:REPO}}};
  const owedReviews=[owed],mergedPRs={7:merged},normal=runner(w),run=(paths,overrides={})=>mergeCheck({repo:REPO,pr:8,head,base:'main',reviewStatus:current,...overrides,...(paths?{baseReviews:paths}:{})},{runner:args=>{const number=/^repos\/o\/r\/pulls\/(\d+)$/.exec(args[1])?.[1];return number&&mergedPRs[number]?{status:0,stdout:JSON.stringify(mergedPRs[number]),stderr:''}:normal(args[1].startsWith(`repos/${REPO}/pulls/8/commits`)?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);},readOpen:()=>({...owed,entries:owedReviews}),sleep:()=>{}});
@@ -2143,5 +2144,21 @@ test('reviewed base retirement refuses transient old-record and marker verificat
   try{assert.equal(settleVerifiedReview(result,f.current),false,failure+' cannot be reported as persisted');assert.equal(observed,true);}finally{fs.readFileSync=read;}
   assert.deepEqual(fs.readFileSync(before.ledgerFile),original,'the authentic old record is preserved');if(failure!=='marker')assert.equal(readLedger(f.repo,['feature']).length,1);
   assert.equal(settleVerifiedReview(result,f.current),true,'the same valid proof can recover after the I/O fault');assert.equal(readLedger(f.repo,['feature']).length,0);assert.deepEqual(fs.readFileSync(before.ledgerFile),original);
+ }
+});
+
+test('reviewed base legacy groups and retained parts require every carried resolution before success',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ for(const legacy of ['group','part'])for(const failure of ['read','scope','publication','marker']){
+  const f=reviewedBaseFixture(t,{legacy}),first=f.owed.files[0],second=first.replace('/001/','/002/'),status=JSON.parse(fs.readFileSync(first)),text=f.owed.results[0].replace('low=0','low=1');status.review.resultSha256=sha256(text);status.review.verdict=parseVerdict(text);if(status.diff.split)status.diff.split.id='b'.repeat(64);
+  fs.mkdirSync(path.dirname(second),{recursive:true});fs.writeFileSync(second,JSON.stringify(status));fs.writeFileSync(path.join(path.dirname(second),'result.txt'),text);const hash=sha256(fs.readFileSync(second)),source={...f.owed,dir:path.dirname(second),files:[second],statusSha256:[hash],results:[text]};f.owedReviews.push(source);
+  f.current[0].status.review.carried={statusSha256:[...f.owed.statusSha256,hash],files:[first,second],results:[...f.owed.results,text],high:0,medium:2};const bytes=JSON.stringify(f.current[0].status);fs.writeFileSync(f.current[0].file,bytes);f.current[0].statusSha256=sha256(bytes);
+  assert.equal(readLedger(f.repo,['feature']).length,0,'only the supported legacy storage is present');const originals=[first,second].map(file=>fs.readFileSync(file));const result=f.run(f.baseReviews);assert.equal(result.passed,true,JSON.stringify(result));result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+  const read=fs.readFileSync,rename=fs.renameSync,key=sha256(hash);let observed=false;
+  fs.readFileSync=(file,...args)=>{const stack=new Error().stack,target=String(file),hit=failure==='read'?target===second&&stack.includes('removeCompletedReviewPredecessors')&&!stack.includes('cleanReviewScope'):failure==='scope'?target===second&&stack.includes('cleanReviewScope'):failure==='marker'&&target.includes('/legacy-resolved-v2/'+key+'/')&&stack.includes('resolvedMarker');if(!observed&&hit){observed=true;throw Object.assign(Error('synthetic legacy EIO'),{code:'EIO'});}return read(file,...args);};
+  fs.renameSync=(from,to)=>{if(failure==='publication'&&String(to).includes('/legacy-resolved-v2/'+key+'/')){observed=true;throw Object.assign(Error('synthetic publication EIO'),{code:'EIO'});}return rename(from,to);};
+  try{assert.equal(settleVerifiedReview(result,f.current),false,legacy+'/'+failure+' must not hide an unconfirmed second target');assert.equal(observed,true);}finally{fs.readFileSync=read;fs.renameSync=rename;}
+  [first,second].forEach((file,index)=>assert.deepEqual(fs.readFileSync(file),originals[index]));assert.equal(settleVerifiedReview(result,f.current),true,'same genuine evidence recovers');
+  for(const old of f.owedReviews)assert.equal(legacyResolved(f.common,old.statusSha256,old,f.repo),true);[first,second].forEach((file,index)=>assert.deepEqual(fs.readFileSync(file),originals[index]));
  }
 });

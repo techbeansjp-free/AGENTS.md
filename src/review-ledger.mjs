@@ -514,7 +514,7 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
  const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
  // A valid marker for the same proof is immutable; a subsequent merge-check must not replace its own accepted input.
- if(fs.existsSync(file)&&resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return;
+ if(fs.existsSync(file)&&resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return file;
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
@@ -522,6 +522,14 @@ export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
   fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence,...(source?{source}: {})})+'\n',{flag:'wx',mode:0o600});
   fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+ return file;
+}
+/** Publish one normalised old review resolution; strict callers verify this exact marker. */
+export function completeReviewResolution({gitDir,source,proof,kind,canRemove=()=>true,requireVerifiedResolution=false}){
+ if(!canRemove(source)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review scope could not be verified before retirement');return false;}
+ const file=recordLegacyResolution(gitDir,source.statusSha256,proof,kind,source);
+ if(requireVerifiedResolution&&(!file||!resolvedMarker(path.dirname(file),keyOf(source.statusSha256),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file))))throw stop('ASC_CHAIN_BROKEN','The old review resolution could not be verified after publication');
+ return true;
 }
 function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSnapshots=null,only=null){
  try{
@@ -983,7 +991,7 @@ export function recordReview({commonDir,branch,review}){
  return file;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
-export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false}){
+export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false,completed=null}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
  if(!commonDir||!branch||!covered.size||!proof?.length)return;
  const dir=ledgerBranchDir(commonDir,branch);let names;
@@ -992,10 +1000,8 @@ export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>t
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch(error){if(!requireVerifiedResolution&&error instanceof SyntaxError)continue;throw error;}
   if(entryProblem(entry,branch,name)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review record cannot be verified before retirement');continue;}
   if(entry.statusSha256.every(h=>covered.has(h))){
-   if(!canRemove(entry)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review scope could not be verified before retirement');continue;}
    const source={branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null};
-   recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',source);
-   if(requireVerifiedResolution&&!resolvedMarker(settlement(commonDir,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),source,proof[0].status?.targetDirectory,commonDir))throw stop('ASC_CHAIN_BROKEN','The old review resolution could not be verified after publication');
+   if(completeReviewResolution({gitDir:commonDir,source,proof,kind:'resolved',canRemove,requireVerifiedResolution})&&completed)for(const hash of entry.statusSha256)completed.add(hash);
   }
  }
 }

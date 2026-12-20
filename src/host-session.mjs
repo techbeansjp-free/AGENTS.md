@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
@@ -1229,8 +1229,10 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };
   const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution:Boolean(receipt?.baseReviews)});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution:Boolean(receipt?.baseReviews)});
+  const requireVerifiedResolution=Boolean(receipt?.baseReviews),completed=requireVerifiedResolution?new Set():null;
+  const complete=(gitDir,source)=>{if(completeReviewResolution({gitDir,source,proof,canRemove:verifiedRemoval,requireVerifiedResolution})&&completed)for(const hash of source.statusSha256)completed.add(hash);};
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution,completed});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution,completed});
   if(!first.gitDir)return false;
   const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
   const roots=new Map();
@@ -1256,8 +1258,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     const scopeBase=completeReviewChain(legacy,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
     const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,results:legacy.map(entry=>entry.result),verifiedReceipt};
-    if(verifiedRemoval(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
-    continue;
+    if(statusSha256.every(hash=>supersedes.includes(hash))){complete(gitDir,source);continue;}
+    if(!requireVerifiedResolution)continue;
    }
    // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
    // successor named, and use the same scope and ownership conditions as for a complete review.
@@ -1267,9 +1269,10 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     const review=entry.status.review;
     const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],results:[entry.result],verifiedReceipt};
-    if(verifiedRemoval(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
+    complete(gitDir,source);
    }
   }
+  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)))throw Error('The carried review resolutions could not all be verified');
   return true;
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}
