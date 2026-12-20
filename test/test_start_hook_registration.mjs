@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {managedSettingsArgs,managedSettingsEnv} from './helpers/managed-settings.mjs';
 /**
  * #2179: start and worktree-create print the short guidance (delivery and ifNotDelivered: "the edit-time hook gives the
  * sections; read these only if it did not") only when the project's settings register that hook. On a real host, a project
@@ -32,6 +33,7 @@ const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.wri
 function installed(t,extra={}){
  const root=tempDir('asc-start-hook-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const managedDir=path.join(root,'managed');fs.mkdirSync(managedDir);
  const git=(cwd,...args)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',stdio:'pipe',env:GIT_ENV});
  git(repo,'init','-q');fs.writeFileSync(path.join(repo,'app.txt'),'base');git(repo,'add','.');git(repo,'commit','-qm','base');
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
@@ -44,12 +46,12 @@ function installed(t,extra={}){
  assert(fs.existsSync(cli),'the project launcher');
  const run=(claude,...args)=>{
   const env=typeof claude==='object'?{...BASE_ENV,CLAUDECODE:'1',...claude}:claude?{...BASE_ENV,CLAUDECODE:'1'}:BASE_ENV;
-  const r=spawnSync(process.execPath,[cli,...args],{cwd:repo,encoding:'utf8',env});
+  const r=spawnSync(process.execPath,[...managedSettingsArgs(managedDir),cli,...args],{cwd:repo,encoding:'utf8',env:managedSettingsEnv(env,managedDir)});
   assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
  };
  let n=0;
  const create=claude=>run(claude,'worktree-create',repo,String(100+n++),'fix','probe','HEAD','--path','src/a.mjs');
- return {repo,run,create};
+ return {repo,run,create,managedDir};
 }
 const short=g=>JSON.stringify(Object.keys(g))===JSON.stringify(['ifNotDelivered']);
 const long=g=>typeof g?.path==='string'&&g.path.endsWith('implementation.md')&&Array.isArray(g.sections)&&g.sections.length>0&&!('ifNotDelivered' in g);
@@ -95,6 +97,17 @@ test('(a) the hook registered by the install: the short form in Claude Code, wit
  put(path.join(off,'settings.json'),canonical({disableAllHooks:true}));
  const userOff=p.run({CLAUDE_CONFIG_DIR:off},'start',made.repo,'--path','src/a.mjs').guidance;
  assert(long(userOff),`user disableAllHooks: ${JSON.stringify(userOff)}`);
+ // The installed CLI sees only these synthetic managed settings, independently of the machine.
+ for(const [file,value] of [
+  ['managed-settings.json',{disableAllHooks:true}],
+  ['managed-settings.json',{allowManagedHooksOnly:true}],
+  ['managed-settings.d/20-hooks.json',{disableAllHooks:true}],
+ ]){
+  put(path.join(p.managedDir,file),canonical(value));
+  assert(long(start()),`managed ${file}: disabled hooks use the long form`);
+  fs.rmSync(path.join(p.managedDir,file));
+  assert.deepEqual(Object.keys(start()),['delivery','ifNotDelivered'],'synthetic managed restriction removed');
+ }
 });
 
 test('(b) installed with --no-edit-hook: the path and headings to read, also in Claude Code',t=>{

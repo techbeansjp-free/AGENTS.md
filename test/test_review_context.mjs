@@ -109,6 +109,34 @@ test('no section: no diff, nothing short enough, a subdirectory target, the time
  assert.equal(broken.text,'');assert.equal(broken.record.reason,'error');
 });
 
+test('selecting the rule files shares the section time limit and elapsed time',t=>{
+ const r=repo(t);
+ const c=r.change({'src/small.mjs':'export function computeTotal(items){\n return 2;\n}\n'});
+ const timeMs=120000;
+ const buildWithSelection=(selectionMs,limit=timeMs,diff=c.diff)=>{
+  let elapsed=0,selections=0;
+  const result=reviewContextSection({targetDirectory:r.root,targetHead:c.head,diff,limits:{timeMs:limit},now:()=>elapsed,
+   selectRulePaths:()=>{selections++;elapsed+=selectionMs;return contextRulePaths(r.root,c.diff.record.coveredPathList);}});
+  return {result,selections};
+ };
+ const normal=buildWithSelection(timeMs/2);
+ assert.equal(normal.selections,1);
+ assert.equal(normal.result.record.attached,true);
+ assert.equal(normal.result.record.elapsedMs,timeMs/2);
+ assert(normal.result.record.given.some(item=>item.kind==='rule'&&item.path==='AGENTS.md'));
+ for(const selectionMs of [timeMs,timeMs+1]){
+  const late=buildWithSelection(selectionMs);
+  assert.equal(late.selections,1);
+  assert.deepEqual(late.result,{text:'',record:{attached:false,reason:'time limit',elapsedMs:selectionMs}});
+ }
+ const zero=buildWithSelection(1,0);
+ assert.equal(zero.selections,0);
+ assert.deepEqual(zero.result,{text:'',record:{attached:false,reason:'time limit',elapsedMs:0}});
+ const noDiff=buildWithSelection(1,timeMs,null);
+ assert.equal(noDiff.selections,0);
+ assert.equal(noDiff.result.record.reason,'no diff');
+});
+
 test('a rule file that links outside the target is not given',t=>{
  const outside=tempDir('asc-review-context-outside-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
  fs.writeFileSync(path.join(outside,'secret.md'),'OUTSIDE SECRET\n');
