@@ -85,7 +85,8 @@ const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
 // v05/optional-skills/model-deliberation/ (SKILL.md, agents/openai.yaml) was folded into
 // skills/engineering-judgment/references/deliberation.md by #2065.
-const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml'];
+// Retired paths and hook identities are static for release comparison.
+const retiredAssetPaths=Object.freeze(['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml']);
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;
@@ -500,36 +501,35 @@ const priorWhitespaceStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATI
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
 // hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
-export const SETTINGS_HOOKS={
- editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],declinedUpgrade:{entry:legacyContinueEditHookEntry,legacy:[legacyEditHookEntry]},name:'edit-context',label:'edit',flag:'--no-edit-hook'},
- specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
+export const SETTINGS_HOOKS=Object.freeze({
+ editHook:Object.freeze({id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],declinedUpgrade:{entry:legacyContinueEditHookEntry,legacy:[legacyEditHookEntry]},name:'edit-context',label:'edit',flag:'--no-edit-hook'}),
+ specHook:Object.freeze({id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']}),
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
- resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
- secretHook:{id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'},
+ resumeHook:Object.freeze({id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']}),
+ secretHook:Object.freeze({id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'}),
  // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.
  // Opt-in (owner decision, 2026-12-07): shown in the plan, added only with --notify-hook (a plain --apply neither adds
  // nor records it, so it stays on offer); an entry adopted by an earlier release stays until removed or uninstalled.
- notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'},
- delegationStopHook:{id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry,priorDelegationStopHookEntry,priorWhitespaceStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'},
- promptHook:{id:'claude-settings-prompt-context',event:'UserPromptSubmit',entry:promptHookEntry,name:'prompt-context',label:'prompt context',flag:'--no-prompt-context-hook'},
-};
+ notifyHook:Object.freeze({id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'}),
+ delegationStopHook:Object.freeze({id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry,priorDelegationStopHookEntry,priorWhitespaceStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'}),
+ promptHook:Object.freeze({id:'claude-settings-prompt-context',event:'UserPromptSubmit',entry:promptHookEntry,name:'prompt-context',label:'prompt context',flag:'--no-prompt-context-hook'}),
+});
 export const CODEX_HOOK_PATH='.codex/hooks.json';
 // Codex starts hooks in the session cwd. Locate the installed project runtime from there,
 // including when the session begins in a subdirectory or in a non-Git project.
 const codexRunner="try{const fs=require('node:fs'),p=require('node:path');let d=fs.realpathSync(process.cwd());for(;;){const f=p.join(d,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs');if(fs.existsSync(f)){const inventory=p.join(d,'.agent-skill-chain/managed-runtime/src/runtime-files.json');if(JSON.parse(fs.readFileSync(inventory,'utf8')).includes('src/codex-hook.mjs'))require('node:child_process').spawnSync(process.execPath,[f,process.argv[1]],{cwd:process.cwd(),stdio:['inherit','inherit','ignore'],timeout:['resume-context','delegation-stop'].includes(process.argv[1])?28000:8000});break}const parent=p.dirname(d);if(parent===d||fs.existsSync(p.join(d,'.git')))break;d=parent}}catch{}";
 const codexCommand='node -e "'+codexRunner+'"';
 const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[{type:'command',command:codexCommand+' '+kind,timeout}]});
-const CODEX_SETTINGS_HOOKS={
- codexEditHook:{event:'PreToolUse',entry:codexHook('edit-context','Bash|apply_patch'),label:'Codex edit',flag:'--no-edit-hook'},
- codexSpecHook:{event:'PostToolUse',entry:codexHook('spec-check','apply_patch'),label:'Codex spec',flag:'--no-spec-hook'},
- codexResumeHook:{event:'SessionStart',entry:codexHook('resume-context','startup|resume|clear|compact',30),label:'Codex resume',flag:'--no-resume-hook'},
- codexSecretHook:{event:'UserPromptSubmit',entry:codexHook('secret-guard',null),label:'Codex secret guard',flag:'--no-secret-guard-hook'},
- codexPromptHook:{event:'UserPromptSubmit',entry:codexHook('prompt-context',null),label:'Codex prompt',flag:'--no-prompt-context-hook'},
- codexStopHook:{event:'Stop',entry:codexHook('delegation-stop',null,30),label:'Codex stop',flag:'--no-delegation-stop-hook'},
-};
-for(const [key,hook] of Object.entries(CODEX_SETTINGS_HOOKS))Object.assign(hook,{id:key,name:'codex-hook.mjs',path:CODEX_HOOK_PATH});
-const ALL_SETTINGS_HOOKS={...SETTINGS_HOOKS,...CODEX_SETTINGS_HOOKS};
+const CODEX_SETTINGS_HOOKS=Object.freeze({
+ codexEditHook:Object.freeze({event:'PreToolUse',entry:codexHook('edit-context','Bash|apply_patch'),label:'Codex edit',flag:'--no-edit-hook',id:'codexEditHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexSpecHook:Object.freeze({event:'PostToolUse',entry:codexHook('spec-check','apply_patch'),label:'Codex spec',flag:'--no-spec-hook',id:'codexSpecHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexResumeHook:Object.freeze({event:'SessionStart',entry:codexHook('resume-context','startup|resume|clear|compact',30),label:'Codex resume',flag:'--no-resume-hook',id:'codexResumeHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexSecretHook:Object.freeze({event:'UserPromptSubmit',entry:codexHook('secret-guard',null),label:'Codex secret guard',flag:'--no-secret-guard-hook',id:'codexSecretHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexPromptHook:Object.freeze({event:'UserPromptSubmit',entry:codexHook('prompt-context',null),label:'Codex prompt',flag:'--no-prompt-context-hook',id:'codexPromptHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexStopHook:Object.freeze({event:'Stop',entry:codexHook('delegation-stop',null,30),label:'Codex stop',flag:'--no-delegation-stop-hook',id:'codexStopHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+});
+const ALL_SETTINGS_HOOKS=Object.freeze({...SETTINGS_HOOKS,...CODEX_SETTINGS_HOOKS});
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // Any command hook of the hook's event that runs it (also a hand-written one from earlier usage text) counts as present;

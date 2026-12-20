@@ -1107,6 +1107,29 @@
           "afterSha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-V05-DISTRIBUTION-RETIREMENT-002",
+      "status": "staged",
+      "fromVersion": 41,
+      "toVersion": 42,
+      "owner": "repository maintainer",
+      "rationale": "Issue #2186 / PR #2393: 初回独立レビューの指摘に対処する。退役path、両Hostのkey/ID行、合成表を不変の静的宣言に揃えた上で、開発時の既存base validatorはこの形だけを静的に検査する。汎用的なJS意味解析を追加しない。正規退役と過去退役pathの保持、既存登録key/IDを照合する。候補コードを実行せず、利用者設定・CI・配布資産数・依存・必須checkを増やさない。旧001の適用候補は独立レビュー不合格のため適用しない。",
+      "rollback": "登録済みの履歴と品質保護を維持し、適用前は旧001も新002も有効化しない。適用後は次versionの正規二段階手続で復元する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "scripts/check_project_quality.ts",
+          "beforeSha256": "7ea4b2c30897108268d75f77ac45f837915f6a2a8b6ca383bc3bb467c2ee43cc",
+          "afterSha256": "5466687bd08f44cd9728c045a0514da83aa797ad91c2354283f409b887afa132"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "3d914f9348c9cc0ff8a79716700b9fcd4d2f3e711608004eb8f138bcba7f14d9",
+          "afterSha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
+        }
+      ]
     }
   ]
 }
