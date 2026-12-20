@@ -1049,6 +1049,41 @@
           "afterSha256": "3d914f9348c9cc0ff8a79716700b9fcd4d2f3e711608004eb8f138bcba7f14d9"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-DIRECT-BABEL-DESIGN-PARSER-001",
+      "status": "staged",
+      "fromVersion": 40,
+      "toVersion": 41,
+      "owner": "repository maintainer (owner decision on 2026-12-20: 直接parser固定方式Cを採用する（推奨）)",
+      "rationale": "Issue #2348 / PR #2373: 既存同梱のPrettier Babel pluginの内部正規化・文字列補正5件に依存した構成を見直し、公開APIの@babel/parser 7.29.21を開発依存に厳密固定する。公式固定版ではblock commentの改行検索を本文内に限定していることを確認した。既存esbuildとregexppを使い自己完結JS・実際にbundleされるMITライセンスを既存配布pathに同梱する。CommonJS・TypeScriptの構文と既存警告の抽出・位置・不完全判定を保持する。package.jsonのfilesとdevDependencies、固定lockfile、qualityContractVersion 40→41のexact差分を承認対象とする。package-lockの追加は@babel/parser・@babel/types・@babel/helper-string-parser、既存dev helper-validator-identifierの7.29.7→7.29.20は@babel/types要求による。利用者runtime npm依存・Node下限22.13.0・OS/CPU制約・登録Skill/Hook・validator・必須CI・merge条件を維持する。構文別の合成回帰、既存警告観測、生成物照合、Node下限、隔離配布版の検証を適用PRで行う。警告は非blockingのまま、検査不能範囲は欠測として扱う。",
+      "rollback": "登録後、適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録し、同梱inventory・devDependencies・lockfileの復元を同じ二段階手順で適用する。既存の登録済みproposalと品質保護を維持する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "10cc44b3a3a222ce8d977b942c10354147676c257bebce6468fb30d98688d357",
+          "afterSha256": "689ce538448a8af073549718fa61f600277457100c0bf0cb2f7376bf3f45c3ad"
+        },
+        {
+          "kind": "file",
+          "name": "package-lock.json",
+          "beforeSha256": "2ced888cee74552078be58dce6a3755e0ecb3ee9f442a8e5cee6c71a30f7f6a5",
+          "afterSha256": "8e85993d88779e9a41dd747def932bdbaf8c429ea67aa90f0fdba3b44728358d"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103",
+          "afterSha256": "3d914f9348c9cc0ff8a79716700b9fcd4d2f3e711608004eb8f138bcba7f14d9"
+        },
+        {
+          "kind": "packageField",
+          "name": "devDependencies",
+          "beforeSha256": "08518a51f7f55a3bafe8efe0312a0936f2d3a5b8d6df04005c76a4c1b734f0fe",
+          "afterSha256": "217dcc0865ea203bf91af32e3a49163b2fbdb17266489114ea2d85ea62dd9745"
+        }
+      ]
     }
   ]
 }
