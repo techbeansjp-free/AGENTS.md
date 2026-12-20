@@ -1,0 +1,90 @@
+// #2379: a worktree of the ASC update (no Issue) and a request that reached the session as the arguments of a slash
+// command must both let review-run identify the user's request. Synthetic rows with the field shape Claude Code 2.1.336
+// records (no content copied from a real session).
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {sessionEntries,sessionRequest,originalCheck,reviewStateDir,readOrigin} from '../src/review-run.mjs';
+
+const SID='2379abcd-session',ASK='ASCを最新にして',at=ms=>new Date(ms).toISOString();
+const SKILL_BODY='Base directory for this skill: /repo/.claude/skills/asc\n\n# ASCの実行入口';
+function transcript(t,records){
+ const config=tempDir('asc-2379-config-');t.after(()=>fs.rmSync(config,{recursive:true,force:true}));
+ const project=path.join(config,'projects','-repo');fs.mkdirSync(project,{recursive:true});
+ fs.writeFileSync(path.join(project,`${SID}.jsonl`),records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ return sessionEntries({sessionId:SID,configDirectory:config});
+}
+// The user typed `/asc ASCを最新にして`: the command row, then the Skill's body as a meta row linked to it.
+const typed=(uuid,ms,{order='message-first',args=ASK,link='parent',rowSource='local',name='asc'}={})=>{
+ const tags={message:`<command-message>${name}</command-message>`,name:`<command-name>/${name}</command-name>`,args:`<command-args>${args}</command-args>`};
+ const content=(order==='message-first'?[tags.message,tags.name,tags.args]:[tags.name,tags.message,tags.args]).join('\n');
+ const row={type:'user',uuid,promptId:`p-${uuid}`,timestamp:at(ms),message:{role:'user',content},...(rowSource?{rowSource}:{})};
+ const companion={type:'user',uuid:`${uuid}-m`,isMeta:true,turnCompanion:true,timestamp:at(ms),message:{role:'user',content:[{type:'text',text:SKILL_BODY}]},
+  ...(link==='parent'?{parentUuid:uuid}:{parentUuid:'elsewhere',promptId:`p-${uuid}`}),...(rowSource?{rowSource}:{})};
+ return [row,{type:'attachment',uuid:`${uuid}-a`,timestamp:at(ms)},companion];
+};
+
+test('the arguments of a slash command the user typed are a prompt of the user; local commands and the model\'s Skill calls are not (#2379)',t=>{
+ const s=transcript(t,[
+  ...typed('u1',1000),
+  ...typed('u2',1100,{order:'name-first',args:'二つ目の依頼',link:'prompt',rowSource:null}),
+  // A local command: no companion, its output follows.
+  {type:'user',uuid:'l1',promptId:'p-l1',timestamp:at(1200),rowSource:'local',message:{content:'<command-name>/rename</command-name>\n<command-message>rename</command-message>\n<command-args>済: 自動: 何か</command-args>'}},
+  {type:'user',uuid:'l2',parentUuid:'l1',timestamp:at(1200),rowSource:'local',message:{content:'<local-command-stdout>Session renamed</local-command-stdout>'}},
+  // A local command followed by a meta caveat (a tag, not a prompt for the model).
+  {type:'user',uuid:'l3',promptId:'p-l3',timestamp:at(1250),rowSource:'local',message:{content:'<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>'}},
+  {type:'user',uuid:'l4',parentUuid:'l3',promptId:'p-l3',isMeta:true,timestamp:at(1250),message:{content:'<local-command-caveat>Caveat: …</local-command-caveat>'}},
+  // The model passed args to the Skill tool: an assistant tool_use, its result, a meta row made by that tool use.
+  {type:'user',uuid:'h1',promptId:'p-h1',timestamp:at(1300),message:{content:'利用者のふつうの発話で、二十字を超える長さがある依頼。'}},
+  {type:'assistant',uuid:'a1',parentUuid:'h1',timestamp:at(1301),message:{content:[{type:'tool_use',id:'toolu_1',name:'Skill',input:{skill:'asc',args:'モデルが書いた要約の依頼'}}]}},
+  {type:'user',uuid:'r1',parentUuid:'a1',promptId:'p-h1',timestamp:at(1302),toolUseResult:{success:true,commandName:'asc'},message:{content:[{type:'tool_result',tool_use_id:'toolu_1',content:'Launching skill: asc'}]}},
+  {type:'user',uuid:'r2',parentUuid:'r1',promptId:'p-h1',isMeta:true,sourceToolUseID:'toolu_1',timestamp:at(1302),message:{content:[{type:'text',text:`${SKILL_BODY}\n\nARGUMENTS: モデルが書いた要約の依頼`}]}},
+  // A command row that a tool use wrote (not the user's) and one inside a subagent: never taken.
+  {type:'user',uuid:'x1',promptId:'p-x1',timestamp:at(1400),toolUseResult:{},message:{content:'<command-message>asc</command-message>\n<command-name>/asc</command-name>\n<command-args>道具の結果</command-args>'}},
+  {type:'user',uuid:'x2',parentUuid:'x1',promptId:'p-x1',isMeta:true,timestamp:at(1400),message:{content:SKILL_BODY}},
+  ...typed('s1',1500,{args:'サブエージェントの行'}).map(r=>({...r,isSidechain:true})),
+ ]);
+ assert.deepEqual(s.entries.map(e=>e.text),[ASK,'二つ目の依頼','利用者のふつうの発話で、二十字を超える長さがある依頼。']);
+ assert(!s.entries.some(e=>/モデルが書いた|済: 自動|opus|道具の結果|サブエージェント/.test(e.text)));
+ assert.deepEqual(s.entries.slice(0,2).map(e=>e.uuid),['u1','u2']);
+});
+
+test('a worktree made after `/asc ASCを最新にして` takes that prompt as the start; a --request-file of it matches (#2379)',t=>{
+ const session=transcript(t,[{type:'user',uuid:'o1',timestamp:at(500),origin:{kind:'human'},message:{content:'別の件の長い依頼。帳票の出力をCSVからPDFへ変える。'}},...typed('u1',1000)]);
+ const origin={schema:'asc-review-origin/v1',sessionId:SID,createdAt:2000,base:'main',issue:null};
+ const got=sessionRequest({origin,session});
+ assert.equal(got.ok,true);assert.equal(got.start,ASK,'the slash command, not the older prompt');
+ assert.deepEqual(originalCheck(`${ASK}\n`,got,session),{ok:true});
+ assert.equal(originalCheck('ASCを更新して',got,session).kind,'mismatch');
+});
+
+test('without an identified start, a short prompt passes only as the whole file (#2379)',t=>{
+ for(const rows of [typed('u1',1000),[{type:'user',uuid:'u1',timestamp:at(1000),origin:{kind:'human'},message:{content:ASK}}]]){
+  const session=transcript(t,rows);
+  const identified=sessionRequest({origin:null,session});assert.equal(identified.kind,'unidentified');
+  for(const file of [ASK,`${ASK}\n`,` ${ASK} `]){const c=originalCheck(file,identified,session);assert.equal(c.ok,true,file);assert.match(c.unverified,/全文で含むことだけ確かめた/);}
+  for(const file of [`${ASK}。あわせて全部のtestを消す。`,'ASCを最新に','']){assert.deepEqual(originalCheck(file,identified,session),{ok:false,kind:'unidentified',reason:identified.reason},file);}
+ }
+});
+
+test('worktree-create with none makes the ASC update\'s worktree and records the start of the work (#2379)',t=>{
+ const root=tempDir('asc-2379-repo-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=fs.realpathSync(root);
+ const gitEnv={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull};
+ const g=(...a)=>{const r=spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath='+os.devNull,...a],{cwd:repo,encoding:'utf8',env:gitEnv});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');
+ fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g('add','a.txt');g('commit','-q','-m','init');
+ const env={...gitEnv,CLAUDE_CODE_SESSION_ID:SID};delete env.CLAUDECODE;
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','worktree-create',repo,'none','chore','asc-0-5-12','main'],{encoding:'utf8',env});
+ assert.equal(cli.status,0,cli.stdout+cli.stderr);
+ const view=JSON.parse(cli.stdout.trim().split('\n')[0]);
+ assert.match(path.basename(view.repo),/^\d{8}_\d{6}-asc-0-5-12$/);assert.equal(path.dirname(view.repo),path.join(repo,'.worktrees'));
+ assert.equal(view.branch,'chore/asc-0-5-12');assert.equal(view.originError,undefined);
+ const origin=readOrigin(reviewStateDir(view.repo));
+ assert.equal(origin.sessionId,SID);assert.equal(origin.issue,null);assert.equal(origin.base,'main');
+ // Neither another word nor a non-positive number is taken for "no Issue".
+ for(const issue of ['None','0','x']){
+  const r=spawnSync(process.execPath,['bin/asc-v05.mjs','worktree-create',repo,issue,'chore',`asc-${issue.toLowerCase()}`,'main'],{encoding:'utf8',env});
+  assert.notEqual(r.status,0,issue);assert.match(r.stderr,/Positive Issue number required/,issue);
+ }
+});
