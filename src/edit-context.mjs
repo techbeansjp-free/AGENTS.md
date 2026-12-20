@@ -28,7 +28,7 @@ import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
-import {noticeState,pendingContent,readMarker} from './notice-delivery.mjs';
+import {noticeState,pendingContent,readMarker,publishNotice,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -396,12 +396,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>noticeState(markerOf(sid,stateDir,id,aid),input,tr())!=='none';
+ const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),state=noticeState(file,input,tr(),m);if(state==='unknown'){if(m)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
- if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
- const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
+ if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
+ const mark=id=>{try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
  // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
  // (CodeRabbit 5th on cddaf73c3) worktree-create of the type docs marks the work as documents (DOCS), as a start of
  // documents only does: a read of code to check a document gives no code sections; a start of code (WORK) or an edit
@@ -416,7 +416,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // elsewhere, and a read-only subagent (Explore, Plan) anywhere, get nothing. The marks stay after a compaction
  // (forgetGiven; review M-2): they are the state of the work, not sections given.
  if(target.trigger==='start')mark(changesCode(target.paths,[],target.unknown)?WORK:DOCS);
- const has=given;
+ const has=id=>[WORK,DOCS,CREATED].includes(id)?readMarker(markerOf(sid,stateDir,id,aid))!==null:given(id);
  const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
  // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
  // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
@@ -457,14 +457,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
- if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
+ if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
  const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!found.length)return {output:'',section:null};
  // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
  const read=alreadyRead(input,{stateDir});
  const seen=found.filter(({g})=>{try{return (g.matches??g.parts).every(t=>read(t));}catch{return false;}});
- if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
+ if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{publishNotice(markerOf(sid,stateDir,s.id,aid),JSON.stringify({delivered:input?.tool_use_id??''}));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const toGive=found.filter(x=>!seen.includes(x));
  if(!toGive.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
  const where=target.trigger==='create'?'worktree-createで作った作業場所でコードを書く前に読む':target.trigger==='read'?`Bashで読んだコード ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} を変える前に読む${target.texts?`節と、${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:''}`:target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
@@ -480,12 +480,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
- // A section whose marker could not be made (EEXIST: another hook has it; or any other failure) is not printed here, so
- // a partial failure never marks a section given without giving it.
+ // An existing claim suppresses this call. Lock uncertainty shows ordinary guidance without
+ // recording delivery; safety rules separately request Host confirmation. Other storage failures remain advisory.
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
- const claim=(id,text)=>{const fd=fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600);try{const c=pendingContent(input,text);if(c)fs.writeSync(fd,c);}finally{fs.closeSync(fd);}};
- const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch{return false;}});
+ const claim=(id,text)=>publishNotice(markerOf(sid,stateDir,id,aid),pendingContent(input,text));
+ const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch(error){return error?.code==='EBUSY'||(error?.code==='EEXIST'&&noticeState(markerOf(sid,stateDir,s.id,aid),input,tr())==='unknown');}});
  if(!mine.length)return {output:'',section:null};
  if(first){try{claim(ENTRY,entry);}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
@@ -810,17 +810,30 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false,state:()=>'none'});
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
- // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is any but 'none'.
- let transcript;
- const state=id=>noticeState(at(id),input,transcript??=responseTranscript(input).file);
- const given=id=>state(id)!=='none';
+ // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is pending or delivered.
+ let transcript;const observedSources=new Map();
+ const state=id=>{const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
+ const given=id=>['pending','delivered'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
- const source=id=>readMarker(at(id))?.tool??'';
+ const source=id=>observedSources.get(id)??null;
  if(!mark)return Object.assign(id=>!given(id),{given,source,state});
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
- return Object.assign((id,text,{delivered=false}={})=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{const c=delivered?typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'':pendingContent(input,text);if(c)fs.writeSync(fd,c);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source,state});
+ return Object.assign((id,text,{delivered=false}={})=>{
+  try{
+   ownDir(stateDir);
+   const observed=readMarker(at(id));
+   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed)==='unknown'&&observed)removeIfSame(at(id),observed.raw);
+   const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
+   publishNotice(at(id),c);
+   return true;
+  }catch(e){
+   // Only confirmed pending/delivered records suppress advisory text. Missing or
+   // unconfirmed state (including retirement after EEXIST) retains the display fallback.
+   return e?.code==='EEXIST'&&['pending','delivered'].includes(state(id))?false:null;
+  }
+ },{given,source,state});
 }
 const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
 /** (astra H2) The transcript that holds the calls of this hook's thread: a subagent's (agent_id in the hook input) is its
@@ -845,6 +858,7 @@ export function responseTranscript(input){
  *   one more refusal, never a missed one).
  * Anything not found or not readable: false. */
 export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS,sidechain=false}={}){
+ if(typeof current!=='string'||!current)return null;
  try{
   if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return false;
   for(let k=0;;k++){
@@ -859,6 +873,7 @@ export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS,si
 // Codex logs response completion and individual call results. A response generated after the
 // earlier result is evidence that another model response could see the rule.
 export function codexSameResponse(transcript,earlier,current){
+ if(typeof current!=='string'||!current)return null;
  if(earlier&&earlier===current)return true;
  if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current)return false;
  try{
@@ -1008,7 +1023,7 @@ function gateOf(input,options){
 export function preToolUse(input,options={}){
  const d0=toolDecision(input,options.decision);
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
- const d=gate?{decision:'deny',reason:d0?.decision==='deny'?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
+ const d=gate?{decision:d0?.decision==='deny'?'deny':gate.decision,reason:d0?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{
   const merge=operationText(input,options,!d);

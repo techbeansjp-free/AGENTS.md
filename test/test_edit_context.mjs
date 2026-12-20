@@ -12,12 +12,15 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision,reviewNextGuidance,onceGiven} from '../src/edit-context.mjs';
+import {alreadyRead,bsdSedGuidance,editContext as rawEditContext,forgetGiven,globbedPath,hookTargets,preToolUse as rawPreToolUse,projectPath,toolDecision,reviewNextGuidance,onceGiven} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 import {editHookEntry} from '../src/project-assets.mjs';
 import {readCommand} from '../src/bash-writes.mjs';
 import {shellArg,ascCli} from '../src/guidance-section.mjs';
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
+const editContext=deliveredNotice(rawEditContext,{object:true});
+const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -151,7 +154,8 @@ test('(c) negatives: read-only Bash, interpreters without a write sign, here-doc
 
 test('once per section: the exclusive marker decides, concurrent hooks print the section once',async t=>{
  const {dir}=state(t),env={...process.env,TMPDIR:dir};
- const input=JSON.stringify({session_id:'race',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'echo x > src/a.ts'}});
+ const transcript=path.join(dir,'concurrent.jsonl');fs.writeFileSync(transcript,'');
+ const input=JSON.stringify({transcript_path:transcript,tool_use_id:'concurrent',session_id:'race',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'echo x > src/a.ts'}});
  const run=()=>new Promise(resolve=>{const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env});let out='';p.stdout.on('data',d=>out+=d);p.on('close',code=>resolve({code,out}));p.stdin.end(input);});
  const results=await Promise.all(Array.from({length:8},run));
  assert(results.every(r=>r.code===0));
@@ -178,9 +182,9 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
 test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
  const {stateDir,probe}=state(t);
  const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
- const open=fs.openSync;
- t.after(()=>{fs.openSync=open;});
- fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
+ const open=fs.openSync,link=fs.linkSync;
+ t.after(()=>{fs.openSync=open;fs.linkSync=link;});
+ fs.linkSync=(from,file)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return link(from,file);};
  const r=editContext(input,{stateDir,probe});
  assert.deepEqual(r.sections,['method','implementation'],'only the sections whose marker was made');
  assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
@@ -188,7 +192,7 @@ test('a marker that fails for another reason than EEXIST: that section is not pr
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
  assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
  assert.equal(markers,4,'the sections were read (and the facts marker tried); only their markers failed');
- fs.openSync=open;
+ fs.openSync=open;fs.linkSync=link;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
 
@@ -732,9 +736,9 @@ test('after compaction or /clear the once-per-session sections are given again; 
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
  // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
- const refused=()=>JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision==='deny';
+ const refused=()=>['deny','ask'].includes(JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision);
  assert(refused(),'the first launch is refused with the rule');
- assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
+ assert(request(launch()),'unconfirmed delivery requires confirmation');assert(request(launch()),'without transcript evidence the rule remains available');
  assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');
  // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
  if(process.platform!=='win32'){
@@ -1045,7 +1049,8 @@ test('the first read or write in a worktree this session made gets the one next 
  fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});fs.mkdirSync(top);
  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'sess-0001',createdAt:1,base:'main'}));
  let asked=0;const git=()=>{asked++;return {status:0,stdout:`${gitDir}\n${top}\n`};};
- const call=(input,sid='sess-0001',captured=true)=>{const full={session_id:sid,cwd:top,...input};return reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',captured,once:onceGiven(full,state)});};
+ const transcript=path.join(root,'notice.jsonl');fs.writeFileSync(transcript,'');let noticeCall=0;
+ const call=(input,sid='sess-0001',captured=true)=>{const id=`note-${++noticeCall}`,full={session_id:sid,cwd:top,...input,tool_use_id:id,transcript_path:transcript};const text=reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',captured,once:onceGiven(full,state)});if(text)fs.appendFileSync(transcript,JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',toolUseID:id,content:[text]}})+'\n');return text;};
  // (CodeRabbit 5th on cddaf73c3) A temp directory with a space (TMPDIR=/tmp/asc space) is quoted as commitChain quotes it.
  const q=shellArg;
  // A test run alone and a call that already runs review-run get nothing (and ask Git nothing, or leave the note unused).

@@ -78,7 +78,7 @@ test('notice recovery remains available when the host has no readable transcript
  const request={asc_host:'codex',hook_event_name:'PreToolUse',tool_use_id:'call_1'};
  fs.writeFileSync(file,pendingContent(request,'ASC rule'));
  assert.equal(noticeState(file,request,null),'pending');
- assert.equal(noticeState(file,{...request,tool_use_id:'call_2'},null),'delivered');
+ assert.equal(noticeState(file,{...request,tool_use_id:'call_2'},null),'unknown');
  assert.equal(codexSameResponse(null,'call_1','call_2'),false);
  assert.equal(codexSameResponse(null,'call_1','call_1'),true);
  const rollout=path.join(dir,'rollout.jsonl');
