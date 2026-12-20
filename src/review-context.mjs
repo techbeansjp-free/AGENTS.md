@@ -25,7 +25,7 @@
 // What is left out is named at the end, for the Reviewer to read with a tool when it needs it. The prototype's bound of
 // 40k characters let three rule files and one changed file of a large diff (11 files, 81k characters) fill the section;
 // here a long file never goes in whole and the bound is small (the bench's sections were 3.2k-8.8k).
-// Every Git call and the whole build share a time bound: past it, or on any error, there is no section and the review
+// Rule selection, every Git call and the whole build share a time bound: past it, or on any error, there is no section and the review
 // runs as before (fail-open: the review is launched either way).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -187,9 +187,10 @@ const tailText=named=>named.length?`\nNot included (read them yourself if you ne
 /**
  * {text, record}: the section (or '' with record.attached false and the reason). `diff` is reviewDiff's {text,record}
  * (paths relative to the repository top level); `rulePaths` are relative to targetDirectory (the instruction's list).
+ * `selectRulePaths` resolves that list within the same time bound when the caller has not selected it yet.
  * `now` is for tests.
  */
-export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=[],limits:given={},now=Date.now,installScope}){
+export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=[],selectRulePaths,limits:given={},now=Date.now,installScope}){
  const limits={...REVIEW_CONTEXT_LIMITS,...given},start=now();
  let isInstall;try{isInstall=installTest(installScope===undefined?ascInstallScope():installScope);}catch{isInstall=()=>false;}
  const none=reason=>({text:'',record:{attached:false,reason,elapsedMs:now()-start}});
@@ -204,6 +205,11 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   left();return r.stdout;
  };
  try{
+  if(selectRulePaths){
+   left();
+   rulePaths=selectRulePaths();
+   left();
+  }
   const top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));
   // A subdirectory target is read only under itself (the Claude Reviewer's launch directory), and its paths differ from
   // the diff's: no section, as before.
