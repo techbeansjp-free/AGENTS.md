@@ -40,17 +40,36 @@ export function scanScript(source,file){
  }
  if(!ast)return {code:text,regexes,imports,complete:false};
  let complete=ast.errors.length===0;
+ // Git hunks number LF-delimited physical lines. Babel also counts CR, U+2028 and U+2029 as line breaks.
+ // Its UTF-16 offsets refer to the original source, so map those offsets to Git lines for both checks.
+ const lineStarts=[0];
+ for(let i=text.indexOf('\n');i!==-1;i=text.indexOf('\n',i+1))lineStarts.push(i+1);
+ const lineAt=offset=>{
+  if(!Number.isInteger(offset)||offset<0||offset>=text.length){complete=false;return null;}
+  let lo=0,hi=lineStarts.length;
+  while(lo<hi){
+   const mid=Math.floor((lo+hi)/2);
+   if(lineStarts[mid]<=offset)lo=mid+1;else hi=mid;
+  }
+  return lo;
+ };
  const recordImport=(node,spec)=>{
-  if(typeof spec==='string'&&/^\.{1,2}\/[^\n]+$/.test(spec))imports.push({spec,line:node.loc.start.line});
+  if(typeof spec!=='string'||!/^\.{1,2}\/[^\n]+$/.test(spec))return;
+  const line=lineAt(node.start);
+  if(line!==null)imports.push({spec,line});
+ };
+ const recordRegex=(node,pattern,flags)=>{
+  const line=lineAt(node.start),endLine=lineAt(node.end-1);
+  if(line!==null&&endLine!==null)regexes.push({line,endLine,pattern,flags});
  };
  const stack=[ast.program];
  while(stack.length){
-  const node=stack.pop(),line=node.loc?.start.line;
-  if(node.type==='RegExpLiteral')regexes.push({line,endLine:node.loc.end.line,pattern:node.pattern,flags:node.flags});
+  const node=stack.pop();
+  if(node.type==='RegExpLiteral')recordRegex(node,node.pattern,node.flags);
   if((node.type==='CallExpression'||node.type==='NewExpression')&&node.callee.type==='Identifier'&&node.callee.name==='RegExp'){
    const [pattern,flags]=node.arguments;
    if(pattern?.type==='StringLiteral'){
-    if(!flags||flags.type==='StringLiteral')regexes.push({line,endLine:node.loc.end.line,pattern:pattern.value,flags:flags?.value??''});
+    if(!flags||flags.type==='StringLiteral')recordRegex(node,pattern.value,flags?.value??'');
     else complete=false;
    }
   }

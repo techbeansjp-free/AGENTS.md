@@ -210,6 +210,40 @@ test('#2348: multiline pattern changes and invalid source observations are repor
  assert.match(invalid.lines.join('\n'),/構文解析できないscript/);
 });
 
+test('#2348: Git physical lines preserve warning observations for all JavaScript line separators',t=>{
+ const {root,g,git,w}=repoOf(t);
+ g('config','core.autocrlf','false');
+ const prefix='export const marker="\u{1f642}";';
+ const source=separator=>prefix+separator+'export const value=/a+$/;'+separator+'import "./b.mjs";\n';
+ w('src/a.mjs',prefix+'\n');w('src/b.mjs','import "./a.mjs";\n');
+ g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ w('src/a.mjs',source('\n'));g('add','.');g('commit','-qm','reviewed');const reviewed=git(root,['rev-parse','HEAD']);
+ const previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,2);
+ for(const [label,separator,regexLine,importLine] of [
+  ['LF','\n',2,3],['CRLF','\r\n',2,3],['CR','\r',1,1],['LS','\u2028',1,1],['PS','\u2029',1,1],
+ ]){
+  const text=source(separator);w('src/a.mjs',text);
+  const parsed=scanScript(text,'a.mjs');
+  assert.equal(parsed.regexes[0].line,regexLine,label);
+  assert.equal(parsed.regexes[0].endLine,regexLine,label);
+  assert.equal(parsed.imports[0].line,importLine,label);
+  const current=dw.designWarningScopes(root,base,reviewed,git);
+  assert.equal(current.current.complete,true,label);
+  assert.equal(current.correction.complete,true,label);
+  assert.equal(current.current.items.length,2,label);
+  const lines=current.current.lines.join('\n');
+  assert(lines.includes(`src/a.mjs:${regexLine} 正規表現`),label);
+  assert(lines.includes('この変更で足したimportが載る'),label);
+  assert(lines.includes(`src/a.mjs:${importLine} → src/b.mjs:1`),label);
+  const compared=dw.compareDesignWarnings({...current,previous});
+  assert(!compared.some(line=>line.includes('消失、解消の判断')),label);
+ }
+ // Constructor ranges use the same physical offset mapping, including a final flag on a later LF line.
+ const constructor=scanScript('const x=1;\u2028new RegExp(\r\n  "x+", "g");','sample.mjs');
+ assert.deepEqual(constructor.regexes.map(({line,endLine})=>[line,endLine]),[[1,2]]);
+});
+
 test('designWarnings: only added lines of changed code that is not a test; the question line with any changed code',t=>{
  const {root,g,git,w}=repoOf(t);
  w('src/old.mjs',"export const t=s=>s.replace(/\\s+$/,'');\n");g('add','.');g('commit','-qm','base');
