@@ -68,6 +68,16 @@ test('Given the project launcher of a Claude Code install, When it runs a hook i
  assert.equal(r.status,0);assert.match(r.stdout,/"decision":"block"/);
  const all=lines(file);
  assert.equal(all.length,1);assert.deepEqual([all[0].host,all[0].kind,all[0].decision],['claude','secret-guard','block']);
+ // A hook that fails in the launcher (its module is missing) is recorded as error, not none.
+ const pkg=path.join(root,'pkg');fs.mkdirSync(path.join(pkg,'bin'),{recursive:true});fs.mkdirSync(path.join(pkg,'src'));
+ fs.writeFileSync(path.join(pkg,'package.json'),JSON.stringify({name:'agent-skill-chain',version}));
+ fs.writeFileSync(path.join(pkg,'bin/asc-v05.mjs'),'');
+ fs.copyFileSync(fileURLToPath(new URL('../src/hook-trace.mjs',import.meta.url)),path.join(pkg,'src/hook-trace.mjs'));
+ fs.copyFileSync(fileURLToPath(new URL('../src/external-change-guard.mjs',import.meta.url)),path.join(pkg,'src/external-change-guard.mjs'));
+ fs.copyFileSync(fileURLToPath(new URL('../src/bash-writes.mjs',import.meta.url)),path.join(pkg,'src/bash-writes.mjs'));
+ const broken=run([path.join(assets,'bin/asc.mjs'),'secret-guard','--hook'],prompt(`key ${KEY}`),{...env(root,file),ASC_CLI:path.join(pkg,'bin/asc-v05.mjs')});
+ assert.equal(broken.status,0);assert.equal(broken.stdout,'');
+ assert.equal(lines(file)[1].decision,'error');
 });
 
 test('Given a trace file that is a FIFO with no reader, When a hook runs, Then it ends with its own output',{skip:process.platform==='win32'},t=>{

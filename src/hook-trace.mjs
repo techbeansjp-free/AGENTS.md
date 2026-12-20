@@ -106,12 +106,16 @@ export function startTrace(kind,{env=process.env,host='claude'}={}){
  };
 }
 
-/** The Claude Code entry (`asc-v05.mjs <kind> --hook`): trace the process's stdout and write the line at exit. */
+/**
+ * The Claude Code entries (`asc-v05.mjs <kind> --hook`, the project launcher): trace the process's stdout and write the
+ * line at exit. Returns the trace (or undefined) so a caller that swallows a failure can end it as error first.
+ */
 export function traceHookProcess(kind,{env=process.env,proc=process}={}){
  try{
   const trace=startTrace(kind,{env});
-  if(!trace)return;
+  if(!trace)return undefined;
   proc.stdout.write=trace.wrap(proc.stdout.write);
   proc.once('exit',code=>trace.end(code===0?undefined:'error'));
- }catch{/* fail open */}
+  return trace;
+ }catch{return undefined;}
 }
