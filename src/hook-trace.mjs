@@ -1,0 +1,96 @@
+/**
+ * (#2380 criterion 4) An opt-in record of ASC's hook decisions, so ASC's part in a turn can be told without the Host's
+ * logs. ASC_HOOK_TRACE=1 (or on, true, yes) appends one JSON line per hook run to <tmpdir>/asc-hook-trace/<session>.jsonl;
+ * an absolute path appends to that file. Unset or any other value: nothing is read, written or wrapped.
+ *
+ * A line holds identifiers and the kind of decision only (never the prompt, a file's content, a reason or a secret):
+ * time, host, kind, event, session_id, turn_id, decision (block, deny, ask, inject, none or error) and ms.
+ * Every failure here is swallowed: the trace never changes a hook's result.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {performance} from 'node:perf_hooks';
+import {switchedOn} from './external-change-guard.mjs';
+
+export const traceOn=value=>typeof value==='string'&&(switchedOn(value)||path.isAbsolute(value));
+
+/** The file the line goes to, or null (off). A session id names the default file only when it is a plain file name. */
+export function traceFile(value,session){
+ if(!traceOn(value))return null;
+ if(path.isAbsolute(value))return value;
+ const name=typeof session==='string'&&/^[A-Za-z0-9._-]{1,128}$/.test(session)&&!/^\.+$/.test(session)?session:'unknown';
+ return path.join(os.tmpdir(),'asc-hook-trace',`${name}.jsonl`);
+}
+
+/** The decision a hook's stdout carries to the Host. */
+export function classify(output){
+ const text=String(output??'').trim();
+ if(!text)return 'none';
+ const kinds=text.split('\n').map(line=>{
+  try{
+   const value=JSON.parse(line);
+   if(value?.decision==='block')return 'block';
+   const permission=value?.hookSpecificOutput?.permissionDecision;
+   if(['deny','ask'].includes(permission))return permission;
+   return value?.hookSpecificOutput?.additionalContext||value?.systemMessage?'inject':'none';
+  }catch{return 'inject';}
+ });
+ return ['block','deny','ask','inject'].find(kind=>kinds.includes(kind))??'none';
+}
+
+// The input of the running hook, given by the stdin readers (readHookInput, edit-context's readInput) while a trace is on.
+let active=null;
+/** Called by the hook input readers; keeps the first input only while a trace is active. */
+export function noteHookInput(text){if(active&&active.input===undefined)active.input=text;}
+
+const fields=input=>{
+ if(typeof input==='string'){try{input=JSON.parse(input);}catch{input=null;}}
+ return input&&typeof input==='object'?input:{};
+};
+const id=value=>typeof value==='string'?value.slice(0,200):null;
+
+/** Append one line; never throws. */
+export function writeTrace({env=process.env,host,kind,input,output,ms,decision}){
+ try{
+  const v=fields(input);
+  const file=traceFile(env.ASC_HOOK_TRACE,v.session_id);
+  if(!file)return;
+  const line={time:new Date().toISOString(),host:v.asc_host==='codex'?'codex':host,kind,event:id(v.hook_event_name),
+   session_id:id(v.session_id),turn_id:id(v.turn_id),decision:decision??classify(output),ms:Math.round(ms)};
+  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  fs.appendFileSync(file,JSON.stringify(line)+'\n',{mode:0o600});
+ }catch{/* fail open */}
+}
+
+/**
+ * Start a trace around one hook run. Returns null when off (no wrapping, no I/O). On: returns wrap(write), which passes
+ * every call through unchanged and keeps a copy of the output, and end(decision?), which writes the line once
+ * (decision: the word for a run that gave no output, such as error).
+ */
+export function startTrace(kind,{env=process.env,host='claude'}={}){
+ if(!traceOn(env.ASC_HOOK_TRACE))return null;
+ const started=performance.now(),out=[],state={input:undefined};let ended=false;
+ active=state;
+ return {
+  state,
+  wrap:write=>function(chunk,...rest){try{out.push(String(chunk));}catch{/* keep the write */}return write.call(this,chunk,...rest);},
+  end(decision,input){
+   if(ended)return;ended=true;
+   if(active===state)active=null;
+   // What the Host got decides; error (or the caller's word) only when the hook gave nothing.
+   let returned='none';try{returned=classify(out.join(''));}catch{/* none */}
+   writeTrace({env,host,kind,input:input??state.input,ms:performance.now()-started,decision:returned!=='none'?returned:decision??'none'});
+  },
+ };
+}
+
+/** The Claude Code entry (`asc-v05.mjs <kind> --hook`): trace the process's stdout and write the line at exit. */
+export function traceHookProcess(kind,{env=process.env,proc=process}={}){
+ try{
+  const trace=startTrace(kind,{env});
+  if(!trace)return;
+  proc.stdout.write=trace.wrap(proc.stdout.write);
+  proc.once('exit',code=>trace.end(code===0?undefined:'error'));
+ }catch{/* fail open */}
+}

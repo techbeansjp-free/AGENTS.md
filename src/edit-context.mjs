@@ -23,6 +23,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
+import {noteHookInput} from './hook-trace.mjs';
 import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
 import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -569,7 +570,8 @@ function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
   const finish=(incomplete=false,oversized=false)=>{
    if(done)return;
    done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();
-   resolve({text:Buffer.concat(chunks).toString('utf8'),incomplete,oversized});
+   const text=Buffer.concat(chunks).toString('utf8');noteHookInput(text);
+   resolve({text,incomplete,oversized});
   };
   const fail=()=>finish(true);
   const timer=setTimeout(fail,timeoutMs);

@@ -4,6 +4,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {GIT_NULL_DEVICE} from './source-limits.mjs';
 import {guidanceOf} from './guidance-section.mjs';
 import {switchedOff} from './external-change-guard.mjs';
+import {noteHookInput} from './hook-trace.mjs';
 
 /**
  * "Where am I" text for a Host SessionStart hook after compaction or a cleared context (#1755).
@@ -189,7 +190,7 @@ export const LATE_INPUT_WAIT_MS=5000;
 export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJson=false}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
-  const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();resolve(Buffer.concat(chunks).toString('utf8'));};
+  const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();const text=Buffer.concat(chunks).toString('utf8');noteHookInput(text);resolve(text);};
   const timer=setTimeout(finish,timeoutMs);
   stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);if(untilJson){try{JSON.parse(Buffer.concat(chunks).toString('utf8'));finish();}catch{/* not whole yet */}}});
   stream.on('end',finish);stream.on('error',finish);

@@ -17,6 +17,7 @@ import {runNotifyHook} from '../src/notify.mjs';
 import {runSecretGuardHook} from '../src/secret-guard.mjs';
 import {runDelegationStopHook} from '../src/delegation-stop.mjs';
 import {runPromptContextHook} from '../src/prompt-context.mjs';
+import {traceHookProcess} from '../src/hook-trace.mjs';
 import {checkSpecs,runSpecCheckHook} from '../src/spec-check.mjs';
 import {startWorktree,verifyWorktree,nextCommand,createdWithOrigin,guidanceView} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
@@ -127,6 +128,8 @@ try {
   const [command,...rawArgs]=process.argv.slice(2);
   const snapshotCommands=['run','review','run-adaptive','run-goal','run-issues','restart-goal','goal-propose'];
   const args=[...rawArgs];
+  // (#2380) ASC_HOOK_TRACE: one line per hook decision when turned on (src/hook-trace.mjs); off reads and writes nothing.
+  if(args.length===1&&args[0]==='--hook'&&['resume-context','edit-context','notify','secret-guard','delegation-stop','prompt-context','spec-check'].includes(command))traceHookProcess(command);
   // #2314: every merge-check first removes the evidence of the PRs and HEADs in its arguments (also when they do not
   // parse, exit 1); a check that fails (exit 2) or throws removes it again at its end, so a pass written by a run that
   // overlapped it does not outlive the later failure; only a pass writes it (below). src/merge-evidence.mjs.

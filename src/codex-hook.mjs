@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
+import {startTrace} from './hook-trace.mjs';
 // (#2380 D3) The tool hooks (edit-context, spec-check) are imported only for a tool event: a Stop or a prompt never
 // loads them.
 
@@ -125,6 +126,14 @@ const unreadableToolInput=()=>({hookSpecificOutput:{hookEventName:'PreToolUse',p
 /** spawn(args, options): starts the CLI for the hooks run by asc-v05.mjs (a test passes a fake). */
 export async function runCodexHook(kind,stream=process.stdin,write=text=>process.stdout.write(text),{spawn=(args,options)=>spawnSync(process.execPath,args,options),env=process.env}={}){
  if(!Object.hasOwn(EVENTS,kind))return;
+ // (#2380) ASC_HOOK_TRACE: this adapter writes the one line; the CLI it starts gets the trace turned off (no second line).
+ const trace=startTrace(kind,{env,host:'codex'});
+ if(!trace)return codexHook(kind,stream,write,{spawn,env});
+ let decision;
+ try{decision=await codexHook(kind,stream,trace.wrap(write),{spawn,env:{...env,ASC_HOOK_TRACE:''},childEnv:true});}
+ finally{trace.end(decision);}
+}
+async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
  const pre=kind==='edit-context';
  let raw,text;
  try{
@@ -133,7 +142,7 @@ export async function runCodexHook(kind,stream=process.stdin,write=text=>process
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.hook_event_name!==EVENTS[kind])throw Error('Invalid hook event');
  }catch{
   if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
-  return;
+  return 'error';
  }
  const input={...raw,asc_host:'codex'};
  try{
@@ -146,10 +155,12 @@ export async function runCodexHook(kind,stream=process.stdin,write=text=>process
   }
   // (#2380 D3) A Stop that delegation-stop could not block does not start it: the shell pre-filter of Claude Code's entry.
   if(kind==='delegation-stop'&&!stopMayBlock(input,{env}))return;
-  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024});
+  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...(childEnv?{env}:{})});
   if(child.status===0&&child.stdout)write(child.stdout);
+  else if(child.status!==0)return 'error';
  }catch{
   if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
+  return 'error';
  }
 }
 if(process.argv[2]&&Object.hasOwn(EVENTS,process.argv[2]))await runCodexHook(process.argv[2]);
