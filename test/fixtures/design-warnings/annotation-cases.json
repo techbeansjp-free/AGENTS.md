@@ -1,0 +1,24 @@
+{
+  "ordinary": "/* ordinary explanation */ (value);\n",
+  "annotated": "/** @type {number} */ (value);\n",
+  "satisfies": "/** @satisfies {number} */ (value);\n",
+  "equivalence": [
+    "(first);\n/** @type {number} */ (second);\n/** @satisfies {number} */ ((third));\n(fourth);\n",
+    "/** @type {number} */ /** @satisfies {number} */\r\n(value);\r/* ordinary */\u2028(other);\n",
+    "const label = \"\ud83d\ude42\";\n/** @type {number} */\u2029(value); /* trailing */\n",
+    "/** @type {number} */  /* intervening note */ (first);\n(second);\n",
+    "\ufeff/** @type {number} */\t\u000b\f\u00a0\u1680\u2000\u200a\u202f\u205f\u3000 (value);\n(other);",
+    "/**\n * First note\n * @type {number}\n *//**\n * Second note\n */ (value);\n(other);",
+    "/**\n * First note\n *//**\n * Second note\n *//**\n * Third note\n */ (first); /* trailing */\t;\n",
+    "/**\n * A note\n *//*ordinary*/ /**\n * Another note\n */ (value);\n",
+    "#!/usr/bin/env node\r\nimport \"./sample.mjs\" /* comment */\t;\nexport default (value) /* trailing */\r\n;\n",
+    "function value() { return (1) /* note */\u2028; }\n",
+    "const label = \"\u0085\";\n/** @type {number} */ /* \u0085 */ (value);\n",
+    "let first = (1);\nfirst /* note */ \u2029;\n"
+  ],
+  "typescript": "const value: number = (1);\n/** @satisfies {number} */ (value);\n",
+  "prefix": "/** @type {number} */ ",
+  "expression": "(value);\n",
+  "docComment": "/**\n * An adjacent note\n */",
+  "ordinaryStatement": "visit(); /* note */\n"
+}
