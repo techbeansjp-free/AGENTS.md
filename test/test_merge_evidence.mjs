@@ -175,9 +175,9 @@ test('supplemental review settlement has the same byte limit as its reader and r
  segments[0].status[0].file='/tmp/review-0/part-0/status.json';
  const rename=fs.renameSync,link=fs.linkSync,lstat=fs.lstatSync;
  for(const failure of ['publication','readback']){
-  fs.renameSync=(from,to)=>{if(failure==='publication'&&String(to).includes('/review-settlements/'))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return rename(from,to);};
-  fs.linkSync=(from,to)=>{if(failure==='publication'&&String(to).includes('/review-settlements/'))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return link(from,to);};
-  fs.lstatSync=(file,...args)=>{if(failure==='readback'&&String(file).includes('/review-settlements/'))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return lstat(file,...args);};
+  fs.renameSync=(from,to)=>{if(failure==='publication'&&String(to).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return rename(from,to);};
+  fs.linkSync=(from,to)=>{if(failure==='publication'&&String(to).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return link(from,to);};
+  fs.lstatSync=(file,...args)=>{if(failure==='readback'&&String(file).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return lstat(file,...args);};
   try{const failed=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(failed.written,false,failure);assert.equal(failed.reviewSettlement,undefined);assert.equal(fs.existsSync(at.path),false);}finally{fs.renameSync=rename;fs.linkSync=link;fs.lstatSync=lstat;}
  }
  const reused=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(reused.written,true,'normal publication recovers');assert.equal(reused.reviewSettlementCreated,false);revokeReviewSettlement(reused);assert(readReviewSettlement(common,initial.reviewSettlement,entries),'a genuine existing receipt is preserved');
