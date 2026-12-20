@@ -43,7 +43,7 @@ test('the trial answer is blocked once with the verdict, the record lines, the -
  assert.ok(lines[3].includes('既に起票したならURLを添えて、利用者がこのturnで起票の要否を尋ねたなら答えて、終える。重複を確かめてから起票し、URLを報告に添える。'));
  // #2380: about 60 B more for the once note and the wording that goes on with the work.
  assert.ok(Buffer.byteLength(d.reason)<1550,`${Buffer.byteLength(d.reason)} B`);
- assert.deepEqual(calls.git,[['/w/app','cat-file','blob','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md']]);
+ assert.deepEqual(calls.git,[['/w/app','cat-file','blob','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md'],['/w/app','rev-parse','--path-format=absolute','--git-common-dir']]);
  assert.deepEqual(calls.check,['/w/app']);
  for(const message of ['この不具合はIssue化していません。','別のIssueを立てるか決めてください。','別の Issue を立てるか決めてください。','Issue 化しますか。','依頼の範囲外なので起票しません。必要なら伝えてください。','重複は見つかりませんでした。起票するかは決めていません。',"I haven't opened an issue; tell me if I should file an issue.",'I did not file an issue for this; tell me if you want one.','Should I open an issue?'])
   assert.equal(stopDecision(stop(message),fakes().options)?.decision,'block',message);
@@ -497,6 +497,10 @@ test('#2380 D1: consecutive Codex-shaped turns of one session (new turn_id, stop
  assert.equal(await entry(codexStop(TRIAL),changed),null);
  assert.equal((await entry(codexStop(TRIAL,{session_id:'019b-other'}),options))?.decision,'block','another session');
  assert.equal(await entry(codexStop(TRIAL,{session_id:'019b-other'}),options),null);
+ // (independent review r0-Q1) The same record bytes in another repository of the same session: blocked once there too.
+ const otherRepo=(input,o)=>{const f=fakes();return stopDecision(input,{...f.options,...o,check:()=>authorized,git:(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/elsewhere/.git\n'}:f.options.git(cwd,args)});};
+ assert.equal((await entry(codexStop(TRIAL),{...options,filingStop:otherRepo}))?.decision,'block','another repository');
+ assert.equal(await entry(codexStop(TRIAL),{...options,filingStop:otherRepo}),null);
  // No session id: the block cannot be kept to once, so the stop happens (fail open).
  assert.equal(await entry(codexStop(TRIAL,{session_id:undefined}),options),null,'no session id');
  assert.equal(await entry(codexStop(TRIAL,{session_id:'../x'}),options),null,'an unusable session id');
