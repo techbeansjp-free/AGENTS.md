@@ -489,3 +489,28 @@ test('a stalled lock is uncertainty even when its recorded PID is alive',t=>{
  assert.equal(noticeState(marker,{tool_use_id:'next'},null),'unknown');
  assert.equal(fs.existsSync(marker+'.notice-lock'),true,'age never authorizes automatic lock removal');
 });
+
+test('safety gate keeps the delivery source from its classified generation',t=>{
+ const {file,stateDir,write:w}=setup(t),first=agent('bound-source','one',file),o={stateDir,decision:{env:{}}};
+ const shown=ctx(preToolUse(first,o));w([use('one','Agent'),result('one',shown.permissionDecisionReason)]);
+ const current=agent('bound-source','two',file),once=onceGiven(current,stateDir),state=once.state;
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection'))),read=fs.readFileSync;let replaced=false;
+ t.after(()=>{fs.readFileSync=read;});
+ once.state=id=>{const outcome=state(id);if(outcome==='delivered'&&!replaced){fs.writeFileSync(marker,pendingContent({...current,tool_use_id:'new-generation'},'notice'));replaced=true;}return outcome;};
+ fs.readFileSync=(target,...args)=>{if(replaced&&target===marker){const e=new Error('unreadable replacement');e.code='EIO';throw e;}return read(target,...args);};
+ const outcome=ruleGate(current,{once,env:{},sameResponse:source=>{assert.equal(source,'one');return true;}});
+ assert.equal(replaced,true);assert.equal(outcome.decision,'deny');
+ assert.equal(once.source('model-selection'),'one');
+});
+
+test('unreadable unknown once-notice preserves its bytes and repeats normal prompt and operation guidance',t=>{
+ const {file,stateDir}=setup(t),input={session_id:'unreadable-once',hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file};
+ assert.ok(promptContext(input,{stateDir,env:{}}));
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-merge-grant'))),read=fs.readFileSync,before=read(marker,'utf8');
+ t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(target===marker){const e=new Error('unreadable notice');e.code='EIO';throw e;}return read(target,...args);};
+ for(let n=0;n<2;n++)assert.match(ctx(promptContext(input,{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+ const output=ctx(preToolUse(bash('unreadable-once','view','gh pr view 12',file),{stateDir,decision:{env:{}}}));
+ assert.match(output.additionalContext,/許可の段階と範囲/);
+ assert.equal(read(marker,'utf8'),before,'unreadable existing notice was not deleted or overwritten');
+});

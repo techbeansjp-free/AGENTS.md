@@ -811,12 +811,12 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
  // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is any but 'none'.
- let transcript;
- const state=id=>noticeState(at(id),input,transcript??=responseTranscript(input).file);
+ let transcript;const observedSources=new Map();
+ const state=id=>{const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
  const given=id=>!['none','unknown'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
- const source=id=>readMarker(at(id))?.tool??'';
+ const source=id=>observedSources.get(id)??null;
  if(!mark)return Object.assign(id=>!given(id),{given,source,state});
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
@@ -828,7 +828,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
    return true;
-  }catch(e){return e?.code==='EEXIST'?false:null;}
+  }catch(e){return e?.code==='EEXIST'&&state(id)!=='unknown'?false:null;}
  },{given,source,state});
 }
 const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];

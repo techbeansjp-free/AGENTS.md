@@ -504,6 +504,7 @@ export function ruleGate(input,options={}){
   if(st==='pending'){siblings.push(SIBLING[id]);continue;}
   if(st==='delivered'){
    const earlier=once.source?.(id);
+   if(earlier===null){unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));continue;}
    if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
    continue;
   }
@@ -515,7 +516,8 @@ export function ruleGate(input,options={}){
   if(!claim){
    if(text){
     const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
-    if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
+    if(current==='unknown')unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));
+    else if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
     else siblings.push(SIBLING[id]);
    }
    continue;
