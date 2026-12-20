@@ -151,6 +151,7 @@
     "test:v05": "npm test"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.21",
     "@cucumber/cucumber": "^13.2.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",

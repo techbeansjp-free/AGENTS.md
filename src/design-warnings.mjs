@@ -36,7 +36,7 @@ export function scanScript(source,file){
  const parsers=file?[(/\.[cm]?tsx?$/i.test(file)?'babel-ts':'babel')]:['babel','babel-ts'];
  let ast=null;
  for(const parser of parsers){
-  try{const {scriptParsers}=requireParser('../vendor/design-parser.mjs');const candidate=scriptParsers[parser].parse(text,{});ast=candidate;if(!candidate.errors.length)break;}catch{/* try the other syntax when the caller supplied no filename */}
+  try{const {scriptParsers}=requireParser('../vendor/design-parser.mjs');const candidate=scriptParsers[parser].parse(text,{filepath:file});ast=candidate;if(!candidate.errors.length)break;}catch{/* try the other syntax when the caller supplied no filename */}
  }
  if(!ast)return {code:text,regexes,imports,complete:false};
  let complete=ast.errors.length===0;
@@ -73,7 +73,8 @@ export function scanScript(source,file){
     else complete=false;
    }
   }
-  if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression','TSImportType'].includes(node.type)&&node.source?.type==='StringLiteral')recordImport(node,node.source.value);
+  const source=node.type==='TSImportType'?node.argument:node.source; // Babel 7 records a type import's literal in argument.
+  if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression','TSImportType'].includes(node.type)&&source?.type==='StringLiteral')recordImport(node,source.value);
   if(node.type==='CallExpression'&&node.callee.type==='Import'&&node.arguments[0]?.type==='StringLiteral')recordImport(node,node.arguments[0].value);
   // AST edges only, excluding comment attachments and position metadata. Iterative to bound the JS call stack.
   const children=[];
@@ -86,7 +87,8 @@ export function scanScript(source,file){
  }
  let at=0;const code=[];
  for(const comment of ast.comments){
-  code.push(text.slice(at,comment.start),text.slice(comment.start,comment.end).replace(/[^\n\r]/g,' '));at=comment.end;
+  const start=comment.range?.[0]??comment.start,end=comment.range?.[1]??comment.end;
+  code.push(text.slice(at,start),text.slice(start,end).replace(/[^\n\r]/g,' '));at=end;
  }
  code.push(text.slice(at));
  return {code:code.join(''),regexes,imports,complete};

@@ -115,36 +115,83 @@ test('commented source retains bounded parser work as the file grows',()=>{
  assertLinear(s=>scanScript(s,'sample.mjs'),n=>'// explain the next operation\nvisit();\n'.repeat(n),'commented source',2000);
 });
 
-test('vendored comment masking retains the upstream parser result for ordinary JS and TS syntax',async()=>{
- const {scriptParsers}=await import('../vendor/design-parser.mjs');
- const {parsers}=await import('prettier/plugins/babel');
+test('direct parser preserves warning observations, comment masks and UTF-16/Git line positions',()=>{
  const examples=[
-  ['babel','#!/usr/bin/env node\r\n/* header */\r\nconst first = 1 /* trailing */;\r\n// line\u2028const second = /x+/;\n'],
-  ['babel','/** Example count *//** another comment */ const count = 1;\nconst text = "/* string */";\nconst template = `x${count}`;\n'],
-  ['babel','const marker = "\u{1f642}";\r/* note */\u2029const next = /a+/;\n'],
-  ['babel-ts','import type {Value} from "./types.js"; /* note */\nconst value: Value = {} as Value /* end */;\nexport {value};\n'],
+  ['sample.mjs','#!/usr/bin/env node\r\n/* header */\r\nconst first = 1 /* trailing */;\r\n// line\u2028const second = /x+/;\n',
+   ['/* header */','/* trailing */','// line'],[{line:4,endLine:4,pattern:'x+',flags:''}],[]],
+  ['sample.mjs','/**\n * First note 🙂\r\n *//**\n * Second note\n */ const p = /x+/;\nconst text = "/* string */";\n',
+   ['/**\n * First note 🙂\r\n */','/**\n * Second note\n */'],[{line:5,endLine:5,pattern:'x+',flags:''}],[]],
+  ['sample.mjs','const marker = "\u{1f642}";\r/* note */\u2029const next = /a+/;\n',
+   ['/* note */'],[{line:1,endLine:1,pattern:'a+',flags:''}],[]],
+  ['sample.ts','import type {Value} from "./types.js"; /* note */\nconst value: Value = {} as Value /* end */;\nexport {value};\n',
+   ['/* note */','/* end */'],[],[{spec:'./types.js',line:1}]],
  ];
- for(const [name,source] of examples){
-  const upstream=JSON.parse(JSON.stringify(parsers[name].parse(source,{})));
-  const bundled=JSON.parse(JSON.stringify(scriptParsers[name].parse(source,{})));
-  assert.deepEqual(bundled,upstream,name);
+ for(const [file,source,comments,regexes,imports] of examples){
+  const code=comments.reduce((masked,comment)=>masked.replace(comment,comment.replace(/[^\n\r]/g,' ')),source);
+  assert.deepEqual(scanScript(source,file),{code,regexes,imports,complete:true});
+  assert.equal(code.length,source.length,'UTF-16 offsets are preserved');
  }
 });
 
 const annotationCases=JSON.parse(fs.readFileSync(new URL('./fixtures/design-warnings/annotation-cases.json',import.meta.url),'utf8'));
 
-test('shared source ranges and doc comment grouping preserve upstream JS and TS AST results',async()=>{
- const {scriptParsers}=await import('../vendor/design-parser.mjs');
- const {parsers}=await import('prettier/plugins/babel');
- for(const name of ['babel','babel-ts']){
+test('annotations and adjacent comments keep warning meanings in ordinary JavaScript and TypeScript',()=>{
+ for(const file of ['sample.js','sample.ts']){
   const sources=[annotationCases.ordinary,annotationCases.annotated,annotationCases.satisfies,...annotationCases.equivalence];
-  if(name==='babel-ts')sources.push(annotationCases.typescript);
+  if(file.endsWith('.ts'))sources.push(annotationCases.typescript);
   for(const source of sources){
-   const upstream=JSON.parse(JSON.stringify(parsers[name].parse(source,{})));
-   const bundled=JSON.parse(JSON.stringify(scriptParsers[name].parse(source,{})));
-   assert.deepEqual(bundled,upstream,name);
+   const actual=scanScript(source,file);
+   const imports=source.includes('import "./sample.mjs"')?[{spec:'./sample.mjs',line:2}]:[];
+   assert.deepEqual({regexes:actual.regexes,imports:actual.imports,complete:actual.complete},{regexes:[],imports,complete:true},source);
+   assert.equal(actual.code.length,source.length);
+   const breaks=text=>[...text.matchAll(/[\n\r]/g)].map(match=>match.index);
+   assert.deepEqual(breaks(actual.code),breaks(source),source);
   }
  }
+});
+
+test('explicit CommonJS and TypeScript module syntax retain the warning scanner observations',()=>{
+ const common='with ({value:1}) { var n=010; delete n; }\nconst p=/a+b/; import("./dynamic.js");';
+ const cjs=scanScript(common,'sample.cjs');
+ assert.equal(cjs.complete,true);assert.deepEqual(cjs.regexes,[{line:2,endLine:2,pattern:'a+b',flags:''}]);assert.deepEqual(cjs.imports,[{spec:'./dynamic.js',line:2}]);
+ assert.equal(scanScript(common,'sample.mjs').complete,false,'do not loosen module syntax');
+ const cts='import {Value} from "./module.js";\ntype T=import("./type.js").T;\nconst p:RegExp=/a+b/; export {p};';
+ assert.deepEqual(scanScript(cts,'sample.cts'),{code:cts,regexes:[{line:3,endLine:3,pattern:'a+b',flags:''}],imports:[{spec:'./module.js',line:1},{spec:'./type.js',line:2}],complete:true});
+});
+
+test('proposal syntax and recovered or rejected errors retain the warning scanner observations',()=>{
+ for(const source of ['const y = x |> f;','const y = x |> %.length;','const y = %Intrinsic(1);']){
+  const parsed=scanScript(source+' const p=/x+/;','sample.mjs');
+  assert.equal(parsed.complete,true,source);assert.deepEqual(parsed.regexes,[{line:1,endLine:1,pattern:'x+',flags:''}],source);
+ }
+ for(const source of ['break;','continue;','export default 1; export default 2;','function f(...args, x) {}']){
+  const parsed=scanScript(source+' const p=/x+/;','sample.mjs');
+  assert.equal(parsed.complete,false,source);assert.deepEqual(parsed.regexes,[],source);
+ }
+ const recovered=scanScript('const x=1; const x=2; const p=/x+/;','sample.mjs');
+ assert.equal(recovered.complete,false);assert.deepEqual(recovered.regexes,[{line:1,endLine:1,pattern:'x+',flags:''}]);
+});
+
+test('block comment line scanning does not search beyond comment ranges',async()=>{
+ // Observe the character span sent to the new-line regex, rather than time on a loaded CI runner.
+ const nativeTest=RegExp.prototype.test,source=/\r\n|[\r\n\u2028\u2029]/g.source;let work=0;
+ try{
+  RegExp.prototype.test=function(value){
+   if(this.global&&this.source===source)work+=Math.max(0,String(value).length-this.lastIndex);
+   return Reflect.apply(nativeTest,this,[value]);
+  };
+  const {scriptParsers}=await import(new URL('../vendor/design-parser.mjs?block-comment-work',import.meta.url));
+  for(const name of ['babel','babel-ts']){
+   const count=n=>{
+    work=0;
+    const parsed=scriptParsers[name].parse(Array.from({length:n},()=>'/* note */ visit();').join(' '),{});
+    assert.equal(parsed.errors.length,0);assert.equal(parsed.program.body.length,n);
+    return work;
+   };
+   const small=count(128),large=count(512);
+   assert(large<=8*(small+1)+16,`${name}: block comment line scanning must be bounded`);
+  }
+ }finally{RegExp.prototype.test=nativeTest;}
 });
 
 test('annotation lookup does not rescan a growing list for each parenthesized expression',async()=>{
