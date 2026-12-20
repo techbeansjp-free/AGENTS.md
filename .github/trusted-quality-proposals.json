@@ -1026,6 +1026,29 @@
           "afterSha256": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-DESIGN-PARSER-001",
+      "status": "staged",
+      "fromVersion": 40,
+      "toVersion": 41,
+      "owner": "repository maintainer (owner decision on 2026-12-20: #2348の既存ロック済みPrettier Babel pluginとregexppの同梱、事前登録と後続適用を承認)",
+      "rationale": "Issue #2348: JavaScript/TypeScriptのimport・正規表現の抽出と正規表現の構文判定に既存lockfileで固定されたPrettier Babel plugin 3.9.6と@eslint-community/regexpp 4.12.2を使う。既存esbuildを使った再現可能な自己完結バンドルと依存ライセンスの2ファイルをpackage.jsonのfilesとsrc/runtime-files.jsonへ追加する。package.jsonのfilesとqualityContractVersion 40→41を承認対象とする。隔離配布版と生成物照合、構文別の合成回帰テストで検証する。runtime npm dependencies・devDependencies・lockfile・Node下限・validator・必須CI・merge条件を維持する。警告は非blockingのまま、検査不能な範囲を欠測として扱う。",
+      "rollback": "登録後、適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録し、同梱inventoryの復元を同じ二段階手順で適用する。登録済みproposalと品質保護を維持する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "10cc44b3a3a222ce8d977b942c10354147676c257bebce6468fb30d98688d357",
+          "afterSha256": "e539a7254c85f24f1f7d6c81ac691c96382ca2835d17531ac611d120adfab044"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103",
+          "afterSha256": "3d914f9348c9cc0ff8a79716700b9fcd4d2f3e711608004eb8f138bcba7f14d9"
+        }
+      ]
     }
   ]
 }
