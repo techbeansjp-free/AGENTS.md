@@ -16,7 +16,7 @@ import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {verifyEvidenceChain,loadReviewStatus,parseVerdict,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
+import {verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -1542,6 +1542,40 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  const checked=await f.review(`- r0-${source}-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[`r0-${source}-Q1`]});
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
+});
+test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{
+ const f=recheckFixture(t);
+ for(const none of ['（なし）','(none)','特になし','- なし','- 「なし」。','なし（質問はありません）']){
+  const run=await f.review(`## ASC questions\n${none}\n\n## ASC findings\n（なし）\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,{diffBase:f.branch});
+  assert.equal(run.result.status,'completed',`${none}: ${run.result.error}`);
+  const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]));assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[],none);
+ }
+ const next=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(next.result.status,'completed');assert.equal(next.sent.includes('Earlier review questions'),false,next.sent);
+ assert.equal(loadReviewStatus([next.outputDir])[0].status.review.carriedQuestions,undefined);
+ // A real unlabelled question still fails, and so does a note beside a counted question.
+ for(const text of ['## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n','## ASC questions\n- Q1 Reach\n- なし（補足）\nASC-REVIEW high=0 medium=0 low=0 question=1\n']){
+  const failed=await f.review(text,{diffBase:f.branch});assert.equal(failed.result.status,'failed',text);assert.equal(failed.result.failure.cause,'review-question-evidence');
+ }
+});
+test('#2378: a question failure recorded before the fix (an unlabelled （なし）) stays valid failure evidence and shows its text when carried',async t=>{
+ const f=recheckFixture(t);
+ const failed=await f.review('## ASC questions\nAnother unlabelled line\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(failed.result.failure.cause,'review-question-evidence');
+ const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
+ // The same record as v0.5.471 wrote it: its result says only （なし）, which that version counted as an unlabelled question.
+ const as=result=>({...entry,result,status:{...entry.status,review:{...entry.status.review,resultSha256:evidenceSha256(result)}}});
+ const legacy=as('## ASC questions\n（なし）\n\n## ASC findings\n（なし）\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ assert.equal(verifiedQuestionFailure(legacy),true);
+ // A result that was never a question problem is not failure evidence under either rule.
+ assert.equal(verifiedQuestionFailure(as('## ASC questions\nNone.\nASC-REVIEW high=0 medium=0 low=0 question=0\n')),false);
+ assert.deepEqual(carriedQuestionTexts({count:1,result:legacy.result}),['（なし）']);
+ // The ledger record that failure left is no question debt: readers skip it. Real or missing question text still counts.
+ assert.equal(emptyQuestionRecord({count:1,result:legacy.result}),true);
+ assert.equal(emptyQuestionRecord({count:1,result:'## ASC questions\nAnother unlabelled line\nASC-REVIEW high=0 medium=0 low=0 question=0\n'}),false);
+ assert.equal(emptyQuestionRecord({count:1,result:'ASC-REVIEW high=0 medium=0 low=0 question=1\n'}),false);
+ assert.equal(emptyQuestionRecord({count:1,result:'## ASC questions\n（なし）\n'}),false);
+ assert.deepEqual(carriedQuestionTexts({count:2,result:'## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n'}),['Q1 Reach',null]);
 });
 test('recovery preserves individual duplicate question occurrences and identifies missing question text',async t=>{
  const f=recheckFixture(t);
