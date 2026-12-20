@@ -486,14 +486,20 @@ const LEGACY_NO_QUESTION=/^(?:none|no questions|なし|ありません|該当な
 function noQuestionMarker(line){
  let text=line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_`]/g,'').trim().replace(/[.。]$/,'').trim();
  for(let pass=0;pass<3;pass++){
-  const wrapped=/^(?:（(.*)）|\((.*)\)|「(.*)」|【(.*)】)$/su.exec(text);
-  if(!wrapped)break;
-  text=(wrapped[1]??wrapped[2]??wrapped[3]??wrapped[4]).trim();
+  const close={'（':'）','(':')','「':'」','【':'】'}[text[0]];
+  if(!close||!text.endsWith(close))break;
+  text=text.slice(1,-1).trim();
  }
  text=text.replace(/[.。]$/,'').trim();
  if(NO_QUESTION_WORD.test(text))return 'none';
- const noted=/^(.+?)\s*(?:（[^（）]*）|\([^()]*\))[.。]?$/su.exec(text);
- return noted&&NO_QUESTION_WORD.test(noted[1].trim().replace(/[.。]$/,''))?'noted':null;
+ // A note must be the last bracket pair, with at most one final full stop. Find that boundary once:
+ // the last opener and the first following closer rule out any nested bracket of the same kind.
+ const end=text.endsWith('.')||text.endsWith('。')?text.length-1:text.length;
+ const close=text[end-1],open=close==='）'?'（':close===')'?'(':null;
+ if(!open)return null;
+ const start=text.lastIndexOf(open,end-2);
+ if(start<=0||text.indexOf(close,start+1)!==end-1)return null;
+ return NO_QUESTION_WORD.test(text.slice(0,start).trim().replace(/[.。]$/,''))?'noted':null;
 }
 /**
  * The actual question occurrences under the questions heading, in source order. A line that says there are no questions

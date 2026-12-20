@@ -226,7 +226,7 @@ test('#2348 re-check warning snapshots bind the immediate review, compare only f
  const lastRun=()=>reviewRuns(reviewStateDir(f.repo)).at(-1),firstRun=lastRun();
  const fileOf=run=>path.join(run.dir,reviewRunModule.DESIGN_SNAPSHOT_FILE);
  const initial=JSON.parse(fs.readFileSync(fileOf(firstRun),'utf8'));
- assert.equal(initial.complete,true);assert.equal(initial.items.length,2);assert.equal(initial.head,firstRun.status.targetHead);assert.deepEqual(initial.statusHashes,[...firstRun.statusHashes].sort());
+ assert.equal(initial.schema,'asc-design-warning-snapshot/v2');assert.equal(initial.complete,true);assert.equal(initial.items.length,2);assert.equal(initial.head,firstRun.status.targetHead);assert.deepEqual(initial.statusHashes,[...firstRun.statusHashes].sort());
  const changed="export const add=(a,b)=>a+b;\n// shifted lines\nexport const old=s=>s.replace(/^a+$/,'');\nexport const keep=s=>s.replace(/b+$/,'');\nexport const extra=s=>s.replace(/c+$/,'');\n";
  fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),changed);
  let warningBase;
@@ -248,14 +248,20 @@ test('#2348 re-check warning snapshots bind the immediate review, compare only f
  const wrongReview={...stored,statusHashes:['0'.repeat(64)]};
  fs.writeFileSync(fileOf(secondRun),JSON.stringify({...wrongReview,digest:sha256(JSON.stringify(wrongReview))}));
  assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'even a consistent checksum cannot substitute a different review identity');
- // A missing advisory sidecar is the legacy case. Even though the new diff removes a warning, no absence is claimed.
+ // Missing observations and observations from the earlier syntax analyzer are both unknown.
  fs.rmSync(fileOf(secondRun));
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null);
+ const previousAnalyzer={...stored,schema:'asc-design-warning-snapshot/v1'};
+ const previousBytes=JSON.stringify({...previousAnalyzer,digest:sha256(JSON.stringify(previousAnalyzer))});
+ fs.writeFileSync(fileOf(secondRun),previousBytes);
+ assert.equal(reviewRunModule.priorDesignSnapshot(secondRun,current.base),null,'a valid earlier analyzer snapshot cannot establish disappearance');
  f.commit('lib/calc.mjs',changed.replace('/c+$/','/^c+$/'));
  f.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
  const final=await f.run([]);assert.equal(final.exitCode,0,final.stdout);
  const finalNotes=f.launches()[2].input.split('## 再確認2の前の親の記載').at(-1).split('## ASC ')[0];
  assert.match(finalNotes,/比較は未確認/);assert.doesNotMatch(finalNotes,/消失、解消の判断/);
  assert.equal(f.launches().length,3,'one review per HEAD; the optional warning record never gates it');
+ assert.equal(fs.readFileSync(fileOf(secondRun),'utf8'),previousBytes,'historical observations are retained');
 });
 
 test('#2326: --pre-commit refuses the default branch, the base\'s branch and a detached HEAD before the test',async t=>{
