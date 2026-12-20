@@ -135,7 +135,9 @@
     "skills/asc/references/project-rules.md",
     "skills/project-foundation/references/ui-dependencies.md",
     "vendor/markdown-parser.mjs",
-    "vendor/markdown-parser-LICENSES.txt"
+    "vendor/markdown-parser-LICENSES.txt",
+    "vendor/design-parser.mjs",
+    "vendor/design-parser-LICENSES.txt"
   ],
   "scripts": {
     "prepack": "node scripts/check-package-inventory.mjs",
@@ -149,6 +151,7 @@
     "test:v05": "npm test"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.21",
     "@cucumber/cucumber": "^13.2.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
@@ -165,5 +168,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 40
+  "qualityContractVersion": 41
 }

@@ -199,7 +199,7 @@ asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> -
 
 **レビューの質問**：Reviewerは、到達の根拠を示せない入力（認可・security・データ消失・信頼境界を除く）を重要度の無い「質問」として挙げ、判定行に`question=<n>`で数える。`--review-status`の鎖に質問が1件以上あるときだけ、`merge-check`は項目`questions`を足す（0件のPRでは項目も読取りも増えない。`--reviewed`はレビューの記録を持たず照合できないため、PR本文に`asc-question`の行があれば失敗し、`--review-status`を求める。`--light`は既知の質問証跡またはPR本文の質問記録があれば拒否し、完全なレビュー証跡の提出を求める）。`status.json`の`review.questions`にも、質問の数・id（`--diff-path`で範囲の一部だけを見た初回では、順が後で決まるため形`idForm`）と、PRへの記録が要ることが残る。照合するのは次の2つで、どちらも行頭に書き、code blockに入れない。
 
-- 進行役がPR本文に書く行：`asc-question <id> 対象内`（到達が見つかった。Mediumとして直し、次の再確認に`host-session … --in-scope-question <id>`を付ける）か、`asc-question <id> 未確認 探した場所: <探した場所>`。idは`r<回>-Q<n>`（初回は`r0`、再確認は`r1`・`r2`）で、`host-session`が`result.txt`の「ASCの是正」の行に示す。idの過不足・重複、ほかの処置の値、探した場所の無い未確認は失敗する。「対象内」は、そのidを渡された再確認（`status.json`の`review.inScopeQuestions`）がHigh・Mediumなしで終わり、すべてのpartで `- <id>: resolved` と明示的に回答していなければ失敗する（後に再確認があるだけでは通らない）。
+- 進行役がPR本文に書く行：`asc-question <id> 対象内`（到達が見つかった。Mediumとして直し、次の再確認に`host-session … --in-scope-question <id>`を付ける）か、`asc-question <id> 未確認 探した場所: <探した場所>`。idは`r<回>-Q<n>`（初回は`r0`、再確認は`r1`・`r2`）で、`host-session`が`result.txt`の「ASCの是正」の行に示す。idの過不足・重複、ほかの処置の値、探した場所の無い未確認は失敗する。「対象内」は、そのidを渡された再確認（`status.json`の`review.inScopeQuestions`）がHigh・Mediumなしで終わり、すべてのpartで `- <id>: resolved` と明示的に回答していなければ失敗する（idの後に発行元の`[source <hash>]`または`source <hash>`を添えた行も、そのhashがそのidの発行元の`status.json`のSHA-256と一致する場合だけ、同じ回答として読む）（後に再確認があるだけでは通らない）。
 - 判断者がPRのcommentに書く行：`asc-question-decision <id> 対象内`・`対象外`・`保留`。未確認の質問は、この行が無ければ失敗する（mergeの許可は、未確認を残したmergeへの同意ではない）。「対象内」は、そのidを渡され、その記録より後に終わり、すべてのpartで `- <id>: resolved` と回答したHigh・Mediumなしの再確認が鎖に無ければ失敗する。「対象外」と「保留」は通る（「保留」は判断を開いたまま残す）。`author_association`がOWNER・MEMBER・COLLABORATORのcommentだけを読み、質問の発行後に作成されたcommentを受け付け、同じidの判断の新旧と再確認との前後関係はcommentの更新時刻で照合する。GitHubは判断者本人と、その認証を使うAgentを区別しない。
 
 各質問について、PR本文と判断コメントの同じ記録に `asc-question-source <id> <質問を出したstatus.jsonのSHA-256>` を記載する。自動分割は分割記録の組番号、手動・自動分割の混在は各部分の出力に示すID、base取込みの解消確認はHEADを含むIDを使う。再試行で引き継いだ質問は `r0-<発行元SHA-256>-Q<n>` で記録し、発行元と処置を維持する。`--light` と `--reviewed` も既知の質問があれば拒否する。
@@ -1105,6 +1105,8 @@ Codexには対応しない。
 ## 独立レビュー・相談の別セッション
 
 過去の未解決指摘の差分起点より、現在の初回レビューのbaseが進んでいる場合、通常の指摘引継ぎに加えて、間のbase区間を既存の正式なレビュー証拠で照合できます。必要な場合だけ、`merge-check`の通常の`--review-status`へ、`--review-base <過去のmerge-checkが保存したreviewSettlementのSHA-256> <その初回から最後までのstatus.json>...`を追加します。区間が複数なら繰り返します。新しい設定file・認証・依存関係は不要です。標準のレビュー・merge-check・Hook登録の引数は変わりません。
+
+既存の正式証跡が連続する区間の最後より初回レビューのbaseが進んでいる場合に限り、その残りの区間を完全な独立初回レビュー（必要なら正式な通常の再確認まで）で確認し、`--review-base-suffix <status.json>...` を一度だけ追加できます。元の正式証跡の末尾のSHAから初回レビューのbaseのSHAまで、同じrepositoryの実際のfirst-parent履歴と全テキスト差分を対象にします。バイナリ・submoduleを含む区間は、この経路では照合しません。レビュー専用の名前付きbranchのcleanなworktreeから発行した正式な記録を保存し、最後のHigh・Medium・Questionが0であり、以前の質問が正規の再確認で解消されていることを確認します。各レビューの回は直前のHEADから今回のHEADまでの完全なfirst-parent区間と全差分を照合します。コード差分がない正式な質問再確認は、以前のHigh・Mediumが残っておらず、質問の指定と明示的な解消の証拠がある場合に照合できます。補助branchの関連する未解決指摘・質問の記録も確認します。初回の照合時はそのworktreeが存在し、記録されたbranchとHEADが一致している必要があります。既存の主PRの全差分レビュー、旧指摘の引継ぎ、必須CI、mergeの許可と検査は引き続き必要です。後日の照合でも保存されたstatus、result、diff、分割記録を用いるため、レビュー出力をworktree整理後も保存してください。
 
 この補助入力は既存のreceiptとstatusの所在だけです。ASCが同じrepositoryの公式PRのMERGED状態・HEAD・merge commitを読み、Gitの連続するfirst-parent区間、二つの親、review済みHEADとのtree一致、全partを含むcleanな初回からのレビュー鎖とHigh/Medium 0を照合します。現PRの実merge-baseからの全差分、旧指摘hashの全partへの引継ぎ、旧対象HEADの祖先関係、通常のCI・承認の照合は省きません。最大20区間で、別の補助証拠を使って合格したbase区間、歴史上のbranch名が一致しない証拠、欠落・不一致・未完了は受け付けません。
 
