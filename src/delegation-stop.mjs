@@ -4,7 +4,8 @@
  * the user ("起票するかどうかは決めていないので、希望があれば伝えてください"). When the last answer talks about filing
  * without a filed Issue's URL, the default branch's record (local ref, no fetch) has a marked filing line and
  * delegation-check answers AUTHORIZED, the hook blocks the stop once ({"decision":"block"}) with the verdict and the
- * action, so the Agent files or ends as it is when an exception applies. It never files anything itself.
+ * action, so the Agent files, or does not file and goes on with the remaining work (or ends if there is none) when an
+ * exception applies. It never files anything itself.
  *
  * #2380: "once" is once per session and condition (stopMarks): a goal continuation starts a new turn with
  * stop_hook_active=false, and a block repeated on each turn made a loop of final answers without a tool call.
