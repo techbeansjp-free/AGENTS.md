@@ -7,7 +7,7 @@ function fixture(t){
  const root=tempDir('asc-quality-contract-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const base=path.join(root,'base'),candidate=path.join(root,'candidate');
  const declaration=fs.readFileSync(checker,'utf8').match(/const V05_PROTECTED_FILES = \[([\s\S]*?)\] as const;/);assert.ok(declaration);
- const names=[...declaration[1].matchAll(/"([^"\n]+)"/g)].map(m=>m[1]);names.push('.github/trusted-quality-proposals.json');
+ const names=[...declaration[1].matchAll(/"([^"\n]+)"/g)].map(m=>m[1]);names.push('.github/trusted-quality-proposals.json','src/runtime-files.json','src/project-assets.mjs');
  for(const name of names){const dest=path.join(base,name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(source,name),dest);}
  const reset=()=>{fs.rmSync(candidate,{recursive:true,force:true});fs.cpSync(base,candidate,{recursive:true});};reset();
  const check=(expected,pattern)=>{
@@ -25,6 +25,50 @@ test('current v0.5 contract rejects candidate self-relaxation and retired config
  fs.writeFileSync(path.join(f.candidate,'cucumber.mjs'),'export default {};');f.check(false,/retired/);f.reset();
  f.editPackage(p=>{p.version='0.4.99';});f.check(false,/legacy/);
 });
+test('retirement comparison rejects omitted and forgotten runtime retirement paths while allowing deliberate retirement and additions',t=>{
+ const f=fixture(t),manifest=path.join(f.candidate,'src/runtime-files.json'),assets=path.join(f.candidate,'src/project-assets.mjs');
+ const removed='skills/execution-recovery/SKILL.md',runtime=`.agent-skill-chain/managed-runtime/${removed}`;
+ const inventory=JSON.parse(fs.readFileSync(manifest));
+ fs.writeFileSync(manifest,JSON.stringify(inventory.filter(name=>name!==removed)));
+ f.check(false,/廃止pathが退役一覧にありません: skills\/execution-recovery\/SKILL.md/);
+ const original=fs.readFileSync(assets,'utf8');
+ fs.writeFileSync(assets,original.replace('const retiredAssetPaths=[','const retiredAssetPaths=['+JSON.stringify(runtime)+','));
+ f.check(true);
+ f.reset();
+ const known='.agent-skill-chain/managed-runtime/src/merge-guard.mjs'; // Re-introduction does not erase prior retirement history.
+ fs.writeFileSync(assets,original.replace(`'${known}',`,''));
+ f.check(false,/既知の退役pathが退役一覧から削除/);
+ f.reset();
+ fs.writeFileSync(manifest,JSON.stringify([...inventory,'src/additional-fixture.mjs']));
+ f.check(true);
+});
+
+test('retirement comparison resolves registered Hook keys and their IDs without running candidate code',t=>{
+ const f=fixture(t),assets=path.join(f.candidate,'src/project-assets.mjs'),original=fs.readFileSync(assets,'utf8');
+ const edit=(before,after)=>{assert(original.includes(before));fs.writeFileSync(assets,original.replace(before,after));};
+ edit('editHook:{id:editHookId','renamedEditHook:{id:editHookId');
+ f.check(false,/Hook登録keyまたはID.*Claude:editHook/);
+ f.reset();
+ edit("const editHookId='claude-settings'","const editHookId='changed-id' /* claude-settings */");
+ f.check(false,/Hook登録keyまたはID.*Claude:editHook/);
+ f.reset();
+ edit('codexEditHook:{','renamedCodexEditHook:{ /* codexEditHook */');
+ f.check(false,/Hook登録keyまたはID.*Codex:codexEditHook/);
+ f.reset();
+ edit('Object.assign(hook,{id:key,','Object.assign(hook,{id:"not-the-key",');
+ f.check(false,/退役定義を静的に確認できません/);
+ f.reset();
+ const sentinel=path.join(f.root,'candidate-executed');
+ fs.writeFileSync(assets,original.replace('editHook:{id:editHookId', '"editHook": { id: editHookId')+`\nimport {writeFileSync as sentinelWrite} from 'node:fs';sentinelWrite(${JSON.stringify(sentinel)},'ran');\n`);
+ f.check(true);
+ assert.equal(fs.existsSync(sentinel),false);
+ f.reset();
+ edit('const retiredAssetPaths=[','const retiredAssetPaths=[...[],' );
+ f.check(false,/退役定義を静的に確認できません/);
+ f.reset();
+ fs.unlinkSync(assets);f.check(false,/退役定義を静的に確認できません/);
+});
+
 test('current checker rejects missing base and malformed proposal registry',t=>{
  const f=fixture(t),p=spawnSync(process.execPath,['--import','tsx',checker,`--root=${f.candidate}`],{cwd:source,encoding:'utf8'});
  assert.equal(p.status,1);assert.match(p.stdout,/trusted base/);
