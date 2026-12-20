@@ -884,8 +884,19 @@ function retirementInventory(root: string) {
     }
     return result;
   };
-  const retired = constants.get("retiredAssetPaths");
-  if (!retired || !ts.isArrayLiteralExpression(retired) || !retired.elements.every(ts.isStringLiteral))
+  // Inventory values are frozen at construction. Identity entries cannot be
+  // removed or reassigned later, including through a reference to the same row.
+  const frozen = (value: ts.Expression | undefined): ts.Expression => {
+    if (!value || !ts.isCallExpression(value) || value.arguments.length !== 1 ||
+        !ts.isPropertyAccessExpression(value.expression) ||
+        !ts.isIdentifier(value.expression.expression) || value.expression.expression.text !== "Object" ||
+        value.expression.name.text !== "freeze") {
+      throw new Error("expected immutable static declaration");
+    }
+    return value.arguments[0];
+  };
+  const retired = frozen(constants.get("retiredAssetPaths"));
+  if (!ts.isArrayLiteralExpression(retired) || !retired.elements.every(ts.isStringLiteral))
     throw new Error("retiredAssetPaths is not a literal path array");
   const retiredPaths = new Set<string>(retired.elements.map(element => (element as ts.StringLiteral).text));
   const literalId = (value: ts.Expression | undefined) => {
@@ -893,33 +904,25 @@ function retirementInventory(root: string) {
     if (!literal || !ts.isStringLiteral(literal) || !literal.text) throw new Error("unresolved static hook ID");
     return literal.text;
   };
-  const claude = fields(constants.get("SETTINGS_HOOKS"));
-  const codex = fields(constants.get("CODEX_SETTINGS_HOOKS"));
-  // Codex currently assigns id:key in its registration loop. Verify that
-  // structure rather than searching source text for key names or IDs.
-  const objectCall = (value: ts.Node | undefined, method: string): value is ts.CallExpression =>
-    Boolean(value && ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression) &&
-      ts.isIdentifier(value.expression.expression) && value.expression.expression.text === "Object" && value.expression.name.text === method);
-  const identifier = (value: ts.Node | undefined, name: string) =>
-    Boolean(value && ts.isIdentifier(value) && value.text === name);
-  const registeredCodexIds = source.statements.filter(statement => {
-    if (!ts.isForOfStatement(statement) || !objectCall(statement.expression, "entries") ||
-      statement.expression.arguments.length !== 1 || !identifier(statement.expression.arguments[0], "CODEX_SETTINGS_HOOKS") ||
-      !ts.isVariableDeclarationList(statement.initializer) || statement.initializer.declarations.length !== 1 ||
-      !(statement.initializer.flags & ts.NodeFlags.Const)) return false;
-    const binding = statement.initializer.declarations[0].name;
-    if (!ts.isArrayBindingPattern(binding) || binding.elements.length !== 2) return false;
-    const [key, hook] = binding.elements;
-    if (!ts.isBindingElement(key) || !ts.isBindingElement(hook) || !ts.isIdentifier(key.name) || !ts.isIdentifier(hook.name) ||
-      key.dotDotDotToken || hook.dotDotDotToken || key.initializer || hook.initializer) return false;
-    const body = ts.isBlock(statement.statement) && statement.statement.statements.length === 1 ? statement.statement.statements[0] : statement.statement;
-    if (!ts.isExpressionStatement(body) || !objectCall(body.expression, "assign") ||
-      body.expression.arguments.length !== 2 || !identifier(body.expression.arguments[0], hook.name.text)) return false;
-    return identifier(fields(body.expression.arguments[1]).get("id"), key.name.text);
-  });
-  if (registeredCodexIds.length !== 1) throw new Error("unresolved Codex hook ID assignment");
-  const hookIds = new Map<string, string>([...claude].map(([key, value]) => [`Claude:${key}`, literalId(fields(value).get("id"))]));
-  for (const key of codex.keys()) hookIds.set(`Codex:${key}`, key);
+  const claude = fields(frozen(constants.get("SETTINGS_HOOKS")));
+  const codex = fields(frozen(constants.get("CODEX_SETTINGS_HOOKS")));
+  const combined = frozen(constants.get("ALL_SETTINGS_HOOKS"));
+  if (!ts.isObjectLiteralExpression(combined) || combined.properties.length !== 2 ||
+      !combined.properties.every((property, index) => ts.isSpreadAssignment(property) &&
+        ts.isIdentifier(property.expression) &&
+        property.expression.text === ["SETTINGS_HOOKS", "CODEX_SETTINGS_HOOKS"][index])) {
+    throw new Error("unresolved combined hook table");
+  }
+  const hookIds = new Map<string, string>();
+  for (const [key, value] of claude) {
+    if (codex.has(key)) throw new Error("duplicate cross-host hook key");
+    hookIds.set(`Claude:${key}`, literalId(fields(frozen(value)).get("id")));
+  }
+  for (const [key, value] of codex) {
+    const id = literalId(fields(frozen(value)).get("id"));
+    if (id !== key) throw new Error("Codex hook ID must match its key");
+    hookIds.set(`Codex:${key}`, id);
+  }
   return { inventory: new Set<string>(inventory), retiredPaths, hookIds };
 }
 

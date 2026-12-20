@@ -32,7 +32,7 @@ test('retirement comparison rejects omitted and forgotten runtime retirement pat
  fs.writeFileSync(manifest,JSON.stringify(inventory.filter(name=>name!==removed)));
  f.check(false,/廃止pathが退役一覧にありません: skills\/execution-recovery\/SKILL.md/);
  const original=fs.readFileSync(assets,'utf8');
- fs.writeFileSync(assets,original.replace('const retiredAssetPaths=[','const retiredAssetPaths=['+JSON.stringify(runtime)+','));
+ fs.writeFileSync(assets,original.replace('const retiredAssetPaths=Object.freeze([','const retiredAssetPaths=Object.freeze(['+JSON.stringify(runtime)+','));
  f.check(true);
  f.reset();
  const known='.agent-skill-chain/managed-runtime/src/merge-guard.mjs'; // Re-introduction does not erase prior retirement history.
@@ -46,27 +46,46 @@ test('retirement comparison rejects omitted and forgotten runtime retirement pat
 test('retirement comparison resolves registered Hook keys and their IDs without running candidate code',t=>{
  const f=fixture(t),assets=path.join(f.candidate,'src/project-assets.mjs'),original=fs.readFileSync(assets,'utf8');
  const edit=(before,after)=>{assert(original.includes(before));fs.writeFileSync(assets,original.replace(before,after));};
- edit('editHook:{id:editHookId','renamedEditHook:{id:editHookId');
+ edit('editHook:Object.freeze({id:editHookId','renamedEditHook:Object.freeze({id:editHookId');
  f.check(false,/Hook登録keyまたはID.*Claude:editHook/);
  f.reset();
  edit("const editHookId='claude-settings'","const editHookId='changed-id' /* claude-settings */");
  f.check(false,/Hook登録keyまたはID.*Claude:editHook/);
  f.reset();
- edit('codexEditHook:{','renamedCodexEditHook:{ /* codexEditHook */');
+ fs.writeFileSync(assets,original.replace("codexEditHook:Object.freeze({","renamedCodexEditHook:Object.freeze({").replace("id:'codexEditHook',name:","id:'renamedCodexEditHook',name:"));
  f.check(false,/Hook登録keyまたはID.*Codex:codexEditHook/);
  f.reset();
- edit('Object.assign(hook,{id:key,','Object.assign(hook,{id:"not-the-key",');
+ edit("id:'codexEditHook',name:","id:'wrong-id',name:");
  f.check(false,/退役定義を静的に確認できません/);
  f.reset();
  const sentinel=path.join(f.root,'candidate-executed');
- fs.writeFileSync(assets,original.replace('editHook:{id:editHookId', '"editHook": { id: editHookId')+`\nimport {writeFileSync as sentinelWrite} from 'node:fs';sentinelWrite(${JSON.stringify(sentinel)},'ran');\n`);
+ fs.writeFileSync(assets,original.replace('editHook:Object.freeze({id:editHookId', '"editHook": Object.freeze({ id: editHookId')+`\nimport {writeFileSync as sentinelWrite} from 'node:fs';sentinelWrite(${JSON.stringify(sentinel)},'ran');\n`);
  f.check(true);
  assert.equal(fs.existsSync(sentinel),false);
  f.reset();
- edit('const retiredAssetPaths=[','const retiredAssetPaths=[...[],' );
+ edit('const retiredAssetPaths=Object.freeze([','const retiredAssetPaths=Object.freeze([...[],' );
  f.check(false,/退役定義を静的に確認できません/);
  f.reset();
  fs.unlinkSync(assets);f.check(false,/退役定義を静的に確認できません/);
+});
+
+test('retirement comparison requires immutable registration declarations',t=>{
+ const f=fixture(t),assets=path.join(f.candidate,'src/project-assets.mjs'),original=fs.readFileSync(assets,'utf8');
+ const declarations=['retiredAssetPaths','SETTINGS_HOOKS','CODEX_SETTINGS_HOOKS','ALL_SETTINGS_HOOKS'];
+ for(const name of declarations){
+  const marker=`const ${name}=Object.freeze(`;
+  assert(original.includes(marker));
+  fs.writeFileSync(assets,original.replace(marker,`const ${name}=Object(`));
+  f.check(false,/退役定義を静的に確認できません/);f.reset();
+ }
+ for(const name of ['editHook','codexEditHook']){
+  const marker=` ${name}:Object.freeze(`;
+  assert(original.includes(marker));
+  fs.writeFileSync(assets,original.replace(marker,` ${name}:Object(`));
+  f.check(false,/退役定義を静的に確認できません/);f.reset();
+ }
+ fs.writeFileSync(assets,original.replace('...SETTINGS_HOOKS,...CODEX_SETTINGS_HOOKS','...CODEX_SETTINGS_HOOKS'));
+ f.check(false,/退役定義を静的に確認できません/);
 });
 
 test('current checker rejects missing base and malformed proposal registry',t=>{
