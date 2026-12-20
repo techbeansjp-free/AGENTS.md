@@ -28,7 +28,7 @@ import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
-import {noticeState,pendingContent,readMarker,publishNotice,removeIfSame} from './notice-delivery.mjs';
+import {noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -213,6 +213,7 @@ export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
  try{
   const sid=input?.session_id,file=input?.transcript_path;
   if(typeof sid!=='string'||!sid||(typeof input?.agent_id==='string'&&input.agent_id)||typeof file!=='string'||!path.isAbsolute(file))return none;
+  ownDir(stateDir);
   // Any entry by that name counts (lstat: a link is not followed), and so does an error other than its absence.
   try{fs.lstatSync(markerOf(sid,stateDir,NO_DEDUPE));return none;}catch(e){if(e?.code!=='ENOENT')return none;}
   const st=fs.statSync(file);
@@ -375,16 +376,16 @@ function editBody(input){
  }catch{return null;}
 }
 // The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
-function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
+function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={},recordable=true){
  const file=markerOf(sid,stateDir,'facts',aid);
  let f=null;
- try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const c=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(c?.docker)&&[true,false,null].includes(c?.workspace))f={docker:c.docker,workspace:c.workspace};}}catch{/* probe */}
+ if(recordable)try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const c=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(c?.docker)&&[true,false,null].includes(c?.workspace))f={docker:c.docker,workspace:c.workspace};}}catch{/* probe */}
  const cached=f!==null;
  f??=probe(cwd);
  // An edit that writes a Docker or workspace file turns a cached "none" into "found" (the file is not there yet to be probed).
  const merged={docker:touch.docker?true:(f.docker??null),workspace:touch.workspace?true:(f.workspace??null)};
  const changed=!cached||merged.docker!==(f.docker??null)||merged.workspace!==(f.workspace??null);
- if(changed){try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify(merged),{flag:cached?'w':'wx',mode:0o600});}catch{/* probed again next time */}}
+ if(recordable&&changed){try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify(merged),{flag:cached?'w':'wx',mode:0o600});}catch{/* probed again next time */}}
  return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
 }
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
@@ -402,8 +403,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
- if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
- const mark=id=>{try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
+ if(recordable&&target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
+ const mark=id=>{if(!recordable)return;try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
  // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
  // (CodeRabbit 5th on cddaf73c3) worktree-create of the type docs marks the work as documents (DOCS), as a start of
  // documents only does: a read of code to check a document gives no code sections; a start of code (WORK) or an edit
@@ -439,7 +440,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // small marker file: a project without Docker or workspace would otherwise be listed again at every Bash call) and the
  // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
  const wantFacts=target.trigger!=='text'&&target.trigger!=='read'&&target.trigger!=='create'&&CONDITIONAL.some(id=>!given(id));
- let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input)),recordable),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
  // #2179: what the edit writes, read only at an edit or a static write and while a section chosen by it is not given
  // (so also after every conditional paragraph was given).
  if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!given(id)))facts={...facts,body:editBody(input)};
@@ -459,14 +460,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
- if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once more */}}
+ if(recordable&&target.trigger==='start'&&mainThread){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
  const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!found.length)return {output:'',section:null};
  // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
- const read=alreadyRead(input,{stateDir});
+ const read=recordable?alreadyRead(input,{stateDir}):()=>false;
  const seen=found.filter(({g})=>{try{return (g.matches??g.parts).every(t=>read(t));}catch{return false;}});
- if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{publishNotice(markerOf(sid,stateDir,s.id,aid),JSON.stringify({delivered:input?.tool_use_id??''}));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
+ if(recordable&&seen.length){try{ownDir(stateDir);for(const {s} of seen){try{publishNotice(markerOf(sid,stateDir,s.id,aid),JSON.stringify({delivered:input?.tool_use_id??''}));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const toGive=found.filter(x=>!seen.includes(x));
  if(!toGive.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
  const where=target.trigger==='create'?'worktree-createで作った作業場所でコードを書く前に読む':target.trigger==='read'?`Bashで読んだコード ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} を変える前に読む${target.texts?`節と、${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:''}`:target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
@@ -490,8 +491,10 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
   if(!recordable)return true;
   const file=markerOf(sid,stateDir,s.id,aid),content=pendingContent(input,g.text);
   try{claim(s.id,g.text,content);return true;}
-  catch{
-   // A completed publication followed by cleanup failure still needs its own text.
+  catch(error){
+   // Own publication failure must not be mistaken for a live peer merely because its lock remains.
+   const publication=publicationOutcome(error);
+   if(publication&&(publication.releaseFailed||['failed','published'].includes(publication.state)))return true;
    if(readMarker(file)?.raw===content)return true;
    return !['pending','delivered'].includes(noticeState(file,input,tr()));
   }
@@ -818,11 +821,12 @@ export function startedCommandDecision(command,cwd,decide=toolDecision){
 export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false,state:()=>'none'});
+ let recordable=true;try{ownDir(stateDir);}catch{recordable=false;}
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
  // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is pending or delivered.
  let transcript;const observedSources=new Map();
- const state=id=>{const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
+ const state=id=>{if(!recordable){observedSources.set(id,null);return 'unknown';}const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
  const given=id=>['pending','delivered'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
@@ -831,6 +835,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
  return Object.assign((id,text,{delivered=false}={})=>{
+  if(!recordable)return null;
   try{
    ownDir(stateDir);
    const observed=readMarker(at(id)),recovery={};
@@ -839,6 +844,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
    publishNotice(at(id),c);
    return true;
   }catch(e){
+   if(publicationOutcome(e)?.releaseFailed)return null;
    // Only confirmed pending/delivered records suppress advisory text. Missing or
    // unconfirmed state (including retirement after EEXIST) retains the display fallback.
    return e?.code==='EEXIST'&&['pending','delivered'].includes(state(id))?false:null;

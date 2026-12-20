@@ -13,7 +13,7 @@ import {spawn} from 'node:child_process';
 import {editContext,preToolUse,toolDecision,onceGiven,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
-import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState} from '../src/notice-delivery.mjs';
+import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
@@ -597,15 +597,16 @@ test('a normally released lock is not delivery uncertainty authorizing pending-g
  for(const caller of ['section','once']){
   const {file,stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})},first=write(`released-lock-${caller}`,'first',file);
   if(caller==='section')editContext(first,o);else assert.equal(onceGiven(first,stateDir)('custom','notice'),true);
-  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith(caller==='section'?'.precheck':'.once-custom'))),before=fs.readFileSync(marker,'utf8'),exists=fs.existsSync;let injected=false;
-  t.after(()=>{fs.existsSync=exists;});
-  fs.existsSync=target=>{if(target===marker+'.notice-lock'&&!injected){injected=true;return true;}return exists(target);};
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith(caller==='section'?'.precheck':'.once-custom'))),before=fs.readFileSync(marker,'utf8'),read=fs.readFileSync;let injected=false;
+  fs.writeFileSync(marker+'.notice-lock',JSON.stringify({pid:process.pid,owner:'released',at:Date.now()}));
+  t.after(()=>{fs.readFileSync=read;});
+  fs.readFileSync=(target,...args)=>{if(target===marker+'.notice-lock'&&!injected){injected=true;fs.unlinkSync(target);}return read(target,...args);};
   try{
    const next={...first,tool_use_id:'next'};
    if(caller==='section')assert.equal(editContext(next,o).output,'');
    else assert.equal(onceGiven(next,stateDir)('custom','notice'),false);
    assert.equal(injected,true);assert.equal(fs.readFileSync(marker,'utf8'),before,'pending generation stays published');
-  }finally{fs.existsSync=exists;}
+  }finally{fs.readFileSync=read;}
  }
 });
 
@@ -622,5 +623,15 @@ test('ordinary claim contention that ends with a pending peer does not duplicate
   };
   try{const result_=editContext(input,{stateDir,probe:()=>({docker:false,workspace:false})});assert.equal(injected,true);assert.ok(!result_.sections?.includes('precheck'));}
   finally{fs.linkSync=link;}
+ }
+});
+
+test('notice locks preserve falsy thrown values and release the record lock',t=>{
+ const dir=tempDir('asc-notice-falsy-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'notice');
+ for(const value of [null,false,0,undefined]){
+  let caught=false;
+  try{withNoticeLock(file,()=>{throw value;});}catch(error){caught=true;assert.equal(error,value);}
+  assert.equal(caught,true);assert.equal(fs.existsSync(file+'.notice-lock'),false);
  }
 });

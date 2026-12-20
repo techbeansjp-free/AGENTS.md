@@ -1259,3 +1259,65 @@ test('untrusted notice directory keeps preexisting notification generations byte
  assert.match(ctx(result.output).additionalContext,/変更前の確認/);
  assert.deepEqual(new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')])),before,'no lock, proof, retirement or publication through an untrusted directory');
 });
+
+test('ordinary payload publication and own lock release failures cannot suppress its text',t=>{
+ const {stateDir}=state(t),link=fs.linkSync,unlink=fs.unlinkSync;
+ fs.linkSync=(from,target)=>{if(String(target).endsWith('.precheck')){const error=new Error('payload publication failed');error.code='EIO';throw error;}return link(from,target);};
+ fs.unlinkSync=target=>{if(String(target).endsWith('.precheck.notice-lock')){const error=new Error('own lock release failed');error.code='EIO';throw error;}return unlink(target);};
+ try{const output=rawEditContext({session_id:'double-failure',tool_use_id:'current',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});assert.ok(output.sections.includes('precheck'));}
+ finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+});
+
+test('unsuitable storage does not contribute negative facts over the current positive probe',t=>{
+ const {dir}=state(t),real=path.join(dir,'facts-records'),linked=path.join(dir,'untrusted-facts');
+ const input={session_id:'fresh-facts',tool_use_id:'old',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ rawEditContext(input,{stateDir:real,probe:NO_FACTS});fs.symlinkSync(real,linked);
+ const before=new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')]));
+ let calls=0,untrustedReads=0;const read=fs.readFileSync;
+ fs.readFileSync=(target,...args)=>{if(String(target).startsWith(linked+path.sep))untrustedReads++;return read(target,...args);};
+ let output;
+ try{output=rawEditContext({...input,tool_use_id:'fresh'},{stateDir:linked,probe:()=>{calls++;return {docker:true,workspace:true};}});}
+ finally{fs.readFileSync=read;}
+ assert.equal(untrustedReads,0);assert.equal(calls,1);assert.ok(output.sections.includes('impl-docker'));assert.ok(output.sections.includes('impl-workspace'));
+ assert.deepEqual(new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')])),before);
+});
+
+
+test('shared once state and already-read evidence do not inspect unsuitable storage',t=>{
+ const {dir}=state(t),real=path.join(dir,'real-state'),linked=path.join(dir,'linked-state'),transcript=path.join(dir,'rollout.jsonl');
+ fs.mkdirSync(real);fs.symlinkSync(real,linked);fs.writeFileSync(transcript,'');
+ const input={session_id:'unsafe-shared',tool_use_id:'current',cwd:'/w',transcript_path:transcript};
+ let reads=0;const read=fs.readFileSync;t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(String(target).startsWith(linked+path.sep))reads++;return read(target,...args);};
+ const once=onceGiven(input,linked);
+ assert.equal(once.state('rule'),'unknown');assert.equal(once('rule','guidance'),null);assert.equal(once.source('rule'),null);
+ assert.equal(alreadyRead(input,{stateDir:linked})('guidance'),false);
+ assert.equal(reads,0);assert.deepEqual(fs.readdirSync(real),[]);
+});
+
+test('publication receipts separate peer conflict from a failed release of our lock',t=>{
+ for(const caller of ['section','once'])for(const releaseFailed of [false,true]){
+  const {dir,stateDir}=state(t),transcript=path.join(dir,'empty.jsonl');fs.writeFileSync(transcript,'');
+  const suffix=caller==='section'?'.precheck':'.once-custom',link=fs.linkSync,unlink=fs.unlinkSync;let peerFile,peerRaw;
+  fs.linkSync=(from,target)=>{
+   const result=link(from,target);
+   if(String(target).endsWith(suffix+'.notice-lock')&&!peerFile){peerFile=String(target).slice(0,-'.notice-lock'.length);peerRaw=JSON.stringify({pending:'peer',at:Date.now(),generation:'peer-generation',probe:'peer notice'});fs.writeFileSync(peerFile,peerRaw);}
+   return result;
+  };
+  fs.unlinkSync=target=>{if(releaseFailed&&String(target).endsWith(suffix+'.notice-lock')){const error=new Error('own release failed');error.code='EIO';throw error;}return unlink(target);};
+  try{
+   const input={session_id:`peer-${caller}-${releaseFailed}`,tool_use_id:'current',cwd:'/w',transcript_path:transcript,tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+   if(caller==='section'){const result=rawEditContext(input,{stateDir,probe:NO_FACTS});assert.equal(!!result.sections?.includes('precheck'),releaseFailed);}
+   else assert.equal(onceGiven(input,stateDir)('custom','notice'),releaseFailed?null:false);
+   assert.equal(fs.readFileSync(peerFile,'utf8'),peerRaw,'peer publication remains intact');
+  }finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+ }
+});
+
+test('a peer publication conflict plus our failed lock release retains Host confirmation',t=>{
+ const {stateDir}=state(t),link=fs.linkSync,unlink=fs.unlinkSync;let injected=false;
+ fs.linkSync=(from,target)=>{const result=link(from,target);if(String(target).endsWith('.once-model-selection.notice-lock')&&!injected){injected=true;fs.writeFileSync(String(target).slice(0,-'.notice-lock'.length),JSON.stringify({pending:'peer',at:Date.now(),generation:'peer',probe:'rule'}));}return result;};
+ fs.unlinkSync=target=>{if(String(target).endsWith('.once-model-selection.notice-lock')){const error=new Error('release failed');error.code='EIO';throw error;}return unlink(target);};
+ try{const result=rawPreToolUse({session_id:'safe-conflict',tool_use_id:'current',cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},{stateDir,decision:{env:{}}});assert.equal(injected,true);assert.equal(ctx(result).permissionDecision,'ask');}
+ finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+});

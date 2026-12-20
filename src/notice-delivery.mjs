@@ -28,7 +28,8 @@ function publishComplete(file,content){
 }
 // Every writer/remover uses the same short critical section. A crashed owner leaves
 // an unavailable lock: never infer delivery or automatically delete another owner's lock.
-export function withNoticeLock(file,action){
+export function withNoticeLock(file,action,receipt={}){
+ receipt.releaseFailed=false;
  const lock=file+'.notice-lock';
  for(let attempt=0;attempt<9;attempt++){
   try{publishComplete(lock,JSON.stringify({pid:process.pid,owner:randomUUID(),at:Date.now()}));break;}
@@ -38,8 +39,15 @@ export function withNoticeLock(file,action){
    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
   }
  }
- try{return action();}
- finally{fs.unlinkSync(lock);}
+ let value,actionError,actionFailed=false;
+ try{value=action();}catch(error){actionFailed=true;actionError=error;}
+ try{fs.unlinkSync(lock);}catch(releaseError){
+  const error=actionFailed?actionError:releaseError;
+  receipt.releaseFailed=true;
+  throw error;
+ }
+ if(actionFailed)throw actionError;
+ return value;
 }
 // Ownership is diagnostic only: dead/unknown owners require confirmation, never auto-reaping.
 function lockedState(file){
@@ -47,9 +55,18 @@ function lockedState(file){
   const owner=JSON.parse(fs.readFileSync(file+'.notice-lock','utf8'));
   if(!Number.isSafeInteger(owner.pid)||owner.pid<1||!Number.isFinite(owner.at)||Date.now()-owner.at>1000||owner.at>Date.now()+1000)return 'unknown';
   try{process.kill(owner.pid,0);return 'pending';}catch(error){return error?.code==='EPERM'?'pending':'unknown';}
- }catch{return 'unknown';}
+ }catch(error){return error?.code==='ENOENT'?null:'unknown';}
 }
-export function publishNotice(file,content){return withNoticeLock(file,()=>publishComplete(file,content));}
+const publicationFailures=new WeakMap();
+// Publication outcome belongs to this invocation, not the liveness of a leftover own lock.
+export const publicationOutcome=error=>error&&typeof error==='object'?publicationFailures.get(error)??null:null;
+export function publishNotice(file,content){
+ let outcome='not-attempted';const receipt={};
+ try{return withNoticeLock(file,()=>{
+  try{publishComplete(file,content);outcome='published';}
+  catch(error){outcome=error?.code==='EEXIST'?'conflict':'failed';throw error;}
+ },receipt);}catch(error){if(error&&typeof error==='object')publicationFailures.set(error,{state:outcome,releaseFailed:receipt.releaseFailed===true});throw error;}
+}
 
 /** Decode notice markers. Legacy, malformed, and unreadable markers are unverified. */
 export function readMarker(file){
@@ -178,9 +195,18 @@ export function noticeState(file,input,transcript,m=readMarker(file),recovery={}
  // Record uncertainty from locking/generation checks never authorizes retiring a payload.
  // Only uncertainty established from this observed payload's delivery evidence can do so.
  recovery.canRetire=false;
- if(fs.existsSync(file+'.notice-lock'))return lockedState(file);
+ const lockState=lockedState(file);
+ if(lockState!==null)return lockState;
  if(!m)return 'none';
- const currentState=state=>{try{return withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown');}catch{return fs.existsSync(file+'.notice-lock')?lockedState(file):'unknown';}};
+ const currentState=state=>{
+  const validate=()=>withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown');
+  try{return validate();}catch{
+   const locked=lockedState(file);
+   if(locked!==null)return locked;
+   // A normal release raced with observation. Revalidate, never use the old snapshot as proof.
+   try{return validate();}catch{return 'unknown';}
+  }
+ };
  if(m.unverified){recovery.canRetire=m.raw!==null;return 'unknown';}
  if(!m.pending)return currentState('delivered');
  const proof=file+'-proof-'+createHash('sha256').update(m.raw).digest('hex');
