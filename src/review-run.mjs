@@ -741,8 +741,10 @@ const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidech
 const COMMAND_ROW=/^\s*(?:<command-(message|name|args)>[\s\S]*?<\/command-\1>\s*)+$/,COMMAND_ARGS=/<command-args>([\s\S]*?)<\/command-args>/;
 const plainRow=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
  &&record.rowSource!=='harness'&&record.rowSource!=='hook'&&(!record.origin||record.origin.kind==='human');
+// Only a non-empty id links two rows (fail-closed): a row without one, or '' on both, is no companion.
+const idOf=v=>typeof v==='string'&&v.trim()!=='';
 const promptCompanion=(row,next)=>next?.type==='user'&&next.isMeta===true&&!next.sourceToolUseID&&!next.toolUseResult&&!next.isSidechain
- &&((typeof row.uuid==='string'&&next.parentUuid===row.uuid)||(typeof row.promptId==='string'&&next.promptId===row.promptId))
+ &&((idOf(row.uuid)&&next.parentUuid===row.uuid)||(idOf(row.promptId)&&next.promptId===row.promptId))
  &&textsOf(next.message?.content).some(t=>t.trim()&&!/^\s*</.test(t));
 const commandArgs=(record,next)=>{
  if(!plainRow(record))return [];

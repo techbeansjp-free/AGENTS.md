@@ -43,9 +43,15 @@ test('the arguments of a slash command the user typed are a prompt of the user; 
   {type:'user',uuid:'x1',promptId:'p-x1',timestamp:at(1400),toolUseResult:{},message:{content:'<command-message>asc</command-message>\n<command-name>/asc</command-name>\n<command-args>道具の結果</command-args>'}},
   {type:'user',uuid:'x2',parentUuid:'x1',promptId:'p-x1',isMeta:true,timestamp:at(1400),message:{content:SKILL_BODY}},
   ...typed('s1',1500,{args:'サブエージェントの行'}).map(r=>({...r,isSidechain:true})),
+  // Rows linked by no id, or by empty ids on both sides, are no companion (fail-closed).
+  {type:'user',uuid:'',promptId:'',timestamp:at(1600),message:{content:'<command-message>asc</command-message>\n<command-name>/asc</command-name>\n<command-args>空のidの行</command-args>'}},
+  {type:'user',uuid:'e-m',parentUuid:'',promptId:'',isMeta:true,timestamp:at(1600),message:{content:SKILL_BODY}},
+  {type:'user',timestamp:at(1700),message:{content:'<command-message>asc</command-message>\n<command-name>/asc</command-name>\n<command-args>idの無い行</command-args>'}},
+  {type:'user',isMeta:true,timestamp:at(1700),message:{content:SKILL_BODY}},
+  {type:'user',uuid:'w1',promptId:'p-w1',timestamp:at(1800),message:{content:'<command-message>asc</command-message>\n<command-name>/asc</command-name>\n<command-args>続く行が無い</command-args>'}},
  ]);
  assert.deepEqual(s.entries.map(e=>e.text),[ASK,'二つ目の依頼','利用者のふつうの発話で、二十字を超える長さがある依頼。']);
- assert(!s.entries.some(e=>/モデルが書いた|済: 自動|opus|道具の結果|サブエージェント/.test(e.text)));
+ assert(!s.entries.some(e=>/モデルが書いた|済: 自動|opus|道具の結果|サブエージェント|空のid|idの無い|続く行が無い/.test(e.text)));
  assert.deepEqual(s.entries.slice(0,2).map(e=>e.uuid),['u1','u2']);
 });
 
