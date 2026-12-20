@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { parseJsonStrict, stableJson } from "./quality-support/lib/security.js";
 import { isExecutionEntry } from "./quality-support/lib/entrypoint.js";
 import { isRecord } from "./quality-support/types.js";
@@ -848,6 +849,105 @@ function checkV05Cutover(
   };
 }
 
+// Distribution retirement is a trusted-base development check, not an installed policy.
+// Only the current static declaration forms are accepted. If they change, the
+// reviewer must establish the new representation before relying on this check.
+function retirementInventory(root: string) {
+  const read = (relative: string) => {
+    assertDirectFile(root, path.join(...relative.split("/")));
+    return fs.readFileSync(path.join(root, relative), "utf8");
+  };
+  const inventory = parseJsonStrict(read("src/runtime-files.json"), "runtime-files.json");
+  if (!Array.isArray(inventory) || !inventory.every(value => typeof value === "string"))
+    throw new Error("runtime-files.json is not a string array");
+  const source = ts.createSourceFile("project-assets.mjs", read("src/project-assets.mjs"), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const diagnostics = (source as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
+  if (diagnostics.length) throw new Error("project-assets.mjs has syntax errors");
+  const constants = new Map<string, ts.Expression>();
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || !declaration.initializer) continue;
+      const name = declaration.name.text;
+      if (constants.has(name)) throw new Error("duplicate constant declaration");
+      constants.set(name, declaration.initializer);
+    }
+  }
+  const fields = (value: ts.Expression | undefined) => {
+    if (!value || !ts.isObjectLiteralExpression(value)) throw new Error("expected static object declaration");
+    const result = new Map<string, ts.Expression>();
+    for (const property of value.properties) {
+      if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
+        throw new Error("expected named static object property");
+      if (result.has(property.name.text)) throw new Error("duplicate object property");
+      result.set(property.name.text, property.initializer);
+    }
+    return result;
+  };
+  // Inventory values are frozen at construction. Identity entries cannot be
+  // removed or reassigned later, including through a reference to the same row.
+  const frozen = (value: ts.Expression | undefined): ts.Expression => {
+    if (!value || !ts.isCallExpression(value) || value.arguments.length !== 1 ||
+        !ts.isPropertyAccessExpression(value.expression) ||
+        !ts.isIdentifier(value.expression.expression) || value.expression.expression.text !== "Object" ||
+        value.expression.name.text !== "freeze") {
+      throw new Error("expected immutable static declaration");
+    }
+    return value.arguments[0];
+  };
+  const retired = frozen(constants.get("retiredAssetPaths"));
+  if (!ts.isArrayLiteralExpression(retired) || !retired.elements.every(ts.isStringLiteral))
+    throw new Error("retiredAssetPaths is not a literal path array");
+  const retiredPaths = new Set<string>(retired.elements.map(element => (element as ts.StringLiteral).text));
+  const literalId = (value: ts.Expression | undefined) => {
+    const literal = value && ts.isIdentifier(value) ? constants.get(value.text) : value;
+    if (!literal || !ts.isStringLiteral(literal) || !literal.text) throw new Error("unresolved static hook ID");
+    return literal.text;
+  };
+  const claude = fields(frozen(constants.get("SETTINGS_HOOKS")));
+  const codex = fields(frozen(constants.get("CODEX_SETTINGS_HOOKS")));
+  const combined = frozen(constants.get("ALL_SETTINGS_HOOKS"));
+  if (!ts.isObjectLiteralExpression(combined) || combined.properties.length !== 2 ||
+      !combined.properties.every((property, index) => ts.isSpreadAssignment(property) &&
+        ts.isIdentifier(property.expression) &&
+        property.expression.text === ["SETTINGS_HOOKS", "CODEX_SETTINGS_HOOKS"][index])) {
+    throw new Error("unresolved combined hook table");
+  }
+  const hookIds = new Map<string, string>();
+  for (const [key, value] of claude) {
+    if (codex.has(key)) throw new Error("duplicate cross-host hook key");
+    hookIds.set(`Claude:${key}`, literalId(fields(frozen(value)).get("id")));
+  }
+  for (const [key, value] of codex) {
+    const id = literalId(fields(frozen(value)).get("id"));
+    if (id !== key) throw new Error("Codex hook ID must match its key");
+    hookIds.set(`Codex:${key}`, id);
+  }
+  return { inventory: new Set<string>(inventory), retiredPaths, hookIds };
+}
+
+function retirementErrors(root: string, trustedRoot: string): string[] {
+  let before, after;
+  try { before = retirementInventory(trustedRoot); }
+  catch { return ["trusted base の配布資産・Hook退役定義を静的に確認できません"]; }
+  try { after = retirementInventory(root); }
+  catch { return ["候補の配布資産・Hook退役定義を静的に確認できません"]; }
+  const errors: string[] = [];
+  // Canonical skill/template preimages intentionally remain available for
+  // owner recovery, while managed Host entry retirement uses existing ownership.
+  for (const name of before.inventory) {
+    if (!after.inventory.has(name) && !after.retiredPaths.has(`.agent-skill-chain/managed-runtime/${name}`))
+      errors.push(`配布runtimeの廃止pathが退役一覧にありません: ${name}`);
+  }
+  for (const name of before.retiredPaths) {
+    if (!after.retiredPaths.has(name)) errors.push(`既知の退役pathが退役一覧から削除されています: ${name}`);
+  }
+  for (const [key, id] of before.hookIds) {
+    if (after.hookIds.get(key) !== id) errors.push(`Hook登録keyまたはIDの廃止・改名には退役手続の検証が必要です: ${key}`);
+  }
+  return errors;
+}
+
 export function checkProjectQualityContract(
   root = process.cwd(),
   trustedRoot?: string,
@@ -878,7 +978,7 @@ export function checkProjectQualityContract(
       trustedMetadata,
       V05_PROTECTED_FILES,
     );
-    errors.push(...retiredConfigurationErrors(root));
+    errors.push(...retiredConfigurationErrors(root), ...retirementErrors(root, trustedRoot));
     return {
       valid: errors.length === 0,
       errors,
