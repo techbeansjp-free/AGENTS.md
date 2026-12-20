@@ -230,7 +230,9 @@ export function noticeState(file,input,transcript,m=readMarker(file),recovery={}
  if(m.tool&&m.tool===toolOf(input))return currentState('pending');
  const tail=typeof transcript==='string'&&path.isAbsolute(transcript)?tailLines(transcript):null;
  // Lack of readable evidence never implies delivery. Callers choose advisory retry or Host confirmation.
- if(!tail){recovery.canRetire=true;return 'unknown';}
+ // #2380 D4: noTranscript says the Host gave no transcript at all (Codex: transcript_path null), so no later call can
+ // read a delivery either: an advisory caller gives the notice once per session instead of on every call.
+ if(!tail){recovery.canRetire=true;recovery.noTranscript=!(typeof transcript==='string'&&path.isAbsolute(transcript))&&m.pending===true;return 'unknown';}
  const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m,{cut:tail.cut}):deliveryOf(tail.lines,m,{cut:tail.cut});
  if(d==='unknown'){recovery.canRetire=true;return 'unknown';}
  if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* proof is tied only to the observed generation */}return currentState('delivered');}

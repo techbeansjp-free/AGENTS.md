@@ -1,4 +1,6 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+// A fresh directory under a test's own tempDir root (removed with it); test_temp_dir forbids mkdtemp.
+let subDirs=0;const subDir=root=>{const d=path.join(root,`tmp-${++subDirs}`);fs.mkdirSync(d);return d;};
 /**
  * The delegation Stop hook (#2125): an answer that leaves an AUTHORIZED filing to the user is stopped once. The decision
  * is tested with injected Git and delegation-check fakes; the registered command is run from a shell in a disposable
@@ -12,6 +14,7 @@ import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {stopDecision,stopCheck,runDelegationStopHook} from '../src/delegation-stop.mjs';
+import {forgetGiven} from '../src/edit-context.mjs';
 import {projectAssets,DELEGATION_STOP_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,isoWithOffset} from '../src/resume-context.mjs';
 
@@ -34,14 +37,15 @@ test('the trial answer is blocked once with the verdict, the record lines, the -
  const d=stopDecision(stop(TRIAL),options);
  assert.equal(d.decision,'block');
  const lines=d.reason.split('\n');
- assert.match(lines[0],/一度だけ止めた。$/);
+ assert.match(lines[0],/一度だけ止めた（同じ条件では再び止めない）。$/);
  assert.match(lines[1],new RegExp(`^delegation-check: AUTHORIZED（github\\.com/example-org/sample、記録のcommit ${SHA}、照会 ${isoWithOffset(Date.parse('2026-12-06T10:00:00+09:00')).replace(/\+/g,'\\+')}）。`));
  assert.equal(lines[2],'・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」');
  assert.ok(lines[3].includes('`gh issue create -R github.com/example-org/sample`')&&lines[3].includes(AUTHORIZED_SCOPE)&&lines[3].includes(AUTHORIZED_GRANTED));
- assert.ok(lines[3].includes('例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せずそのまま終える。'));
+ assert.ok(lines[3].includes('例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せず作業を続ける（無ければ終える）。'));
  assert.ok(lines[3].includes('既に起票したならURLを添えて、利用者がこのturnで起票の要否を尋ねたなら答えて、終える。重複を確かめてから起票し、URLを報告に添える。'));
- assert.ok(Buffer.byteLength(d.reason)<1500,`${Buffer.byteLength(d.reason)} B`);
- assert.deepEqual(calls.git,[['/w/app','cat-file','blob','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md']]);
+ // #2380: about 60 B more for the once note and the wording that goes on with the work.
+ assert.ok(Buffer.byteLength(d.reason)<1550,`${Buffer.byteLength(d.reason)} B`);
+ assert.deepEqual(calls.git,[['/w/app','cat-file','blob','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md'],['/w/app','rev-parse','--path-format=absolute','--git-common-dir']]);
  assert.deepEqual(calls.check,['/w/app']);
  for(const message of ['この不具合はIssue化していません。','別のIssueを立てるか決めてください。','別の Issue を立てるか決めてください。','Issue 化しますか。','依頼の範囲外なので起票しません。必要なら伝えてください。','重複は見つかりませんでした。起票するかは決めていません。',"I haven't opened an issue; tell me if I should file an issue.",'I did not file an issue for this; tell me if you want one.','Should I open an issue?'])
   assert.equal(stopDecision(stop(message),fakes().options)?.decision,'block',message);
@@ -91,7 +95,7 @@ test('each pass condition lets the stop happen, before Git or the check where it
 });
 
 test('the hook entry fails open: an exception, a bad input or the switch print nothing and exit 0',async()=>{
- const run=async(raw,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(raw)]),{write:s=>{out+=s;},env:{},...options});return {out,code:process.exitCode};};
+ const run=async(raw,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(raw)]),{write:s=>{out+=s;},env:{},stateDir:freshState(),...options});return {out,code:process.exitCode};};
  assert.deepEqual(await run(JSON.stringify(stop(TRIAL)),{check:()=>{throw Error('boom');}}),{out:'',code:0},'a throwing check');
  assert.deepEqual(await run('{not json',{check:()=>authorized}),{out:'',code:0});
  assert.deepEqual(await run(JSON.stringify(stop(TRIAL)),{env:{ASC_DELEGATION_STOP:'0'},check:()=>authorized}),{out:'',code:0});
@@ -132,15 +136,18 @@ else process.exit(1);`);
  const nodeRuns=()=>fs.existsSync(marks)?fs.readFileSync(marks,'utf8').split('\n').filter(Boolean).length:0;
  // The hook is on here whatever the developer's own ASC_DELEGATION_STOP is; the switch cases set it per run.
  const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1'};
- const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
- return {work,plain,command,head,run,nodeRuns};
+ // #2380: the hook keeps its once-per-session marks under the OS temp directory; each run has its own unless given.
+ const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,TMPDIR:subDir(root),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
+ return {root,work,plain,command,head,run,nodeRuns};
 }
 const measured=[];
+const stateDirs=[];test.after(()=>{for(const d of stateDirs)fs.rmSync(d,{recursive:true,force:true});});
+const freshState=()=>{const d=tempDir('asc-stop-state-');stateDirs.push(d);return d;};
 const median=list=>[...list].sort((a,b)=>a-b)[Math.floor(list.length/2)];
 test.after(()=>{if(measured.length)console.log(`delegation-stop hook (median wall time of 5 runs, output bytes):\n${measured.join('\n')}`);});
 
 test('the registered command: the trial answer is blocked (also JSON-escaped), ordinary answers do not start Node',{skip:process.platform==='win32'},t=>{
- const {work,plain,command,head,run,nodeRuns}=project(t);
+ const {root,work,plain,command,head,run,nodeRuns}=project(t);
  assert.equal(command,DELEGATION_STOP_HOOK_COMMAND);
  const input=JSON.stringify(stop(TRIAL,{cwd:work}));
  const escaped=input.replace(/[^\x20-\x7e]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
@@ -176,6 +183,12 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
  const esc=t=>JSON.stringify(stop(t,{cwd:work})).replace(/[^\x20-\x7e]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
  for(const t of ['この不具合をIssue化しますか。希望があれば伝えてください。','別の Issue を立てるか決めてください。']){const r=run(esc(t));assert.equal(JSON.parse(r.stdout).decision,'block',t);}
  for(let i=0;i<5;i++){const r=run(input);assert.equal(JSON.parse(r.stdout).decision,'block');c.push(r.ms);cBytes=Buffer.byteLength(r.stdout);}
+ // #2380 D1・D2 through the registered command and the real delegation-check: consecutive turns of one session with a
+ // shared temp directory are blocked once; the string "true" passes the shell prefilter and Node prints nothing.
+ {const tmp=subDir(root),turn=n=>JSON.stringify(stop(TRIAL,{cwd:work,session_id:'codex-thread',turn_id:`t${n}`,transcript_path:null}));
+  assert.equal(JSON.parse(run(turn(1),{TMPDIR:tmp}).stdout).decision,'block');
+  for(const n of [2,3]){const r=run(turn(n),{TMPDIR:tmp});assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],`turn ${n}`);}
+  const r=run(JSON.stringify(stop(TRIAL,{cwd:work,stop_hook_active:'true'})));assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],'stop_hook_active "true"');}
  measured.push(`(a) ordinary answer: ${median(a).toFixed(1)} ms, 0 B`,`(b) candidate, no record: ${median(b).toFixed(1)} ms, 0 B`,`(c) block (fake gh): ${median(c).toFixed(1)} ms, ${cBytes} B`);
 });
 
@@ -210,7 +223,7 @@ test('review stop: a commit of this session\'s worktree without a review blocks 
  assert.equal(d.decision,'block');
  // (astra A-M7) the command stands as it runs: the HEAD is said after it, not glued to an argument.
  assert(d.reason.includes(`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
- assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた。完了ではない。/);
+ assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた（同じ条件では再び止めない）。完了ではない。/);
  assert.match(d.reason,/利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず/);
  // From the main checkout too (the session's cwd need not be the worktree).
  assert.equal(reviewStopDecision(f.stopInput({cwd:f.repo}),f.options).decision,'block');
@@ -402,7 +415,7 @@ test('review stop: no permission is told apart from a skipped review; nothing of
 
 test('review stop: the hook entry prints the block, keeps the filing stop apart, and the registered command starts Node only where an origin record is',async t=>{
  const f=reviewFixture(t);f.commit();
- const run=async(input,options={})=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:{},...options});return out;};
+ const run=async(input,options={})=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:{},stateDir:freshState(),...options});return out;};
  const printed=JSON.parse(await run(f.stopInput(),{reviewStop:input=>reviewStopDecision(input,f.options)}));
  assert.equal(printed.decision,'block');assert.match(printed.reason,/review-run/);
  // ASC_DELEGATION_STOP=0 turns off the filing part only; a throwing review check fails open.
@@ -466,4 +479,81 @@ test('the help names the review stop of the Stop hook and the --expect-head / --
  assert.match(block,/独立レビューもlightの判定も無いcommit/);assert.match(block,/ASC_REVIEW_STOP=0/);
  for(const text of [help('delegation-stop','--help'),help('project-assets','--help')])assert.match(text,/ASC_REVIEW_STOP=0/);
  const hs=help('host-session','--help');assert.match(hs,/--expect-head/);assert.match(hs,/--expect-clean/);
+});
+
+// --- #2380 D1・D2: a goal continuation (Codex) or auto-continue (Claude Code) starts a new turn with
+// stop_hook_active=false, so a block "once" per stop_hook_active blocked every turn while the condition held. The block is
+// now once per session and condition (a marker under the hooks' state directory), kept across compaction.
+const codexStop=(message,extra={})=>({session_id:'019b-codex-thread',turn_id:`turn-${Math.random().toString(16).slice(2)}`,transcript_path:null,cwd:'/w/app',hook_event_name:'Stop',model:'gpt',permission_mode:'default',stop_hook_active:false,last_assistant_message:message,...extra});
+const entry=async(input,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:{},...options});return out?JSON.parse(out):null;};
+
+test('#2380 D1: consecutive Codex-shaped turns of one session (new turn_id, stop_hook_active=false) are blocked once for the same record',async t=>{
+ const stateDir=tempDir('asc-stop-once-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
+ let checks=0;const options={stateDir,filingStop:(input,o)=>stopDecision(input,{...fakes().options,...o,check:()=>{checks++;return authorized;}}),reviewStop:()=>null};
+ assert.equal((await entry(codexStop(TRIAL),options))?.decision,'block','the first turn');
+ for(let i=0;i<4;i++)assert.equal(await entry(codexStop(TRIAL),options),null,`turn ${i+2}: the same session and record`);
+ assert.equal(checks,1,'a repeated turn does not run delegation-check (fetch and gh) again');
+ // A changed record blocks again, once; another session blocks once.
+ const changed={...options,filingStop:(input,o)=>stopDecision(input,{...fakes({record:`${RECORD}\n- 追記`}).options,...o,check:()=>authorized})};
+ assert.equal((await entry(codexStop(TRIAL),changed))?.decision,'block','a changed record');
+ assert.equal(await entry(codexStop(TRIAL),changed),null);
+ assert.equal((await entry(codexStop(TRIAL,{session_id:'019b-other'}),options))?.decision,'block','another session');
+ assert.equal(await entry(codexStop(TRIAL,{session_id:'019b-other'}),options),null);
+ // (independent review r0-Q1) The same record bytes in another repository of the same session: blocked once there too.
+ const otherRepo=(input,o)=>{const f=fakes();return stopDecision(input,{...f.options,...o,check:()=>authorized,git:(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/elsewhere/.git\n'}:f.options.git(cwd,args)});};
+ assert.equal((await entry(codexStop(TRIAL),{...options,filingStop:otherRepo}))?.decision,'block','another repository');
+ assert.equal(await entry(codexStop(TRIAL),{...options,filingStop:otherRepo}),null);
+ // No session id: the block cannot be kept to once, so the stop happens (fail open).
+ assert.equal(await entry(codexStop(TRIAL,{session_id:undefined}),options),null,'no session id');
+ assert.equal(await entry(codexStop(TRIAL,{session_id:'../x'}),options),null,'an unusable session id');
+ // A compaction forgets the given sections, not the stops (the reported loop had compaction turns).
+ forgetGiven('019b-codex-thread',{stateDir});
+ assert.equal(await entry(codexStop(TRIAL),options),null,'after compaction');
+ // A store that cannot be written: no block (a block that cannot be recorded is the loop).
+ const file=path.join(stateDir,'not-a-dir');fs.writeFileSync(file,'x');
+ assert.equal(await entry(codexStop(TRIAL,{session_id:'019b-third'}),{...options,stateDir:file}),null,'unwritable store');
+});
+
+test('#2380 D1: the review stop is once per session and worktree HEAD; a new HEAD blocks again once',async t=>{
+ const f=reviewFixture(t);f.commit();
+ const stateDir=tempDir('asc-stop-once-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
+ const options={stateDir,reviewStop:(input,o)=>reviewStopDecision(input,{...f.options,...o}),filingStop:()=>null};
+ const input=()=>f.stopInput({turn_id:`t-${Math.random()}`});
+ assert.match((await entry(input(),options))?.reason??'',/review-run/);
+ assert.equal(await entry(input(),options),null,'the next turn of the same session and HEAD');
+ f.commit();
+ assert.match((await entry(input(),options))?.reason??'',/review-run/,'a new HEAD');
+ assert.equal(await entry(input(),options),null);
+});
+
+test('#2380 (review Q1): with more than 3 unreviewed worktrees, only the named ones are marked; the rest block on the next stop',async t=>{
+ const f=reviewFixture(t);f.commit();
+ const wts=[f.wt];
+ for(const n of [2,3,4,5]){
+  const wt=path.join(f.repo,'.worktrees',`w${n}`);f.g(f.repo,'worktree','add','-q','-b',`fix/${n}-x`,wt,'main');
+  recordOrigin(wt,{base:'main',issue:n,sessionId:f.sid,now:1000});
+  fs.appendFileSync(path.join(wt,'a.txt'),`${n}\n`);f.g(wt,'add','.');f.g(wt,'commit','-qm','change');wts.push(wt);
+ }
+ const stateDir=tempDir('asc-stop-many-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
+ const options={stateDir,reviewStop:(input,o)=>reviewStopDecision(input,{...f.options,...o}),filingStop:()=>null};
+ const input=()=>f.stopInput({turn_id:`t-${Math.random()}`});
+ const named=reason=>wts.filter(w=>reason.includes(`review-run ${shellArg(w)} `));
+ const first=(await entry(input(),options))?.reason??'';
+ assert.equal(named(first).length,3,first);
+ const second=(await entry(input(),options))?.reason??'';
+ assert.equal(named(second).length,2,second);
+ assert.deepEqual([...named(first),...named(second)].sort(),[...wts].sort(),'every worktree is named once');
+ assert.equal(await entry(input(),options),null,'all named: no more blocks');
+});
+
+test('#2380 D2: stop_hook_active given as the string "true" is the second stop too',()=>{
+ assert.equal(stopDecision(stop(TRIAL,{stop_hook_active:'true'}),fakes().options),null);
+ assert.equal(stopDecision(stop(TRIAL,{stop_hook_active:'false'}),fakes().options)?.decision,'block');
+});
+
+test('#2380: the reasons do not tell the Agent to end: it goes on with remaining work, and they say the block is once per session and condition',()=>{
+ const d=stopDecision(stop(TRIAL),fakes().options);
+ assert.ok(!d.reason.includes('そのまま終える'),d.reason);
+ assert.match(d.reason,/起票せず作業を続ける（無ければ終える）/);
+ assert.match(d.reason,/同じ条件では再び止めない/);
 });

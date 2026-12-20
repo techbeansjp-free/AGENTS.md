@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {codexToolHook,runCodexHook} from '../src/codex-hook.mjs';
-import {codexSameResponse} from '../src/edit-context.mjs';
+import {codexSameResponse,preToolUse} from '../src/edit-context.mjs';
 import {noticeState,pendingContent} from '../src/notice-delivery.mjs';
 
 const input={hook_event_name:'PreToolUse',tool_name:'Bash',cwd:'/project',tool_input:{command:'terraform apply'}};
@@ -19,7 +19,7 @@ test('native Codex decision mapping keeps denial, transforms ask, and permits a 
  assert.equal(ask.hookSpecificOutput.permissionDecision,'deny');
  assert.match(ask.hookSpecificOutput.permissionDecisionReason,/own terminal/);
  assert.equal(codexToolHook(input,{edit:()=>''}),null);
- assert.equal(codexToolHook({...input,tool_input:{}}).hookSpecificOutput.permissionDecision,'deny');
+ assert.equal(codexToolHook({...input,tool_input:{}},{edit:preToolUse}).hookSpecificOutput.permissionDecision,'deny');
 });
 
 test('Codex apply_patch exposes every edited path to guidance and post-edit checks',()=>{
@@ -124,4 +124,34 @@ test('notice recovery remains available when the host has no readable transcript
  assert.equal(codexSameResponse(rollout,'call_1','call_2'),true);
  fs.appendFileSync(rollout,JSON.stringify({type:'event_msg',payload:{type:'raw_response_completed'}})+'\n');
  assert.equal(codexSameResponse(rollout,'call_1','call_2'),false);
+});
+
+// #2380 D4: a Host without a transcript (Codex gives transcript_path null) cannot prove delivery. The advisory rules of
+// the prompt hook are then given once per session, not again on every prompt with the words; the safety gate still asks.
+test('without a transcript the prompt rules are given once per session; with one, as before',async t=>{
+ const {promptContext}=await import('../src/prompt-context.mjs');const {ruleGate}=await import('../src/merge-guard.mjs');const {onceGiven}=await import('../src/edit-context.mjs');
+ const dir=tempDir('asc-codex-once-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const stateDir=path.join(dir,'state'),prompt=n=>({asc_host:'codex',hook_event_name:'UserPromptSubmit',session_id:'codex-once',turn_id:`turn-${n}`,cwd:dir,transcript_path:null,prompt:`mergeまで許可します ${n}`});
+ const given=[1,2,3].map(n=>promptContext(prompt(n),{stateDir,env:{}})).map(o=>o?JSON.parse(o).hookSpecificOutput.additionalContext:'');
+ assert.match(given[0],/許可の段階と範囲/);
+ assert.deepEqual(given.slice(1),['',''],'given again on a later prompt of the same session');
+ // A rule the prompt words also name (delegation) is still given once of its own.
+ assert.match(JSON.parse(promptContext({...prompt(4),prompt:'サブエージェントに委譲して'},{stateDir,env:{}})).hookSpecificOutput.additionalContext,/サブエージェントのモデル選択/);
+ assert.equal(promptContext({...prompt(5),prompt:'サブエージェントに委譲して'},{stateDir,env:{}}),'');
+ // Compaction or /clear (forgetGiven, from resume-context) gives the rule again.
+ const {forgetGiven}=await import('../src/edit-context.mjs');forgetGiven('codex-once',{stateDir});
+ assert.match(promptContext(prompt(8),{stateDir,env:{}}),/許可の段階と範囲/);
+ assert.equal(promptContext(prompt(9),{stateDir,env:{}}),'');
+ // Another session is its own.
+ assert.match(promptContext({...prompt(6),session_id:'codex-other'},{stateDir,env:{}}),/許可の段階と範囲/);
+ // The safety gate does not take the marker as delivery (#2325): a merge without a record of delivery still asks.
+ const merge={...prompt(7),hook_event_name:'PreToolUse',tool_use_id:'call_merge',tool_name:'Bash',tool_input:{command:'gh pr merge 1 --merge --match-head-commit '+'a'.repeat(40)}};
+ assert.equal(onceGiven(merge,stateDir).state('merge-grant'),'unknown');
+ assert.equal(ruleGate(merge,{once:onceGiven(merge,stateDir),env:{}}).decision,'ask');
+ // A Host with a transcript keeps #2325: a prompt rule with no record of delivery is given again.
+ const file=path.join(dir,'transcript.jsonl');fs.writeFileSync(file,'');
+ const claude=n=>({hook_event_name:'UserPromptSubmit',session_id:'claude-once',cwd:dir,transcript_path:file,prompt:`mergeまで許可します ${n}`});
+ assert.match(promptContext(claude(1),{stateDir,env:{}}),/許可の段階と範囲/);
+ fs.appendFileSync(file,JSON.stringify({type:'assistant',timestamp:new Date(Date.now()+5000).toISOString(),message:{content:[{type:'text',text:'ok'}]}})+'\n');
+ assert.match(promptContext(claude(2),{stateDir,env:{}}),/許可の段階と範囲/,'an unconfirmed prompt rule is given again where a transcript is read');
 });

@@ -194,6 +194,19 @@ const markerOf=(sessionId,dir,id,agentId)=>{
  if(!validNoticeId(sessionId)||agentId!==undefined&&!validNoticeId(agentId))throw Error('Invalid notice identity');
  return path.join(dir,`${createHash('sha256').update(agentId===undefined?sessionId:`${sessionId}\0${agentId}`).digest('hex').slice(0,32)}.${id}`);
 };
+// #2380: the Stop hook's blocks (src/delegation-stop.mjs) are once per session and condition, in the same marker
+// directory. They are no section given: a compaction keeps them (forgetGiven), or each compaction of a goal
+// continuation would start the block again. claim: whether this call created the marker (an exclusive create; false
+// when it is there already); without claim: whether it is there. A marker that cannot be read counts as there.
+// Throws when the session id is not usable or the directory is not this user's own.
+const STOP_MARK='stop-';
+export function stopMark(sessionId,id,{stateDir=defaultStateDir(),claim=false}={}){
+ if(!/^[a-z]+-[0-9a-f]{16,64}$/.test(id))throw Error('Invalid stop mark');
+ const file=markerOf(sessionId,stateDir,STOP_MARK+id);
+ if(!claim)return readMarker(file)!==null;
+ ownDir(stateDir);
+ try{publishNotice(file,JSON.stringify({fact:true}));return true;}catch(e){if(e?.code==='EEXIST')return false;throw e;}
+}
 // After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
 // the main thread of that session, so each section (and the once-only guidance of the other hooks) is given again when
 // next needed. Only this user's own marker directory and only plain files named for that session are removed; a
@@ -207,7 +220,7 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
   const st=fs.lstatSync(stateDir);
   if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))return 0;
   for(const name of fs.readdirSync(stateDir)){
-   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name)||[NO_DEDUPE,WORK,DOCS,CREATED].some(id=>name===prefix+id))continue;
+   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name)||[NO_DEDUPE,WORK,DOCS,CREATED].some(id=>name===prefix+id)||name.startsWith(prefix+STOP_MARK))continue;
    const file=path.join(stateDir,name);
    try{if(fs.lstatSync(file).isFile()){fs.unlinkSync(file);removed++;}}catch{/* gone or not ours: keep going */}
   }
@@ -877,7 +890,11 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
   try{
    ownDir(stateDir);
    const observed=readMarker(at(id)),recovery={};
-   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery)==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
+   const observedState=noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery);
+   // #2380 D4: without a transcript the marker of an earlier call stays (once per session); the safety gate reads
+   // state(), which stays 'unknown', so it still asks (#2325).
+   if(observedState==='unknown'&&observed&&recovery.noTranscript&&!recovery.releaseFailed)return false;
+   if(observedState==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
    if(recovery.releaseFailed){unavailable.add(id);return null;}
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
