@@ -26,6 +26,7 @@
   "src/docker-cleanup-plan.mjs",
   "src/execution-budget.mjs",
   "src/execution-host.mjs",
+  "src/git-commit-guard.mjs",
   "src/github.mjs",
   "src/goal-plan.mjs",
   "src/goal-propose.mjs",

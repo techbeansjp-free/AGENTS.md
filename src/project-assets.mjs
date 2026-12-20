@@ -69,8 +69,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2324 adds src/review-ledger.mjs: 356.
 // #2179 adds the pinned Markdown tokenizer and its license inventory: 358, preserving the existing reserve.
 // Native Codex hook adapter: 359. #2347 adds the sandbox guidance module: 360 (same reserve).
-// #2348 adds the pinned design parser bundle and its license inventory: 362 (same reserve).
-const maxAssets=362;
+// #2326 adds the native Git commit guard: 361 (same reserve).
+// #2348 adds the pinned design parser bundle and its license inventory: 363 (same reserve).
+const maxAssets=363;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
