@@ -92,15 +92,21 @@ function settlementProblem(record,entries){
 function writeReviewSettlement(common,result,entries,passedAt){
  const review=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!entries?.length||!review)return null;
- const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt};
+ const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews}:{})};
  if(settlementProblem(record,entries))return null;
  // The merge check must have run from the same repository's checkout. Legacy evidence without a recorded common
  // directory can still be verified while its original target exists.
  if(entries.some(({status})=>commonGitDir(status.targetDirectory)!==common))return null;
- const bytes=JSON.stringify(record)+'\n',id=digest(bytes),file=settlementFile(common,id);
+ const bytes=JSON.stringify(record)+'\n';if(Buffer.byteLength(bytes)>FILE_LIMIT)throw Error('review settlement exceeds the 64 KiB reader limit');
+ const id=digest(bytes),file=settlementFile(common,id);
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
  const dir=fs.mkdtempSync(path.join(path.dirname(file),'.write-'));
- try{const tmp=path.join(dir,'receipt.json');fs.writeFileSync(tmp,bytes,{flag:'wx',mode:0o600});fs.renameSync(tmp,file);}finally{fs.rmSync(dir,{recursive:true,force:true});}
+ try{
+  const tmp=path.join(dir,'receipt.json');fs.writeFileSync(tmp,bytes,{flag:'wx',mode:0o600});
+  if(record.baseReviews){try{fs.linkSync(tmp,file);}catch(error){if(error.code!=='EEXIST')throw error;}}
+  else fs.renameSync(tmp,file);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+ if(record.baseReviews&&!readReviewSettlement(common,id,entries))throw Error('review settlement could not be read back');
  return id;
 }
 /** Read a historical merge-check receipt and compare the exact ordered review evidence it checked. */
@@ -113,8 +119,10 @@ export function readReviewSettlement(common,id,entries,snapshots){
   const record=JSON.parse(bytes);return settlementProblem(record,entries)?null:record;
  }catch{return null;}
 }
-export function revokeReviewSettlement(evidence){
- if(evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
+export function revokeReviewSettlement(result){
+ const review=result?.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass'),evidence=result?.mergeEvidence;
+ // A supplemental receipt is immutable once published: another check may already have reused it.
+ if(review&&review.baseReviews===undefined&&evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
   fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
 }
 
@@ -130,10 +138,12 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
   const e={schema:EVIDENCE_SCHEMA,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha??null,
    passedAt:new Date(now).toISOString(),expiresAt:new Date(now+EVIDENCE_TTL_MS).toISOString(),
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
+  const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
+  let reviewSettlement=null,settlementError=null;
+  try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
+  if(required&&!reviewSettlement){fs.rmSync(file,{force:true});return {written:false,reason:settlementError??'required review settlement could not be saved and verified'};}
   fs.writeFileSync(tmp,JSON.stringify(e,null,1)+'\n',{mode:0o600});
   fs.renameSync(tmp,file);
-  let reviewSettlement=null;
-  try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch{/* historical proof unavailable; the ordinary merge record still exists */}
   return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement}:{})};
  }catch(error){return {written:false,reason:error.message};}
 }
