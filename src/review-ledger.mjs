@@ -325,9 +325,53 @@ function cleanReviewScope(commonDir,open,snapshots){
  }
  return knownClean&&missing;
 }
+// This optional proof fills only a continuous, formally merged first-parent base interval.
+// Inputs locate existing immutable receipts and status files; they do not assert a verdict or a merge.
+const baseReviewError=message=>Error(`Reviewed base coverage: ${message}`);
+function baseReviewSegment(common,repo,segment,snapshots){
+ if(!segment||typeof segment.receipt!=='string'||!HEX.test(segment.receipt)||!Array.isArray(segment.status)||!segment.status.length||segment.status.length>1024||segment.status.some(item=>typeof item?.file!=='string'||!path.isAbsolute(item.file)||typeof item.statusSha256!=='string'||!HEX.test(item.statusSha256)))throw baseReviewError('invalid retained evidence identity');
+ const entries=loadReviewStatus(segment.status.map(item=>item.file),{snapshots});
+ if(entries.length!==segment.status.length||entries.some((entry,index)=>entry.statusSha256!==segment.status[index].statusSha256))throw baseReviewError('review evidence changed');
+ const receipt=readReviewSettlement(common,segment.receipt,entries,snapshots),chain=reviewRetirementChain(common,entries,null,snapshots),merged=segment.merged;
+ if(!receipt||!chain||chain.counts.high||chain.counts.medium||receipt.baseReviews!==undefined||receipt.repo!==repo||receipt.headRepo!==repo||receipt.reviewed!==receipt.head||chain.reviewed!==receipt.head||chain.initial.items.some(({status})=>status.diff?.mergeBase!==receipt.baseSha)||receipt.mergeBase!==receipt.baseSha)throw baseReviewError('a complete clean independent review and its matching settlement are required');
+ if(!merged||merged.repo!==repo||merged.headRepo!==repo||merged.pr!==receipt.pr||merged.base!==receipt.base||merged.branch!==receipt.prBranch||merged.head!==receipt.head||!validHead(merged.commit)||typeof merged.mergedAt!=='string'||!Number.isFinite(Date.parse(merged.mergedAt)))throw baseReviewError('merged PR identity does not match the settlement');
+ const ownership=prReviewBranchMapping(common,repo,receipt.prBranch,snapshots);
+ if(!ownership.matching.size)throw baseReviewError('repository origin does not map to the merged PR');
+ if(entries.some(({status})=>status.branch!==receipt.prBranch||!matchesPrReviewBranch(status,ownership.selected)))throw baseReviewError('review branch does not map to the merged PR');
+ const commit=gitRun(common,['--no-replace-objects','show','-s','--format=%P%n%T',merged.commit]),headTree=gitRun(common,['--no-replace-objects','rev-parse','--verify',`${receipt.head}^{tree}`]);
+ const [parents,tree]=commit.stdout.trim().split('\n');
+ if(commit.status!==0||headTree.status!==0||parents!==`${receipt.baseSha} ${receipt.head}`||!validHead(tree)||tree!==headTree.stdout.trim())throw baseReviewError('the exact two-parent merge and reviewed tree are not available');
+ return {base:receipt.baseSha,commit:merged.commit};
+}
+/** Recheck retained proof locally. Only merge-check supplies the observed GitHub merge identities. */
+function verifiedBaseReviewRange(common,coverage,snapshots){
+ if(!coverage||typeof coverage.repo!=='string'||!Array.isArray(coverage.segments)||!coverage.segments.length||coverage.segments.length>20)throw baseReviewError('invalid retained coverage');
+ const seen=new Set(),starts=[];let first,last;
+ for(const segment of coverage.segments){
+  if(seen.has(segment.receipt))throw baseReviewError('duplicate settlement');seen.add(segment.receipt);
+  const range=baseReviewSegment(common,coverage.repo,segment,snapshots);
+  if(last!==undefined&&range.base!==last)throw baseReviewError('base intervals are not continuous');
+  first??=range.base;starts.push(range.base);last=range.commit;
+ }
+ return {first,last,starts};
+}
+/** Load proof locators and bind each segment to an official read-only PR observation. */
+export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=new Map()){
+ if(!Array.isArray(locators)||!locators.length||locators.length>20||typeof observe!=='function')throw baseReviewError('invalid proof input');
+ const segments=[];
+ for(const locator of locators){
+  if(!locator||Object.keys(locator).some(key=>!['receipt','reviewStatus'].includes(key))||!HEX.test(locator.receipt??'')||!Array.isArray(locator.reviewStatus)||!locator.reviewStatus.length||locator.reviewStatus.length>1024||locator.reviewStatus.some(file=>typeof file!=='string'||!path.isAbsolute(file)))throw baseReviewError('only a receipt and ordered status paths may be supplied');
+  const entries=loadReviewStatus(locator.reviewStatus,{snapshots}),receipt=readReviewSettlement(common,locator.receipt,entries,snapshots);
+  if(!receipt||receipt.repo!==repo||receipt.headRepo!==repo)throw baseReviewError('settlement belongs to a different or unknown repository');
+  const pr=observe(receipt.pr);
+  if(pr?.merged!==true||pr.state!=='closed'||pr.number!==receipt.pr||pr.base?.repo?.full_name!==repo||pr.head?.repo?.full_name!==repo||pr.head?.sha!==receipt.head||pr.base?.ref!==receipt.base||pr.head?.ref!==receipt.prBranch)throw baseReviewError('the official PR is not the expected merged change');
+  segments.push({receipt:locator.receipt,status:entries.map(({file,statusSha256})=>({file,statusSha256})),merged:{repo,headRepo:pr.head.repo.full_name,pr:pr.number,base:pr.base.ref,branch:pr.head.ref,head:pr.head.sha,commit:pr.merge_commit_sha,mergedAt:pr.merged_at}});
+ }
+ const coverage={repo,segments};verifiedBaseReviewRange(common,coverage,snapshots);return coverage;
+}
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
  * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots){
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null){
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
@@ -338,6 +382,10 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
   if(!baseCovered&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
    const oldTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${open.scopeBase}^{tree}`]),newTree=gitRun(commonDir,['--no-replace-objects','rev-parse','--verify',`${chainBase}^{tree}`]);
    baseCovered=oldTree.status===0&&newTree.status===0&&validHead(oldTree.stdout.trim())&&oldTree.stdout.trim()===newTree.stdout.trim();
+  }
+  if(!baseCovered&&baseCoverage&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
+   const range=verifiedBaseReviewRange(commonDir,baseCoverage,snapshots);
+   baseCovered=range.starts.includes(open.scopeBase)&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
   }
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
@@ -461,19 +509,32 @@ export function questionRecordsInRange(worktree,head,base,branches=[],{expectedI
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return selected;
 }
 
-export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null){
+export function recordLegacyResolution(gitDir,hashes,proof,kind,source=null,requireVerifiedResolution=false){
  if(!proof?.length)return;
  const dir=settlement(gitDir,hashes,kind),evidence=proof.map(({file,statusSha256})=>({file,statusSha256}));
  const file=path.join(dir,`${keyOf(evidence.map(item=>item.statusSha256))}.json`);
  // A valid marker for the same proof is immutable; a subsequent merge-check must not replace its own accepted input.
- if(fs.existsSync(file)&&resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return;
+ if(fs.existsSync(file)){
+  if(resolvedMarker(dir,keyOf(hashes),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file)))return file;
+  if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The existing review resolution could not be verified and was preserved');
+ }
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  const temp=fs.mkdtempSync(path.join(dir,'.write-'));
  try{
   const pending=path.join(temp,'resolution.json');
   fs.writeFileSync(pending,JSON.stringify({hashes:[...hashes].sort(),evidence,...(source?{source}: {})})+'\n',{flag:'wx',mode:0o600});
-  fs.renameSync(pending,file);
+  // The common completion reader verifies an EEXIST winner without replacing it.
+  if(requireVerifiedResolution){try{fs.linkSync(pending,file);}catch(error){if(error.code!=='EEXIST')throw error;}}
+  else fs.renameSync(pending,file);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+ return file;
+}
+/** Publish one normalised old review resolution; strict callers verify this exact marker. */
+export function completeReviewResolution({gitDir,source,proof,kind,canRemove=()=>true,requireVerifiedResolution=false}){
+ if(!canRemove(source)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review scope could not be verified before retirement');return false;}
+ const file=recordLegacyResolution(gitDir,source.statusSha256,proof,kind,source,requireVerifiedResolution);
+ if(requireVerifiedResolution&&(!file||!resolvedMarker(path.dirname(file),keyOf(source.statusSha256),source,proof[0].status?.targetDirectory,commonOfGitDir(gitDir),null,path.basename(file))))throw stop('ASC_CHAIN_BROKEN','The old review resolution could not be verified after publication');
+ return true;
 }
 function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSnapshots=null,only=null){
  try{
@@ -510,7 +571,13 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       const original=Array.isArray(source.files)&&Array.isArray(source.statusSha256)?source:marker.source;
       if(!original||!Array.isArray(original.statusSha256)||!sameHashSet(original.statusSha256,marker.hashes))return false;
       const coverageSource={...source,files:original.files,statusSha256:original.statusSha256,results:original.results,...(!expected?{committedOnly:undefined}:{})};
-      if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots))return false;
+      if(index!==0)return false;
+      if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
+       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
+       const coverage=receipt?.baseReviews?{repo:receipt.repo,segments:receipt.baseReviews}:null;
+       if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+      }
      }
      if(source.scopeBase==null&&!direct){
       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
@@ -929,15 +996,18 @@ export function recordReview({commonDir,branch,review}){
  return file;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
-export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null}){
+export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false,completed=null}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
  if(!commonDir||!branch||!covered.size||!proof?.length)return;
  const dir=ledgerBranchDir(commonDir,branch);let names;
  try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return;throw error;}
  for(const name of names){
-  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
-  if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null});
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch(error){if(!requireVerifiedResolution&&error instanceof SyntaxError)continue;throw error;}
+  if(entryProblem(entry,branch,name)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review record cannot be verified before retirement');continue;}
+  if(entry.statusSha256.every(h=>covered.has(h))){
+   const source={branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null};
+   if(completeReviewResolution({gitDir:commonDir,source,proof,kind:'resolved',canRemove,requireVerifiedResolution})&&completed)for(const hash of entry.statusSha256)completed.add(hash);
+  }
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */
