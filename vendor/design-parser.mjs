@@ -12915,7 +12915,6 @@ var wr =
 var Ir = X("findLast", function () {
   if (Array.isArray(this)) return wr;
 });
-var Bt = Symbol.for("comments");
 function Nr(a2) {
   return this[a2 < 0 ? this.length + a2 : a2];
 }
@@ -12998,45 +12997,97 @@ function ws(a2) {
     (e) => at(e) && e.value[0] === "*" && /@(?:type|satisfies)\b/.test(e.value),
   );
 }
-function Br(a2) {
-  return U(0, a2, /[^\n]/g, " ");
+function ascWhitespaceRanges(text) {
+  let ranges = [];
+  for (let match of text.matchAll(/\s+/g))
+    ranges.push(match.index, match.index + match[0].length);
+  return ranges;
 }
-var Is = Br;
-function Rr(a2, e) {
-  let ranges = [],
+function ascRank(positions, offset, stride) {
+  let low = 0,
+    high = positions.length / stride;
+  while (low < high) {
+    let mid = Math.floor((low + high) / 2);
+    if (positions[mid * stride] <= offset) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+function ascTrimEnd(ranges, end) {
+  let index = 2 * (ascRank(ranges, end - 1, 2) - 1);
+  return index >= 0 && end <= ranges[index + 1] ? ranges[index] : end;
+}
+function ascMaskRanges(text, comments, whitespace) {
+  let commentRanges = [],
     ordered = true,
     last = -1;
-  for (let t of e) {
-    let s = N(t),
-      i = k(t);
+  for (let comment of comments) {
+    let start = N(comment),
+      end = k(comment);
     if (
-      !Number.isInteger(s) ||
-      !Number.isInteger(i) ||
-      s < 0 ||
-      i < s ||
-      i > a2.length
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end < start ||
+      end > text.length
     )
       throw Error("Invalid comment range");
-    if (s < last) ordered = false;
-    last = s;
-    ranges.push([s, i]);
+    if (start < last) ordered = false;
+    last = start;
+    if (end > start) commentRanges.push([start, end]);
   }
-  if (!ordered) ranges.sort((l2, r) => l2[0] - r[0]);
-  let parts = [],
-    at2 = 0;
-  for (let [s, i] of ranges) {
-    if (i <= at2) continue;
-    s = Math.max(s, at2);
-    parts.push(a2.slice(at2, s), Is(a2.slice(s, i)));
-    at2 = i;
+  if (!ordered) commentRanges.sort((left, right) => left[0] - right[0]);
+  let ranges = [],
+    wi2 = 0,
+    ci2 = 0;
+  while (wi2 < whitespace.length || ci2 < commentRanges.length) {
+    let start, end;
+    if (
+      ci2 === commentRanges.length ||
+      (wi2 < whitespace.length && whitespace[wi2] <= commentRanges[ci2][0])
+    ) {
+      start = whitespace[wi2++];
+      end = whitespace[wi2++];
+    } else {
+      [start, end] = commentRanges[ci2++];
+    }
+    let lastIndex = ranges.length - 1;
+    if (lastIndex >= 0 && start <= ranges[lastIndex])
+      ranges[lastIndex] = Math.max(ranges[lastIndex], end);
+    else ranges.push(start, end);
   }
-  parts.push(a2.slice(at2));
-  return parts.join("");
+  return ranges;
 }
-var Ur = new WeakMap();
-function Ns(a2) {
-  let e = a2[Bt];
-  return nt(Ur, e, (t) => Rr(a2.originalText, t));
+function ascAnnotationIndex(comments) {
+  let ends = [];
+  for (let comment of comments) if (ws(comment)) ends.push(k(comment));
+  if (ends.every((end, index) => index === 0 || end >= ends[index - 1]))
+    return { ends, values: ends };
+  let positions = ends
+    .map((end, index) => ({ end, index }))
+    .sort((left, right) => left.end - right.end);
+  let latest = -1;
+  return {
+    ends: positions.map((position) => position.end),
+    values: positions.map(
+      (position) => ends[(latest = Math.max(latest, position.index))],
+    ),
+  };
+}
+function ascSourceIndex(text, comments) {
+  let original, masked, annotations;
+  let whitespace = () => (original ??= ascWhitespaceRanges(text));
+  return {
+    annotated(offset) {
+      annotations ??= ascAnnotationIndex(comments);
+      let end = annotations.values[ascRank(annotations.ends, offset, 1) - 1];
+      return end && ascTrimEnd(whitespace(), offset) <= end;
+    },
+    contentEnd(start, end) {
+      masked ??= ascMaskRanges(text, comments, whitespace());
+      return Math.min(end, Math.max(start, ascTrimEnd(masked, end)));
+    },
+  };
 }
 function _r(a2) {
   if (!at(a2)) return [];
@@ -13065,23 +13116,34 @@ function Ne(a2) {
 }
 function Ls(a2) {
   if (a2.length < 2) return;
-  let e;
-  for (let t = a2.length - 1; t >= 0; t--) {
-    let s = a2[t];
-    if (
-      (e &&
-        k(s) === N(e) &&
-        Ne(s) &&
-        Ne(e) &&
-        (a2.splice(t + 1, 1),
-        (s.value += "*//*" + e.value),
-        (s.range = [N(s), k(e)]),
-        vs(s)),
-      !Es(s) && !at(s))
-    )
-      throw new TypeError(`Unknown comment type: "${s.type}".`);
-    e = s;
+  for (let index = a2.length - 1; index >= 0; index--) {
+    let comment = a2[index];
+    if (!Es(comment) && !at(comment))
+      throw new TypeError('Unknown comment type: "' + comment.type + '".');
   }
+  let write = 0;
+  for (let first = 0; first < a2.length;) {
+    let last = first;
+    while (
+      last + 1 < a2.length &&
+      k(a2[last]) === N(a2[last + 1]) &&
+      Ne(a2[last]) &&
+      Ne(a2[last + 1])
+    )
+      last++;
+    let comment = a2[first];
+    if (last > first) {
+      let values = [];
+      for (let index = first; index <= last; index++)
+        values.push(a2[index].value);
+      comment.value = values.join("*//*");
+      comment.range = [N(comment), k(a2[last])];
+      vs(comment);
+    }
+    a2[write++] = comment;
+    first = last + 1;
+  }
+  a2.length = write;
 }
 function Vr(a2) {
   return a2 !== null && typeof a2 == "object";
@@ -13613,11 +13675,11 @@ function Hr(a2, e) {
         i.unshift(a2.hashbang),
       delete a2.hashbang),
     a2.type === "Program" && (a2.range = [0, t.length]));
-  let n;
+  let n = ascSourceIndex(t, i);
   return (
     (a2 = Bs(a2, {
       onEnter(o) {
-        switch ((Kr(o, i, t), o.type)) {
+        switch ((Kr(o, t, n), o.type)) {
           case "ParenthesizedExpression": {
             let { expression: h } = o,
               c = N(o);
@@ -13625,38 +13687,7 @@ function Hr(a2, e) {
               return ((h.range = [c, k(o)]), h);
             let p = false;
             if (s !== "oxc-ts") {
-              if (!n) {
-                let ends = [];
-                for (let d of i) if (ws(d)) ends.push(k(d));
-                if (
-                  ends.every(
-                    (end, index) => index === 0 || end >= ends[index - 1],
-                  )
-                )
-                  n = { ends, values: ends };
-                else {
-                  let positions = ends
-                    .map((end, index) => ({ end, index }))
-                    .sort((left, right) => left.end - right.end);
-                  let latest = -1;
-                  n = {
-                    ends: positions.map((position) => position.end),
-                    values: positions.map(
-                      (position) =>
-                        ends[(latest = Math.max(latest, position.index))],
-                    ),
-                  };
-                }
-              }
-              let low = 0,
-                high = n.ends.length;
-              while (low < high) {
-                let mid = Math.floor((low + high) / 2);
-                if (n.ends[mid] <= c) low = mid + 1;
-                else high = mid;
-              }
-              let f = n.values[low - 1];
-              p = f && t.slice(f, c).trim().length === 0;
+              p = n.annotated(c);
             }
             return p
               ? void 0
@@ -13735,15 +13766,11 @@ function ve(a2) {
       })
     : a2;
 }
-function Kr(a2, e, t) {
+function Kr(a2, t, index) {
   if (!Ie(a2)) return;
   let s = rt(a2);
   if (t[s - 1] !== ";") return;
-  let i = Ns({ [Bt]: e, originalText: t });
-  s -= 1;
-  let r = i.slice(N(a2), s),
-    n = r.trimEnd();
-  a2.__contentEnd = s - (r.length - n.length);
+  a2.__contentEnd = index.contentEnd(N(a2), s - 1);
 }
 var Us = Hr;
 function Wr(a2, e) {

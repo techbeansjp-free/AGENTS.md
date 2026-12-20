@@ -388,7 +388,10 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
  const code=[...added.keys()].filter(f=>isCodePath(f)&&!TEST_PATH.test(f)).sort();
  if(!code.length)return missingScopes?unchecked('変更したscriptの行範囲を読めない'):{lines:[],items:[],complete:true};
  const items=[],scripts=[];let cut=null,count=0,complete=missingScopes===0;
- const warn=(parts,line)=>{count++;if(items.length<WARN_MAX)items.push({key:warningKey(parts),line});};
+ const warn=(parts,line)=>{
+  count++;
+  if(items.length<WARN_MAX)items.push({key:warningKey(parts),line:line.replace(/\r/g,'\\r').replace(/\n/g,'\\n').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')});
+ };
  const isAdded=(rel,line,endLine=line)=>{
   const l=added.get(rel);if(l==='all')return true;if(!l)return false;
   let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>endLine)hi=m-1;else return true;}

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import * as dw from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
@@ -132,7 +133,7 @@ test('vendored comment masking retains the upstream parser result for ordinary J
 
 const annotationCases=JSON.parse(fs.readFileSync(new URL('./fixtures/design-warnings/annotation-cases.json',import.meta.url),'utf8'));
 
-test('annotation lookup preserves upstream JS and TS AST results',async()=>{
+test('shared source ranges and doc comment grouping preserve upstream JS and TS AST results',async()=>{
  const {scriptParsers}=await import('../vendor/design-parser.mjs');
  const {parsers}=await import('prettier/plugins/babel');
  for(const name of ['babel','babel-ts']){
@@ -165,6 +166,42 @@ test('annotation lookup does not rescan a growing list for each parenthesized ex
   };
   const small=count(128),large=count(512);
   assert(large<=8*(small+1)+16,`${name} ${kind}: growing input must not cause repeated whole-list searches`);
+ }
+});
+
+test('normalization bounds total source range and adjacent comment work',async()=>{
+ // Count character work and array shifts, rather than timings on a loaded runner.
+ // Import a fresh parser so its references to native methods are also measured.
+ const methods=['trim','trimEnd','trimStart','split','matchAll'];
+ const originals=new Map(methods.map(name=>[name,String.prototype[name]]));
+ const slice=String.prototype.slice,splice=Array.prototype.splice;
+ let work=0;
+ try{
+  for(const [name,original] of originals)String.prototype[name]=function(...args){
+   work+=this.length;return Reflect.apply(original,this,args);
+  };
+  String.prototype.slice=function(...args){const result=slice.apply(this,args);work+=result.length;return result;};
+  Array.prototype.splice=function(start,...args){work+=this.length-Math.min(this.length,Math.max(0,start<0?this.length+start:start));return splice.call(this,start,...args);};
+  const {scriptParsers}=await import(new URL('../vendor/design-parser.mjs?source-range-work',import.meta.url));
+  const families=[
+   n=>annotationCases.annotated.repeat(n),
+   n=>annotationCases.prefix+' '.repeat(64*n)+annotationCases.expression.repeat(n),
+   n=>annotationCases.docComment.repeat(n)+annotationCases.ordinaryStatement.repeat(n),
+   n=>annotationCases.ordinaryStatement.repeat(n),
+  ];
+  for(const name of ['babel','babel-ts'])for(const family of families){
+   const count=n=>{
+    const input=family(n);work=0;
+    const ast=scriptParsers[name].parse(input,{}),observed=work;
+    assert.equal(ast.errors.length,0);assert.equal(ast.program.body.length,n);
+    return observed;
+   };
+   const small=count(64),large=count(256);
+   assert(large<=8*(small+1)+64,`${name}: total source range work must scale with input`);
+  }
+ }finally{
+  for(const [name,original] of originals)String.prototype[name]=original;
+  String.prototype.slice=slice;Array.prototype.splice=splice;
  }
 });
 
@@ -458,6 +495,27 @@ test('#2348 warning scopes: a re-check reports correction warnings and disappear
  assert.equal(dw.designWarningScopes(root,base,null,git).current.complete,false,'unreadable or over-size changed source is not an empty complete check');
 });
 
+
+test('decoded line breaks remain in warning identity but are escaped in the snapshot display',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const n=1;\n');g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ g('checkout','-qb','feature');
+ const source=String.raw`const value = RegExp('(?:x\r\n)+y');`;
+ const pattern=scanScript(source,'src/a.mjs').regexes[0].pattern;
+ const [problem]=regexProblems(pattern);
+ assert(/[\r\n]/.test(problem),'the analytical reason retains its original line breaks');
+ w('src/a.mjs',source+'\n');g('add','.');g('commit','-qm','warning');
+ const prior=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(prior.complete,true);assert.equal(prior.items.length,1);
+ assert.equal(prior.items[0].key,createHash('sha256').update(JSON.stringify(['regex','src/a.mjs',pattern,'',problem])).digest('hex'));
+ assert(!/[\r\n]/.test(prior.items[0].line));
+ assert(prior.items[0].line.includes('\\r\\n'));
+ const shifted='// explanation\n'+source+'\n';
+ w('src/a.mjs',shifted);g('add','.');g('commit','-qm','shifted');
+ const current=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(current.complete,true);assert.equal(current.items[0].key,prior.items[0].key);
+ assert(!dw.compareDesignWarnings({correction:current,current,previous:prior}).some(line=>line.includes('消失、解消の判断')));
+});
 
 test('#2348 warning comparison preserves multiplicity of identical warning keys across movement and partial disappearance',t=>{
  const {root,g,git,w}=repoOf(t);
