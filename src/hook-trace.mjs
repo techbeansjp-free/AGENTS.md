@@ -75,8 +75,11 @@ function append(file,text,{shared}){
  const dir=path.dirname(file);
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  if(shared&&uid!==null){const st=fs.lstatSync(dir);if(!st.isDirectory()||st.uid!==uid||(st.mode&0o022))return;}
- const {O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW=0}=fs.constants;
- const fd=fs.openSync(file,O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW,0o600);
+ // Where O_NOFOLLOW is missing (Windows), a link at the default file is refused before the open.
+ if(shared){let st=null;try{st=fs.lstatSync(file);}catch(error){if(error?.code!=='ENOENT')return;}if(st&&!st.isFile())return;}
+ // O_NONBLOCK: a FIFO with no reader fails at once instead of holding the hook (CodeRabbit on #2396).
+ const {O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW=0,O_NONBLOCK=0}=fs.constants;
+ const fd=fs.openSync(file,O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK,0o600);
  try{const st=fs.fstatSync(fd);if(st.isFile()&&(uid===null||st.uid===uid))fs.writeSync(fd,text);}
  finally{fs.closeSync(fd);}
 }

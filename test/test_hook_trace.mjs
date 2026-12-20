@@ -58,6 +58,26 @@ test('Given prompt-context and edit-context (the other input reader), When they 
  assert.deepEqual(all.map(l=>[l.kind,l.event,l.session_id]),[['prompt-context','UserPromptSubmit','p-2'],['edit-context','PreToolUse','p-2']]);
 });
 
+test('Given the project launcher of a Claude Code install, When it runs a hook in its own process, Then the line is written once',t=>{
+ const root=fresh(t),assets=path.join(root,'project/.agent-skill-chain'),file=path.join(root,'trace.jsonl');
+ fs.mkdirSync(path.join(assets,'bin'),{recursive:true});
+ fs.copyFileSync(fileURLToPath(new URL('../src/project-launcher.mjs',import.meta.url)),path.join(assets,'bin/asc.mjs'));
+ const version=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json',import.meta.url)),'utf8')).version;
+ fs.writeFileSync(path.join(assets,'runtime.json'),JSON.stringify({schema:'asc-runtime/v1',version}));
+ const r=run([path.join(assets,'bin/asc.mjs'),'secret-guard','--hook'],prompt(`key ${KEY}`),{...env(root,file),ASC_CLI:cli});
+ assert.equal(r.status,0);assert.match(r.stdout,/"decision":"block"/);
+ const all=lines(file);
+ assert.equal(all.length,1);assert.deepEqual([all[0].host,all[0].kind,all[0].decision],['claude','secret-guard','block']);
+});
+
+test('Given a trace file that is a FIFO with no reader, When a hook runs, Then it ends with its own output',{skip:process.platform==='win32'},t=>{
+ const root=fresh(t),fifo=path.join(root,'fifo');
+ assert.equal(spawnSync('mkfifo',[fifo]).status,0);
+ const input=prompt(`key ${KEY}`),off=run([cli,'secret-guard','--hook'],input,env(root));
+ const r=run([cli,'secret-guard','--hook'],input,{...env(root,fifo)});
+ assert.equal(r.status,0);assert.equal(r.stdout,off.stdout);
+});
+
 test('Given a Codex Stop, When delegation-stop blocks or cannot block, Then the adapter writes one line each and the CLI it starts has the trace off',async t=>{
  const root=fresh(t),file=path.join(root,'trace.jsonl'),calls=[];
  const stop=extra=>Readable.from([Buffer.from(JSON.stringify({hook_event_name:'Stop',session_id:'c-1',turn_id:'t-1',cwd:root,stop_hook_active:false,last_assistant_message:'起票しますか',...extra}))]);
