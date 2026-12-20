@@ -181,12 +181,16 @@ export function codexDeliveryOf(lines,m,{cut=false}={}){
 }
 
 /** Compare and retire a generation without taking any other generation off its public name.
- * Failure or contention leaves the record untouched; callers re-read before claiming it. */
-export function removeIfSame(file,raw){
- try{return withNoticeLock(file,()=>{
-  if(raw===null||fs.readFileSync(file,'utf8')!==raw)return false;
-  fs.unlinkSync(file);return true;
- });}catch{return false;}
+ * The boolean records retirement; receipt separately records lock-release failure.
+ * Callers always re-read state before claiming a notice. */
+export function removeIfSame(file,raw,receipt={}){
+ let removed=false;
+ try{withNoticeLock(file,()=>{
+  if(raw===null||fs.readFileSync(file,'utf8')!==raw)return;
+  fs.unlinkSync(file);removed=true;
+ },receipt);}catch{/* Preserve actual retirement even if releasing its lock failed. */}
+ receipt.removed=removed;
+ return removed;
 }
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', 'unknown' (unconfirmed), or

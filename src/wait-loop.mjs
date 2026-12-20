@@ -225,6 +225,6 @@ export function waitLoopGuidance(input,options={}){
  const parts=[];
  if(why.length)parts.push(`ASCの案内（終わらない待機の恐れ。命令は止めていない）：${why.join('。')}。${FIX}${STOP}`);
  const sub=typeof input.agent_id==='string'&&input.agent_id&&t.run_in_background===true;
- if(sub&&(options.once?.('background-shell')??true))parts.push(SUBAGENT_NOTE);
+ if(sub&&(options.once?.('background-shell',SUBAGENT_NOTE)??true))parts.push(SUBAGENT_NOTE);
  return parts.join('\n');
 }

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {waitLoopFindings,waitLoopGuidance} from '../src/wait-loop.mjs';
 import {preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
+import {deliveryOf,pendingContent} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 // The commands observed in #2246 (background shells alive for 10 hours to 1 day 18 hours).
@@ -163,4 +164,16 @@ test('hook: a subagent gets the note on stopping its background shells once, wit
  assert.match(ctx(call('npm run quality',sub)),/報告を返す前に、自分が背景で起動したshellが終わったかを確かめ/);
  assert.doesNotMatch(ctx(call('npm run quality',sub)),/報告を返す前に/,'once per subagent');
  assert.match(ctx(call('npm run quality',{top:{agent_id:'a2'},input:{run_in_background:true}})),/報告を返す前に/,'each subagent');
+});
+
+test('background shell once claim carries the actual advice for delivery verification',()=>{
+ const input=call('npm run quality',{top:{agent_id:'a1',tool_use_id:'notice-call'},input:{run_in_background:true}});
+ let claim;
+ const text=waitLoopGuidance(input,{env:{},once:(id,body)=>{claim={id,body};return true;}});
+ assert.equal(claim.id,'background-shell');
+ assert.equal(claim.body,text);
+ const marker=JSON.parse(pendingContent(input,claim.body));
+ assert(marker.probe);
+ const attachment=JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',toolUseID:marker.pending,content:[text]}});
+ assert.equal(deliveryOf([attachment],{tool:marker.pending,at:marker.at,probe:marker.probe}),'delivered');
 });

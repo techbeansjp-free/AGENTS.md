@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
@@ -170,6 +170,25 @@ function ownDir(dir){
  const st=fs.lstatSync(dir);
  if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))throw new Error('state directory is not this user\'s own directory');
 }
+// Capability is checked only when state is needed, once per caller. Successful cleanup
+// is part of the proof: an uncertain probe must never authorize reading cached state.
+function storageCapability(dir){
+ let ready;
+ return ()=>{
+  if(ready!==undefined)return ready;
+  ready=false;let file,fd,created=false;
+  try{
+   ownDir(dir);file=path.join(dir,`.asc-state-probe-${randomUUID()}`);
+   fd=fs.openSync(file,'wx',0o600);created=true;fs.writeSync(fd,'asc');fs.closeSync(fd);fd=undefined;
+   fs.unlinkSync(file);file=undefined;ready=true;
+  }catch{/* Current facts and ordinary guidance remain available without state. */}
+  finally{
+   if(fd!==undefined)try{fs.closeSync(fd);}catch{/* capability remains unavailable */}
+   if(file&&created)try{fs.unlinkSync(file);}catch{/* only our unique failed probe remains; state is unavailable */}
+  }
+  return ready;
+ };
+}
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
 // After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
@@ -208,12 +227,12 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
 // count: the read right before the first change, the case this is for. Returns a function text -> boolean.
 const NO_DEDUPE='nodedupe',TRANSCRIPT_LIMIT=4<<20,RECENT_RECORDS=20;
 const LINE_NUMBER=/^ *\d+[\t\u2192]/gm,HAS_LINE_NUMBER=/^ *\d+[\t\u2192]/m;
-export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
+export function alreadyRead(input,{stateDir=defaultStateDir(),storageReady=storageCapability(stateDir)}={}){
  const none=()=>false;
  try{
   const sid=input?.session_id,file=input?.transcript_path;
   if(typeof sid!=='string'||!sid||(typeof input?.agent_id==='string'&&input.agent_id)||typeof file!=='string'||!path.isAbsolute(file))return none;
-  ownDir(stateDir);
+  if(!storageReady())return none;
   // Any entry by that name counts (lstat: a link is not followed), and so does an error other than its absence.
   try{fs.lstatSync(markerOf(sid,stateDir,NO_DEDUPE));return none;}catch(e){if(e?.code!=='ENOENT')return none;}
   const st=fs.statSync(file);
@@ -375,36 +394,31 @@ function editBody(input){
   return bash?strings.map(x=>commandBody(x)).join('\n'):strings.join('\n');
  }catch{return null;}
 }
-// The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
-function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={},recordable=true){
- const file=markerOf(sid,stateDir,'facts',aid);
- let f=null;
- if(recordable)try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const c=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(c?.docker)&&[true,false,null].includes(c?.workspace))f={docker:c.docker,workspace:c.workspace};}}catch{/* probe */}
- const cached=f!==null;
- f??=probe(cwd);
- // An edit that writes a Docker or workspace file turns a cached "none" into "found" (the file is not there yet to be probed).
- const merged={docker:touch.docker?true:(f.docker??null),workspace:touch.workspace?true:(f.workspace??null)};
- const changed=!cached||merged.docker!==(f.docker??null)||merged.workspace!==(f.workspace??null);
- if(recordable&&changed){try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify(merged),{flag:cached?'w':'wx',mode:0o600});}catch{/* probed again next time */}}
- return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
+// Facts select guidance from this call's current project, never persisted state.
+function projectFactsOf(cwd,probe,touch={}){
+ const facts=probe(cwd);
+ return {docker:touch.docker?true:facts.docker,workspace:touch.workspace?true:facts.workspace};
 }
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
 export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts,...rest}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
+ // Pure target discovery precedes any state capability check. A create may still
+ // record work facts even when it contributes no guidance of its own.
+ let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
+ if(!target.trigger&&!target.create&&!target.createDocs)return {output:'',section:null};
  // Validate storage before any notice observation can create a lock or retire a record.
- let recordable=true;try{ownDir(stateDir);}catch{recordable=false;}
+ const recordable=rest.storageReady??storageCapability(stateDir);
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{if(!recordable)return false;const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
+ const given=id=>{if(!recordable())return false;const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
- let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
- if(recordable&&target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
- const mark=id=>{if(!recordable)return;try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
+ if(recordable()&&target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
+ const mark=id=>{if(!recordable())return;try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,id,aid),JSON.stringify({fact:true}));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
  // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
  // (CodeRabbit 5th on cddaf73c3) worktree-create of the type docs marks the work as documents (DOCS), as a start of
  // documents only does: a read of code to check a document gives no code sections; a start of code (WORK) or an edit
@@ -419,7 +433,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // elsewhere, and a read-only subagent (Explore, Plan) anywhere, get nothing. The marks stay after a compaction
  // (forgetGiven; review M-2): they are the state of the work, not sections given.
  if(target.trigger==='start')mark(changesCode(target.paths,[],target.unknown)?WORK:DOCS);
- const has=id=>recordable&&([WORK,DOCS,CREATED].includes(id)?readMarker(markerOf(sid,stateDir,id,aid))!==null:given(id));
+ const has=id=>recordable()&&([WORK,DOCS,CREATED].includes(id)?readMarker(markerOf(sid,stateDir,id,aid))!==null:given(id));
  const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
  // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
  // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
@@ -436,11 +450,10 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  let authzWord=null;
  if((target.trigger==='edit'||target.trigger==='write')&&!given(AUTHZ)){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- // The facts for the conditional paragraphs: the project's own (probed once per session and subagent, then read from a
- // small marker file: a project without Docker or workspace would otherwise be listed again at every Bash call) and the
- // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
+ // Conditional guidance uses the current project observation once in this call and the edit's own text.
+ // No persisted facts are consulted. Text-only calls and already delivered paragraphs need no project probe.
  const wantFacts=target.trigger!=='text'&&target.trigger!=='read'&&target.trigger!=='create'&&CONDITIONAL.some(id=>!given(id));
- let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input)),recordable),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ let facts;try{facts=wantFacts?{...projectFactsOf(input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
  // #2179: what the edit writes, read only at an edit or a static write and while a section chosen by it is not given
  // (so also after every conditional paragraph was given).
  if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!given(id)))facts={...facts,body:editBody(input)};
@@ -460,14 +473,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
- if(recordable&&target.trigger==='start'&&mainThread){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once more */}}
+ if(recordable()&&target.trigger==='start'&&mainThread){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
  const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!found.length)return {output:'',section:null};
  // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
- const read=recordable?alreadyRead(input,{stateDir}):()=>false;
+ const read=recordable()?alreadyRead(input,{stateDir,storageReady:recordable}):()=>false;
  const seen=found.filter(({g})=>{try{return (g.matches??g.parts).every(t=>read(t));}catch{return false;}});
- if(recordable&&seen.length){try{ownDir(stateDir);for(const {s} of seen){try{publishNotice(markerOf(sid,stateDir,s.id,aid),JSON.stringify({delivered:input?.tool_use_id??''}));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
+ if(recordable()&&seen.length){try{ownDir(stateDir);for(const {s} of seen){try{publishNotice(markerOf(sid,stateDir,s.id,aid),JSON.stringify({delivered:input?.tool_use_id??''}));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const toGive=found.filter(x=>!seen.includes(x));
  if(!toGive.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
  const where=target.trigger==='create'?'worktree-createで作った作業場所でコードを書く前に読む':target.trigger==='read'?`Bashで読んだコード ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} を変える前に読む${target.texts?`節と、${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:''}`:target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
@@ -486,9 +499,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // recording delivery; safety rules separately request Host confirmation. Other storage failures remain advisory.
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
- const claim=(id,text,content=pendingContent(input,text))=>{if(recordable)publishNotice(markerOf(sid,stateDir,id,aid),content);};
+ const claim=(id,text,content=pendingContent(input,text))=>{if(recordable())publishNotice(markerOf(sid,stateDir,id,aid),content);};
  const mine=toGive.filter(({s,g})=>{
-  if(!recordable)return true;
+  if(!recordable())return true;
   const file=markerOf(sid,stateDir,s.id,aid),content=pendingContent(input,g.text);
   try{claim(s.id,g.text,content);return true;}
   catch(error){
@@ -817,16 +830,16 @@ export function startedCommandDecision(command,cwd,decide=toolDecision){
 // than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
 // call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
 // up the section.
-// given(id) (#2179) only reads the marker: a caller that must read a file before giving a section checks it first.
-export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
+// State is observed only after the lazy storage-capability check; no factory call creates state.
+export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageReady=storageCapability(stateDir)){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false,state:()=>'none'});
- let recordable=true;try{ownDir(stateDir);}catch{recordable=false;}
+ const recordable=storageReady;
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
  // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is pending or delivered.
  let transcript;const observedSources=new Map();
- const state=id=>{if(!recordable){observedSources.set(id,null);return 'unknown';}const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
+ const state=id=>{if(!recordable()){observedSources.set(id,null);return 'unknown';}const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
  const given=id=>['pending','delivered'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
@@ -835,7 +848,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
  return Object.assign((id,text,{delivered=false}={})=>{
-  if(!recordable)return null;
+  if(!recordable())return null;
   try{
    ownDir(stateDir);
    const observed=readMarker(at(id)),recovery={};
@@ -972,7 +985,7 @@ export function reviewNextGuidance(input,options={}){
  const tool=input?.tool_name,command=tool==='Bash'?String(input.tool_input?.command??''):'';
  const writes=tool==='Bash'?bashWrites(command):[];
  if(tool==='Bash'&&/\breview-run\b/.test(command))return '';
- const sid=input?.session_id;if(typeof sid!=='string'||!sid||options.once?.given?.('review-next'))return '';
+ const sid=input?.session_id;if(typeof sid!=='string'||!sid)return '';
  let read=null;
  if(!(EDIT_TOOLS.has(tool)||writes.length)){
   if(tool!=='Bash')return '';
@@ -980,6 +993,7 @@ export function reviewNextGuidance(input,options={}){
   if(t.trigger!=='read'||!t.paths.length)return '';
   read=t.paths[0];
  }
+ if(options.once?.given?.('review-next'))return '';
  const target=EDIT_TOOLS.has(tool)?input.tool_input?.file_path??input.tool_input?.notebook_path:null;
  // A target in a directory not made yet is looked up from the nearest one there, as a Bash write (CodeRabbit on 16956f325).
  // A read names its paths relative to cwd (a `cd <worktree> && cat src/x` from the repository's root): the worktree is
@@ -1014,7 +1028,7 @@ const OPERATION_GUIDANCE=[entryGuidance,grantGuidance,mergeGuidance,submitGuidan
 function operationText(input,options,mark=true){
  const stateDir=options.stateDir??defaultStateDir();let read=null;
  // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).
- const o={env:options.decision?.env,packageRoot:options.packageRoot,platform:options.platform,once:onceGiven(input,stateDir,mark),read:text=>(read??=alreadyRead(input,{stateDir}))(text)};
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,platform:options.platform,once:onceGiven(input,stateDir,mark,options.storageReady),read:text=>(read??=alreadyRead(input,{stateDir,storageReady:options.storageReady}))(text)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
@@ -1033,10 +1047,14 @@ function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{
   const stateDir=options.stateDir??defaultStateDir();let read=null;
-  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return input.asc_host==='codex'?codexSameResponse(t.file,earlier,input?.tool_use_id):sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir,true,options.storageReady),read:text=>(read??=alreadyRead(input,{stateDir,storageReady:options.storageReady}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return input.asc_host==='codex'?codexSameResponse(t.file,earlier,input?.tool_use_id):sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
  }catch{return null;}
 }
 export function preToolUse(input,options={}){
+ const original=options;let ready;
+ options=Object.defineProperty(Object.create(Object.getPrototypeOf(original),Object.getOwnPropertyDescriptors(original)),'storageReady',{
+  value:()=>{ready??=storageCapability(original.stateDir??defaultStateDir());return ready();},enumerable:true,configurable:true,
+ });
  const d0=toolDecision(input,options.decision);
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
  const d=gate?{decision:d0?.decision==='deny'?'deny':gate.decision,reason:d0?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;

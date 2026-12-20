@@ -635,3 +635,12 @@ test('notice locks preserve falsy thrown values and release the record lock',t=>
   assert.equal(caught,true);assert.equal(fs.existsSync(file+'.notice-lock'),false);
  }
 });
+
+test('retirement receipt distinguishes removed generation from failed lock release',t=>{
+ const dir=tempDir('asc-retirement-receipt-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'notice'),unlink=fs.unlinkSync;fs.writeFileSync(file,'observed');const receipt={};
+ fs.unlinkSync=(target,...args)=>{if(target===file+'.notice-lock')throw Object.assign(Error('release'),{code:'EIO'});return unlink(target,...args);};
+ try{assert.equal(removeIfSame(file,'observed',receipt),true);}finally{fs.unlinkSync=unlink;}
+ assert.equal(receipt.removed,true);assert.equal(receipt.releaseFailed,true);assert.equal(fs.existsSync(file),false);
+ assert.equal(noticeState(file,{session_id:'s',tool_use_id:'t'},null),'pending','remaining live lock is not delivery proof');
+});

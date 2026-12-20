@@ -798,7 +798,7 @@ test('a section read whole in this session is not given again; a cut read, a sub
  assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','method','implementation']);
  forgetGiven('d7',opts);
  assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'after forgetGiven');
- assert.equal(forgetGiven('d7',opts),5,'the entry line, the three sections and the project facts; the no-dedupe marker is kept and not counted');
+ assert.equal(forgetGiven('d7',opts),4,'the entry line and the three sections; current facts are not persisted and the no-dedupe marker is kept');
  assert(fs.existsSync(path.join(opts.stateDir,createHash('sha256').update('d7').digest('hex').slice(0,32)+'.nodedupe')));
  assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'still after a second forgetGiven');
  // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
@@ -971,26 +971,20 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  assert(sections('relative/dir','p10').includes('impl-docker'),'a cwd that is not absolute: fail open');
 });
 
-test('(C5) the project facts are probed once per session and subagent, then read from a marker; the marker is never needed for correctness',t=>{
+test('(C5) current project facts are probed once per needed call, never loaded or saved as session cache',t=>{
  const {stateDir}=state(t);let calls=0;
  const probe=()=>{calls++;return {docker:false,workspace:false};};
- const edit=(sid,agent,file='/w/src/a.mjs')=>editContext({session_id:sid,...(agent?{agent_id:agent}:{}),cwd:'/w',tool_name:'Write',tool_input:{file_path:file,content:'x'}},{stateDir,probe});
+ const edit=(sid,agent,file='/w/src/a.mjs')=>rawEditContext({session_id:sid,...(agent?{agent_id:agent}:{}),cwd:'/w',tool_name:'Write',tool_input:{file_path:file,content:'x'}},{stateDir,probe});
  edit('f1');edit('f1',undefined,'/w/src/b.mjs');edit('f1',undefined,'/w/src/c.mjs');
- assert.equal(calls,1,'once for three edits');
- edit('f1','sub');assert.equal(calls,2,'a subagent has its own');
- // A damaged marker is probed again, never trusted.
- const dir=fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts'));assert.equal(dir.length,2);
- fs.writeFileSync(path.join(stateDir,dir[0]),'garbage');edit('f1',undefined,'/w/src/d.mjs');edit('f1','sub','/w/src/d.mjs');
- assert(calls>=3);
- // null facts are cached as null (the paragraph keeps being given where it is not yet).
- const unreadable=editContext({session_id:'f2',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'x'}},{stateDir,probe:()=>({docker:null,workspace:null})});
- assert.deepEqual(unreadable.sections,['precheck','method','implementation','impl-docker','impl-workspace']);
- // The text of a commit does not probe.
+ assert.equal(calls,3,'one current observation per needed call');
+ edit('f1','sub');assert.equal(calls,4);
+ assert.equal(fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts')).length,0);
+ const unreadable=edit('f2');assert(unreadable.sections.includes('implementation'));
  const before=calls;editContext({session_id:'f3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x'}},{stateDir,probe});assert.equal(calls,before);
 });
 
-// #2179 (C5, CodeRabbit on #2226): what could not be looked at is unknown (given), never "none"; a cached "none" does not outlive
-// an edit that writes a Docker or workspace file; the logs words allow spaces around the dot.
+// #2179 C5: unreadable project state is unknown (given), never none. Current input edits
+// identify relevant configuration before it is written; logs words allow spaces around the dot.
 test('(C5) unknown is not none: unexplored directories, oversized package.json or Makefile, and a spaced console . log',t=>{
  const base=tempDir('asc-c5-unknown-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
@@ -1004,18 +998,17 @@ test('(C5) unknown is not none: unexplored directories, oversized package.json o
  assert(sections(make('bigm',{'Makefile':'x'.repeat(300000)}),'u4').includes('impl-docker'),'Makefile too large');
  const found=sections(make('foundbig',{'Dockerfile':'','package.json':big}),'u5');
  assert(found.includes('impl-docker'));
- if(process.getuid?.()!==0){const d=make('locked',{'a/x.txt':'','b/x.txt':''});fs.chmodSync(path.join(d,'a'),0);let got;try{got=sections(d,'u6');}finally{fs.chmodSync(path.join(d,'a'),0o755);}assert(got.includes('impl-docker'),'an unreadable directory (only unreadability, no Dockerfile)');const m=fs.readdirSync(path.join(base,'state-u6')).find(f=>f.endsWith('.facts'));assert(m,'facts marker written');assert.equal(JSON.parse(fs.readFileSync(path.join(base,'state-u6',m),'utf8')).docker,null,'unknown is cached as null');const ok=make('lockedfound',{'a/x.txt':'','b/Dockerfile':''});fs.chmodSync(path.join(ok,'a'),0);let kept;try{kept=sections(ok,'u7');}finally{fs.chmodSync(path.join(ok,'a'),0o755);}assert(kept.includes('impl-docker'),'detected true is kept');const mk=fs.readdirSync(path.join(base,'state-u7')).find(f=>f.endsWith('.facts'));assert(mk,'facts marker written');assert.equal(JSON.parse(fs.readFileSync(path.join(base,'state-u7',mk),'utf8')).docker,true,'detected true, not null');}
- // A cached none is replaced by an edit that writes a relevant file.
+ if(process.getuid?.()!==0){const d=make('locked',{'a/x.txt':'','b/x.txt':''});fs.chmodSync(path.join(d,'a'),0);let got;try{got=sections(d,'u6');}finally{fs.chmodSync(path.join(d,'a'),0o755);}assert(got.includes('impl-docker'),'an unreadable directory (only unreadability, no Dockerfile)');assert.equal(fs.readdirSync(path.join(base,'state-u6')).some(f=>f.endsWith('.facts')),false,'current unknown is not persisted');const ok=make('lockedfound',{'a/x.txt':'','b/Dockerfile':''});fs.chmodSync(path.join(ok,'a'),0);let kept;try{kept=sections(ok,'u7');}finally{fs.chmodSync(path.join(ok,'a'),0o755);}assert(kept.includes('impl-docker'),'detected true is kept');assert.equal(fs.readdirSync(path.join(base,'state-u7')).some(f=>f.endsWith('.facts')),false,'current positive is not persisted');}
+ // The current input identifies a relevant configuration file before it exists.
  const {stateDir,probe}=state(t);
  const w=(sid,file,content='x')=>editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`,content}},{stateDir,probe});
  assert.deepEqual(w('i1','src/a.mjs').sections,['precheck','method','implementation']);
  assert(w('i1','pnpm-workspace.yaml','packages: []').sections.includes('impl-workspace'),'the edit that writes it');
- assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).find(f=>f.endsWith('.facts'))),'utf8')).workspace,true,'the cache now says found');
+ assert.equal(fs.readdirSync(stateDir).some(f=>f.endsWith('.facts')),false,'no persisted facts');
  assert(w('i2','src/a.mjs').sections&&true);
  w('i2','Dockerfile','FROM node');w('i2','package.json','{"workspaces":["a"]}');
- const facts=JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts')).map(f=>f).find(f=>JSON.parse(fs.readFileSync(path.join(stateDir,f),'utf8')).docker===true)),'utf8'));
- assert.equal(facts.docker,true);
- // An ordinary edit keeps the cache.
+ assert.equal(fs.readdirSync(stateDir).some(f=>f.endsWith('.facts')),false);
+ // An ordinary edit uses the current negative observation.
  assert.equal(w('i3','src/a.mjs').sections.includes('impl-docker'),false);
  // The logs words with spaces or a line break around the dot, and an edit that is not about logs.
  const logs=(sid,content)=>(editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content}},{stateDir,probe}).sections??[]).includes('impl-logs');
@@ -1320,4 +1313,71 @@ test('a peer publication conflict plus our failed lock release retains Host conf
  fs.unlinkSync=target=>{if(String(target).endsWith('.once-model-selection.notice-lock')){const error=new Error('release failed');error.code='EIO';throw error;}return unlink(target);};
  try{const result=rawPreToolUse({session_id:'safe-conflict',tool_use_id:'current',cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},{stateDir,decision:{env:{}}});assert.equal(injected,true);assert.equal(ctx(result).permissionDecision,'ask');}
  finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+});
+
+test('current facts and guidance survive owned read-only storage and old cache',t=>{
+ const {dir}=state(t),stateDir=path.join(dir,'readonly');fs.mkdirSync(stateDir);
+ const sid='current-facts',prefix=createHash('sha256').update(sid).digest('hex').slice(0,32),cache=path.join(stateDir,prefix+'.facts');
+ fs.writeFileSync(cache,JSON.stringify({docker:false,workspace:false}));
+ const transcript=path.join(dir,'existing-read.jsonl');fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:'proof'}})+'\n');
+ const prior={session_id:sid,transcript_path:transcript};assert.equal(alreadyRead(prior,{stateDir})('proof'),true);fs.chmodSync(stateDir,0o500);
+ let probes=0,result;
+ try{if(process.getuid?.()!==0)assert.equal(alreadyRead(prior,{stateDir})('proof'),false);result=rawEditContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{probes++;return {docker:true,workspace:true};}});}finally{fs.chmodSync(stateDir,0o700);}
+ assert.equal(probes,1);assert.ok(result.sections.includes('impl-docker'));assert.ok(result.sections.includes('impl-workspace'));assert.equal(fs.readFileSync(cache,'utf8'),JSON.stringify({docker:false,workspace:false}));
+});
+
+test('state capability failures prevent all prior state reads and preserve ordinary guidance',t=>{
+ for(const failure of ['open','write','close','cleanup']){
+  const {dir,stateDir}=state(t),transcript=path.join(dir,'read.jsonl');fs.mkdirSync(stateDir,{recursive:true});
+  fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:'proof'}})+'\n');
+  const open=fs.openSync,unlink=fs.unlinkSync,read=fs.readFileSync,write=fs.writeSync,close=fs.closeSync;let reads=0,probeFd;
+  fs.openSync=(file,...args)=>{if(failure==='open'&&String(file).includes('.asc-state-probe-'))throw Object.assign(Error('ACL'),{code:'EACCES'});const fd=open(file,...args);if(String(file).includes('.asc-state-probe-'))probeFd=fd;return fd;};
+  fs.writeSync=(fd,...args)=>{if(failure==='write'&&fd===probeFd)throw Object.assign(Error('I/O'),{code:'EIO'});return write(fd,...args);};
+  fs.closeSync=(fd,...args)=>{if(failure==='close'&&fd===probeFd){probeFd=undefined;close(fd,...args);throw Object.assign(Error('I/O'),{code:'EIO'});}return close(fd,...args);};
+  fs.unlinkSync=(file,...args)=>{if(failure==='cleanup'&&String(file).includes('.asc-state-probe-'))throw Object.assign(Error('I/O'),{code:'EIO'});return unlink(file,...args);};
+  fs.readFileSync=(file,...args)=>{if(String(file).startsWith(stateDir+path.sep))reads++;return read(file,...args);};
+  try{
+   const input={session_id:'blocked',tool_use_id:'call',transcript_path:transcript,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+   assert.equal(alreadyRead(input,{stateDir})('proof'),false);const once=onceGiven(input,stateDir);assert.equal(once.state('model-selection'),'unknown');assert.equal(once('model-selection','rule'),null);
+   assert.ok(rawEditContext(input,{stateDir,probe:NO_FACTS}).output);
+   const gate=JSON.parse(rawPreToolUse({...input,tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'opus',prompt:'synthetic local task'}},{stateDir})).hookSpecificOutput;
+   assert.equal(gate.permissionDecision,'ask');assert.match(gate.permissionDecisionReason,/モデル/);assert.equal(reads,0);
+  }finally{fs.openSync=open;fs.unlinkSync=unlink;fs.readFileSync=read;fs.writeSync=write;fs.closeSync=close;}
+ }
+});
+
+test('valid old facts are retained but never override current observations in writable storage',t=>{
+ const {stateDir}=state(t);fs.mkdirSync(stateDir,{recursive:true});
+ const sid='fresh-writable',prefix=createHash('sha256').update(sid).digest('hex').slice(0,32),file=path.join(stateDir,prefix+'.facts');
+ const old=JSON.stringify({docker:false,workspace:false});fs.writeFileSync(file,old);let probes=0,reads=0;const read=fs.readFileSync;
+ fs.readFileSync=(target,...args)=>{if(target===file)reads++;return read(target,...args);};
+ try{
+  for(const found of [true,false]){
+   const output=rawEditContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{probes++;return {docker:found,workspace:found};}});
+   assert.equal(output.sections.includes('impl-docker'),found);assert.equal(output.sections.includes('impl-workspace'),found);
+  }
+ }finally{fs.readFileSync=read;}
+ assert.equal(probes,2);assert.equal(reads,0);assert.equal(fs.readFileSync(file,'utf8'),old);
+});
+
+test('one hook shares a single successful exclusive storage probe and cleans it before state use',t=>{
+ const {stateDir}=state(t),open=fs.openSync;let probes=0;
+ fs.openSync=(file,flags,...args)=>{if(String(file).includes('.asc-state-probe-')){probes++;assert.equal(flags,'wx');}return open(file,flags,...args);};
+ try{
+  const output=rawPreToolUse({session_id:'one-probe',tool_use_id:'call',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});
+  assert.ok(output);assert.equal(probes,1);assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.asc-state-probe-')),false);
+ }finally{fs.openSync=open;}
+});
+
+test('non-target calls leave storage absent and perform no state capability writes',t=>{
+ const {dir}=state(t),stateDir=path.join(dir,'unused'),open=fs.openSync;let probes=0;
+ fs.openSync=(file,...args)=>{if(String(file).includes('.asc-state-probe-'))probes++;return open(file,...args);};
+ try{
+  for(const input of [
+   {tool_name:'Bash',tool_input:{command:'echo ready'}},
+   {tool_name:'Read',tool_input:{file_path:'/w/README.md'}},
+   {tool_name:'Bash',tool_input:{command:'pwd'}},
+  ])assert.equal(rawPreToolUse({session_id:'unused',cwd:'/w',...input},{stateDir}),'');
+  assert.equal(probes,0);assert.equal(fs.existsSync(stateDir),false);
+ }finally{fs.openSync=open;}
 });
