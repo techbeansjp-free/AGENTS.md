@@ -154,20 +154,23 @@ export function removeIfSame(file,raw){
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', 'unknown' (unconfirmed), or
  * 'pending' (the giving call may still be running). transcript: the absolute path of the transcript holding the calls of this thread. */
-export function noticeState(file,input,transcript,m=readMarker(file)){
+export function noticeState(file,input,transcript,m=readMarker(file),recovery={}){
+ // Record uncertainty from locking/generation checks never authorizes retiring a payload.
+ // Only uncertainty established from this observed payload's delivery evidence can do so.
+ recovery.canRetire=false;
  if(fs.existsSync(file+'.notice-lock'))return lockedState(file);
  if(!m)return 'none';
  const currentState=state=>{try{return withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown');}catch{return fs.existsSync(file+'.notice-lock')?lockedState(file):'unknown';}};
- if(m.unverified)return 'unknown';
+ if(m.unverified){recovery.canRetire=m.raw!==null;return 'unknown';}
  if(!m.pending)return currentState('delivered');
  const proof=file+'-proof-'+createHash('sha256').update(m.raw).digest('hex');
  try{if(fs.readFileSync(proof,'utf8')===m.raw)return currentState('delivered');}catch{/* not proved */}
  if(m.tool&&m.tool===toolOf(input))return currentState('pending');
  const tail=typeof transcript==='string'&&path.isAbsolute(transcript)?tailLines(transcript):null;
  // Lack of readable evidence never implies delivery. Callers choose advisory retry or Host confirmation.
- if(!tail)return 'unknown';
+ if(!tail){recovery.canRetire=true;return 'unknown';}
  const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m,{cut:tail.cut}):deliveryOf(tail.lines,m,{cut:tail.cut});
- if(d==='unknown')return 'unknown';
+ if(d==='unknown'){recovery.canRetire=true;return 'unknown';}
  if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* proof is tied only to the observed generation */}return currentState('delivered');}
  if(d==='lost'){
   // Removed only while it is still the marker read (another hook may have made a new one since).

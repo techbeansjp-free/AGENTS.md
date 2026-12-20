@@ -396,7 +396,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),state=noticeState(file,input,tr(),m);if(state==='unknown'){if(m)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
+ const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
@@ -485,7 +485,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
  const claim=(id,text)=>publishNotice(markerOf(sid,stateDir,id,aid),pendingContent(input,text));
- const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch(error){return error?.code==='EBUSY'||(error?.code==='EEXIST'&&noticeState(markerOf(sid,stateDir,s.id,aid),input,tr())==='unknown');}});
+ const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch(error){if(!['EBUSY','EEXIST'].includes(error?.code))return false;return !['pending','delivered'].includes(noticeState(markerOf(sid,stateDir,s.id,aid),input,tr()));}});
  if(!mine.length)return {output:'',section:null};
  if(first){try{claim(ENTRY,entry);}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
@@ -823,8 +823,8 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  return Object.assign((id,text,{delivered=false}={})=>{
   try{
    ownDir(stateDir);
-   const observed=readMarker(at(id));
-   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed)==='unknown'&&observed)removeIfSame(at(id),observed.raw);
+   const observed=readMarker(at(id)),recovery={};
+   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery)==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw);
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
    return true;

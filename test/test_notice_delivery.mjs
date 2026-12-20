@@ -549,3 +549,35 @@ test('shared once-notice suppresses only confirmed pending or delivered records'
  fs.readFileSync=(target,...args)=>{if(target===marker){const e=new Error('uncertain record');e.code='EIO';throw e;}return read(target,...args);};
  assert.equal(once('custom','notice'),null,'unconfirmed record retains the display fallback');
 });
+
+test('a normally released lock is not delivery uncertainty authorizing pending-generation retirement',t=>{
+ for(const caller of ['section','once']){
+  const {file,stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})},first=write(`released-lock-${caller}`,'first',file);
+  if(caller==='section')editContext(first,o);else assert.equal(onceGiven(first,stateDir)('custom','notice'),true);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith(caller==='section'?'.precheck':'.once-custom'))),before=fs.readFileSync(marker,'utf8'),exists=fs.existsSync;let injected=false;
+  t.after(()=>{fs.existsSync=exists;});
+  fs.existsSync=target=>{if(target===marker+'.notice-lock'&&!injected){injected=true;return true;}return exists(target);};
+  try{
+   const next={...first,tool_use_id:'next'};
+   if(caller==='section')assert.equal(editContext(next,o).output,'');
+   else assert.equal(onceGiven(next,stateDir)('custom','notice'),false);
+   assert.equal(injected,true);assert.equal(fs.readFileSync(marker,'utf8'),before,'pending generation stays published');
+  }finally{fs.existsSync=exists;}
+ }
+});
+
+test('ordinary claim contention that ends with a pending peer does not duplicate its guidance',t=>{
+ for(const code of ['EBUSY','EEXIST']){
+  const {file,stateDir}=setup(t),input=write(`peer-${code}`,'current',file),peer={...input,tool_use_id:'peer'},link=fs.linkSync;let injected=false;
+  t.after(()=>{fs.linkSync=link;});
+  fs.linkSync=(from,target)=>{
+   if(String(target).endsWith('.precheck.notice-lock')&&!injected){
+    injected=true;fs.writeFileSync(String(target).slice(0,-'.notice-lock'.length),pendingContent(peer,'peer guidance'));
+    const error=new Error('previous contention ended');error.code=code;throw error;
+   }
+   return link(from,target);
+  };
+  try{const result_=editContext(input,{stateDir,probe:()=>({docker:false,workspace:false})});assert.equal(injected,true);assert.ok(!result_.sections?.includes('precheck'));}
+  finally{fs.linkSync=link;}
+ }
+});
