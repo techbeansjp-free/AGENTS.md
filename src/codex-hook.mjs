@@ -52,7 +52,16 @@ const ORIGIN=path.join('asc-review','origin.json');
 // through commondir instead). A .git directory without them is passed over and Git looks further up (CodeRabbit on 2385).
 const isFile=p=>{try{return fs.statSync(p).isFile();}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return false;throw error;}};
 const isDir=p=>{try{return fs.statSync(p).isDirectory();}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return false;throw error;}};
-const gitRepositoryDir=p=>isFile(path.join(p,'HEAD'))&&(isFile(path.join(p,'commondir'))||isDir(path.join(p,'objects'))&&isDir(path.join(p,'refs')));
+// HEAD as Git validates it: a symbolic link into refs/, or a file holding "ref: refs/..." or an object name. Git passes
+// over a directory whose HEAD is anything else (CodeRabbit on 2385); an error other than a missing file throws (delegate).
+const validHead=p=>{
+ let st;try{st=fs.lstatSync(p);}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return false;throw error;}
+ if(st.isSymbolicLink())return fs.readlinkSync(p).startsWith('refs/');
+ if(!st.isFile())return false;
+ const text=fs.readFileSync(p,'utf8').replace(/\r?\n$/,'');
+ return /^ref: refs\//.test(text)||/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(text);
+};
+const gitRepositoryDir=p=>validHead(path.join(p,'HEAD'))&&(isFile(path.join(p,'commondir'))||isDir(path.join(p,'objects'))&&isDir(path.join(p,'refs')));
 
 /** The common Git directory of the repository holding `dir`, as Git finds it, or null outside a repository. Throws
  * where it cannot tell (an unreadable .git file). */
@@ -69,7 +78,9 @@ export function commonGitDir(dir){
    const line=fs.readFileSync(dotGit,'utf8').split('\n')[0].replace(/\r$/,'');
    if(!line.startsWith('gitdir: '))throw Error('unreadable .git file');
    gitDir=path.resolve(d,line.slice('gitdir: '.length));
-  }else if(!st&&gitRepositoryDir(d))gitDir=d;// A bare repository: the directory itself, as Git finds it.
+  }
+  // A bare repository: the directory itself, as Git finds it, also when a .git there was passed over (CodeRabbit on 2385).
+  if(gitDir===null&&!st?.isFile()&&gitRepositoryDir(d))gitDir=d;
   if(gitDir!==null){
    // A linked worktree's directory names the common one in commondir; any other is common itself.
    // Only the line end is removed: a valid path may end in a space.

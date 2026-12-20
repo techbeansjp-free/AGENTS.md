@@ -150,4 +150,13 @@ test('commonGitDir finds what Git finds: a bare repository, past a .git with onl
  const admin=path.join(spaced,'worktrees','w');fs.mkdirSync(admin,{recursive:true});fs.writeFileSync(path.join(admin,'HEAD'),'x\n');fs.writeFileSync(path.join(admin,'commondir'),`${spaced}\n`);
  const wt=path.join(root,'wt');fs.mkdirSync(wt);fs.writeFileSync(path.join(wt,'.git'),`gitdir: ${admin}\n`);
  assert.equal(commonGitDir(wt),spaced,'the trailing space of the path is kept');
+ // (CodeRabbit on #2385, 2nd round) HEAD as Git validates it.
+ const invalid=path.join(parent,'invalid');repo(path.join(invalid,'.git'));fs.writeFileSync(path.join(invalid,'.git','HEAD'),'x\n');
+ assert.equal(commonGitDir(invalid),path.join(parent,'.git'),'a .git with objects and refs but an invalid HEAD is passed over');
+ const linked=path.join(root,'linked');repo(path.join(linked,'.git'));fs.rmSync(path.join(linked,'.git','HEAD'));fs.symlinkSync('refs/heads/missing',path.join(linked,'.git','HEAD'));
+ assert.equal(commonGitDir(linked),path.join(linked,'.git'),'a HEAD symbolic link into refs/ is a repository even when the ref is missing');
+ const detached=path.join(root,'detached');repo(path.join(detached,'.git'));fs.writeFileSync(path.join(detached,'.git','HEAD'),`${'a'.repeat(40)}\n`);
+ assert.equal(commonGitDir(detached),path.join(detached,'.git'),'a detached HEAD is a repository');
+ const bareInner=repo(path.join(root,'bare-inner.git'));fs.mkdirSync(path.join(bareInner,'.git'));fs.writeFileSync(path.join(bareInner,'.git','HEAD'),'x\n');
+ assert.equal(commonGitDir(bareInner),bareInner,'a bare repository is found past an invalid .git inside it');
 });
