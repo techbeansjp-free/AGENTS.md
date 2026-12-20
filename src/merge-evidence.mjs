@@ -101,14 +101,13 @@ function writeReviewSettlement(common,result,entries,passedAt){
  const id=digest(bytes),file=settlementFile(common,id);
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
  const dir=fs.mkdtempSync(path.join(path.dirname(file),'.write-'));
- let created=true;
  try{
   const tmp=path.join(dir,'receipt.json');fs.writeFileSync(tmp,bytes,{flag:'wx',mode:0o600});
-  if(record.baseReviews){try{fs.linkSync(tmp,file);}catch(error){if(error.code!=='EEXIST')throw error;created=false;}}
+  if(record.baseReviews){try{fs.linkSync(tmp,file);}catch(error){if(error.code!=='EEXIST')throw error;}}
   else fs.renameSync(tmp,file);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
  if(record.baseReviews&&!readReviewSettlement(common,id,entries))throw Error('review settlement could not be read back');
- return {id,created};
+ return id;
 }
 /** Read a historical merge-check receipt and compare the exact ordered review evidence it checked. */
 export function readReviewSettlement(common,id,entries,snapshots){
@@ -120,8 +119,10 @@ export function readReviewSettlement(common,id,entries,snapshots){
   const record=JSON.parse(bytes);return settlementProblem(record,entries)?null:record;
  }catch{return null;}
 }
-export function revokeReviewSettlement(evidence){
- if(evidence?.written&&evidence.reviewSettlementCreated!==false&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
+export function revokeReviewSettlement(result){
+ const review=result?.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass'),evidence=result?.mergeEvidence;
+ // A supplemental receipt is immutable once published: another check may already have reused it.
+ if(review&&review.baseReviews===undefined&&evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
   fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
 }
 
@@ -138,12 +139,12 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
    passedAt:new Date(now).toISOString(),expiresAt:new Date(now+EVIDENCE_TTL_MS).toISOString(),
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
   const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
-  let reviewSettlement=null,reviewSettlementCreated=false,settlementError=null;
-  try{const saved=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);reviewSettlement=saved?.id;reviewSettlementCreated=saved?.created;}catch(error){settlementError=error.message;}
+  let reviewSettlement=null,settlementError=null;
+  try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
   if(required&&!reviewSettlement){fs.rmSync(file,{force:true});return {written:false,reason:settlementError??'required review settlement could not be saved and verified'};}
   fs.writeFileSync(tmp,JSON.stringify(e,null,1)+'\n',{mode:0o600});
   fs.renameSync(tmp,file);
-  return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement,...(required?{reviewSettlementCreated}:{})}:{})};
+  return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement}:{})};
  }catch(error){return {written:false,reason:error.message};}
 }
 

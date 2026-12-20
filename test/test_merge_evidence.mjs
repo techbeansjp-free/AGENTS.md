@@ -180,6 +180,13 @@ test('supplemental review settlement has the same byte limit as its reader and r
   fs.lstatSync=(file,...args)=>{if(failure==='readback'&&String(file).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return lstat(file,...args);};
   try{const failed=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(failed.written,false,failure);assert.equal(failed.reviewSettlement,undefined);assert.equal(fs.existsSync(at.path),false);}finally{fs.renameSync=rename;fs.linkSync=link;fs.lstatSync=lstat;}
  }
- const reused=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(reused.written,true,'normal publication recovers');assert.equal(reused.reviewSettlementCreated,false);revokeReviewSettlement(reused);assert(readReviewSettlement(common,initial.reviewSettlement,entries),'a genuine existing receipt is preserved');
- const fresh=writeEvidence(result,{cwd:root,now:T0+1,reviewStatus:entries});assert.equal(fresh.reviewSettlementCreated,true);revokeReviewSettlement(fresh);assert.equal(readReviewSettlement(common,fresh.reviewSettlement,entries),null);assert(readReviewSettlement(common,initial.reviewSettlement,entries));
+ const reused=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries});assert.equal(reused.written,true,'normal publication recovers');assert.equal(reused.reviewSettlement,initial.reviewSettlement);const original=fs.readFileSync(file),stat=fs.statSync(file);
+ for(const evidence of [reused,initial]){
+  revokeEvidence(['o/r','12','--head',H],{cwd:root});revokeReviewSettlement({...result,mergeEvidence:evidence});
+  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');
+  assert(readReviewSettlement(common,initial.reviewSettlement,entries),'neither participant may revoke a published supplemental receipt');assert.deepEqual(fs.readFileSync(file),original);assert.equal(fs.statSync(file).ino,stat.ino);assert.equal(fs.statSync(file).mtimeMs,stat.mtimeMs);
+ }
+ const fresh=writeEvidence(result,{cwd:root,now:T0+1,reviewStatus:entries});assert.notEqual(fresh.reviewSettlement,initial.reviewSettlement);revokeEvidence(['o/r','12','--head',H],{cwd:root});revokeReviewSettlement({...result,mergeEvidence:fresh});assert(readReviewSettlement(common,fresh.reviewSettlement,entries));
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');assert(readReviewSettlement(common,initial.reviewSettlement,entries));
+ fs.appendFileSync(file,'changed');assert.equal(readReviewSettlement(common,initial.reviewSettlement,entries),null,'retention does not accept altered evidence');
 });
