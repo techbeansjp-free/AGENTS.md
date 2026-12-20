@@ -15,10 +15,10 @@ const codexHook=fileURLToPath(new URL('../src/codex-hook.mjs',import.meta.url));
 // An AWS access key shape, built from parts so the file itself holds none.
 const KEY='AKIA'+'Q3XZ7KD2LM9PR4TW';
 const prompt=(text,extra={})=>JSON.stringify({hook_event_name:'UserPromptSubmit',session_id:'s-1',cwd:'/nowhere',prompt:text,...extra});
-const env=(root,trace)=>{const e={...process.env,TMPDIR:root,ASC_SECRET_GUARD:'1'};delete e.ASC_HOOK_TRACE;if(trace!==undefined)e.ASC_HOOK_TRACE=trace;return e;};
+const env=(root,trace)=>{const e={...process.env,TMPDIR:root,XDG_STATE_HOME:path.join(root,'state'),ASC_SECRET_GUARD:'1'};delete e.ASC_HOOK_TRACE;if(trace!==undefined)e.ASC_HOOK_TRACE=trace;return e;};
 const run=(args,input,e)=>spawnSync(process.execPath,args,{input,encoding:'utf8',env:e,timeout:60000});
 const lines=file=>fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line));
-const traceDir=root=>path.join(root,typeof process.getuid==='function'?`asc-hook-trace-${process.getuid()}`:'asc-hook-trace');
+const traceDir=root=>path.join(root,'state','asc','hook-trace');
 const fresh=t=>{const root=tempDir('asc-hook-trace-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root;};
 
 test('Given the trace unset or turned off, When a hook runs, Then no trace directory or file is made',t=>{
@@ -31,8 +31,10 @@ test('Given the trace unset or turned off, When a hook runs, Then no trace direc
  assert.equal(traceFile(undefined,'s'),null);assert.equal(traceFile('no','s'),null);
 });
 
-test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one line each in <tmpdir>/asc-hook-trace-<uid>/<session>.jsonl without the prompt',t=>{
+test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one line each in <state>/asc/hook-trace/<session>.jsonl without the prompt',t=>{
  const root=fresh(t);
+ // The former shared default (a temporary directory anyone could create first) does not silence the trace.
+ for(const name of ['asc-hook-trace',`asc-hook-trace-${process.getuid?.()}`]){const shared=path.join(root,name);fs.mkdirSync(shared);fs.chmodSync(shared,0o777);}
  const blocked=run([cli,'secret-guard','--hook'],prompt(`key ${KEY}`),env(root,'1'));
  const passed=run([cli,'secret-guard','--hook'],prompt('hello'),env(root,'1'));
  assert.equal(blocked.status,0);assert.equal(passed.status,0);assert.equal(passed.stdout,'');
@@ -45,7 +47,7 @@ test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one li
   {host:'claude',kind:'secret-guard',event:'UserPromptSubmit',session_id:'s-1',turn_id:null,decision:'block'});
  assert.equal(b.decision,'none');assert.ok(Number.isInteger(a.ms)&&a.ms>=0);assert.ok(!Number.isNaN(Date.parse(a.time)));
  // A session id that is not a plain file name never names the file.
- assert.equal(path.basename(traceFile('1','../x')),'unknown.jsonl');
+ assert.equal(traceFile('1','../x',{XDG_STATE_HOME:'/s'}),path.join('/s','asc','hook-trace','unknown.jsonl'));
 });
 
 test('Given prompt-context and edit-context (the other input reader), When they run with the trace on, Then the line names their session',t=>{
@@ -90,7 +92,7 @@ test('Given an unwritable trace path, When a hook runs, Then its output and exit
 test('Given a default trace directory others can write or a linked trace file, When a hook runs, Then nothing is written through them',{skip:process.platform==='win32'},t=>{
  const root=fresh(t),dir=traceDir(root),victim=path.join(root,'victim');
  fs.writeFileSync(victim,'keep\n');
- fs.mkdirSync(dir);fs.chmodSync(dir,0o777);
+ fs.mkdirSync(dir,{recursive:true});fs.chmodSync(dir,0o777);
  const input=prompt(`key ${KEY}`,{session_id:'../bad'});
  const off=run([cli,'secret-guard','--hook'],input,env(root));
  const open=run([cli,'secret-guard','--hook'],input,env(root,'1'));

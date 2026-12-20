@@ -1,7 +1,7 @@
 /**
  * (#2380 criterion 4) An opt-in record of ASC's hook decisions, so ASC's part in a turn can be told without the Host's
- * logs. ASC_HOOK_TRACE=1 (or on, true, yes) appends one JSON line per hook run to <tmpdir>/asc-hook-trace-<uid>/<session>.jsonl
- * (asc-hook-trace where there is no uid, as on Windows);
+ * logs. ASC_HOOK_TRACE=1 (or on, true, yes) appends one JSON line per hook run to
+ * <XDG_STATE_HOME, else ~/.local/state>/asc/hook-trace/<session>.jsonl;
  * an absolute path appends to that file. Unset or any other value: nothing is read, written or wrapped.
  *
  * A line holds identifiers and the kind of decision only (never the prompt, a file's content, a reason or a secret):
@@ -18,12 +18,14 @@ const uid=typeof process.getuid==='function'?process.getuid():null;
 export const traceOn=value=>typeof value==='string'&&(switchedOn(value)||path.isAbsolute(value));
 
 /** The file the line goes to, or null (off). A session id names the default file only when it is a plain file name. */
-export function traceFile(value,session){
+// The user's own state directory, not a shared temporary one: another local user could create the directory there first
+// and so silence the trace (review 003-004 M1).
+const stateHome=env=>typeof env.XDG_STATE_HOME==='string'&&path.isAbsolute(env.XDG_STATE_HOME)?env.XDG_STATE_HOME:path.join(os.homedir(),'.local','state');
+export function traceFile(value,session,env=process.env){
  if(!traceOn(value))return null;
  if(path.isAbsolute(value))return value;
  const name=typeof session==='string'&&/^[A-Za-z0-9._-]{1,128}$/.test(session)&&!/^\.+$/.test(session)?session:'unknown';
- // One directory per user (a shared /tmp would let the first user's directory refuse the others).
- return path.join(os.tmpdir(),uid===null?'asc-hook-trace':`asc-hook-trace-${uid}`,`${name}.jsonl`);
+ return path.join(stateHome(env),'asc','hook-trace',`${name}.jsonl`);
 }
 
 /** The decision a hook's stdout carries to the Host. */
@@ -57,7 +59,7 @@ const id=value=>typeof value==='string'?value.slice(0,200):null;
 export function writeTrace({env=process.env,host,kind,input,output,ms,decision}){
  try{
   const v=fields(input);
-  const file=traceFile(env.ASC_HOOK_TRACE,v.session_id);
+  const file=traceFile(env.ASC_HOOK_TRACE,v.session_id,env);
   if(!file)return;
   const line={time:new Date().toISOString(),host:v.asc_host==='codex'?'codex':host,kind,event:id(v.hook_event_name),
    session_id:id(v.session_id),turn_id:id(v.turn_id),decision:decision??classify(output),ms:Math.round(ms)};
@@ -66,8 +68,8 @@ export function writeTrace({env=process.env,host,kind,input,output,ms,decision})
 }
 
 /**
- * Append without following a link and only to a file this user owns. The default directory sits in a temporary
- * directory others may write (Linux /tmp): it is used only when this user owns it and no one else can write it.
+ * Append without following a link and only to a file this user owns. The default directory is used only when this
+ * user owns it and no one else can write it.
  */
 function append(file,text,{shared}){
  const dir=path.dirname(file);
