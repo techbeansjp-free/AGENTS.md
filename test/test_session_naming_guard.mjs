@@ -101,3 +101,10 @@ test('#2186: by default an unnamed claude -p or codex exec is never refused; ASC
   assert.equal(sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env:{}}),null,command);
  assert.equal(sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command:'claude -p x'}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision,'deny');
 });
+
+test('a denied call with no applicable rule gate leaves storage absent',t=>{
+ const dir=tempDir('asc-deny-lazy-state-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const stateDir=path.join(dir,'not-created');
+ const input={session_id:'lazy',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:'claude -p x'}};
+ const result=JSON.parse(preToolUse(input,{stateDir,decision:{env:{ASC_SESSION_NAMING_DENY:'1'}}}));
+ assert.equal(result.hookSpecificOutput.permissionDecision,'deny');assert.equal(fs.existsSync(stateDir),false);
+});

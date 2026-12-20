@@ -10,10 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {setTimeout} from 'node:timers';
-import {editContext,preToolUse,defaultStateDir} from '../src/edit-context.mjs';
+import {editContext,preToolUse,toolDecision,onceGiven,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
-import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
+import {ruleGate} from '../src/merge-guard.mjs';
+import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
@@ -45,7 +45,7 @@ test('a section whose hook was cancelled after marking is given again by the nex
  assert.equal(editContext(write('s1','t3',file),o).output,'');
  // The delivered marker is kept as delivered (no transcript read later).
  const marker=fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'));
- assert.equal(readMarker(path.join(stateDir,marker)).pending,false);
+ assert.equal(readMarker(path.join(stateDir,marker)).pending,true,'immutable marker; delivery is established from transcript');
 });
 
 test('a call still running counts as given; a call never recorded while a later result is counts as lost (review M1)',t=>{
@@ -61,24 +61,67 @@ test('a call still running counts as given; a call never recorded while a later 
  assert.deepEqual(editContext(write('s2','t6',file),o).sections,['precheck','method','implementation']);
 });
 
-test('review M2: a result without the text and without a cancellation counts as delivered (a Host that records no hook context is not given the section at every call)',t=>{
+test('a completed call without delivery proof re-shows ordinary guidance',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  editContext(write('s4','t1',file),o);
  w([use('t1','Write'),result('t1')]);
- assert.equal(editContext(write('s4','t2',file),o).output,'');
+ assert.ok(editContext(write('s4','t2',file),o).output);
  assert.equal(editContext(write('s4','t3',file),o).output,'');
 });
 
-test('no transcript to check: as before #2325 (the marker counts as given)',t=>{
+test('without a transcript ordinary guidance is re-shown',t=>{
  const {stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  const input=id=>({session_id:'s3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},tool_use_id:id});
  assert.ok(editContext(input('t1'),o).output);
- assert.equal(editContext(input('t2'),o).output,'');
- assert.equal(pendingContent({tool_use_id:'t1'},'x'),'t1','without a transcript the marker is the plain tool_use_id');
+ assert.ok(editContext(input('t2'),o).output);
+ assert.equal(JSON.parse(pendingContent({tool_use_id:'t1'},'x')).pending,'t1');
 });
 
 const bash=(sid,id,command,file)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:id,transcript_path:file});
 const agent=(sid,id,file)=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},tool_use_id:id,transcript_path:file});
+
+test('Codex missing prompt or call notice recovers ordinary display and requires Host confirmation',t=>{
+ const earlier=Date.now()-10_000;
+ const rollout=(offset,type,payload)=>({type,timestamp:new Date(earlier+offset).toISOString(),payload});
+ const backdate=stateDir=>{
+  for(const name of fs.readdirSync(stateDir)){
+   const file=path.join(stateDir,name),marker=readMarker(file);
+   if(marker?.pending)fs.writeFileSync(file,JSON.stringify({...JSON.parse(marker.raw),at:earlier}));
+  }
+ };
+ const boundary=()=>rollout(5000,'event_msg',{type:'raw_response_completed'});
+ const laterOutput=()=>rollout(6000,'response_item',{type:'function_call_output',call_id:'later',output:'ordinary result'});
+ for(const origin of ['prompt','tool']){
+  const {file,stateDir,write:w}=setup(t),sid=`codex-missing-${origin}`,o={stateDir,env:{}},gated={...bash(sid,'next',`gh pr merge 12 --merge --match-head-commit ${H}`,file),asc_host:'codex'};
+  const firstPrompt={session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeの許可について確認する',transcript_path:file,asc_host:'codex'};
+  if(origin==='prompt')assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/);
+  else{
+   const first={...gated,tool_use_id:'initial'};
+   assert.equal(ruleGate(first,{once:onceGiven(first,stateDir),env:{}}).decision,'deny');
+  }
+  backdate(stateDir);
+  const pending=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  assert.equal(pending.decision,'deny');
+  assert.match(pending.reason,/同じ応答/);
+  w([boundary(),laterOutput()]);
+  const recovering=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  assert.equal(recovering.decision,'ask',origin);
+  assert.match(recovering.reason,/Hostの通常の確認/);
+  assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/,origin);
+  const pendingAgain=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  // New notice generation has no proof of delivery; the gate never grants permission from the old generation.
+  assert.equal(pendingAgain.decision,'deny');
+  assert.match(pendingAgain.reason,/同じ応答/);
+ }
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const first={...write('codex-missing-ordinary','initial',file),asc_host:'codex'};
+ assert.deepEqual(editContext(first,o).sections,['precheck','method','implementation']);
+ backdate(stateDir);
+ assert.equal(editContext({...first,tool_use_id:'parallel'},o).output,'');
+ w([boundary(),laterOutput()]);
+ assert.deepEqual(editContext({...first,tool_use_id:'next'},o).sections,['precheck','method','implementation']);
+ assert.equal(editContext({...first,tool_use_id:'parallel-next'},o).output,'');
+});
 
 test('criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
@@ -93,6 +136,18 @@ test('criterion 2: a merge-gate refusal whose hook was cancelled does not let th
  // Delivered this time (the refusal's reason is the call's result): the next response's merge runs.
  w([use('t1'),cancelled('t1'),result('t1','merged'),use('t2'),result('t2',`PreToolUse:Bash hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
  assert.equal(ctx(preToolUse(bash('g1','t3',merge,file),o)).permissionDecision,undefined);
+});
+
+test('a competing notice claim keeps a model-selection decision pending',t=>{
+ const {file}=setup(t);
+ for(const state of ['pending','delivered','none']){
+  let reads=0;
+  const once=Object.assign(()=>false,{given:()=>state!=='none',state:()=>reads++===0?'none':state});
+  const decision=ruleGate(agent('s','t',file),{once});
+  assert.equal(decision.decision,'deny');
+  assert.match(decision.reason,/モデル選択の規則/);
+  assert.equal(reads,2);
+ }
 });
 
 test('criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason',t=>{
@@ -143,7 +198,7 @@ test('restarted review M1: a prompt rule with no record of the prompt hook yet l
  assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
  // Neither the prompt hook's context nor an assistant record is written yet.
  w([]);
- assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,undefined);
+ assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,'ask');
  promptContext(prompt('q2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
  const refused=ctx(preToolUse(merge('q2'),o));
@@ -155,7 +210,7 @@ test('deliveryOf reads the records of the marker\'s call only',()=>{
  const m={tool:'t1',pending:true,at:0,probe:'ASCの案内'};
  assert.equal(deliveryOf([],m),'pending');
  assert.equal(deliveryOf([JSON.stringify(added('t9','ASCの案内')),JSON.stringify(result('t9'))],m),'pending','another call');
- assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'delivered','a result without our text and no cancellation: as before (review M2)');
+ assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'unknown','a result without our text and no cancellation: as before (review M2)');
  assert.equal(deliveryOf([JSON.stringify(cancelled('t1')),JSON.stringify(added('t1','x ASCの案内 y'))],m),'delivered','another hook of the call cancelled, ours arrived');
  assert.equal(deliveryOf([JSON.stringify(result('t1',[{type:'text',text:'hook error: ASCの案内'}]))],m),'delivered');
  // Only the end of a long transcript was read and the call is not in it: unknown (counted as delivered, as before).
@@ -198,7 +253,7 @@ test('third initial review M1: in a transcript over the part read, records befor
  assert.equal(ctx(preToolUse(merge('c2','u1'),o)).permissionDecision,'deny');
  const after2=new Date(Date.now()+5000).toISOString();
  big(after2,[{...use('u5'),timestamp:after2},{...result('u5'),timestamp:after2}]);
- assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,undefined);
+ assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,'ask');
  // (3) The marker's call in the part read, not over yet: the calls of the same response are refused with the short reason.
  assert.equal(ctx(preToolUse(merge('c3','v1'),o)).permissionDecision,'deny');
  big(before,[{...use('v1'),timestamp:new Date(Date.now()+5000).toISOString()}]);
@@ -216,15 +271,17 @@ test('a real hook process killed after marking, before its output is taken: the 
  const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
  const dir=path.join(tmp,path.basename(defaultStateDir()));
  const sid='real-1',input=id=>({...write(sid,id,file),hook_event_name:'PreToolUse'});
- // Kill the first hook as soon as its precheck marker exists (the output, if written, is thrown away like the Host does).
- const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env,stdio:['pipe','ignore','ignore']});
- // Listened for from the start: the hook may end before the marker is seen (then the kill does nothing).
- const closed=new Promise(r=>p.on('close',r));
+ // Hold computed hook output at an IPC boundary: markers exist, stdout is still empty.
+ const source=`import fs from 'node:fs';import {preToolUse} from ${JSON.stringify(new URL('../src/edit-context.mjs',import.meta.url).href)};const output=preToolUse(JSON.parse(fs.readFileSync(0,'utf8')));process.send({ready:true});setInterval(()=>{},1000);`;
+ const p=spawn(process.execPath,['--input-type=module','-e',source],{env,stdio:['pipe','pipe','inherit','ipc']});
+ let stdout='';p.stdout.on('data',chunk=>{stdout+=chunk;});
+ const closed=new Promise(r=>p.on('close',(code,signal)=>r({code,signal})));
+ const ready=new Promise((resolve,reject)=>{p.once('message',resolve);p.once('error',reject);});
  p.stdin.end(JSON.stringify(input('t1')));
- const marked=()=>fs.existsSync(dir)&&fs.readdirSync(dir).some(n=>n.endsWith('.precheck'));
- for(let i=0;i<300&&!marked();i++)await new Promise(r=>setTimeout(r,10));
- assert.ok(marked(),'the hook marked the section');
- p.kill('SIGKILL');await closed;
+ await ready;
+ assert.equal(stdout,'','output has not been published');
+ assert.equal(p.kill('SIGKILL'),true);
+ assert.equal((await closed).signal,'SIGKILL');
  const name=fs.readdirSync(dir).find(n=>n.endsWith('.precheck'));
  assert.equal(readMarker(path.join(dir,name)).pending,true,'the marker is pending, not given');
  w([use('t1','Write'),cancelled('t1'),result('t1')]);
@@ -232,4 +289,399 @@ test('a real hook process killed after marking, before its output is taken: the 
  const outs=await Promise.all([runHook(input('t2'),env),runHook(input('t3'),env)]);
  const giving=outs.filter(o=>o.includes('変更前の確認'));
  assert.equal(giving.length,1,'given once by the concurrent hooks');
+});
+
+// Only synthetic hook inputs are evaluated: neither subprocess launches an agent or performs external work.
+test('concurrent notice hooks both keep model selection pending',async t=>{
+ const {d,file}=setup(t),tmp=path.join(d,'tmp');fs.mkdirSync(tmp);
+ const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
+ const inputs=['a','b'].map(id=>({...agent('parallel-notice',id,file),hook_event_name:'PreToolUse'}));
+ const outputs=await Promise.all(inputs.map(input=>runHook(input,env)));
+ for(const output of outputs)assert.equal(ctx(output).permissionDecision,'deny');
+});
+
+// Run the actual notice claim and gate in separate processes, with only synthetic model selection inputs.
+// Synchronize the initial observations so the test checks the unsuccessful exclusive claim as well.
+test('both concurrent gate decisions refuse when only one notice claim succeeds',async t=>{
+ const {d,file,stateDir}=setup(t);
+ const guardUrl=new URL('../src/merge-guard.mjs',import.meta.url).href;
+ const onceUrl=new URL('../src/edit-context.mjs',import.meta.url).href;
+ const source=`import fs from 'node:fs';
+ import path from 'node:path';
+ import {ruleGate} from ${JSON.stringify(guardUrl)};
+ import {onceGiven} from ${JSON.stringify(onceUrl)};
+ const [dir,stateDir,file,id,peer]=process.argv.slice(1);
+ const input={session_id:'synthetic-gate',tool_use_id:id,transcript_path:file,
+  tool_name:'Agent',tool_input:{model:'synthetic'}};
+ const actual=onceGiven(input,stateDir);let first=true,initial,claimed;
+ const once=Object.assign((...args)=>{claimed=actual(...args);return claimed;},{
+  given:actual.given,source:actual.source,state:rule=>{
+   const state=actual.state(rule);
+   if(first){first=false;initial=state;
+    fs.writeFileSync(path.join(dir,id),'ready');
+    const deadline=Date.now()+5000;
+    while(!fs.existsSync(path.join(dir,peer))){
+     if(Date.now()>deadline)throw new Error('synthetic claim partner did not arrive');
+     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+    }
+   }
+   return state;
+  }
+ });
+ const result=ruleGate(input,{once});
+ console.log(JSON.stringify({initial,claimed,decision:result?.decision}));`;
+ const run=(id,peer)=>new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);
+  let out='',err='';p.stdout.on('data',c=>{out+=c;});p.stderr.on('data',c=>{err+=c;});
+  p.on('error',reject);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(new Error(`synthetic gate exit ${code}: ${err}`)));
+ });
+ const results=await Promise.all([run('first','second'),run('second','first')]);
+ assert.deepEqual(results.map(r=>r.initial),['none','none']);
+ assert.equal(results.filter(r=>r.claimed===true).length,1);
+ assert.equal(results.filter(r=>r.claimed===false).length,1);
+ assert.deepEqual(results.map(r=>r.decision),['deny','deny']);
+ assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
+});
+
+test('unknown delivery requires Host confirmation on every gated retry without manufacturing proof',t=>{
+ const {stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const merge=id=>bash('unknown-gate',id,`gh pr merge 12 --merge --match-head-commit ${H}`,undefined);
+ assert.equal(ctx(preToolUse(merge('u1'),o)).permissionDecision,'deny');
+ for(const id of ['u2','u3']){
+  const r=ctx(preToolUse(merge(id),o));
+  assert.equal(r.permissionDecision,'ask');
+  assert.match(r.permissionDecisionReason,/規則の配達を確認できない/);
+ }
+});
+
+test('unknown delivery asks with every rule needed by a combined call',()=>{
+ const once=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
+ const result=ruleGate({session_id:'combined',tool_use_id:'combined-call',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
+ assert.equal(result.decision,'ask');
+ assert.match(result.reason,/許可の段階と範囲/);
+ assert.match(result.reason,/モデル/);
+});
+
+test('safety rules require valid identifiers and storage failures request Host confirmation',t=>{
+ const {stateDir,file}=setup(t),o={stateDir,decision:{env:{}}};
+ for(const key of ['session_id','tool_use_id'])for(const value of [undefined,null,'',12]){
+  const input={...agent('metadata','call',file),[key]:value};
+  assert.equal(ctx(preToolUse(input,o)).permissionDecision,'ask',`${key} ${value}`);
+ }
+ const link=fs.linkSync;t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=()=>{const e=new Error('unavailable');e.code='EACCES';throw e;};
+ for(const id of ['a','b'])assert.equal(ctx(preToolUse(agent('storage-failure',id,file),o)).permissionDecision,'ask');
+});
+
+test('delivery proof is cached for the exact immutable marker and survives bounded transcript loss',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const shown=editContext(write('cache-proof','one',file),o);
+ w([use('one','Write'),added('one',ctx(shown.output).additionalContext),result('one')]);
+ assert.equal(editContext(write('cache-proof','two',file),o).output,'');
+ w([]);
+ assert.equal(editContext(write('cache-proof','three',file),o).output,'');
+});
+
+test('read-path notices use delivery state while work facts retain existence semantics',t=>{
+ const {d,file,stateDir,write:w}=setup(t),cwd=path.join(d,'.worktrees','task');fs.mkdirSync(cwd,{recursive:true});
+ const tax=path.join(cwd,'tax.mjs');fs.writeFileSync(tax,'export const tax = price * 0.1;');
+ const o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const base={session_id:'read-retry',cwd,transcript_path:file,tool_name:'Write',tool_input:{file_path:path.join(cwd,'plain.mjs')}};
+ const first=editContext({...base,tool_use_id:'base'},o);
+ const proof=added('base',ctx(first.output).additionalContext);
+ w([use('base','Write'),proof,result('base')]);
+ const money=editContext({...base,tool_use_id:'money',tool_input:{file_path:tax}},o);
+ assert.ok(money.sections.includes('money'));
+ w([use('base','Write'),proof,result('base'),use('money','Write'),result('money')]);
+ const read=editContext({...base,tool_use_id:'read',tool_name:'Bash',tool_input:{command:'cat tax.mjs'}},o);
+ assert.ok(read.sections.includes('money'),'unconfirmed money notice remains a read candidate');
+ assert.ok(!read.sections.includes('precheck'),'proved base notice is retained');
+});
+
+
+test('unknown delivery confirmation preserves an existing safety confirmation reason',t=>{
+ const {stateDir,file,write:w}=setup(t),o={stateDir,decision:{env:{}}};
+ const command='terraform apply && node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o';
+ const first=bash('ask-reasons','one',command,file);
+ const safety=toolDecision(first,o.decision);assert.equal(safety.decision,'ask');
+ preToolUse(first,o);w([use('one'),result('one')]);
+ const output=ctx(preToolUse(bash('ask-reasons','two',command,file),o));
+ assert.equal(output.permissionDecision,'ask');
+ assert.ok(output.permissionDecisionReason.includes(safety.reason));
+ assert.match(output.permissionDecisionReason,/規則の配達を確認できない/);
+});
+
+test('unknown recovery only retires the observed notice generation',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('generation','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck')));
+ const peer={...write('generation','peer',file)};
+ const stat=fs.statSync;let injected=false;
+ t.after(()=>{fs.statSync=stat;});
+ fs.statSync=(target,...args)=>{
+  if(target===file&&!injected){injected=true;fs.writeFileSync(marker,pendingContent(peer,'peer notice'));}
+  return stat(target,...args);
+ };
+ const result_=editContext(write('generation','reader',file),o);
+ assert.equal(injected,true);
+ assert.ok(!result_.sections?.includes('precheck'),'new pending notice is not claimed again');
+ assert.equal(readMarker(marker).tool,'peer');
+});
+
+test('prompt guidance remains visible on storage failure without treating it as delivered',t=>{
+ const {stateDir,file}=setup(t),link=fs.linkSync;t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=()=>{const e=new Error('storage unavailable');e.code='EACCES';throw e;};
+ const input={session_id:'prompt-failure',hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file};
+ for(let n=0;n<2;n++)assert.match(ctx(promptContext(input,{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+});
+
+
+test('once-notice recovery retains a concurrently published pending generation',t=>{
+ const {file,stateDir,write:w}=setup(t);
+ const original=bash('once-generation','old','echo x',file);
+ assert.equal(onceGiven(original,stateDir)('custom','notice'),true);
+ w([use('old'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-custom')));
+ const peer=bash('once-generation','peer','echo x',file),stat=fs.statSync;let injected=false;
+ t.after(()=>{fs.statSync=stat;});
+ fs.statSync=(target,...args)=>{if(target===file&&!injected){injected=true;fs.writeFileSync(marker,pendingContent(peer,'notice'));}return stat(target,...args);};
+ assert.equal(onceGiven(bash('once-generation','reader','echo x',file),stateDir)('custom','notice'),false);
+ assert.equal(injected,true);assert.equal(readMarker(marker).tool,'peer');
+});
+
+
+test('record exclusion survives process interruption and advisory guidance still reaches each call',async t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('lock-recovery','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'))),before=fs.readFileSync(marker,'utf8');
+ const source=`import {withNoticeLock} from ${JSON.stringify(new URL('../src/notice-delivery.mjs',import.meta.url).href)};withNoticeLock(process.argv[1],()=>{process.send('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10000);});`;
+ const child=spawn(process.execPath,['--input-type=module','-e',source,marker],{stdio:['ignore','ignore','inherit','ipc']});
+ const closed=new Promise(resolve=>child.on('close',(code,signal)=>resolve({code,signal})));
+ await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
+ assert.throws(()=>publishNotice(marker,'replacement'),{code:'EBUSY'});
+ assert.equal(removeIfSame(marker,before),false);
+ assert.equal(fs.readFileSync(marker,'utf8'),before);
+ assert.equal(child.kill('SIGKILL'),true);assert.equal((await closed).signal,'SIGKILL');
+ assert.equal(noticeState(marker,write('lock-recovery','next',file),file),'unknown');
+ for(const id of ['next','again'])assert.ok(editContext(write('lock-recovery',id,file),o).sections.includes('precheck'));
+ // Explicit maintenance after every writer is stopped, never automatic stale-lock removal.
+ fs.unlinkSync(marker+'.notice-lock');
+ assert.ok(editContext(write('lock-recovery','recovered',file),o).sections.includes('precheck'));
+});
+
+test('an interrupted safety-record lock requests user confirmation on every applicable operation',t=>{
+ const {file,stateDir}=setup(t),o={stateDir,decision:{env:{}}};
+ assert.equal(ctx(preToolUse(agent('safety-lock','one',file),o)).permissionDecision,'deny');
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection')));
+ fs.writeFileSync(marker+'.notice-lock','');
+ for(const id of ['two','three'])assert.equal(ctx(preToolUse(agent('safety-lock',id,file),o)).permissionDecision,'ask');
+});
+
+test('short record contention completes before the bounded wait expires',async t=>{
+ const {d}=setup(t),marker=path.join(d,'short-record');
+ const source=`import {withNoticeLock} from ${JSON.stringify(new URL('../src/notice-delivery.mjs',import.meta.url).href)};withNoticeLock(process.argv[1],()=>{process.send('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15);});`;
+ const child=spawn(process.execPath,['--input-type=module','-e',source,marker],{stdio:['ignore','ignore','inherit','ipc']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
+ publishNotice(marker,'complete');
+ assert.equal(await closed,0);assert.equal(fs.readFileSync(marker,'utf8'),'complete');
+ assert.equal(fs.existsSync(marker+'.notice-lock'),false);
+});
+
+test('retiring an old generation never exposes a newer generation to a third publisher',t=>{
+ const {d}=setup(t),marker=path.join(d,'generation-record');publishNotice(marker,'new');
+ const read=fs.readFileSync;let checked=false;
+ t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{
+  if(target===marker&&!checked){checked=true;assert.equal(fs.existsSync(marker),true);assert.throws(()=>publishNotice(marker,'third'),{code:'EBUSY'});}
+  return read(target,...args);
+ };
+ assert.equal(removeIfSame(marker,'old'),false);
+ assert.equal(checked,true);assert.equal(read(marker,'utf8'),'new');
+});
+
+test('each publication has a distinct generation even with identical call and clock',()=>{
+ const input={tool_use_id:'same'};
+ assert.notEqual(JSON.parse(pendingContent(input,'notice')).generation,JSON.parse(pendingContent(input,'notice')).generation);
+});
+
+test('delivery classification cannot use proof for an observed generation after replacement',t=>{
+ const {d}=setup(t),marker=path.join(d,'observed-generation');
+ publishNotice(marker,JSON.stringify({delivered:'old'}));const observed=readMarker(marker);
+ assert.equal(removeIfSame(marker,observed.raw),true);
+ publishNotice(marker,pendingContent({tool_use_id:'new'},'notice'));
+ assert.equal(noticeState(marker,{tool_use_id:'reader'},null,observed),'unknown');
+ assert.equal(readMarker(marker).tool,'new');
+});
+
+test('ordinary unknown guidance remains eligible when a short lock releases at timeout',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('release-boundary','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'))),lock=marker+'.notice-lock';
+ fs.writeFileSync(lock,'');const link=fs.linkSync;let attempts=0;
+ t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=(from,target)=>{if(target===lock&&++attempts===9){fs.unlinkSync(lock);const e=new Error('previous contention');e.code='EEXIST';throw e;}return link(from,target);};
+ const result_=editContext(write('release-boundary','next',file),o);
+ assert.ok(attempts>=9);assert.ok(result_.sections.includes('precheck'));
+});
+
+test('a stalled lock is uncertainty even when its recorded PID is alive',t=>{
+ const {d}=setup(t),marker=path.join(d,'stalled-record');
+ publishNotice(marker,pendingContent({tool_use_id:'old'},'notice'));
+ fs.writeFileSync(marker+'.notice-lock',JSON.stringify({pid:process.pid,owner:'stalled',at:Date.now()-5000}));
+ assert.equal(noticeState(marker,{tool_use_id:'next'},null),'unknown');
+ assert.equal(fs.existsSync(marker+'.notice-lock'),true,'age never authorizes automatic lock removal');
+});
+
+test('safety gate keeps the delivery source from its classified generation',t=>{
+ const {file,stateDir,write:w}=setup(t),first=agent('bound-source','one',file),o={stateDir,decision:{env:{}}};
+ const shown=ctx(preToolUse(first,o));w([use('one','Agent'),result('one',shown.permissionDecisionReason)]);
+ const current=agent('bound-source','two',file),once=onceGiven(current,stateDir),state=once.state;
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection'))),read=fs.readFileSync;let replaced=false;
+ t.after(()=>{fs.readFileSync=read;});
+ once.state=id=>{const outcome=state(id);if(outcome==='delivered'&&!replaced){fs.writeFileSync(marker,pendingContent({...current,tool_use_id:'new-generation'},'notice'));replaced=true;}return outcome;};
+ fs.readFileSync=(target,...args)=>{if(replaced&&target===marker){const e=new Error('unreadable replacement');e.code='EIO';throw e;}return read(target,...args);};
+ const outcome=ruleGate(current,{once,env:{},sameResponse:source=>{assert.equal(source,'one');return true;}});
+ assert.equal(replaced,true);assert.equal(outcome.decision,'deny');
+ assert.equal(once.source('model-selection'),'one');
+});
+
+test('unreadable unknown once-notice preserves its bytes and repeats normal prompt and operation guidance',t=>{
+ const {file,stateDir}=setup(t),input={session_id:'unreadable-once',hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file};
+ assert.ok(promptContext(input,{stateDir,env:{}}));
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-merge-grant'))),read=fs.readFileSync,before=read(marker,'utf8');
+ t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(target===marker){const e=new Error('unreadable notice');e.code='EIO';throw e;}return read(target,...args);};
+ for(let n=0;n<2;n++)assert.match(ctx(promptContext(input,{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+ const output=ctx(preToolUse(bash('unreadable-once','view','gh pr view 12',file),{stateDir,decision:{env:{}}}));
+ assert.match(output.additionalContext,/許可の段階と範囲/);
+ assert.equal(read(marker,'utf8'),before,'unreadable existing notice was not deleted or overwritten');
+});
+
+test('retirement after EEXIST preserves display for missing state in shared, prompt and operation callers',t=>{
+ for(const caller of ['shared','prompt','operation']){
+  const {file,stateDir,write:w}=setup(t),sid=`retired-${caller}`,old=bash(sid,'old','echo x',file);
+  assert.equal(onceGiven(old,stateDir)('merge-grant','notice'),true);
+  w([use('old'),cancelled('old'),result('old')]);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-merge-grant'))),before=fs.readFileSync(marker,'utf8');
+  const read=fs.readFileSync,link=fs.linkSync,unlink=fs.unlinkSync;let unreadable=true,failed=false,retired=false;
+  try{
+   fs.readFileSync=(target,...args)=>{if(target===marker&&unreadable){const e=new Error('temporary read failure');e.code='EIO';throw e;}return read(target,...args);};
+   fs.linkSync=(from,target)=>{try{return link(from,target);}catch(error){if(target===marker&&error.code==='EEXIST')failed=true;throw error;}};
+   fs.unlinkSync=(target,...args)=>{
+    const result_=unlink(target,...args);
+    if(target===marker+'.notice-lock'&&failed){failed=false;unreadable=false;retired=removeIfSame(marker,before);}
+    return result_;
+   };
+   if(caller==='shared')assert.equal(onceGiven(bash(sid,'next','echo x',file),stateDir)('merge-grant','notice'),null);
+   if(caller==='prompt')assert.match(ctx(promptContext({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file},{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+   if(caller==='operation')assert.match(ctx(preToolUse(bash(sid,'next','gh pr view 12',file),{stateDir,decision:{env:{}}})).additionalContext,/許可の段階と範囲/);
+   assert.equal(retired,true,caller);assert.equal(fs.existsSync(marker),false,'retired notice is not misreported as delivered');
+  }finally{fs.readFileSync=read;fs.linkSync=link;fs.unlinkSync=unlink;}
+ }
+});
+
+test('shared once-notice suppresses only confirmed pending or delivered records',t=>{
+ const {file,stateDir}=setup(t),input=bash('suppression-partitions','call','echo x',file),once=onceGiven(input,stateDir);
+ assert.equal(once('custom','notice'),true,'missing notice is published');
+ assert.equal(once('custom','notice'),false,'pending notice is suppressed');
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-custom')));
+ fs.writeFileSync(marker,JSON.stringify({delivered:'earlier'}));
+ assert.equal(once('custom','notice'),false,'proven delivered notice is suppressed');
+ const read=fs.readFileSync;t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(target===marker){const e=new Error('uncertain record');e.code='EIO';throw e;}return read(target,...args);};
+ assert.equal(once('custom','notice'),null,'unconfirmed record retains the display fallback');
+});
+
+test('a normally released lock is not delivery uncertainty authorizing pending-generation retirement',t=>{
+ for(const caller of ['section','once']){
+  const {file,stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})},first=write(`released-lock-${caller}`,'first',file);
+  if(caller==='section')editContext(first,o);else assert.equal(onceGiven(first,stateDir)('custom','notice'),true);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith(caller==='section'?'.precheck':'.once-custom'))),before=fs.readFileSync(marker,'utf8'),read=fs.readFileSync;let injected=false;
+  fs.writeFileSync(marker+'.notice-lock',JSON.stringify({pid:process.pid,owner:'released',at:Date.now()}));
+  t.after(()=>{fs.readFileSync=read;});
+  fs.readFileSync=(target,...args)=>{if(target===marker+'.notice-lock'&&!injected){injected=true;fs.unlinkSync(target);}return read(target,...args);};
+  try{
+   const next={...first,tool_use_id:'next'};
+   if(caller==='section')assert.equal(editContext(next,o).output,'');
+   else assert.equal(onceGiven(next,stateDir)('custom','notice'),false);
+   assert.equal(injected,true);assert.equal(fs.readFileSync(marker,'utf8'),before,'pending generation stays published');
+  }finally{fs.readFileSync=read;}
+ }
+});
+
+test('ordinary claim contention that ends with a pending peer does not duplicate its guidance',t=>{
+ for(const code of ['EBUSY','EEXIST']){
+  const {file,stateDir}=setup(t),input=write(`peer-${code}`,'current',file),peer={...input,tool_use_id:'peer'},link=fs.linkSync;let injected=false;
+  t.after(()=>{fs.linkSync=link;});
+  fs.linkSync=(from,target)=>{
+   if(String(target).endsWith('.precheck.notice-lock')&&!injected){
+    injected=true;fs.writeFileSync(String(target).slice(0,-'.notice-lock'.length),pendingContent(peer,'peer guidance'));
+    const error=new Error('previous contention ended');error.code=code;throw error;
+   }
+   return link(from,target);
+  };
+  try{const result_=editContext(input,{stateDir,probe:()=>({docker:false,workspace:false})});assert.equal(injected,true);assert.ok(!result_.sections?.includes('precheck'));}
+  finally{fs.linkSync=link;}
+ }
+});
+
+test('notice locks preserve falsy thrown values and release the record lock',t=>{
+ const dir=tempDir('asc-notice-falsy-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'notice');
+ for(const value of [null,false,0,undefined]){
+  let caught=false;
+  try{withNoticeLock(file,()=>{throw value;});}catch(error){caught=true;assert.equal(error,value);}
+  assert.equal(caught,true);assert.equal(fs.existsSync(file+'.notice-lock'),false);
+ }
+});
+
+test('retirement receipt distinguishes removed generation from failed lock release',t=>{
+ const dir=tempDir('asc-retirement-receipt-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'notice'),unlink=fs.unlinkSync;fs.writeFileSync(file,'observed');const receipt={};
+ fs.unlinkSync=(target,...args)=>{if(target===file+'.notice-lock')throw Object.assign(Error('release'),{code:'EIO'});return unlink(target,...args);};
+ try{assert.equal(removeIfSame(file,'observed',receipt),true);}finally{fs.unlinkSync=unlink;}
+ assert.equal(receipt.removed,true);assert.equal(receipt.releaseFailed,true);assert.equal(fs.existsSync(file),false);
+ assert.equal(noticeState(file,{session_id:'s',tool_use_id:'t'},null),'pending','remaining live lock is not delivery proof');
+});
+
+test('notice recovery preserves guidance when releasing its own lock fails',t=>{
+ for(const evidence of ['unknown','lost','delivered','pending'])for(const releaseFailed of [false,true]){
+  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})},sid=`retirement-${evidence}-${releaseFailed}`;
+  const first=editContext(write(sid,'old',file),o);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.precheck')));
+  if(evidence==='unknown')w([use('old','Write'),result('old')]);
+  if(evidence==='lost')w([use('old','Write'),cancelled('old'),result('old')]);
+  if(evidence==='delivered')w([use('old','Write'),added('old',ctx(first.output).additionalContext),result('old')]);
+  const unlink=fs.unlinkSync;
+  fs.unlinkSync=(target,...args)=>{
+   if(releaseFailed&&target===marker+'.notice-lock')throw Object.assign(Error('release failed'),{code:'EIO'});
+   return unlink(target,...args);
+  };
+  try{
+   const next=editContext(write(sid,'next',file),o);
+   assert.equal(!!next.sections?.includes('precheck'),releaseFailed||evidence==='unknown'||evidence==='lost',`${evidence}/${releaseFailed}`);
+  }finally{fs.unlinkSync=unlink;}
+ }
+});
+
+test('shared notice recovery keeps its own failed release unknown for the rest of the call',t=>{
+ for(const evidence of ['unknown','lost','delivered','pending']){
+  const {file,stateDir,write:w}=setup(t),sid=`shared-retirement-${evidence}`;
+  assert.equal(onceGiven(write(sid,'old',file),stateDir)('custom','notice'),true);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.once-custom')));
+  if(evidence==='unknown')w([use('old','Write'),result('old')]);
+  if(evidence==='lost')w([use('old','Write'),cancelled('old'),result('old')]);
+  if(evidence==='delivered')w([use('old','Write'),added('old','notice'),result('old')]);
+  const unlink=fs.unlinkSync;
+  fs.unlinkSync=(target,...args)=>{
+   if(target===marker+'.notice-lock')throw Object.assign(Error('release failed'),{code:'EIO'});
+   return unlink(target,...args);
+  };
+  try{
+   const once=onceGiven(write(sid,'next',file),stateDir);
+   assert.equal(once('custom','notice'),null,evidence);
+   assert.equal(once.state('custom'),'unknown',evidence);
+  }finally{fs.unlinkSync=unlink;}
+ }
 });

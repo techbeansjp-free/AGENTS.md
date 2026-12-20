@@ -1,3 +1,4 @@
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 /**
  * #2179: the authorization rules (implementation.md 認可を変えるとき) come with the first edit of code whose own text (the
@@ -12,8 +13,10 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {AUTHZ_LINE_MAX,authzEditWord,authzPathName} from '../src/authz-line.mjs';
 import {isAuthzPath,sectionText,sectionsFor} from '../src/guidance-section.mjs';
-import {editAuthzWord,editContext,preToolUse} from '../src/edit-context.mjs';
+import {editAuthzWord,editContext as rawEditContext,preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
+const editContext=deliveredNotice(rawEditContext,{object:true});
+const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const rules=sectionText(fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8'),'認可を変えるとき');
 const state=t=>{const dir=tempDir('asc-authz-edit-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir,probe:()=>({docker:false,workspace:false})};};

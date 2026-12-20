@@ -12,12 +12,15 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision,reviewNextGuidance,onceGiven} from '../src/edit-context.mjs';
+import {alreadyRead,bsdSedGuidance,editContext as rawEditContext,forgetGiven,globbedPath,hookTargets,preToolUse as rawPreToolUse,projectPath,toolDecision,reviewNextGuidance,onceGiven} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 import {editHookEntry} from '../src/project-assets.mjs';
 import {readCommand} from '../src/bash-writes.mjs';
 import {shellArg,ascCli} from '../src/guidance-section.mjs';
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
+const editContext=deliveredNotice(rawEditContext,{object:true});
+const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -151,7 +154,8 @@ test('(c) negatives: read-only Bash, interpreters without a write sign, here-doc
 
 test('once per section: the exclusive marker decides, concurrent hooks print the section once',async t=>{
  const {dir}=state(t),env={...process.env,TMPDIR:dir};
- const input=JSON.stringify({session_id:'race',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'echo x > src/a.ts'}});
+ const transcript=path.join(dir,'concurrent.jsonl');fs.writeFileSync(transcript,'');
+ const input=JSON.stringify({transcript_path:transcript,tool_use_id:'concurrent',session_id:'race',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'echo x > src/a.ts'}});
  const run=()=>new Promise(resolve=>{const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env});let out='';p.stdout.on('data',d=>out+=d);p.on('close',code=>resolve({code,out}));p.stdin.end(input);});
  const results=await Promise.all(Array.from({length:8},run));
  assert(results.every(r=>r.code===0));
@@ -172,34 +176,36 @@ test('the reference is read through a file URL: a package root with a space, # a
 test('the state directory must be the user\'s own directory (not a link)',t=>{
  const {dir}=state(t);
  const link=path.join(dir,'link');fs.mkdirSync(path.join(dir,'real'));fs.symlinkSync(path.join(dir,'real'),link);
- assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
+ assert.ok(editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}).output);
+ assert.deepEqual(fs.readdirSync(path.join(dir,'real')),[],'unsafe storage is not written');
 });
 
-test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
+test('ordinary publication failure preserves guidance without claiming delivery',t=>{
  const {stateDir,probe}=state(t);
  const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
- const open=fs.openSync;
- t.after(()=>{fs.openSync=open;});
- fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
+ const open=fs.openSync,link=fs.linkSync;
+ t.after(()=>{fs.openSync=open;fs.linkSync=link;});
+ fs.linkSync=(from,file)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return link(from,file);};
  const r=editContext(input,{stateDir,probe});
- assert.deepEqual(r.sections,['method','implementation'],'only the sections whose marker was made');
- assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
+ assert.deepEqual(r.sections,['precheck','method','implementation'],'unrecorded guidance remains visible');
+ assert(ctx(r.output).additionalContext.includes('変更前の確認'));
+ const existing=fs.readdirSync(stateDir).sort();
  let markers=0;
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
- assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
- assert.equal(markers,4,'the sections were read (and the facts marker tried); only their markers failed');
- fs.openSync=open;
+ assert.ok(editContext({...input,session_id:'eio'},{stateDir,probe}).output,'every marker fails: guidance still reaches the model');
+ assert.ok(markers>0);assert.deepEqual(fs.readdirSync(stateDir).sort(),existing,'no failed publication is recorded as delivered');
+ fs.openSync=open;fs.linkSync=link;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
 
-test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
+test('an unwritable state directory keeps ordinary guidance and exits 0',t=>{
  if(process.platform==='win32'||process.getuid?.()===0)return t.skip('permissions are not enforced');
  const {dir}=state(t),stateDir=path.join(dir,`asc-edit-context-${process.getuid()}`);
  fs.mkdirSync(stateDir,{mode:0o500});
  const input=JSON.stringify({session_id:'ro',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}});
  try{
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env:{...process.env,TMPDIR:dir}});
-  assert.equal(r.status,0);assert.equal(r.stdout,'');assert.equal(r.stderr,'');
+  assert.equal(r.status,0);assert.match(ctx(r.stdout).additionalContext,/変更前の確認/);assert.equal(r.stderr,'');
   assert.deepEqual(fs.readdirSync(stateDir),[]);
  }finally{fs.chmodSync(stateDir,0o700);}
 });
@@ -732,9 +738,9 @@ test('after compaction or /clear the once-per-session sections are given again; 
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
  // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
- const refused=()=>JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision==='deny';
+ const refused=()=>['deny','ask'].includes(JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision);
  assert(refused(),'the first launch is refused with the rule');
- assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
+ assert(request(launch()),'unconfirmed delivery requires confirmation');assert(request(launch()),'without transcript evidence the rule remains available');
  assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');
  // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
  if(process.platform!=='win32'){
@@ -792,7 +798,7 @@ test('a section read whole in this session is not given again; a cut read, a sub
  assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','method','implementation']);
  forgetGiven('d7',opts);
  assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'after forgetGiven');
- assert.equal(forgetGiven('d7',opts),5,'the entry line, the three sections and the project facts; the no-dedupe marker is kept and not counted');
+ assert.equal(forgetGiven('d7',opts),4,'the entry line and the three sections; current facts are not persisted and the no-dedupe marker is kept');
  assert(fs.existsSync(path.join(opts.stateDir,createHash('sha256').update('d7').digest('hex').slice(0,32)+'.nodedupe')));
  assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'still after a second forgetGiven');
  // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
@@ -965,26 +971,20 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  assert(sections('relative/dir','p10').includes('impl-docker'),'a cwd that is not absolute: fail open');
 });
 
-test('(C5) the project facts are probed once per session and subagent, then read from a marker; the marker is never needed for correctness',t=>{
+test('(C5) current project facts are probed once per needed call, never loaded or saved as session cache',t=>{
  const {stateDir}=state(t);let calls=0;
  const probe=()=>{calls++;return {docker:false,workspace:false};};
- const edit=(sid,agent,file='/w/src/a.mjs')=>editContext({session_id:sid,...(agent?{agent_id:agent}:{}),cwd:'/w',tool_name:'Write',tool_input:{file_path:file,content:'x'}},{stateDir,probe});
+ const edit=(sid,agent,file='/w/src/a.mjs')=>rawEditContext({session_id:sid,...(agent?{agent_id:agent}:{}),cwd:'/w',tool_name:'Write',tool_input:{file_path:file,content:'x'}},{stateDir,probe});
  edit('f1');edit('f1',undefined,'/w/src/b.mjs');edit('f1',undefined,'/w/src/c.mjs');
- assert.equal(calls,1,'once for three edits');
- edit('f1','sub');assert.equal(calls,2,'a subagent has its own');
- // A damaged marker is probed again, never trusted.
- const dir=fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts'));assert.equal(dir.length,2);
- fs.writeFileSync(path.join(stateDir,dir[0]),'garbage');edit('f1',undefined,'/w/src/d.mjs');edit('f1','sub','/w/src/d.mjs');
- assert(calls>=3);
- // null facts are cached as null (the paragraph keeps being given where it is not yet).
- const unreadable=editContext({session_id:'f2',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'x'}},{stateDir,probe:()=>({docker:null,workspace:null})});
- assert.deepEqual(unreadable.sections,['precheck','method','implementation','impl-docker','impl-workspace']);
- // The text of a commit does not probe.
+ assert.equal(calls,3,'one current observation per needed call');
+ edit('f1','sub');assert.equal(calls,4);
+ assert.equal(fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts')).length,0);
+ const unreadable=edit('f2');assert(unreadable.sections.includes('implementation'));
  const before=calls;editContext({session_id:'f3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x'}},{stateDir,probe});assert.equal(calls,before);
 });
 
-// #2179 (C5, CodeRabbit on #2226): what could not be looked at is unknown (given), never "none"; a cached "none" does not outlive
-// an edit that writes a Docker or workspace file; the logs words allow spaces around the dot.
+// #2179 C5: unreadable project state is unknown (given), never none. Current input edits
+// identify relevant configuration before it is written; logs words allow spaces around the dot.
 test('(C5) unknown is not none: unexplored directories, oversized package.json or Makefile, and a spaced console . log',t=>{
  const base=tempDir('asc-c5-unknown-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
@@ -998,18 +998,17 @@ test('(C5) unknown is not none: unexplored directories, oversized package.json o
  assert(sections(make('bigm',{'Makefile':'x'.repeat(300000)}),'u4').includes('impl-docker'),'Makefile too large');
  const found=sections(make('foundbig',{'Dockerfile':'','package.json':big}),'u5');
  assert(found.includes('impl-docker'));
- if(process.getuid?.()!==0){const d=make('locked',{'a/x.txt':'','b/x.txt':''});fs.chmodSync(path.join(d,'a'),0);let got;try{got=sections(d,'u6');}finally{fs.chmodSync(path.join(d,'a'),0o755);}assert(got.includes('impl-docker'),'an unreadable directory (only unreadability, no Dockerfile)');const m=fs.readdirSync(path.join(base,'state-u6')).find(f=>f.endsWith('.facts'));assert(m,'facts marker written');assert.equal(JSON.parse(fs.readFileSync(path.join(base,'state-u6',m),'utf8')).docker,null,'unknown is cached as null');const ok=make('lockedfound',{'a/x.txt':'','b/Dockerfile':''});fs.chmodSync(path.join(ok,'a'),0);let kept;try{kept=sections(ok,'u7');}finally{fs.chmodSync(path.join(ok,'a'),0o755);}assert(kept.includes('impl-docker'),'detected true is kept');const mk=fs.readdirSync(path.join(base,'state-u7')).find(f=>f.endsWith('.facts'));assert(mk,'facts marker written');assert.equal(JSON.parse(fs.readFileSync(path.join(base,'state-u7',mk),'utf8')).docker,true,'detected true, not null');}
- // A cached none is replaced by an edit that writes a relevant file.
+ if(process.getuid?.()!==0){const d=make('locked',{'a/x.txt':'','b/x.txt':''});fs.chmodSync(path.join(d,'a'),0);let got;try{got=sections(d,'u6');}finally{fs.chmodSync(path.join(d,'a'),0o755);}assert(got.includes('impl-docker'),'an unreadable directory (only unreadability, no Dockerfile)');assert.equal(fs.readdirSync(path.join(base,'state-u6')).some(f=>f.endsWith('.facts')),false,'current unknown is not persisted');const ok=make('lockedfound',{'a/x.txt':'','b/Dockerfile':''});fs.chmodSync(path.join(ok,'a'),0);let kept;try{kept=sections(ok,'u7');}finally{fs.chmodSync(path.join(ok,'a'),0o755);}assert(kept.includes('impl-docker'),'detected true is kept');assert.equal(fs.readdirSync(path.join(base,'state-u7')).some(f=>f.endsWith('.facts')),false,'current positive is not persisted');}
+ // The current input identifies a relevant configuration file before it exists.
  const {stateDir,probe}=state(t);
  const w=(sid,file,content='x')=>editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`,content}},{stateDir,probe});
  assert.deepEqual(w('i1','src/a.mjs').sections,['precheck','method','implementation']);
  assert(w('i1','pnpm-workspace.yaml','packages: []').sections.includes('impl-workspace'),'the edit that writes it');
- assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).find(f=>f.endsWith('.facts'))),'utf8')).workspace,true,'the cache now says found');
+ assert.equal(fs.readdirSync(stateDir).some(f=>f.endsWith('.facts')),false,'no persisted facts');
  assert(w('i2','src/a.mjs').sections&&true);
  w('i2','Dockerfile','FROM node');w('i2','package.json','{"workspaces":["a"]}');
- const facts=JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts')).map(f=>f).find(f=>JSON.parse(fs.readFileSync(path.join(stateDir,f),'utf8')).docker===true)),'utf8'));
- assert.equal(facts.docker,true);
- // An ordinary edit keeps the cache.
+ assert.equal(fs.readdirSync(stateDir).some(f=>f.endsWith('.facts')),false);
+ // An ordinary edit uses the current negative observation.
  assert.equal(w('i3','src/a.mjs').sections.includes('impl-docker'),false);
  // The logs words with spaces or a line break around the dot, and an edit that is not about logs.
  const logs=(sid,content)=>(editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content}},{stateDir,probe}).sections??[]).includes('impl-logs');
@@ -1045,7 +1044,8 @@ test('the first read or write in a worktree this session made gets the one next 
  fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});fs.mkdirSync(top);
  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'sess-0001',createdAt:1,base:'main'}));
  let asked=0;const git=()=>{asked++;return {status:0,stdout:`${gitDir}\n${top}\n`};};
- const call=(input,sid='sess-0001',captured=true)=>{const full={session_id:sid,cwd:top,...input};return reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',captured,once:onceGiven(full,state)});};
+ const transcript=path.join(root,'notice.jsonl');fs.writeFileSync(transcript,'');let noticeCall=0;
+ const call=(input,sid='sess-0001',captured=true)=>{const id=`note-${++noticeCall}`,full={session_id:sid,cwd:top,...input,tool_use_id:id,transcript_path:transcript};const text=reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',captured,once:onceGiven(full,state)});if(text)fs.appendFileSync(transcript,JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',toolUseID:id,content:[text]}})+'\n');return text;};
  // (CodeRabbit 5th on cddaf73c3) A temp directory with a space (TMPDIR=/tmp/asc space) is quoted as commitChain quotes it.
  const q=shellArg;
  // A test run alone and a call that already runs review-run get nothing (and ask Git nothing, or leave the note unused).
@@ -1216,4 +1216,168 @@ test('#2313: nextCommand gives the --test-command placeholder only where the bas
  const declared=nextCommand(root,'main',{packageRoot:'/pkg',platform:'linux',captured:true});
  assert(!declared.includes('--test-command'),declared);
  assert(!nextCommand('/no/such/repo','main',{packageRoot:'/pkg',platform:'linux',captured:true}).includes('--test-command'),'the base cannot be read: nothing added');
+});
+
+test('ordinary guidance survives EACCES, EIO and unsafe state-directory failures without claiming delivery',t=>{
+ for(const code of ['EACCES','EIO']){
+  const {stateDir}=state(t),link=fs.linkSync,input={session_id:`io-${code}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+  fs.linkSync=()=>{const error=new Error('record unavailable');error.code=code;throw error;};
+  try{for(let n=0;n<2;n++){const output=rawEditContext({...input,tool_use_id:`call-${n}`},{stateDir,probe:NO_FACTS});assert.ok(output.sections.includes('precheck'));assert.match(ctx(output.output).additionalContext,/変更前の確認/);}}
+  finally{fs.linkSync=link;}
+  assert.equal(fs.existsSync(stateDir)&&fs.readdirSync(stateDir).some(name=>name.endsWith('.precheck')),false);
+ }
+ const {dir}=state(t),blocked=path.join(dir,'blocked');fs.writeFileSync(blocked,'user-owned');
+ for(let n=0;n<2;n++)assert.match(ctx(rawEditContext({session_id:'blocked',tool_use_id:`c-${n}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir:blocked,probe:NO_FACTS}).output).additionalContext,/変更前の確認/);
+ assert.equal(fs.readFileSync(blocked,'utf8'),'user-owned');
+});
+
+test('ordinary text is displayed if publication completed before cleanup reports EIO',t=>{
+ const {stateDir}=state(t),unlink=fs.unlinkSync;let failed=false;
+ fs.unlinkSync=target=>{if(String(target).endsWith('.precheck.notice-lock')&&!failed){failed=true;const error=new Error('cleanup unavailable');error.code='EIO';throw error;}return unlink(target);};
+ try{
+  const output=rawEditContext({session_id:'cleanup-failure',tool_use_id:'current',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});
+  assert.equal(failed,true);assert.ok(output.sections.includes('precheck'));
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.precheck')));
+  assert.equal(JSON.parse(fs.readFileSync(marker,'utf8')).pending,'current','publication is pending, never presumed delivered');
+ }finally{fs.unlinkSync=unlink;}
+});
+
+
+test('untrusted notice directory keeps preexisting notification generations byte-identical',t=>{
+ const {dir}=state(t),real=path.join(dir,'real-records'),link=path.join(dir,'linked-records'),transcript=path.join(dir,'empty.jsonl');fs.writeFileSync(transcript,'');
+ const input={session_id:'untrusted-records',tool_use_id:'old',cwd:'/w',transcript_path:transcript,tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ rawEditContext(input,{stateDir:real,probe:NO_FACTS});fs.symlinkSync(real,link);
+ const before=new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')]));
+ const result=rawEditContext({...input,tool_use_id:'new'},{stateDir:link,probe:NO_FACTS});
+ assert.match(ctx(result.output).additionalContext,/変更前の確認/);
+ assert.deepEqual(new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')])),before,'no lock, proof, retirement or publication through an untrusted directory');
+});
+
+test('ordinary payload publication and own lock release failures cannot suppress its text',t=>{
+ const {stateDir}=state(t),link=fs.linkSync,unlink=fs.unlinkSync;
+ fs.linkSync=(from,target)=>{if(String(target).endsWith('.precheck')){const error=new Error('payload publication failed');error.code='EIO';throw error;}return link(from,target);};
+ fs.unlinkSync=target=>{if(String(target).endsWith('.precheck.notice-lock')){const error=new Error('own lock release failed');error.code='EIO';throw error;}return unlink(target);};
+ try{const output=rawEditContext({session_id:'double-failure',tool_use_id:'current',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});assert.ok(output.sections.includes('precheck'));}
+ finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+});
+
+test('unsuitable storage does not contribute negative facts over the current positive probe',t=>{
+ const {dir}=state(t),real=path.join(dir,'facts-records'),linked=path.join(dir,'untrusted-facts');
+ const input={session_id:'fresh-facts',tool_use_id:'old',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ rawEditContext(input,{stateDir:real,probe:NO_FACTS});fs.symlinkSync(real,linked);
+ const before=new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')]));
+ let calls=0,untrustedReads=0;const read=fs.readFileSync;
+ fs.readFileSync=(target,...args)=>{if(String(target).startsWith(linked+path.sep))untrustedReads++;return read(target,...args);};
+ let output;
+ try{output=rawEditContext({...input,tool_use_id:'fresh'},{stateDir:linked,probe:()=>{calls++;return {docker:true,workspace:true};}});}
+ finally{fs.readFileSync=read;}
+ assert.equal(untrustedReads,0);assert.equal(calls,1);assert.ok(output.sections.includes('impl-docker'));assert.ok(output.sections.includes('impl-workspace'));
+ assert.deepEqual(new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')])),before);
+});
+
+
+test('shared once state and already-read evidence do not inspect unsuitable storage',t=>{
+ const {dir}=state(t),real=path.join(dir,'real-state'),linked=path.join(dir,'linked-state'),transcript=path.join(dir,'rollout.jsonl');
+ fs.mkdirSync(real);fs.symlinkSync(real,linked);fs.writeFileSync(transcript,'');
+ const input={session_id:'unsafe-shared',tool_use_id:'current',cwd:'/w',transcript_path:transcript};
+ let reads=0;const read=fs.readFileSync;t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(String(target).startsWith(linked+path.sep))reads++;return read(target,...args);};
+ const once=onceGiven(input,linked);
+ assert.equal(once.state('rule'),'unknown');assert.equal(once('rule','guidance'),null);assert.equal(once.source('rule'),null);
+ assert.equal(alreadyRead(input,{stateDir:linked})('guidance'),false);
+ assert.equal(reads,0);assert.deepEqual(fs.readdirSync(real),[]);
+});
+
+test('publication receipts separate peer conflict from a failed release of our lock',t=>{
+ for(const caller of ['section','once'])for(const releaseFailed of [false,true]){
+  const {dir,stateDir}=state(t),transcript=path.join(dir,'empty.jsonl');fs.writeFileSync(transcript,'');
+  const suffix=caller==='section'?'.precheck':'.once-custom',link=fs.linkSync,unlink=fs.unlinkSync;let peerFile,peerRaw;
+  fs.linkSync=(from,target)=>{
+   const result=link(from,target);
+   if(String(target).endsWith(suffix+'.notice-lock')&&!peerFile){peerFile=String(target).slice(0,-'.notice-lock'.length);peerRaw=JSON.stringify({pending:'peer',at:Date.now(),generation:'peer-generation',probe:'peer notice'});fs.writeFileSync(peerFile,peerRaw);}
+   return result;
+  };
+  fs.unlinkSync=target=>{if(releaseFailed&&String(target).endsWith(suffix+'.notice-lock')){const error=new Error('own release failed');error.code='EIO';throw error;}return unlink(target);};
+  try{
+   const input={session_id:`peer-${caller}-${releaseFailed}`,tool_use_id:'current',cwd:'/w',transcript_path:transcript,tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+   if(caller==='section'){const result=rawEditContext(input,{stateDir,probe:NO_FACTS});assert.equal(!!result.sections?.includes('precheck'),releaseFailed);}
+   else assert.equal(onceGiven(input,stateDir)('custom','notice'),releaseFailed?null:false);
+   assert.equal(fs.readFileSync(peerFile,'utf8'),peerRaw,'peer publication remains intact');
+  }finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+ }
+});
+
+test('a peer publication conflict plus our failed lock release retains Host confirmation',t=>{
+ const {stateDir}=state(t),link=fs.linkSync,unlink=fs.unlinkSync;let injected=false;
+ fs.linkSync=(from,target)=>{const result=link(from,target);if(String(target).endsWith('.once-model-selection.notice-lock')&&!injected){injected=true;fs.writeFileSync(String(target).slice(0,-'.notice-lock'.length),JSON.stringify({pending:'peer',at:Date.now(),generation:'peer',probe:'rule'}));}return result;};
+ fs.unlinkSync=target=>{if(String(target).endsWith('.once-model-selection.notice-lock')){const error=new Error('release failed');error.code='EIO';throw error;}return unlink(target);};
+ try{const result=rawPreToolUse({session_id:'safe-conflict',tool_use_id:'current',cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},{stateDir,decision:{env:{}}});assert.equal(injected,true);assert.equal(ctx(result).permissionDecision,'ask');}
+ finally{fs.linkSync=link;fs.unlinkSync=unlink;}
+});
+
+test('current facts and guidance survive owned read-only storage and old cache',t=>{
+ const {dir}=state(t),stateDir=path.join(dir,'readonly');fs.mkdirSync(stateDir);
+ const sid='current-facts',prefix=createHash('sha256').update(sid).digest('hex').slice(0,32),cache=path.join(stateDir,prefix+'.facts');
+ fs.writeFileSync(cache,JSON.stringify({docker:false,workspace:false}));
+ const transcript=path.join(dir,'existing-read.jsonl');fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:'proof'}})+'\n');
+ const prior={session_id:sid,transcript_path:transcript};assert.equal(alreadyRead(prior,{stateDir})('proof'),true);fs.chmodSync(stateDir,0o500);
+ let probes=0,result;
+ try{if(process.getuid?.()!==0)assert.equal(alreadyRead(prior,{stateDir})('proof'),false);result=rawEditContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{probes++;return {docker:true,workspace:true};}});}finally{fs.chmodSync(stateDir,0o700);}
+ assert.equal(probes,1);assert.ok(result.sections.includes('impl-docker'));assert.ok(result.sections.includes('impl-workspace'));assert.equal(fs.readFileSync(cache,'utf8'),JSON.stringify({docker:false,workspace:false}));
+});
+
+test('state capability failures prevent all prior state reads and preserve ordinary guidance',t=>{
+ for(const failure of ['open','write','close','cleanup']){
+  const {dir,stateDir}=state(t),transcript=path.join(dir,'read.jsonl');fs.mkdirSync(stateDir,{recursive:true});
+  fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:'proof'}})+'\n');
+  const open=fs.openSync,unlink=fs.unlinkSync,read=fs.readFileSync,write=fs.writeSync,close=fs.closeSync;let reads=0,probeFd;
+  fs.openSync=(file,...args)=>{if(failure==='open'&&String(file).includes('.asc-state-probe-'))throw Object.assign(Error('ACL'),{code:'EACCES'});const fd=open(file,...args);if(String(file).includes('.asc-state-probe-'))probeFd=fd;return fd;};
+  fs.writeSync=(fd,...args)=>{if(failure==='write'&&fd===probeFd)throw Object.assign(Error('I/O'),{code:'EIO'});return write(fd,...args);};
+  fs.closeSync=(fd,...args)=>{if(failure==='close'&&fd===probeFd){probeFd=undefined;close(fd,...args);throw Object.assign(Error('I/O'),{code:'EIO'});}return close(fd,...args);};
+  fs.unlinkSync=(file,...args)=>{if(failure==='cleanup'&&String(file).includes('.asc-state-probe-'))throw Object.assign(Error('I/O'),{code:'EIO'});return unlink(file,...args);};
+  fs.readFileSync=(file,...args)=>{if(String(file).startsWith(stateDir+path.sep))reads++;return read(file,...args);};
+  try{
+   const input={session_id:'blocked',tool_use_id:'call',transcript_path:transcript,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+   assert.equal(alreadyRead(input,{stateDir})('proof'),false);const once=onceGiven(input,stateDir);assert.equal(once.state('model-selection'),'unknown');assert.equal(once('model-selection','rule'),null);
+   assert.ok(rawEditContext(input,{stateDir,probe:NO_FACTS}).output);
+   const gate=JSON.parse(rawPreToolUse({...input,tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'opus',prompt:'synthetic local task'}},{stateDir})).hookSpecificOutput;
+   assert.equal(gate.permissionDecision,'ask');assert.match(gate.permissionDecisionReason,/モデル/);assert.equal(reads,0);
+  }finally{fs.openSync=open;fs.unlinkSync=unlink;fs.readFileSync=read;fs.writeSync=write;fs.closeSync=close;}
+ }
+});
+
+test('valid old facts are retained but never override current observations in writable storage',t=>{
+ const {stateDir}=state(t);fs.mkdirSync(stateDir,{recursive:true});
+ const sid='fresh-writable',prefix=createHash('sha256').update(sid).digest('hex').slice(0,32),file=path.join(stateDir,prefix+'.facts');
+ const old=JSON.stringify({docker:false,workspace:false});fs.writeFileSync(file,old);let probes=0,reads=0;const read=fs.readFileSync;
+ fs.readFileSync=(target,...args)=>{if(target===file)reads++;return read(target,...args);};
+ try{
+  for(const found of [true,false]){
+   const output=rawEditContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{probes++;return {docker:found,workspace:found};}});
+   assert.equal(output.sections.includes('impl-docker'),found);assert.equal(output.sections.includes('impl-workspace'),found);
+  }
+ }finally{fs.readFileSync=read;}
+ assert.equal(probes,2);assert.equal(reads,0);assert.equal(fs.readFileSync(file,'utf8'),old);
+});
+
+test('one hook shares a single successful exclusive storage probe and cleans it before state use',t=>{
+ const {stateDir}=state(t),open=fs.openSync;let probes=0;
+ fs.openSync=(file,flags,...args)=>{if(String(file).includes('.asc-state-probe-')){probes++;assert.equal(flags,'wx');}return open(file,flags,...args);};
+ try{
+  const output=rawPreToolUse({session_id:'one-probe',tool_use_id:'call',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});
+  assert.ok(output);assert.equal(probes,1);assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.asc-state-probe-')),false);
+ }finally{fs.openSync=open;}
+});
+
+test('non-target calls leave storage absent and perform no state capability writes',t=>{
+ const {dir}=state(t),stateDir=path.join(dir,'unused'),open=fs.openSync;let probes=0;
+ fs.openSync=(file,...args)=>{if(String(file).includes('.asc-state-probe-'))probes++;return open(file,...args);};
+ try{
+  for(const input of [
+   {tool_name:'Bash',tool_input:{command:'echo ready'}},
+   {tool_name:'Read',tool_input:{file_path:'/w/README.md'}},
+   {tool_name:'Bash',tool_input:{command:'pwd'}},
+  ])assert.equal(rawPreToolUse({session_id:'unused',cwd:'/w',...input},{stateDir}),'');
+  assert.equal(probes,0);assert.equal(fs.existsSync(stateDir),false);
+ }finally{fs.openSync=open;}
 });

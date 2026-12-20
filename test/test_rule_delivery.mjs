@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {ruleText,RULES,PROMPT_WORDS,promptWants} from '../src/rule-delivery.mjs';
-import {promptContext} from '../src/prompt-context.mjs';
-import {preToolUse} from '../src/edit-context.mjs';
+import {promptContext as rawPromptContext} from '../src/prompt-context.mjs';
+import {preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import os from 'node:os';
@@ -19,6 +19,9 @@ const MC_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 import {actionRules} from '../src/action-rules.mjs';
 import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
+const promptContext=deliveredNotice(rawPromptContext,{prompt:true});
+const preToolUse=deliveredNotice(rawPreToolUse);
 const tmp=()=>tempDir('asc-rule-delivery-');
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const context=out=>out?JSON.parse(out).hookSpecificOutput.additionalContext:'';
@@ -126,7 +129,7 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  assert.equal(context(preToolUse(bash('gh issue view 3','s2'),{stateDir})),'');
  assert.equal(context(preToolUse(bash('gh pr view --help','s2'),{stateDir})),'');
  // merge-check prints the section itself: the hook marks it given and gives nothing at the next gh pr.
- assert(noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light`,'s3'),{stateDir})));
+ assert(!noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light`,'s3'),{stateDir})),'the hook provides proof-bearing rule text instead of anticipating CLI output');
  // Review (final HEAD) M1: a CLI path that does not resolve (here, relative to the hook's cwd /w) or cannot be checked
  // prints nothing: the hook gives the rule.
  for(const [k,c] of ['node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node ~/x/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node $D/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light'].entries())
@@ -147,7 +150,7 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  { const b=bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s9-bg');b.tool_input.run_in_background=true;
   assert(context(preToolUse(b,{stateDir})).includes(blocks('merge-grant')[0])); }
  // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
- assert(noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light | jq .`,'s7'),{stateDir})));
+ assert(!noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light | jq .`,'s7'),{stateDir})),'future stderr is not evidence of delivered rules');
  // A subagent has its own Context: it gets the rule itself.
  assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));
 });
