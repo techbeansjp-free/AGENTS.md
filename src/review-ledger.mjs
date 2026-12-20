@@ -346,14 +346,14 @@ function baseReviewSegment(common,repo,segment,snapshots){
 /** Recheck retained proof locally. Only merge-check supplies the observed GitHub merge identities. */
 function verifiedBaseReviewRange(common,coverage,snapshots){
  if(!coverage||typeof coverage.repo!=='string'||!Array.isArray(coverage.segments)||!coverage.segments.length||coverage.segments.length>20)throw baseReviewError('invalid retained coverage');
- const seen=new Set();let first,last;
+ const seen=new Set(),starts=[];let first,last;
  for(const segment of coverage.segments){
   if(seen.has(segment.receipt))throw baseReviewError('duplicate settlement');seen.add(segment.receipt);
   const range=baseReviewSegment(common,coverage.repo,segment,snapshots);
   if(last!==undefined&&range.base!==last)throw baseReviewError('base intervals are not continuous');
-  first??=range.base;last=range.commit;
+  first??=range.base;starts.push(range.base);last=range.commit;
  }
- return {first,last};
+ return {first,last,starts};
 }
 /** Load proof locators and bind each segment to an official read-only PR observation. */
 export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=new Map()){
@@ -385,7 +385,7 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
   }
   if(!baseCovered&&baseCoverage&&!reviewAncestor(commonDir,open.targetHead,chainBase)){
    const range=verifiedBaseReviewRange(commonDir,baseCoverage,snapshots);
-   baseCovered=range.first===open.scopeBase&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
+   baseCovered=range.starts.includes(open.scopeBase)&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
   }
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});

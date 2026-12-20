@@ -2003,8 +2003,8 @@ function reviewedBaseFixture(t,{recheck=false}={}){
  recordReview({commonDir:common,branch:'feature',review:owed});
  Object.assign(w.pr,{number:8,headRefOid:head,headRefName:'feature',baseRefOid:advanced});w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:advanced}};
  const merged={number:7,state:'closed',merged:true,merged_at:'2026-12-20T00:00:00Z',merge_commit_sha:advanced,base:{ref:'main',repo:{full_name:REPO}},head:{ref:'base-change',sha:baseHead,repo:{full_name:REPO}}};
- const mergedPRs={7:merged},normal=runner(w),run=(paths,overrides={})=>mergeCheck({repo:REPO,pr:8,head,base:'main',reviewStatus:current,...overrides,...(paths?{baseReviews:paths}:{})},{runner:args=>{const number=/^repos\/o\/r\/pulls\/(\d+)$/.exec(args[1])?.[1];return number&&mergedPRs[number]?{status:0,stdout:JSON.stringify(mergedPRs[number]),stderr:''}:normal(args[1].startsWith(`repos/${REPO}/pulls/8/commits`)?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);},readOpen:()=>({...owed,entries:[owed]}),sleep:()=>{}});
- return {root,repo,git,common,before,advanced,baseHead,head,oldHead,auxiliary,current,owed,merged,mergedPRs,w,baseReviews,auxiliaryCheck,run};
+ const owedReviews=[owed],mergedPRs={7:merged},normal=runner(w),run=(paths,overrides={})=>mergeCheck({repo:REPO,pr:8,head,base:'main',reviewStatus:current,...overrides,...(paths?{baseReviews:paths}:{})},{runner:args=>{const number=/^repos\/o\/r\/pulls\/(\d+)$/.exec(args[1])?.[1];return number&&mergedPRs[number]?{status:0,stdout:JSON.stringify(mergedPRs[number]),stderr:''}:normal(args[1].startsWith(`repos/${REPO}/pulls/8/commits`)?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);},readOpen:()=>({...owed,entries:owedReviews}),sleep:()=>{}});
+ return {root,repo,git,common,before,advanced,baseHead,head,oldHead,auxiliary,current,owed,owedReviews,merged,mergedPRs,w,baseReviews,auxiliaryCheck,run};
 }
 
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
@@ -2061,7 +2061,7 @@ test('reviewed base settlement retains old records and revalidates every histori
  assert.deepEqual(fs.readFileSync(before.ledgerFile),original);
 });
 
-test('reviewed base coverage requires the complete ordered range across two formal merges',t=>{
+test('reviewed base coverage requires each old scope boundary across two formal merges',async t=>{
  const f=reviewedBaseFixture(t);f.git('checkout','-qb','next-base',f.advanced);fs.appendFileSync(path.join(f.repo,'base.txt'),'second reviewed change\n');f.git('commit','-qam','second base');const reviewed=f.git('rev-parse','HEAD');
  f.git('checkout','-q','main');f.git('merge','--no-ff','-qm','second formal merge','next-base');const advanced=f.git('rev-parse','HEAD');f.git('checkout','-q','feature');f.git('merge','--no-ff','-qm','take second base','main');const head=f.git('rev-parse','HEAD');
  const auxiliary=reviewChain([{head:reviewed,mergeBase:f.advanced,branch:'next-base',target:f.repo,gitDir:f.common,gitCommonDir:f.common,changedPaths:1,covered:['base.txt']}]);
@@ -2071,9 +2071,21 @@ test('reviewed base coverage requires the complete ordered range across two form
  f.mergedPRs[9]={number:9,state:'closed',merged:true,merged_at:'2026-12-20T01:00:00Z',merge_commit_sha:advanced,base:{ref:'main',repo:{full_name:REPO}},head:{ref:'next-base',sha:reviewed,repo:{full_name:REPO}}};
  Object.assign(f.w.pr,{headRefOid:head,baseRefOid:advanced});f.w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:advanced}};
  const current=reviewChain([{head,mergeBase:advanced,branch:'feature',target:f.repo,gitDir:f.common,gitCommonDir:f.common,changedPaths:1,covered:['work.txt']}]);current[0].status.review.carried={statusSha256:f.owed.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const more=[0,1].flatMap(low=>reviewChain([{head:f.head,mergeBase:f.advanced,branch:'feature',target:f.repo,gitDir:f.common,gitCommonDir:f.common,changedPaths:1,covered:['work.txt'],medium:1,low,round:0} ]));
+ for(const entry of more){const owed={dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:0,medium:1,results:[entry.result],scopeBase:f.advanced,targetHead:f.head,branch:'feature',committedOnly:true};f.owedReviews.push(owed);recordReview({commonDir:f.common,branch:'feature',review:owed});}
+ const setCarried=hashes=>{current[0].status.review.carried={statusSha256:hashes,high:0,medium:hashes.length};const text=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,text);current[0].statusSha256=sha256(text);};
+ const hashes=f.owedReviews.flatMap(entry=>entry.statusSha256);setCarried(hashes);
  const options={head,reviewStatus:current};
  for(const segments of [f.baseReviews,[second],[second,...f.baseReviews]])assert.equal(f.run(segments,options).passed,false,'missing or reversed intervals leave the scope unproved');
- assert.equal(f.run([...f.baseReviews,second],options).passed,true,'all exact adjacent reviewed merges prove the base interval');
+ const segments=[...f.baseReviews,second];assert.equal(f.run(segments,options).passed,true,'different and repeated exact old boundaries each reach the current base');
+ setCarried(hashes.slice(1));assert.equal(f.run(segments,options).passed,false,'every old source hash is required');setCarried(hashes);
+ const [interior]=reviewChain([{head:f.head,mergeBase:f.baseHead,branch:'feature',target:f.repo,gitDir:f.common,gitCommonDir:f.common,changedPaths:1,covered:['work.txt'],medium:1}]);
+ f.owedReviews.push({dir:path.dirname(interior.file),files:[interior.file],statusSha256:[interior.statusSha256],high:0,medium:1,results:[interior.result],scopeBase:f.baseHead,targetHead:f.head,branch:'feature',committedOnly:true});setCarried([...hashes,interior.statusSha256]);
+ assert.equal(f.run(segments,options).passed,false,'a valid old scope starting inside a formal interval has no boundary proof');f.owedReviews.pop();setCarried(hashes);
+ const before=readLedger(f.repo,['feature']);assert.equal(before.length,3);const originals=before.map(entry=>fs.readFileSync(entry.ledgerFile));
+ const result=f.run(segments,options);result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:current});const {settleVerifiedReview}=await import('../src/host-session.mjs');settleVerifiedReview(result,current);assert.equal(readLedger(f.repo,['feature']).length,0);
+ const file=auxiliary[0].file,original=fs.readFileSync(file);fs.renameSync(file,file+'.missing');assert.equal(readLedger(f.repo,['feature']).length,3,'every old boundary reopens when the continuous proof is missing');fs.renameSync(file+'.missing',file);assert.deepEqual(fs.readFileSync(file),original);assert.equal(readLedger(f.repo,['feature']).length,0);
+ before.forEach((entry,index)=>assert.deepEqual(fs.readFileSync(entry.ledgerFile),originals[index],'all original debt records remain immutable'));
 });
 
 test('ordinary merge-check needs no new input or historical receipt reads',()=>{
@@ -2101,4 +2113,23 @@ test('review-base CLI input is optional, bounded to receipt/status references an
  const fakeGh=path.join(dir,'gh');fs.writeFileSync(fakeGh,'#!/bin/sh\nprintf \'synthetic-gh-unavailable\' >&2\nexit 1\n',{mode:0o700});
  const parsed=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status',missing,'--review-base','f'.repeat(64),missing],{cwd:dir,encoding:'utf8',env:{...process.env,PATH:dir}});
  assert.equal(parsed.status,2);assert.doesNotMatch(parsed.stderr,/Usage:/);assert.equal(JSON.parse(parsed.stdout).passed,false);assert.match(parsed.stdout,/synthetic-gh-unavailable/);
+});
+
+test('reviewed base CLI refuses unavailable required settlement before reporting success and then recovers',t=>{
+ const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
+ const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
+ fs.writeFileSync(path.join(bin,'gh'),code,{mode:0o700});
+ const preload=path.join(f.root,'publication-failure.mjs');fs.writeFileSync(preload,"import fs from 'node:fs';const link=fs.linkSync;fs.linkSync=(from,to)=>{if(String(to).includes('/review-settlements/'))throw Object.assign(Error('synthetic receipt EIO'),{code:'EIO'});return link(from,to);};\n");
+ const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'};delete env.NODE_OPTIONS;
+ const args=[cli,'merge-check',REPO,'8','--head',f.head,'--base','main','--review-status',f.current[0].file,'--review-base',f.baseReviews[0].receipt,...f.baseReviews[0].reviewStatus];
+ const failed=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(failed.status,0);assert.doesNotMatch(failed.stdout,/"passed":true/);assert.match(failed.stderr,/settlement|receipt|永続/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(readLedger(f.repo,['feature']).length,1);
+ const original=fs.readFileSync(f.current[0].file);
+ for(const field of ['gitCommonDir','gitDir','branch']){
+  const status=JSON.parse(original);delete status[field];fs.writeFileSync(f.current[0].file,JSON.stringify(status));
+  try{const missing=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(missing.status,0,field+' must be verified before supplemental settlement');assert.doesNotMatch(missing.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(readLedger(f.repo,['feature']).length,1);}finally{fs.writeFileSync(f.current[0].file,original);}
+ }
+ const when=Date.parse('2026-12-20T00:00:00Z'),priorResult=f.run(f.baseReviews),priorReceipt=writeEvidence(priorResult,{cwd:f.repo,now:when,reviewStatus:f.current});assert(priorReceipt.reviewSettlement);const receiptFile=path.join(f.common,'asc-merge-check','review-settlements',priorReceipt.reviewSettlement+'.json'),receiptBytes=fs.readFileSync(receiptFile);
+ const retirementFailure=path.join(f.root,'retirement-failure.mjs'),reuseObserved=path.join(f.root,'reuse-observed');fs.writeFileSync(retirementFailure,`import fs from 'node:fs';Date.now=()=>${when};const link=fs.linkSync;fs.linkSync=(from,to)=>{if(to===${JSON.stringify(receiptFile)})fs.writeFileSync(${JSON.stringify(reuseObserved)},'yes');return link(from,to);};const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(to).includes('/asc-review-open/'))throw Object.assign(Error('synthetic retirement EIO'),{code:'EIO'});return rename(from,to);};\n`);
+ const failedRetirement=spawnSync(process.execPath,['--import',retirementFailure,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(failedRetirement.status,0);assert.doesNotMatch(failedRetirement.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(fs.readFileSync(reuseObserved,'utf8'),'yes','the failed publication reused this exact existing receipt identity');assert.deepEqual(fs.readFileSync(receiptFile),receiptBytes,'a reused genuine historical receipt must not be revoked');assert.equal(readLedger(f.repo,['feature']).length,1);
+ const restored=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.equal(restored.status,0,restored.stdout+'\n'+restored.stderr);const result=JSON.parse(restored.stdout);assert.equal(result.passed,true);assert(result.mergeEvidence.reviewSettlement);assert.equal(readLedger(f.repo,['feature']).length,0);
 });

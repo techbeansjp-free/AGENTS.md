@@ -1206,14 +1206,14 @@ function completePreviousChain(links,snapshots){
 function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
  try{
   const group=entries??loadReviewStatus([outputDir],{snapshots});
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return;
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return false;
   const [first]=group.map(entry=>entry.status);
-  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
+  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return false;
   const verified=completeReviewChain(group,snapshots);
-  if(!verified)return;
+  if(!verified)return false;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
   const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
-  if(verifiedReceipt&&!receipt)return;
+  if(verifiedReceipt&&!receipt)return false;
   const previousParts=verified.groups.at(-2)?.parts??0;
   const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
   const initial=verified.initial.items;
@@ -1231,7 +1231,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
   for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
   removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
-  if(!first.gitDir)return;
+  if(!first.gitDir)return false;
   const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
   const roots=new Map();
   for(const file of priorFiles){
@@ -1270,24 +1270,25 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     if(verifiedRemoval(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
    }
   }
+  return true;
  }
- catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
+ catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}
 }
 /** Persist the resolution of carried findings whose previous review had no known PR scope.
  * The caller is the successful merge-check CLI, after its remote checks and local evidence validation. */
 export function settleVerifiedReview(result,entries,snapshots=new Map()){
- if(!result?.passed||!entries?.length)return;
+ if(!result?.passed||!entries?.length)return false;
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
- if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
+ if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return false;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
  const chain=reviewRetirementChain(common,entries,target,snapshots);
- if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
+ if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
- if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
+ if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return false;
  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});
  if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
- removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
+ return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;

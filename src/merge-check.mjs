@@ -383,6 +383,10 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
  const coverageCommon=baseReviews.length?commonDirOf(chain.initial.items[0].status.targetDirectory):null;
+ if(baseReviews.length){
+  const initial=chain.initial.items.map(entry=>entry.status),first=initial[0];
+  if(!first.gitDir||!first.gitCommonDir||!validBranchName(first.branch)||initial.some(status=>['targetDirectory','gitDir','gitCommonDir'].some(field=>status[field]!==first[field]))||!reviewRetirementChain(coverageCommon,entries,null,snapshots))return {evidence:item('reviewEvidence','fail','reviewed base coverage requires complete initial worktree metadata and a persistable clean review chain'),reviewed:null};
+ }
  const baseCoverage=baseReviews.length?loadBaseReviewCoverage(coverageCommon,repo,baseReviews,number=>gh(['api',`repos/${repo}/pulls/${number}`]),snapshots):null;
  if(baseCoverage&&headRepo!==repo)return {evidence:item('reviewEvidence','fail','reviewed base coverage requires the same PR repository'),reviewed:null};
  const scopeContains=(owed,chainBase,reviewHead)=>{
