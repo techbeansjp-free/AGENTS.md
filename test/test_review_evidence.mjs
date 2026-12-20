@@ -749,6 +749,18 @@ test('automatic split evidence requires the completed index even when individual
  write(failedQuestion);assert.throws(()=>readRetainedSplitIndex(root,retainedReader),/question failure disagrees/,'valid parts cannot claim a failed question response');
  fs.writeFileSync(firstResult,unanswered);fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,resultSha256:sha256(unanswered)}}));
  assert.equal(readRetainedSplitIndex(root,retainedReader).entries.length,2,'completed host invocations with invalid question responses explain the failed aggregate');
+ // #2388 (review r0-Q1): a split part recorded before #2388 that answered a reached question with "- <id> [source <hash>]:"
+ // was a valid question failure then; the index must still read it, not throw "disagrees with its parts".
+ const sourceHash='a'.repeat(64),sourced=`## ASC findings\n- r0-Q1 [source ${sourceHash}]: resolved\n\nASC-REVIEW high=0 medium=0 low=0\n`;
+ fs.writeFileSync(firstResult,sourced);fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,kind:'remediation',round:1,inScopeQuestions:[{id:'r0-Q1',statusSha256:sourceHash,question:1}],resultSha256:sha256(sourced)}}));
+ const secondFile=path.join(dirs[1],'status.json'),secondOriginal=fs.readFileSync(secondFile,'utf8'),secondPart=JSON.parse(secondOriginal);
+ fs.writeFileSync(secondFile,JSON.stringify({...secondPart,review:{...secondPart.review,kind:'remediation',round:1}}));
+ write({...failedQuestion,review:{...failedQuestion.review,kind:'remediation',round:1}});
+ assert.equal(readRetainedSplitIndex(root,retainedReader).entries.length,2,'a pre-#2388 [source] answer explains the failed aggregate');
+ fs.writeFileSync(firstResult,`## ASC findings\n- r0-Q1: resolved\n\nASC-REVIEW high=0 medium=0 low=0\n`);fs.writeFileSync(firstFile,JSON.stringify({...JSON.parse(fs.readFileSync(firstFile,'utf8')),review:{...JSON.parse(fs.readFileSync(firstFile,'utf8')).review,resultSha256:sha256(`## ASC findings\n- r0-Q1: resolved\n\nASC-REVIEW high=0 medium=0 low=0\n`)}}));
+ assert.throws(()=>readRetainedSplitIndex(root,retainedReader),/question failure disagrees/,'a plain valid answer still cannot claim the failure');
+ fs.writeFileSync(secondFile,secondOriginal);
+ fs.writeFileSync(firstFile,original);fs.writeFileSync(firstResult,result);write(failedQuestion);
  assert.throws(()=>readRetainedSplitIndex(root,retainedReader,{requireCompleted:true}));
  const missingVerdict={...index,status:'failed',failure:{cause:'review-verdict-missing'},parts:[{...index.parts[0],verdict:null},index.parts[1]],review:{...index.review,verdict:null}};
  fs.writeFileSync(firstResult,'No verdict');fs.writeFileSync(firstFile,JSON.stringify({...first,review:{...first.review,verdict:null,resultSha256:sha256('No verdict')}}));write(missingVerdict);
