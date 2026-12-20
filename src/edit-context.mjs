@@ -877,7 +877,11 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
   try{
    ownDir(stateDir);
    const observed=readMarker(at(id)),recovery={};
-   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery)==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
+   const observedState=noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery);
+   // #2380 D4: without a transcript the marker of an earlier call stays (once per session); the safety gate reads
+   // state(), which stays 'unknown', so it still asks (#2325).
+   if(observedState==='unknown'&&observed&&recovery.noTranscript&&!recovery.releaseFailed)return false;
+   if(observedState==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
    if(recovery.releaseFailed){unavailable.add(id);return null;}
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
