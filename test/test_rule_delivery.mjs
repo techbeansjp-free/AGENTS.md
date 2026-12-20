@@ -3,6 +3,7 @@
  * `gh pr` command and the first subagent launch (src/merge-guard.mjs), once per session with a shared marker, and
  * merge-check prints the merge section itself (src/action-rules.mjs). */
 import {test} from 'node:test';
+import {assertLinear} from './helpers/linear-time.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -205,4 +206,17 @@ test('the prompt hook is a default UserPromptSubmit hook whose shell starts Node
  assert.equal(run(json('Merge it')).stdout,'RAN');
  assert.equal(run(json('サブエージェントに任せて')).stdout,'RAN');
  for(const r of [run(json('gcdを追加して')),run(json('マージ'),{ASC_PROMPT_CONTEXT:'0'})]){assert.equal(r.stdout,'');assert.equal(r.status,0);}
+});
+
+test('ordinary requests following a code span still receive merge guidance',()=>{
+ for(const prompt of ['`merge(squash)`は必ずお願いします','`merge(squash)`はレビュー後にお願いします','`merge(squash)`が終わったら報告して','`merge(squash)`の許可を確認して'])assert.equal(promptWants('merge-grant',prompt),true,prompt);
+ for(const prompt of ['`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`は配列を返す'])assert.equal(promptWants('merge-grant',prompt),false,prompt);
+});
+
+test('prompt merge classification scans repeated names and code spans in linear work',()=>{
+ for(const [label,make] of [
+  ['one long name',n=>'merge'.repeat(n)],
+  ['one closed code span',n=>'`'+('merge(x) '.repeat(n))+'`の戻り値を直して'],
+  ['many separated names',n=>('src/merge/file.ts ').repeat(n)],
+ ])assertLinear(text=>promptWants('merge-grant',text),make,label,1000);
 });
