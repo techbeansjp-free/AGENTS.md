@@ -2008,6 +2008,131 @@ function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
  return {root,repo,git,common,before,advanced,baseHead,head,oldHead,auxiliary,current,owed,owedReviews,merged,mergedPRs,w,baseReviews,auxiliaryCheck,run};
 }
 
+// A suffix has an independent initial review of real synthetic Git objects, with its original output outside the worktree.
+async function reviewedBaseSuffixFixture(t,{binary=false,gitlink=false,split=false,offFirstParent=false}={}){
+ const f=reviewedBaseFixture(t),{reviewDiff}=await import('../src/host-session.mjs');
+ f.git('checkout','-q','main');fs.appendFileSync(path.join(f.repo,'base.txt'),'additional base change\n');
+ if(binary){fs.writeFileSync(path.join(f.repo,'binary.dat'),Buffer.from([0,1,2]));f.git('add','binary.dat');}
+ if(gitlink)f.git('update-index','--add','--cacheinfo',`160000,${f.advanced},module`);
+ if(split){fs.writeFileSync(path.join(f.repo,'other.txt'),'another base change\n');f.git('add','other.txt');}
+ f.git('add','base.txt');f.git('commit','-qm','additional base change');
+ if(offFirstParent){
+  f.git('checkout','-qb','side',f.before);fs.writeFileSync(path.join(f.repo,'side.txt'),'additional side change\n');f.git('add','side.txt');f.git('commit','-qm','side');f.git('merge','--no-ff','-qm','merge earlier base as second parent',f.advanced);
+  f.git('branch','-f','main','HEAD');f.git('checkout','-q','main');
+ }
+ const head=f.git('rev-parse','HEAD');if(gitlink)assert.match(f.git('ls-tree',head,'module'),/^160000 commit /);
+ const proof=path.join(f.root,'proof');f.git('worktree','add','-qb','base-proof',proof,head);
+ const gitDir=fs.realpathSync(spawnSync('git',['-C',proof,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim());
+ const slices=split?['base.txt','other.txt']:[null];
+ const suffixEntries=reviewChain(slices.map(file=>({target:proof,gitDir,gitCommonDir:f.common,branch:'base-proof',head,mergeBase:f.advanced,covered:file?[file]:['base.txt'],changedPaths:slices.length,kind:'initial',round:0,result:'No findings\nASC-REVIEW high=0 medium=0 low=0 question=0\n'})));
+ const writeEntry=entry=>{const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);entry.statusSha256=sha256(bytes);};
+ for(const [index,entry] of suffixEntries.entries()){
+  entry.status.reviewLedger=true;
+  const diff=reviewDiff({targetDirectory:proof,targetHead:head,base:f.advanced,paths:slices[index]?[`:(literal)${slices[index]}`]:[]});entry.status.diff=diff.record;
+  writeEntry(entry);fs.writeFileSync(path.join(path.dirname(entry.file),'diff.patch'),diff.text);
+ }
+ const suffix=suffixEntries[0],write=()=>writeEntry(suffix),patch=path.join(path.dirname(suffix.file),'diff.patch');
+ f.git('checkout','-q','feature');f.git('merge','--no-ff','-qm','take additional base','main');const primaryHead=f.git('rev-parse','HEAD');
+ Object.assign(f.current[0].status,{targetHead:primaryHead});f.current[0].status.diff.mergeBase=head;
+ const primaryBytes=JSON.stringify(f.current[0].status);fs.writeFileSync(f.current[0].file,primaryBytes);f.current[0].statusSha256=sha256(primaryBytes);
+ Object.assign(f.w.pr,{headRefOid:primaryHead,baseRefOid:head});f.w.compare[`main...${primaryHead}`]={status:'ahead',files:[],merge_base_commit:{sha:head}};
+ const check=(paths=suffixEntries.map(entry=>entry.file))=>f.run(f.baseReviews,{head:primaryHead,baseReviewSuffix:paths});
+ return {...f,proof,suffix,suffixEntries,patch,write,head,primaryHead,check};
+}
+
+test('reviewed base suffix verifies one exact gap and survives removal of its dedicated worktree',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs'),f=await reviewedBaseSuffixFixture(t);
+ assert.equal(f.check(null).passed,false,'the formal prefix alone does not cover the gap');
+ const result=f.check();assert.equal(result.passed,true,JSON.stringify(result));
+ assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviewSuffix.head,f.head);
+ assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
+ result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+ assert.equal(settleVerifiedReview(result,f.current),true);
+ assert.equal(readLedger(f.repo,['feature']).length,0);
+ f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'removed review checkout leaves genuine retained scope evidence');
+ assert.equal(f.check().passed,false,'new suffix submission requires its original live checkout');
+ for(const file of [f.suffix.file,path.join(path.dirname(f.suffix.file),'result.txt'),f.patch]){
+  const original=fs.readFileSync(file);fs.rmSync(file);assert.equal(readLedger(f.repo,['feature']).length,1,'lost suffix evidence must retain the prior finding');
+  fs.writeFileSync(file,Buffer.concat([original,Buffer.from('changed')]));assert.equal(readLedger(f.repo,['feature']).length,1,'altered suffix evidence must retain the prior finding');
+  fs.writeFileSync(file,original);assert.equal(readLedger(f.repo,['feature']).length,0);
+ }
+});
+
+test('reviewed base suffix refuses incomplete, changed, unrelated, or shorter evidence',async t=>{
+ const f=await reviewedBaseSuffixFixture(t),original=JSON.stringify(f.suffix.status);
+ const reject=()=>{f.write();assert.equal(f.check().passed,false);assert.equal(readLedger(f.repo,['feature']).length,1);f.suffix.status=JSON.parse(original);f.write();};
+ f.suffix.status.status='running';reject();
+ f.suffix.status.reviewLedger=false;reject();
+ f.suffix.status.branch='wrong-branch';reject();
+ f.suffix.status.branch=null;reject();
+ fs.writeFileSync(path.join(f.proof,'unreviewed.txt'),'unreviewed');assert.equal(f.check().passed,false,'initial admission requires a clean checkout');fs.rmSync(path.join(f.proof,'unreviewed.txt'));
+ f.suffix.status.gitCommonDir=path.dirname(f.common);reject();
+ f.suffix.status.diff.baseCommit=f.before;reject();
+ f.suffix.status.diff.mergeBase=f.before;reject();
+ f.suffix.status.targetHead=f.advanced;reject();
+ f.suffix.status.review.worktree.untracked=1;reject();
+ f.suffix.status.diff.coveredPathList=[];f.suffix.status.diff.changedPaths=0;f.suffix.status.diff.changedPathsSha256=sha256('');reject();
+ const patch=fs.readFileSync(f.patch);fs.writeFileSync(f.patch,'changed');f.suffix.status.diff.sha256=sha256('changed');f.suffix.status.diff.bytes=7;reject();fs.writeFileSync(f.patch,patch);
+ assert.equal(f.check().passed,true,'restored original evidence is valid');
+ f.git('replace',f.head,f.advanced);assert.equal(f.check().passed,true,'replacement objects cannot change the immutable evidence');f.git('replace','-d',f.head);
+});
+
+test('reviewed base suffix rejects a range that reaches the prefix only through a second parent',async t=>{
+ const f=await reviewedBaseSuffixFixture(t,{offFirstParent:true});
+ const result=f.check();assert.equal(result.passed,false);assert.match(detail(result,'reviewEvidence'),/first-parent/);assert.equal(readLedger(f.repo,['feature']).length,1);
+});
+
+test('reviewed base suffix refuses a valid review result with outstanding findings or questions',async t=>{
+ const f=await reviewedBaseSuffixFixture(t),resultFile=path.join(path.dirname(f.suffix.file),'result.txt');
+ for(const result of ['M1 fixture finding\nASC-REVIEW high=0 medium=1 low=0 question=0\n','## ASC questions\nQ1 Fixture question\nASC-REVIEW high=0 medium=0 low=0 question=1\n']){
+  fs.writeFileSync(resultFile,result);f.suffix.status.review.resultSha256=sha256(result);f.suffix.status.review.verdict=parseVerdict(result);f.write();
+  assert.equal(f.check().passed,false);assert.equal(readLedger(f.repo,['feature']).length,1);
+ }
+});
+
+test('reviewed base suffix requires the complete path coverage of every review part',async t=>{
+ const f=await reviewedBaseSuffixFixture(t,{split:true});
+ assert.equal(f.check([f.suffix.file]).passed,false,'one part omits a real changed path');
+ assert.equal(f.check().passed,true,'the complete independent initial group covers both actual paths');
+ assert.equal(f.check([f.suffix.file,f.suffix.file]).passed,false,'duplicating one part cannot fill the missing scope');
+});
+
+test('reviewed base suffix accepts a fully reviewed remediation and explicitly resolved prior question only',async t=>{
+ const f=await reviewedBaseSuffixFixture(t),{reviewDiff}=await import('../src/host-session.mjs');
+ const initialResult='M1 fixture finding\n## ASC questions\nQ1 Fixture question\nASC-REVIEW high=0 medium=1 low=0 question=1\n';
+ fs.writeFileSync(path.join(path.dirname(f.suffix.file),'result.txt'),initialResult);f.suffix.status.review.resultSha256=sha256(initialResult);f.suffix.status.review.verdict=parseVerdict(initialResult);f.write();
+ assert.equal(f.check().passed,false,'initial findings remain open');
+ f.git('checkout','-q','main');fs.appendFileSync(path.join(f.repo,'base.txt'),'remediation\n');fs.writeFileSync(path.join(f.repo,'another.txt'),'related change\n');f.git('add','.');f.git('commit','-qm','base remediation');const next=f.git('rev-parse','HEAD');
+ const advanced=spawnSync('git',['-C',f.proof,'merge','--ff-only',next],{encoding:'utf8'});assert.equal(advanced.status,0,advanced.stderr);
+ const result='## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',previous=[{statusSha256:f.suffix.statusSha256,targetHead:f.head,outputDir:path.dirname(f.suffix.file)}],questions=[{id:'r0-Q1',statusSha256:f.suffix.statusSha256,question:1}];
+ const recheck=reviewChain([{target:f.proof,gitDir:f.suffix.status.gitDir,gitCommonDir:f.common,branch:'base-proof',head:next,mergeBase:f.head,kind:'remediation',round:1,previous,inScopeRaw:questions,result}])[0];
+ recheck.status.reviewLedger=true;
+ const diff=reviewDiff({targetDirectory:f.proof,targetHead:next,base:f.head});recheck.status.diff=diff.record;
+ const patch=path.join(path.dirname(recheck.file),'diff.patch'),resultFile=path.join(path.dirname(recheck.file),'result.txt');
+ fs.writeFileSync(patch,diff.text);
+ const write=()=>{const bytes=JSON.stringify(recheck.status);fs.writeFileSync(recheck.file,bytes);recheck.statusSha256=sha256(bytes);};write();const original=JSON.stringify(recheck.status),originalResult=fs.readFileSync(resultFile);
+ f.git('checkout','-q','feature');f.git('merge','--no-ff','-qm','take remediated base','main');const primaryHead=f.git('rev-parse','HEAD');
+ Object.assign(f.current[0].status,{targetHead:primaryHead});f.current[0].status.diff.mergeBase=next;
+ const primaryBytes=JSON.stringify(f.current[0].status);fs.writeFileSync(f.current[0].file,primaryBytes);f.current[0].statusSha256=sha256(primaryBytes);
+ Object.assign(f.w.pr,{headRefOid:primaryHead,baseRefOid:next});f.w.compare[`main...${primaryHead}`]={status:'ahead',files:[],merge_base_commit:{sha:next}};
+ const check=()=>f.run(f.baseReviews,{head:primaryHead,baseReviewSuffix:[f.suffix.file,recheck.file]});
+ const good=check();assert.equal(good.passed,true,JSON.stringify(good));
+ delete recheck.status.review.inScopeQuestions;fs.writeFileSync(resultFile,result);recheck.status.review.resultSha256=sha256(result);write();assert.equal(check().passed,false,'a silent question is still unresolved');
+ recheck.status=JSON.parse(original);fs.writeFileSync(resultFile,originalResult);write();
+ const partial=reviewDiff({targetDirectory:f.proof,targetHead:next,base:f.head,paths:[':(literal)base.txt']});recheck.status.diff=partial.record;fs.writeFileSync(patch,partial.text);write();assert.equal(check().passed,false,'a normal scoped re-check cannot establish an unreviewed base path');
+ recheck.status=JSON.parse(original);fs.writeFileSync(patch,diff.text);write();const restored=check();assert.equal(restored.passed,true,'the full restored chain remains usable');
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');restored.mergeEvidence=writeEvidence(restored,{cwd:f.repo,reviewStatus:f.current});assert(restored.mergeEvidence.reviewSettlement);assert.equal(settleVerifiedReview(restored,f.current),true);
+ f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'the full retained re-check chain survives cleanup');
+ const bytes=fs.readFileSync(f.patch);fs.rmSync(f.patch);assert.equal(readLedger(f.repo,['feature']).length,1,'the first review must remain verifiable too');fs.writeFileSync(f.patch,bytes);assert.equal(readLedger(f.repo,['feature']).length,0);
+});
+
+test('reviewed base suffix never substitutes a text review for binary or gitlink content',async t=>{
+ for(const options of [{binary:true},{gitlink:true}]){
+  const f=await reviewedBaseSuffixFixture(t,options);
+  const result=f.check();assert.equal(result.passed,false,JSON.stringify(options));assert.match(detail(result,'reviewEvidence'),/binary or submodule changes/);assert.equal(readLedger(f.repo,['feature']).length,1);
+ }
+});
+
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
  for(const recheck of [false,true]){
   const f=reviewedBaseFixture(t,{recheck});assert.equal(f.run().passed,false,'known base mismatch still fails without proof');
@@ -2108,8 +2233,8 @@ test('reviewed base evidence changed during the official observation remains unv
 
 test('review-base CLI input is optional, bounded to receipt/status references and never substitutes for a primary review',t=>{
  const dir=tempDir('asc-base-cli-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const missing=path.join(dir,'status.json');
- for(const rest of [['--review-base','not-a-hash',missing],['--review-base','f'.repeat(64)],['--light','--review-base','f'.repeat(64),missing]]){
-  const r=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...rest],{cwd:dir,encoding:'utf8'});assert.equal(r.status,1);assert.match(r.stderr,/Usage:|requires the full --review-status/);
+ for(const rest of [['--review-base','not-a-hash',missing],['--review-base','f'.repeat(64)],['--light','--review-base','f'.repeat(64),missing],['--review-base-suffix'],['--review-base-suffix',missing],['--review-base-suffix',missing,'--review-base-suffix',missing]]){
+  const r=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...rest],{cwd:dir,encoding:'utf8'});assert.equal(r.status,1);assert.match(r.stderr,/Usage:|requires the full --review-status|requires a nonempty reviewed base prefix/);
  }
 });
 
