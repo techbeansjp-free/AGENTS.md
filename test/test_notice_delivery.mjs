@@ -514,3 +514,38 @@ test('unreadable unknown once-notice preserves its bytes and repeats normal prom
  assert.match(output.additionalContext,/許可の段階と範囲/);
  assert.equal(read(marker,'utf8'),before,'unreadable existing notice was not deleted or overwritten');
 });
+
+test('retirement after EEXIST preserves display for missing state in shared, prompt and operation callers',t=>{
+ for(const caller of ['shared','prompt','operation']){
+  const {file,stateDir,write:w}=setup(t),sid=`retired-${caller}`,old=bash(sid,'old','echo x',file);
+  assert.equal(onceGiven(old,stateDir)('merge-grant','notice'),true);
+  w([use('old'),cancelled('old'),result('old')]);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-merge-grant'))),before=fs.readFileSync(marker,'utf8');
+  const read=fs.readFileSync,link=fs.linkSync,unlink=fs.unlinkSync;let unreadable=true,failed=false,retired=false;
+  try{
+   fs.readFileSync=(target,...args)=>{if(target===marker&&unreadable){const e=new Error('temporary read failure');e.code='EIO';throw e;}return read(target,...args);};
+   fs.linkSync=(from,target)=>{try{return link(from,target);}catch(error){if(target===marker&&error.code==='EEXIST')failed=true;throw error;}};
+   fs.unlinkSync=(target,...args)=>{
+    const result_=unlink(target,...args);
+    if(target===marker+'.notice-lock'&&failed){failed=false;unreadable=false;retired=removeIfSame(marker,before);}
+    return result_;
+   };
+   if(caller==='shared')assert.equal(onceGiven(bash(sid,'next','echo x',file),stateDir)('merge-grant','notice'),null);
+   if(caller==='prompt')assert.match(ctx(promptContext({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file},{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+   if(caller==='operation')assert.match(ctx(preToolUse(bash(sid,'next','gh pr view 12',file),{stateDir,decision:{env:{}}})).additionalContext,/許可の段階と範囲/);
+   assert.equal(retired,true,caller);assert.equal(fs.existsSync(marker),false,'retired notice is not misreported as delivered');
+  }finally{fs.readFileSync=read;fs.linkSync=link;fs.unlinkSync=unlink;}
+ }
+});
+
+test('shared once-notice suppresses only confirmed pending or delivered records',t=>{
+ const {file,stateDir}=setup(t),input=bash('suppression-partitions','call','echo x',file),once=onceGiven(input,stateDir);
+ assert.equal(once('custom','notice'),true,'missing notice is published');
+ assert.equal(once('custom','notice'),false,'pending notice is suppressed');
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-custom')));
+ fs.writeFileSync(marker,JSON.stringify({delivered:'earlier'}));
+ assert.equal(once('custom','notice'),false,'proven delivered notice is suppressed');
+ const read=fs.readFileSync;t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{if(target===marker){const e=new Error('uncertain record');e.code='EIO';throw e;}return read(target,...args);};
+ assert.equal(once('custom','notice'),null,'unconfirmed record retains the display fallback');
+});
