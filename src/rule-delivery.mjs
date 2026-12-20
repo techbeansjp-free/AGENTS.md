@@ -29,31 +29,51 @@ export const PROMPT_WORDS={
 // whole merge rule (about 2.9k characters). Only those plain name shapes are left out; any other `merge` still counts
 // (merged, Merge, auto-merge, merge-check, `gh pr merge`, a code span of `merge` alone, mergeして), so a doubtful shape
 // gives the rule. The rule also comes with the first `gh pr` command and merge-check prints it before every merge.
-const NAME_CHAR=/[A-Za-z0-9_$./\\~-]/;
-function nameAround(text,from,to){
- let a=from,b=to;
- while(a>0&&NAME_CHAR.test(text[a-1]))a--;
- while(b<text.length&&NAME_CHAR.test(text[b]))b++;
- return text.slice(a,b);
+// A nonempty call in a code span is ambiguous in isolation. Exclude it only
+// for an explicit adjoining code label or concrete code property. A pull-request
+// reference in the same prompt makes a call reference ambiguous again. The
+// surrounding free text is not interpreted; doubtful cases receive guidance.
+const CODE_LABEL=/(?:関数|メソッド|(?:^|[^A-Za-z0-9_$])(?:function|method))$/i;
+const CODE_PROPERTY=/[ \t]*の(?:戻り値|引数|定義|実装|型)/y;
+const PR_REFERENCE=/(?:\b(?:PR|pull(?:[ \t]+|-)request)\b|プルリクエスト)/i;
+function explicitCodeReference(text,opening,closing,pullRequestMentioned){
+ if(pullRequestMentioned)return false;
+ let labelEnd=opening;
+ while(/[ \t]/.test(text[labelEnd-1]??''))labelEnd--;
+ if(CODE_LABEL.test(text.slice(Math.max(0,labelEnd-16),labelEnd)))return true;
+ CODE_PROPERTY.lastIndex=closing+1;
+ return CODE_PROPERTY.test(text);
 }
-/** Whether the `(` at `at` of text opens a call: `merge()` (empty parentheses), or a `(` inside a closed code span that
- * the text goes on to treat as code: の・が・は, or を with a verb of working on code, right after the span
- * (`merge(x)`を直して, `merge(a, b)`の戻り値, `merge(x)`が落ちる). Anything else in parentheses is a word with a note and
- * gives the rule (review M1 of #2179, second review): ASCII arguments outside a code span (merge(squash, no-ff)して,
- * Please merge(squash, no-ff). and also merge(a, b)の戻り値), a code span used as the request (`merge(squash)`して,
- * `merge(squash)`を実行して, `merge(squash)`をお願いします, `merge(squash)`とpush, `merge(squash)`の実行, Please
- * `merge(squash)` the PR, a span at the end), an unclosed `(` or code span. */
-const CODE_NAMED=/^(?:を(?:直|修正|読|呼|使|書き|変更|消|削除|追加|足|テスト|調)|[のがは](?!実行|お願い))/;
-function callAt(text,at){
- if((text.slice(0,at).match(/`/g)??[]).length%2===1){
-  const end=text.indexOf('`',at);
-  return end>=0&&CODE_NAMED.test(text.slice(end+1));
- }
- const close=text.indexOf(')',at);
- return close>=0&&text.slice(at+1,close).trim()==='';
+// Matches are visited in source order. Each name and code-span boundary is scanned
+// once even when it contains many occurrences of merge.
+function nameClassifier(text){
+ const names=/[A-Za-z0-9_$./\\~-]+/g;
+ const pullRequestMentioned=PR_REFERENCE.test(text);
+ let nameEnd=-1,named=false,nextTick=text.indexOf('`'),inside=false,codeNamed=false;
+ const callAt=at=>{
+  while(nextTick>=0&&nextTick<at){
+   const tick=nextTick;
+   inside=!inside;nextTick=text.indexOf('`',tick+1);
+   codeNamed=inside&&nextTick>=0&&explicitCodeReference(text,tick,nextTick,pullRequestMentioned);
+  }
+  if(inside)return codeNamed;
+  let next=at+1;while(next<text.length&&/\s/.test(text[next]))next++;
+  return text[next]===')';
+ };
+ const namedAt=from=>{
+  while(nameEnd<=from){
+   const match=names.exec(text);if(!match)return false;
+   nameEnd=match.index+match[0].length;
+   let end=match[0].length;while(end>0&&/[.-]/.test(match[0][end-1]))end--;
+   const name=match[0].slice(0,end).replace(/^[0-9]+\./,'');
+   named=/[A-Za-z0-9]\.[A-Za-z0-9]/.test(name)||/^(?:\.{1,2}\/|~\/|\/[^/]+\/|[A-Za-z]:\\)/.test(name)||name.includes('\\');
+  }
+  return named;
+ };
+ return (from,to)=>mergeName(text,from,to,callAt,()=>namedAt(from));
 }
 /** Whether the `merge` at [from, to) of text is only a part of a name (a file, a path, an identifier). */
-export function mergeInName(text,from,to){
+function mergeName(text,from,to,callAt,namedAt){
  const before=text[from-1]??'',after=text[to]??'',word=text.slice(from,to);
  // An identifier: merge_x, x_merge, $merge, merge$, mergeTags, xMerge (camelCase), merge(...) (a call), merge2( and
  // merge2_x. Each shape is narrow, and a doubtful one is a word that gives the rule:
@@ -63,30 +83,32 @@ export function mergeInName(text,from,to){
  // - a digit after it is a name only when the identifier goes on (merge2(, merge2_x, merge2.js by the file check below);
  //   merge2件目, merge1回目, merge2を足して are words; a digit before it is not a name either (#12mergeして).
  // Markdown emphasis (_merge_して, __merge__) is a word: `_` on both sides with no name character beyond them.
- const lead=/_+$/.exec(text.slice(0,from))?.[0].length??0,trail=/^_+/.exec(text.slice(to))?.[0].length??0;
+ let lead=0,trail=0;
+ while(text[from-lead-1]==='_')lead++;
+ while(text[to+trail]==='_')trail++;
  const emphasis=lead>0&&trail>0&&!/[A-Za-z0-9$]/.test(text[from-lead-1]??'')&&!/[A-Za-z0-9$]/.test(text[to+trail]??'');
  if(!emphasis&&(/[_$]/.test(before)||/[_$]/.test(after)))return true;
  // A number or version just before it (#12mergeして, v1.2mergeして) is not a name unless a file extension follows.
  if(/[0-9]/.test(before))return after==='.'&&/[A-Za-z0-9]/.test(text[to+1]??'');
  if(/[A-Z]/.test(after)&&/[a-z]/.test(text[to+1]??'')&&/e$/.test(word))return true;
- if(after==='('&&callAt(text,to))return true;
- const digits=/^[0-9]+/.exec(text.slice(to))?.[0];
- if(digits){
-  const next=to+digits.length;
-  if(/[_$]/.test(text[next]??'')||text[next]==='('&&callAt(text,next))return true;
+ if(after==='('&&callAt(to))return true;
+ let next=to;while(/[0-9]/.test(text[next]??''))next++;
+ if(next>to){
+  if(/[_$]/.test(text[next]??'')||text[next]==='('&&callAt(next))return true;
  }
  if(/[a-z]/.test(before)&&/^M/.test(word))return true;
  // A sentence that goes on after a period with no space (merge.Then) and a list number before it (1.mergeして) are not
  // a file name.
  if(after==='.'&&/[A-Z]/.test(text[to+1]??''))return false;
- const name=nameAround(text,from,to).replace(/[.-]+$/,'').replace(/^[0-9]+\./,'');
- // A file (merge-utils.js, lodash.merge, src/merge/index.ts) or a path that says so by its start (./merge, /x/merge,
- // ~/merge, C:\x\merge) or by a backslash. A slash alone does not (commit/push/merge, src/merge, a /merge command): it
- // gives the rule.
- return /[A-Za-z0-9]\.[A-Za-z0-9]/.test(name)||/^(?:\.{1,2}\/|~\/|\/[^/]+\/|[A-Za-z]:\\)/.test(name)||name.includes('\\');
+ return namedAt();
 }
-/** The prompt with each `merge` that is only a part of a name blanked out (same length). */
-const withoutMergeNames=prompt=>prompt.replace(/merge/gi,(m,at)=>mergeInName(prompt,at,at+m.length)?' '.repeat(m.length):m);
+/** Classify one occurrence; full prompt classification shares its ordered scanner. */
+export function mergeInName(text,from,to){return nameClassifier(text)(from,to);}
+/** The prompt with each merge in a name blanked out (same length). */
+const withoutMergeNames=prompt=>{
+ const classify=nameClassifier(prompt);
+ return prompt.replace(/merge/gi,(m,at)=>classify(at,at+m.length)?' '.repeat(m.length):m);
+};
 /** Whether the prompt speaks of the rule (PROMPT_WORDS, with `merge` in names left out for merge-grant). */
 export function promptWants(id,prompt){
  return PROMPT_WORDS[id].test(id==='merge-grant'?withoutMergeNames(prompt):prompt);
