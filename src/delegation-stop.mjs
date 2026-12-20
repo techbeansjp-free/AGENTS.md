@@ -200,7 +200,7 @@ export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=pro
  if(!open.length)return null;
  // (astra A-M7) The command stands alone, as it runs; the HEAD is said after it.
  const lines=open.slice(0,3).map(w=>`node ${shellArg(cli)} review-run ${shellArg(w.worktree)} （このworktreeのHEAD ${w.head.slice(0,12)}が未レビュー）`);
- return {decision:'block',marks:open.map(w=>stopIdentity('review',w.worktree,w.head)),reason:[`ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた${ONCE_NOTE}。完了ではない。`,
+ return {decision:'block',marks:open.slice(0,3).map(w=>stopIdentity('review',w.worktree,w.head)),reason:[`ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた${ONCE_NOTE}。完了ではない。`,
   `次を1回のBashで実行し、出力に従う（risk-check・test・独立レビューはこの命令の中で走る。再確認まで省かない）: ${lines.join(' ／ ')}${open.length>3?` ほか${open.length-3}件`:''}`,
   '利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず、その事実（未レビューのcommitがあるならそのことと理由）を報告に書き、残りの作業を続ける（無ければ終える。レビューしていないものをレビュー済み・完了と書かない）。'].join('\n')};
 }

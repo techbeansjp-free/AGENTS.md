@@ -524,6 +524,26 @@ test('#2380 D1: the review stop is once per session and worktree HEAD; a new HEA
  assert.equal(await entry(input(),options),null);
 });
 
+test('#2380 (review Q1): with more than 3 unreviewed worktrees, only the named ones are marked; the rest block on the next stop',async t=>{
+ const f=reviewFixture(t);f.commit();
+ const wts=[f.wt];
+ for(const n of [2,3,4,5]){
+  const wt=path.join(f.repo,'.worktrees',`w${n}`);f.g(f.repo,'worktree','add','-q','-b',`fix/${n}-x`,wt,'main');
+  recordOrigin(wt,{base:'main',issue:n,sessionId:f.sid,now:1000});
+  fs.appendFileSync(path.join(wt,'a.txt'),`${n}\n`);f.g(wt,'add','.');f.g(wt,'commit','-qm','change');wts.push(wt);
+ }
+ const stateDir=tempDir('asc-stop-many-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
+ const options={stateDir,reviewStop:(input,o)=>reviewStopDecision(input,{...f.options,...o}),filingStop:()=>null};
+ const input=()=>f.stopInput({turn_id:`t-${Math.random()}`});
+ const named=reason=>wts.filter(w=>reason.includes(`review-run ${shellArg(w)} `));
+ const first=(await entry(input(),options))?.reason??'';
+ assert.equal(named(first).length,3,first);
+ const second=(await entry(input(),options))?.reason??'';
+ assert.equal(named(second).length,2,second);
+ assert.deepEqual([...named(first),...named(second)].sort(),[...wts].sort(),'every worktree is named once');
+ assert.equal(await entry(input(),options),null,'all named: no more blocks');
+});
+
 test('#2380 D2: stop_hook_active given as the string "true" is the second stop too',()=>{
  assert.equal(stopDecision(stop(TRIAL,{stop_hook_active:'true'}),fakes().options),null);
  assert.equal(stopDecision(stop(TRIAL,{stop_hook_active:'false'}),fakes().options)?.decision,'block');

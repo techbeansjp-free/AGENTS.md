@@ -979,7 +979,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 - **返す文**：止めた理由、実行する`review-run`の命令（worktreeを入れたもの。3件まで。baseは`worktree-create`の記録から入る）、利用者が禁じている・権限が無い・他の方法でそのHEADのレビューを終えている場合は実行せず、その事実を報告に書いて作業を続けること（残りが無ければ終える）。
 - **一度だけ・費用・失敗時**：2回目の終わりでは止めない。起票と同じく、同じsession・同じworktreeとHEADの組では一度だけ止める（新しいcommitのHEADでは一度だけ止め直す）。起票の語が無い応答では、repositoryの共通のGit管理directoryに`worktrees/*/asc-review/origin.json`があるときだけNodeを起動する（projectのdirectory自体がlinked worktreeの場合は、その`.git`fileが指す共通の管理directoryを見る）。記録を読めない・Gitの失敗では止めない（fail open）。以前の版が足した`Stop`の項目が変わらずに残っていれば、`project-assets`が置換えを差分付きで示す。
 
-Codexには対応しない。
+Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録する`codex-hook`から、同じ判定で動く（`--no-delegation-stop-hook`で登録しない）。
 
 ## 取り消せない操作を確認つきにする
 
