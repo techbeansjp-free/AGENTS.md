@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,recordLegacyResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
@@ -1206,14 +1206,14 @@ function completePreviousChain(links,snapshots){
 function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
  try{
   const group=entries??loadReviewStatus([outputDir],{snapshots});
-  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return;
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return false;
   const [first]=group.map(entry=>entry.status);
-  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return;
+  if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return false;
   const verified=completeReviewChain(group,snapshots);
-  if(!verified)return;
+  if(!verified)return false;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
   const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
-  if(verifiedReceipt&&!receipt)return;
+  if(verifiedReceipt&&!receipt)return false;
   const previousParts=verified.groups.at(-2)?.parts??0;
   const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
   const initial=verified.initial.items;
@@ -1224,14 +1224,16 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    const from=verified.initial.items[0].status.diff.mergeBase;
    if(entry.statusSha256.every(hash=>preceding.has(hash)))return entry.scopeBase==null||carriedScopeMatches(entry,from);
    // A known narrower committed scope may be replaced only by an actual full initial review carrying every hash.
-   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots))return true;
+   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots,baseReviewCoverageOf(receipt)))return true;
    // Unknown scope can be replaced only by an initial full review checked against the PR's actual merge base.
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };
   const verifiedRemoval=entry=>{const allowed=canRemove(entry);if(allowed)verifyRetainedSplitSnapshots(snapshots);return allowed;};
-  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
-  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt});
-  if(!first.gitDir)return;
+  const requireVerifiedResolution=Boolean(receipt?.baseReviews),completed=requireVerifiedResolution?new Set():null;
+  const complete=(gitDir,source)=>{if(completeReviewResolution({gitDir,source,proof,canRemove:verifiedRemoval,requireVerifiedResolution})&&completed)for(const hash of source.statusSha256)completed.add(hash);};
+  for(const branch of relatedReviewBranches(first.targetDirectory,[first.branch],snapshots))removeSuperseded({commonDir:first.gitCommonDir,branch,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution,completed});
+  removeSuperseded({commonDir:first.gitCommonDir,branch:DETACHED_LEDGER,supersedes,canRemove:verifiedRemoval,proof,verifiedReceipt,requireVerifiedResolution,completed});
+  if(!first.gitDir)return false;
   const priorFiles=[...new Set([...initial.flatMap(({status})=>status.review.carried?.files??[]),...(first.review.carried?.files??[]),...(first.review.previous??[]).map(link=>path.join(link.outputDir,'status.json'))])];
   const roots=new Map();
   for(const file of priorFiles){
@@ -1256,8 +1258,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     const scopeBase=completeReviewChain(legacy,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const statusSha256=legacy.map(entry=>entry.statusSha256);
     const source={branch:ownedBranch(legacy[0]),targetHead:legacy[0].status.targetHead,scopeBase,detachedBranches:legacy[0].status.detachedBranches,committedOnly:Boolean(scopeBase)&&legacy.every(({status})=>status.review.worktree?.tracked===0&&status.review.worktree?.untracked===0),files:legacy.map(entry=>entry.file),statusSha256,results:legacy.map(entry=>entry.result),verifiedReceipt};
-    if(verifiedRemoval(source))recordLegacyResolution(gitDir,statusSha256,proof,undefined,source);
-    continue;
+    if(statusSha256.every(hash=>supersedes.includes(hash))){complete(gitDir,source);continue;}
+    if(!requireVerifiedResolution)continue;
    }
    // Failed split attempts have independent, durable completed parts. Resolve only those whose exact hashes the
    // successor named, and use the same scope and ownership conditions as for a complete review.
@@ -1267,27 +1269,29 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     const review=entry.status.review;
     const scopeBase=review.kind==='initial'?entry.status.diff.mergeBase:completePreviousChain(review.previous,snapshots)?.initial.items[0]?.status.diff?.mergeBase;
     const source={branch:ownedBranch(entry),targetHead:entry.status.targetHead,scopeBase,detachedBranches:entry.status.detachedBranches,committedOnly:Boolean(scopeBase)&&entry.status.review.worktree?.tracked===0&&entry.status.review.worktree?.untracked===0,files:[file],statusSha256:[entry.statusSha256],results:[entry.result],verifiedReceipt};
-    if(verifiedRemoval(source))recordLegacyResolution(gitDir,source.statusSha256,proof,undefined,source);
+    complete(gitDir,source);
    }
   }
+  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)))throw Error('The carried review resolutions could not all be verified');
+  return true;
  }
- catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);}
+ catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}
 }
 /** Persist the resolution of carried findings whose previous review had no known PR scope.
  * The caller is the successful merge-check CLI, after its remote checks and local evidence validation. */
 export function settleVerifiedReview(result,entries,snapshots=new Map()){
- if(!result?.passed||!entries?.length)return;
+ if(!result?.passed||!entries?.length)return false;
  const evidence=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
- if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return;
+ if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return false;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
  const chain=reviewRetirementChain(common,entries,target,snapshots);
- if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return;
+ if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
- if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return;
+ if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return false;
  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,snapshots});
  if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
- removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
+ return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
@@ -1704,7 +1708,7 @@ export async function runHostSession(options){
  // #2179 (x2179shape arm P): a first review by the Claude Host carries the files the Reviewer reads on every path
  // (review-context.mjs). Not a re-check (it sees only the remediation diff, as before), not the subagent or Codex (not
  // measured). Without a diff, past its time bound or on an error there is no section and the review runs as before.
- const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,rulePaths:contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
+ const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,selectRulePaths:()=>contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
  const contextNote=context?.text?' The files given whole under "## ASC review context" in the request count as read, rule files included.':'';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,rulePaths,undefined,reviewRules?'section':undefined))}${contextNote}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
