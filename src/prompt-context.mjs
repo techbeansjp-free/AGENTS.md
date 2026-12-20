@@ -33,7 +33,7 @@ export function promptContext(input,{stateDir=defaultStateDir(),packageRoot,env=
   for(const id of ids){
    if(once.given(id))continue;
    let text;try{text=ruleText(id,{moment:MOMENT[id],read:t=>(read??=alreadyRead(input,{stateDir}))(t),packageRoot});}catch{continue;}
-   if(once(id,text,{delivered:!text})!==false&&text)texts.push(text);
+   if(once(id,text,{delivered:!text})&&text)texts.push(text);
   }
   return texts.length?JSON.stringify({hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:texts.join('\n\n')}}):'';
  }catch{return '';}

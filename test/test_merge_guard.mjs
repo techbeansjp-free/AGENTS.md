@@ -1,4 +1,3 @@
-import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
  * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/merge-grant.md with every other
@@ -10,14 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,grantGuidance,modelGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
-import {DECISIONS,editContext as rawEditContext,preToolUse as rawPreToolUse,toolDecision} from '../src/edit-context.mjs';
+import {DECISIONS,editContext,preToolUse,toolDecision,onceGiven} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
-const editContext=deliveredNotice(rawEditContext,{object:true});
-const preToolUse=deliveredNotice(rawPreToolUse);
 const H='0123456789abcdef0123456789abcdef01234567';
 const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
 const decide=(command,env={})=>mergeDecision(call(command),{env});
@@ -325,10 +322,7 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
  // #2179 (owner decision 2026-12-15): these sessions were shown the merge and model rules already (a first merge or
  // launch is refused once with them: test/test_rule_gate.mjs); what is tested here is the guidance of the calls after.
- for(const sid of ['s','fresh','other','ask']){
-  preToolUse({...call('gh pr view 12'),session_id:sid},o);
-  preToolUse({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},o);
- }
+ for(const sid of ['s','fresh','other','ask'])for(const id of ['merge-grant','model-selection'])onceGiven({session_id:sid},o.stateDir)(id);
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const context=text=>text?JSON.parse(text).hookSpecificOutput.additionalContext??'':'';
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}

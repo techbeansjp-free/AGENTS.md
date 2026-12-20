@@ -29,17 +29,10 @@ const H='0123456789abcdef0123456789abcdef01234567';
 const EVIDENCE=passedEvidence([[12,H]]);
 const CLI=JSON.stringify(path.resolve(root,'bin/asc-v05.mjs'));
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
-const out=(input,o)=>{
- // Model-visible hook output is recorded explicitly; a marker alone proves nothing.
- const synthetic=!input.transcript_path;
- if(synthetic){const file=path.join(o.fixtureRoot,`transcript-${input.session_id??'none'}.jsonl`);if(!fs.existsSync(file))fs.writeFileSync(file,'');input={...input,transcript_path:file,tool_use_id:`fixture-${o.sequence=(o.sequence??0)+1}`};}
- const s=preToolUse(input,o),result=s?JSON.parse(s).hookSpecificOutput:{};
- if(synthetic)fs.appendFileSync(input.transcript_path,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:input.tool_use_id,content:[result.permissionDecisionReason,result.additionalContext].filter(Boolean).join('\n')}]}})+'\n');
- return result;
-};
+const out=(input,o)=>{const s=preToolUse(input,o);return s?JSON.parse(s).hookSpecificOutput:{};};
 const bash=(command,sid)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
 const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
-const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {fixtureRoot:d,stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
+const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
 
 test('the first bound gh pr merge of a session is refused once with the whole merge rule; the same call then runs',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
@@ -92,13 +85,13 @@ test('the first subagent launch of a session is refused once with the model rule
  assert.equal(out(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m3'),o).permissionDecision,undefined);
 });
 
-test('missing session and unavailable notice storage require Host confirmation',t=>{
+test('the gate never refuses for ever: without a session id or a marker it falls back to the guidance with the result',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,'ask');
- // A state directory that cannot be made (a file in its place): delivery cannot be recorded, so Host confirmation is required.
+ assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,undefined);
+ // A state directory that cannot be made (a file in its place): the marker is lost, so nothing is refused.
  const file=path.join(path.dirname(o.stateDir),'blocked');fs.writeFileSync(file,'');
  const lost={...o,stateDir:path.join(file,'state')};
- for(let i=0;i<2;i++)assert.equal(out(agent('m9'),lost).permissionDecision,'ask');
+ for(let i=0;i<2;i++)assert.equal(out(agent('m9'),lost).permissionDecision,undefined);
  // ASC_MERGE_GUARD=0 turns the merge gate off with the guard.
  assert.equal(out(bash(merge,'g9'),{...o,decision:{env:{ASC_MERGE_GUARD:'0'},evidenceDir:EVIDENCE}}).permissionDecision,undefined);
 });
@@ -184,7 +177,7 @@ test('a call in the same response as the call that showed the rule is refused to
 // api-request, written when the next request is sent, after every result of a response), a request after the marker's
 // call means the model read its result: the call runs; without one it is the same response and is refused.
 test('with the Host\'s request records, a request after the marker\'s call tells a later response from the same one',t=>{
- const o=state(t),file=path.join(o.fixtureRoot,'transcript.jsonl');
+ const o=state(t),file=path.join(path.dirname(o.stateDir),'transcript.jsonl');
  const use=(msg,id)=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
  const result=(id,content='x')=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
  const request=JSON.stringify({type:'api-request',id:'r'});

@@ -1,5 +1,4 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {deliveredNotice} from './helpers/delivered-notice.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -2951,9 +2950,8 @@ test('#2313: the model gate lets the prepared asc-independent-reviewer with the 
  assert.equal(JSON.parse(fs.readFileSync(statusFile,'utf8')).agentModel,'opus','the model the next step names is recorded');
  assert.match(preparedNextStep(prepared),/経路1を起動していなければ opus/);
  const {preToolUse}=await import('../src/edit-context.mjs');
- const preToolUseWithDelivery=deliveredNotice(preToolUse);
  const stateDir=path.join(f.root,'gate-state');
- const launch=(model,prompt,sid,type='asc-independent-reviewer',tool='Agent')=>{const s=preToolUseWithDelivery({session_id:sid,cwd:f.primary,tool_name:tool,tool_input:{description:'r',prompt,subagent_type:type,model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
+ const launch=(model,prompt,sid,type='asc-independent-reviewer',tool='Agent')=>{const s=preToolUse({session_id:sid,cwd:f.primary,tool_name:tool,tool_input:{description:'r',prompt,subagent_type:type,model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
  const given=`${prepared.request} を読んで従う`;
  assert.equal(launch('opus',given,'p1').permissionDecision,undefined,'the recorded model: not stopped');
  assert.equal(launch('fable',given,'p2').permissionDecision,'deny','another model: stopped');

@@ -1,4 +1,3 @@
-import {deliveredNotice} from './helpers/delivered-notice.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 /**
  * #2179: the rules for a migration of stored data (implementation.md 保存済みデータの形を変えるとき) and for a calculation
@@ -12,12 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {KIND_LINE_MAX,GUIDANCE_MAX_BYTES,SECTIONS,decisionWord,guidanceOf,isDecisionPath,isMigrationPath,isMoneyPath,moneyWord,sectionText,sectionsFor,storedDataWord} from '../src/guidance-section.mjs';
-import {editContext as rawEditContext,preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
+import {editContext,preToolUse} from '../src/edit-context.mjs';
 import {commandBody} from '../src/bash-writes.mjs';
 import {PROTECTED} from '../src/risk-check.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
-const editContext=deliveredNotice(rawEditContext,{object:true});
-const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const md=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
 const STORAGE='保存済みデータの形を変えるとき',MONEY='金額を計算するとき',DECISION='判定・照合・解析を変えるとき';
