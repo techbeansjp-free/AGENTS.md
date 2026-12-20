@@ -51,6 +51,43 @@ test('Codex notices need their actual model-visible output and response boundary
 });
 
 
+test('Codex unconfirmed delivery recovers only after genuinely later response or turn progress',async()=>{
+ const {codexDeliveryOf}=await import('../src/notice-delivery.mjs');
+ const at=Date.parse('2026-01-01T00:00:00Z'),marker={tool:'call_1',at,probe:'ASC rule'};
+ const event=(offset,type,payload)=>JSON.stringify({type,timestamp:new Date(at+offset).toISOString(),payload});
+ const completed=offset=>event(offset,'event_msg',{type:'raw_response_completed'});
+ const terminal=(offset,type='task_complete')=>event(offset,'event_msg',{type,turn_id:'turn'});
+ const call=(offset,call_id='call_1',type='function_call')=>event(offset,'response_item',{type,call_id});
+ const output=(offset,call_id='call_2',text='ordinary result')=>event(offset,'response_item',{type:'function_call_output',call_id,output:text});
+ const prove=offset=>event(offset,'response_item',{type:'message',role:'developer',content:[{type:'input_text',text:'ASC rule'}]});
+ const cases=[
+  [[output(10)],'pending','a parallel result alone proves no later response'],
+  [[completed(-1),output(10)],'pending','a strictly earlier response boundary is not later progress'],
+  [[completed(0),output(10)],'pending','an equal timestamp is not later progress'],
+  [[completed(10)],'pending','one response boundary alone does not establish an unrecorded call ended'],
+  [[completed(10),completed(10),output(10)],'pending','duplicate or equal-time events do not establish later progress'],
+  [[completed(10),output(20)],'unknown','later response and another result, missing original call'],
+  [[call(-10),output(20)],'pending','the recorded original call is still in progress'],
+  [[call(-10),completed(10),output(20)],'pending','a recorded original call can still be running beside a sibling'],
+  [[call(10),completed(-1),completed(5)],'pending','a boundary earlier than the recorded call cannot close its response'],
+  [[call(-10),completed(-1),completed(10)],'unknown','the recorded call response ended before the marker; a later response completed'],
+  [[call(5,'call_1','custom_tool_call'),completed(10),completed(20)],'unknown','the later completion is beyond the original response'],
+  [[completed(10),completed(20)],'unknown','even without a recorded call, later completed responses establish progress'],
+  [[call(5),terminal(10)],'unknown','turn terminal with an unconfirmed active call'],
+  [[terminal(10,'turn_aborted')],'unknown','turn cancellation is unconfirmed'],
+  [[terminal(-1)],'pending','previous turn terminal is irrelevant'],
+  [[completed(10),output(20),prove(30)],'delivered','matching developer context still proves delivery'],
+  [[completed(10),output(20,'call_1')],'lost','matching completed call without text keeps the existing lost semantics'],
+ ];
+ for(const [lines,expected,label] of cases)assert.equal(codexDeliveryOf(lines,marker),expected,label);
+ const prompt={...marker,tool:''};
+ for(const [lines,expected] of [
+  [[completed(-1)],'pending'],[[completed(0)],'pending'],[[completed(10)],'unknown'],
+  [[terminal(10)],'unknown'],[[completed(10),prove(20)],'delivered'],
+  [[completed(10),event(20,'response_item',{type:'message',role:'user',content:[{type:'input_text',text:'ASC rule'}]})],'unknown'],
+ ])assert.equal(codexDeliveryOf(lines,prompt),expected);
+});
+
 test('Codex tool requests are read completely and invalid requests stop safely',async()=>{
  const benign={...input,tool_input:{command:'git status --short'}};
  const read=async text=>{

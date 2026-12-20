@@ -128,19 +128,39 @@ export function deliveryOf(lines,m,{cut=false}={}){
 /** Codex's rollout records model-visible outputs differently from Claude's transcript.
  * A matching call output or trusted developer-context message must contain the notice itself. */
 export function codexDeliveryOf(lines,m,{cut=false}={}){
- let finished=false;
+ let finished=false,callSeen=false,callAt=null,callResponseEnd=null,laterBoundary=null,progressed=false,unrecordedProgress=false;
  for(const line of lines){
   let record;try{record=JSON.parse(line);}catch{continue;}
-  if(record?.type!=='response_item'||(time(record)??0)<m.at-CLOCK_SLACK)continue;
-  const item=record.payload;
-  if(m.tool&&['function_call_output','custom_tool_call_output'].includes(item?.type)&&item.call_id===m.tool){
-   if(m.probe&&holds(item.output,m.probe))return 'delivered';
-   finished=true;
+  const item=record?.payload,observedAt=time(record),after=observedAt!==null&&observedAt>m.at;
+  if(record?.type==='event_msg'){
+   // A completed or aborted turn after the notice is unconfirmed, never delivery proof.
+   if(after&&['task_complete','turn_aborted'].includes(item?.type))progressed=true;
+   if(item?.type==='raw_response_completed'&&observedAt!==null){
+    // For a known call, the end of its issuing response alone is not enough: parallel calls can still be running.
+    if(after&&(!m.tool||callResponseEnd!==null&&observedAt>callResponseEnd))progressed=true;
+    if(after){
+     if(laterBoundary!==null&&observedAt>laterBoundary)unrecordedProgress=true;
+     laterBoundary=Math.max(laterBoundary??observedAt,observedAt);
+    }
+    if(callSeen&&callResponseEnd===null&&(callAt===null||observedAt>=callAt))callResponseEnd=observedAt;
+   }
+   continue;
+  }
+  if(record?.type!=='response_item')continue;
+  if(m.tool&&['function_call','custom_tool_call'].includes(item?.type)&&item.call_id===m.tool){callSeen=true;callAt??=observedAt;}
+  if((observedAt??0)<m.at-CLOCK_SLACK)continue;
+  if(['function_call_output','custom_tool_call_output'].includes(item?.type)){
+   if(m.tool&&item.call_id===m.tool){
+    if(m.probe&&holds(item.output,m.probe))return 'delivered';
+    finished=true;
+   }else if(typeof item.call_id==='string'&&item.call_id&&laterBoundary!==null&&after&&observedAt>laterBoundary)unrecordedProgress=true;
   }
   // Hook context is supplied to the model as developer context; user text is not evidence.
   if(item?.type==='message'&&item.role==='developer'&&m.probe&&holds(item.content,m.probe))return 'delivered';
  }
- return finished?'lost':cut?'unknown':'pending';
+ // When no matching call is recorded, completed progress followed by another result gives uncertainty,
+ // not delivery. Preserve pending for a known live call with only its issuing response and sibling results.
+ return finished?'lost':cut||progressed||!callSeen&&unrecordedProgress?'unknown':'pending';
 }
 
 /** Compare and retire a generation without taking any other generation off its public name.

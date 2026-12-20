@@ -176,34 +176,36 @@ test('the reference is read through a file URL: a package root with a space, # a
 test('the state directory must be the user\'s own directory (not a link)',t=>{
  const {dir}=state(t);
  const link=path.join(dir,'link');fs.mkdirSync(path.join(dir,'real'));fs.symlinkSync(path.join(dir,'real'),link);
- assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
+ assert.ok(editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}).output);
+ assert.deepEqual(fs.readdirSync(path.join(dir,'real')),[],'unsafe storage is not written');
 });
 
-test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
+test('ordinary publication failure preserves guidance without claiming delivery',t=>{
  const {stateDir,probe}=state(t);
  const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
  const open=fs.openSync,link=fs.linkSync;
  t.after(()=>{fs.openSync=open;fs.linkSync=link;});
  fs.linkSync=(from,file)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return link(from,file);};
  const r=editContext(input,{stateDir,probe});
- assert.deepEqual(r.sections,['method','implementation'],'only the sections whose marker was made');
- assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
+ assert.deepEqual(r.sections,['precheck','method','implementation'],'unrecorded guidance remains visible');
+ assert(ctx(r.output).additionalContext.includes('変更前の確認'));
+ const existing=fs.readdirSync(stateDir).sort();
  let markers=0;
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
- assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
- assert.equal(markers,4,'the sections were read (and the facts marker tried); only their markers failed');
+ assert.ok(editContext({...input,session_id:'eio'},{stateDir,probe}).output,'every marker fails: guidance still reaches the model');
+ assert.ok(markers>0);assert.deepEqual(fs.readdirSync(stateDir).sort(),existing,'no failed publication is recorded as delivered');
  fs.openSync=open;fs.linkSync=link;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
 
-test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
+test('an unwritable state directory keeps ordinary guidance and exits 0',t=>{
  if(process.platform==='win32'||process.getuid?.()===0)return t.skip('permissions are not enforced');
  const {dir}=state(t),stateDir=path.join(dir,`asc-edit-context-${process.getuid()}`);
  fs.mkdirSync(stateDir,{mode:0o500});
  const input=JSON.stringify({session_id:'ro',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}});
  try{
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env:{...process.env,TMPDIR:dir}});
-  assert.equal(r.status,0);assert.equal(r.stdout,'');assert.equal(r.stderr,'');
+  assert.equal(r.status,0);assert.match(ctx(r.stdout).additionalContext,/変更前の確認/);assert.equal(r.stderr,'');
   assert.deepEqual(fs.readdirSync(stateDir),[]);
  }finally{fs.chmodSync(stateDir,0o700);}
 });
@@ -1221,4 +1223,39 @@ test('#2313: nextCommand gives the --test-command placeholder only where the bas
  const declared=nextCommand(root,'main',{packageRoot:'/pkg',platform:'linux',captured:true});
  assert(!declared.includes('--test-command'),declared);
  assert(!nextCommand('/no/such/repo','main',{packageRoot:'/pkg',platform:'linux',captured:true}).includes('--test-command'),'the base cannot be read: nothing added');
+});
+
+test('ordinary guidance survives EACCES, EIO and unsafe state-directory failures without claiming delivery',t=>{
+ for(const code of ['EACCES','EIO']){
+  const {stateDir}=state(t),link=fs.linkSync,input={session_id:`io-${code}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+  fs.linkSync=()=>{const error=new Error('record unavailable');error.code=code;throw error;};
+  try{for(let n=0;n<2;n++){const output=rawEditContext({...input,tool_use_id:`call-${n}`},{stateDir,probe:NO_FACTS});assert.ok(output.sections.includes('precheck'));assert.match(ctx(output.output).additionalContext,/変更前の確認/);}}
+  finally{fs.linkSync=link;}
+  assert.equal(fs.existsSync(stateDir)&&fs.readdirSync(stateDir).some(name=>name.endsWith('.precheck')),false);
+ }
+ const {dir}=state(t),blocked=path.join(dir,'blocked');fs.writeFileSync(blocked,'user-owned');
+ for(let n=0;n<2;n++)assert.match(ctx(rawEditContext({session_id:'blocked',tool_use_id:`c-${n}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir:blocked,probe:NO_FACTS}).output).additionalContext,/変更前の確認/);
+ assert.equal(fs.readFileSync(blocked,'utf8'),'user-owned');
+});
+
+test('ordinary text is displayed if publication completed before cleanup reports EIO',t=>{
+ const {stateDir}=state(t),unlink=fs.unlinkSync;let failed=false;
+ fs.unlinkSync=target=>{if(String(target).endsWith('.precheck.notice-lock')&&!failed){failed=true;const error=new Error('cleanup unavailable');error.code='EIO';throw error;}return unlink(target);};
+ try{
+  const output=rawEditContext({session_id:'cleanup-failure',tool_use_id:'current',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:NO_FACTS});
+  assert.equal(failed,true);assert.ok(output.sections.includes('precheck'));
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.precheck')));
+  assert.equal(JSON.parse(fs.readFileSync(marker,'utf8')).pending,'current','publication is pending, never presumed delivered');
+ }finally{fs.unlinkSync=unlink;}
+});
+
+
+test('untrusted notice directory keeps preexisting notification generations byte-identical',t=>{
+ const {dir}=state(t),real=path.join(dir,'real-records'),link=path.join(dir,'linked-records'),transcript=path.join(dir,'empty.jsonl');fs.writeFileSync(transcript,'');
+ const input={session_id:'untrusted-records',tool_use_id:'old',cwd:'/w',transcript_path:transcript,tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ rawEditContext(input,{stateDir:real,probe:NO_FACTS});fs.symlinkSync(real,link);
+ const before=new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')]));
+ const result=rawEditContext({...input,tool_use_id:'new'},{stateDir:link,probe:NO_FACTS});
+ assert.match(ctx(result.output).additionalContext,/変更前の確認/);
+ assert.deepEqual(new Map(fs.readdirSync(real).map(name=>[name,fs.readFileSync(path.join(real,name),'utf8')])),before,'no lock, proof, retirement or publication through an untrusted directory');
 });

@@ -391,12 +391,14 @@ function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
 export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts,...rest}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
+ // Validate storage before any notice observation can create a lock or retire a record.
+ let recordable=true;try{ownDir(stateDir);}catch{recordable=false;}
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
+ const given=id=>{if(!recordable)return false;const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
@@ -416,7 +418,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // elsewhere, and a read-only subagent (Explore, Plan) anywhere, get nothing. The marks stay after a compaction
  // (forgetGiven; review M-2): they are the state of the work, not sections given.
  if(target.trigger==='start')mark(changesCode(target.paths,[],target.unknown)?WORK:DOCS);
- const has=id=>[WORK,DOCS,CREATED].includes(id)?readMarker(markerOf(sid,stateDir,id,aid))!==null:given(id);
+ const has=id=>recordable&&([WORK,DOCS,CREATED].includes(id)?readMarker(markerOf(sid,stateDir,id,aid))!==null:given(id));
  const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
  // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
  // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
@@ -477,15 +479,23 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const first=(target.trigger==='edit'||target.trigger==='write'||target.trigger==='read')&&mainThread&&!given(ENTRY)&&!SECTIONS.some(s=>!s.writing&&given(s.id));
  // #2179 (C6): the Skill tool first (the model that reads the file directly went on to explore with more requests); the path for a Host without it.
  const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は\`asc\` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}）。\n`:'';
- ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
  // An existing claim suppresses this call. Lock uncertainty shows ordinary guidance without
  // recording delivery; safety rules separately request Host confirmation. Other storage failures remain advisory.
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
- const claim=(id,text)=>publishNotice(markerOf(sid,stateDir,id,aid),pendingContent(input,text));
- const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch(error){if(!['EBUSY','EEXIST'].includes(error?.code))return false;return !['pending','delivered'].includes(noticeState(markerOf(sid,stateDir,s.id,aid),input,tr()));}});
+ const claim=(id,text,content=pendingContent(input,text))=>{if(recordable)publishNotice(markerOf(sid,stateDir,id,aid),content);};
+ const mine=toGive.filter(({s,g})=>{
+  if(!recordable)return true;
+  const file=markerOf(sid,stateDir,s.id,aid),content=pendingContent(input,g.text);
+  try{claim(s.id,g.text,content);return true;}
+  catch{
+   // A completed publication followed by cleanup failure still needs its own text.
+   if(readMarker(file)?.raw===content)return true;
+   return !['pending','delivered'].includes(noticeState(file,input,tr()));
+  }
+ });
  if(!mine.length)return {output:'',section:null};
  if(first){try{claim(ENTRY,entry);}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);

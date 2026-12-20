@@ -1,3 +1,4 @@
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /**
  * #2246: the PreToolUse hook advises on a Bash wait loop that never ends (a pgrep -f whose pattern is in the command
  * itself, a loop condition that greps /dev/null, an until/while loop that sleeps without a bound) and never refuses it;
@@ -9,10 +10,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {waitLoopFindings,waitLoopGuidance} from '../src/wait-loop.mjs';
-import {preToolUse} from '../src/edit-context.mjs';
+import {preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 // The commands observed in #2246 (background shells alive for 10 hours to 1 day 18 hours).
+const preToolUse=deliveredNotice(rawPreToolUse);
 const OBSERVED=[
  ['until ! pgrep -f "npm run quality" >/dev/null; do sleep 5; done; tail -50 /tmp/q.log',{self:['npm run quality'],unbounded:true}],
  ['while pgrep -f "npm run quality" >/dev/null; do sleep 10; done; echo done',{self:['npm run quality'],unbounded:true}],

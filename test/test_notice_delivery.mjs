@@ -80,6 +80,49 @@ test('without a transcript ordinary guidance is re-shown',t=>{
 const bash=(sid,id,command,file)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:id,transcript_path:file});
 const agent=(sid,id,file)=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},tool_use_id:id,transcript_path:file});
 
+test('Codex missing prompt or call notice recovers ordinary display and requires Host confirmation',t=>{
+ const earlier=Date.now()-10_000;
+ const rollout=(offset,type,payload)=>({type,timestamp:new Date(earlier+offset).toISOString(),payload});
+ const backdate=stateDir=>{
+  for(const name of fs.readdirSync(stateDir)){
+   const file=path.join(stateDir,name),marker=readMarker(file);
+   if(marker?.pending)fs.writeFileSync(file,JSON.stringify({...JSON.parse(marker.raw),at:earlier}));
+  }
+ };
+ const boundary=()=>rollout(5000,'event_msg',{type:'raw_response_completed'});
+ const laterOutput=()=>rollout(6000,'response_item',{type:'function_call_output',call_id:'later',output:'ordinary result'});
+ for(const origin of ['prompt','tool']){
+  const {file,stateDir,write:w}=setup(t),sid=`codex-missing-${origin}`,o={stateDir,env:{}},gated={...bash(sid,'next',`gh pr merge 12 --merge --match-head-commit ${H}`,file),asc_host:'codex'};
+  const firstPrompt={session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeの許可について確認する',transcript_path:file,asc_host:'codex'};
+  if(origin==='prompt')assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/);
+  else{
+   const first={...gated,tool_use_id:'initial'};
+   assert.equal(ruleGate(first,{once:onceGiven(first,stateDir),env:{}}).decision,'deny');
+  }
+  backdate(stateDir);
+  const pending=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  assert.equal(pending.decision,'deny');
+  assert.match(pending.reason,/同じ応答/);
+  w([boundary(),laterOutput()]);
+  const recovering=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  assert.equal(recovering.decision,'ask',origin);
+  assert.match(recovering.reason,/Hostの通常の確認/);
+  assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/,origin);
+  const pendingAgain=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
+  // New notice generation has no proof of delivery; the gate never grants permission from the old generation.
+  assert.equal(pendingAgain.decision,'deny');
+  assert.match(pendingAgain.reason,/同じ応答/);
+ }
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const first={...write('codex-missing-ordinary','initial',file),asc_host:'codex'};
+ assert.deepEqual(editContext(first,o).sections,['precheck','method','implementation']);
+ backdate(stateDir);
+ assert.equal(editContext({...first,tool_use_id:'parallel'},o).output,'');
+ w([boundary(),laterOutput()]);
+ assert.deepEqual(editContext({...first,tool_use_id:'next'},o).sections,['precheck','method','implementation']);
+ assert.equal(editContext({...first,tool_use_id:'parallel-next'},o).output,'');
+});
+
 test('criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through',t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
  const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
