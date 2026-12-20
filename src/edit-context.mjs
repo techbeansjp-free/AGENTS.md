@@ -396,7 +396,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),state=noticeState(file,input,tr(),m);if(state==='unknown'){if(m)removeIfSame(file,m.raw);return readMarker(file)!==null;}return state!=='none';};
+ const given=id=>{const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),state=noticeState(file,input,tr(),m);if(state==='unknown'){if(m)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
@@ -480,12 +480,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
- // A section whose marker could not be made (EEXIST: another hook has it; or any other failure) is not printed here, so
- // a partial failure never marks a section given without giving it.
+ // An existing claim suppresses this call. Lock uncertainty shows ordinary guidance without
+ // recording delivery; safety rules separately request Host confirmation. Other storage failures remain advisory.
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
  const claim=(id,text)=>publishNotice(markerOf(sid,stateDir,id,aid),pendingContent(input,text));
- const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch{return false;}});
+ const mine=toGive.filter(({s,g})=>{try{claim(s.id,g.text);return true;}catch(error){return error?.code==='EBUSY'||(error?.code==='EEXIST'&&noticeState(markerOf(sid,stateDir,s.id,aid),input,tr())==='unknown');}});
  if(!mine.length)return {output:'',section:null};
  if(first){try{claim(ENTRY,entry);}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);

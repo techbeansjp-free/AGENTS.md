@@ -13,7 +13,7 @@ import {spawn} from 'node:child_process';
 import {editContext,preToolUse,toolDecision,onceGiven,defaultStateDir} from '../src/edit-context.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
-import {deliveryOf,readMarker,pendingContent,removeIfSame} from '../src/notice-delivery.mjs';
+import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
@@ -404,4 +404,88 @@ test('once-notice recovery retains a concurrently published pending generation',
  fs.statSync=(target,...args)=>{if(target===file&&!injected){injected=true;fs.writeFileSync(marker,pendingContent(peer,'notice'));}return stat(target,...args);};
  assert.equal(onceGiven(bash('once-generation','reader','echo x',file),stateDir)('custom','notice'),false);
  assert.equal(injected,true);assert.equal(readMarker(marker).tool,'peer');
+});
+
+
+test('record exclusion survives process interruption and advisory guidance still reaches each call',async t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('lock-recovery','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'))),before=fs.readFileSync(marker,'utf8');
+ const source=`import {withNoticeLock} from ${JSON.stringify(new URL('../src/notice-delivery.mjs',import.meta.url).href)};withNoticeLock(process.argv[1],()=>{process.send('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10000);});`;
+ const child=spawn(process.execPath,['--input-type=module','-e',source,marker],{stdio:['ignore','ignore','inherit','ipc']});
+ const closed=new Promise(resolve=>child.on('close',(code,signal)=>resolve({code,signal})));
+ await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
+ assert.throws(()=>publishNotice(marker,'replacement'),{code:'EBUSY'});
+ assert.equal(removeIfSame(marker,before),false);
+ assert.equal(fs.readFileSync(marker,'utf8'),before);
+ assert.equal(child.kill('SIGKILL'),true);assert.equal((await closed).signal,'SIGKILL');
+ assert.equal(noticeState(marker,write('lock-recovery','next',file),file),'unknown');
+ for(const id of ['next','again'])assert.ok(editContext(write('lock-recovery',id,file),o).sections.includes('precheck'));
+ // Explicit maintenance after every writer is stopped, never automatic stale-lock removal.
+ fs.unlinkSync(marker+'.notice-lock');
+ assert.ok(editContext(write('lock-recovery','recovered',file),o).sections.includes('precheck'));
+});
+
+test('an interrupted safety-record lock requests user confirmation on every applicable operation',t=>{
+ const {file,stateDir}=setup(t),o={stateDir,decision:{env:{}}};
+ assert.equal(ctx(preToolUse(agent('safety-lock','one',file),o)).permissionDecision,'deny');
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection')));
+ fs.writeFileSync(marker+'.notice-lock','');
+ for(const id of ['two','three'])assert.equal(ctx(preToolUse(agent('safety-lock',id,file),o)).permissionDecision,'ask');
+});
+
+test('short record contention completes before the bounded wait expires',async t=>{
+ const {d}=setup(t),marker=path.join(d,'short-record');
+ const source=`import {withNoticeLock} from ${JSON.stringify(new URL('../src/notice-delivery.mjs',import.meta.url).href)};withNoticeLock(process.argv[1],()=>{process.send('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15);});`;
+ const child=spawn(process.execPath,['--input-type=module','-e',source,marker],{stdio:['ignore','ignore','inherit','ipc']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
+ publishNotice(marker,'complete');
+ assert.equal(await closed,0);assert.equal(fs.readFileSync(marker,'utf8'),'complete');
+ assert.equal(fs.existsSync(marker+'.notice-lock'),false);
+});
+
+test('retiring an old generation never exposes a newer generation to a third publisher',t=>{
+ const {d}=setup(t),marker=path.join(d,'generation-record');publishNotice(marker,'new');
+ const read=fs.readFileSync;let checked=false;
+ t.after(()=>{fs.readFileSync=read;});
+ fs.readFileSync=(target,...args)=>{
+  if(target===marker&&!checked){checked=true;assert.equal(fs.existsSync(marker),true);assert.throws(()=>publishNotice(marker,'third'),{code:'EBUSY'});}
+  return read(target,...args);
+ };
+ assert.equal(removeIfSame(marker,'old'),false);
+ assert.equal(checked,true);assert.equal(read(marker,'utf8'),'new');
+});
+
+test('each publication has a distinct generation even with identical call and clock',()=>{
+ const input={tool_use_id:'same'};
+ assert.notEqual(JSON.parse(pendingContent(input,'notice')).generation,JSON.parse(pendingContent(input,'notice')).generation);
+});
+
+test('delivery classification cannot use proof for an observed generation after replacement',t=>{
+ const {d}=setup(t),marker=path.join(d,'observed-generation');
+ publishNotice(marker,JSON.stringify({delivered:'old'}));const observed=readMarker(marker);
+ assert.equal(removeIfSame(marker,observed.raw),true);
+ publishNotice(marker,pendingContent({tool_use_id:'new'},'notice'));
+ assert.equal(noticeState(marker,{tool_use_id:'reader'},null,observed),'unknown');
+ assert.equal(readMarker(marker).tool,'new');
+});
+
+test('ordinary unknown guidance remains eligible when a short lock releases at timeout',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('release-boundary','old',file),o);w([use('old','Write'),result('old')]);
+ const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'))),lock=marker+'.notice-lock';
+ fs.writeFileSync(lock,'');const link=fs.linkSync;let attempts=0;
+ t.after(()=>{fs.linkSync=link;});
+ fs.linkSync=(from,target)=>{if(target===lock&&++attempts===9){fs.unlinkSync(lock);const e=new Error('previous contention');e.code='EEXIST';throw e;}return link(from,target);};
+ const result_=editContext(write('release-boundary','next',file),o);
+ assert.ok(attempts>=9);assert.ok(result_.sections.includes('precheck'));
+});
+
+test('a stalled lock is uncertainty even when its recorded PID is alive',t=>{
+ const {d}=setup(t),marker=path.join(d,'stalled-record');
+ publishNotice(marker,pendingContent({tool_use_id:'old'},'notice'));
+ fs.writeFileSync(marker+'.notice-lock',JSON.stringify({pid:process.pid,owner:'stalled',at:Date.now()-5000}));
+ assert.equal(noticeState(marker,{tool_use_id:'next'},null),'unknown');
+ assert.equal(fs.existsSync(marker+'.notice-lock'),true,'age never authorizes automatic lock removal');
 });

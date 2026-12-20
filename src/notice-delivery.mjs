@@ -14,11 +14,11 @@ const toolOf=input=>typeof input?.tool_use_id==='string'&&ID.test(input.tool_use
  * Every new notice is pending, including Hosts without a readable transcript. */
 export function pendingContent(input,text){
  const tool=toolOf(input);
- return JSON.stringify({pending:tool,at:Date.now(),probe:probeOf(text)});
+ return JSON.stringify({pending:tool,at:Date.now(),generation:randomUUID(),probe:probeOf(text)});
 }
 // Publish the fully written notice under its final name in one exclusive operation. A concurrent reader can
 // only observe an absent marker or the complete content, never a marker still being written.
-export function publishNotice(file,content){
+function publishComplete(file,content){
  const staging=path.join(path.dirname(file),`.notice-${randomUUID()}`);
  const fd=fs.openSync(staging,'wx',0o600);
  try{
@@ -26,6 +26,31 @@ export function publishNotice(file,content){
   fs.linkSync(staging,file);
  }finally{try{fs.unlinkSync(staging);}catch{/* the published marker is already complete */}}
 }
+// Every writer/remover uses the same short critical section. A crashed owner leaves
+// an unavailable lock: never infer delivery or automatically delete another owner's lock.
+export function withNoticeLock(file,action){
+ const lock=file+'.notice-lock';
+ for(let attempt=0;attempt<9;attempt++){
+  try{publishComplete(lock,JSON.stringify({pid:process.pid,owner:randomUUID(),at:Date.now()}));break;}
+  catch(error){
+   if(error?.code!=='EEXIST')throw error;
+   if(attempt===8){const busy=new Error('notice record is busy or interrupted; confirmation is required');busy.code='EBUSY';throw busy;}
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
+  }
+ }
+ try{return action();}
+ finally{fs.unlinkSync(lock);}
+}
+// Ownership is diagnostic only: dead/unknown owners require confirmation, never auto-reaping.
+function lockedState(file){
+ try{
+  const owner=JSON.parse(fs.readFileSync(file+'.notice-lock','utf8'));
+  if(!Number.isSafeInteger(owner.pid)||owner.pid<1||!Number.isFinite(owner.at)||Date.now()-owner.at>1000||owner.at>Date.now()+1000)return 'unknown';
+  try{process.kill(owner.pid,0);return 'pending';}catch(error){return error?.code==='EPERM'?'pending':'unknown';}
+ }catch{return 'unknown';}
+}
+export function publishNotice(file,content){return withNoticeLock(file,()=>publishComplete(file,content));}
+
 /** Decode notice markers. Legacy, malformed, and unreadable markers are unverified. */
 export function readMarker(file){
  let raw;try{raw=fs.readFileSync(file,'utf8');}catch(e){return e?.code==='ENOENT'?null:{tool:'',pending:false,unverified:true,raw:null};}
@@ -118,37 +143,36 @@ export function codexDeliveryOf(lines,m,{cut=false}={}){
  return finished?'lost':cut?'unknown':'pending';
 }
 
-/** Removes the marker `file` only while it holds `raw` (CodeRabbit: a concurrent hook may have made a new one since the
- * read). The marker is taken aside by an atomic rename first; one that is not the marker read is put back unless a newer
- * one took its place meanwhile (a link never replaces a file). Never throws. */
+/** Compare and retire a generation without taking any other generation off its public name.
+ * Failure or contention leaves the record untouched; callers re-read before claiming it. */
 export function removeIfSame(file,raw){
- const aside=`${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.lost`;
- try{fs.renameSync(file,aside);}catch{return;}
- try{
-  if(fs.readFileSync(aside,'utf8')!==raw){try{fs.linkSync(aside,file);}catch{/* a newer marker is there: it stays */}}
- }catch{/* unreadable: removed */}
- try{fs.unlinkSync(aside);}catch{/* gone */}
+ try{return withNoticeLock(file,()=>{
+  if(raw===null||fs.readFileSync(file,'utf8')!==raw)return false;
+  fs.unlinkSync(file);return true;
+ });}catch{return false;}
 }
 /** The state of the notice marker `file` for the hook of `input`: 'none' (not given, or lost: the lost marker is
  * removed so that this call may give it again), 'delivered', 'unknown' (unconfirmed), or
  * 'pending' (the giving call may still be running). transcript: the absolute path of the transcript holding the calls of this thread. */
 export function noticeState(file,input,transcript,m=readMarker(file)){
+ if(fs.existsSync(file+'.notice-lock'))return lockedState(file);
  if(!m)return 'none';
+ const currentState=state=>{try{return withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown');}catch{return fs.existsSync(file+'.notice-lock')?lockedState(file):'unknown';}};
  if(m.unverified)return 'unknown';
- if(!m.pending)return 'delivered';
+ if(!m.pending)return currentState('delivered');
  const proof=file+'-proof-'+createHash('sha256').update(m.raw).digest('hex');
- try{if(fs.readFileSync(proof,'utf8')===m.raw)return 'delivered';}catch{/* not proved */}
- if(m.tool&&m.tool===toolOf(input))return 'pending';
+ try{if(fs.readFileSync(proof,'utf8')===m.raw)return currentState('delivered');}catch{/* not proved */}
+ if(m.tool&&m.tool===toolOf(input))return currentState('pending');
  const tail=typeof transcript==='string'&&path.isAbsolute(transcript)?tailLines(transcript):null;
  // Lack of readable evidence never implies delivery. Callers choose advisory retry or Host confirmation.
  if(!tail)return 'unknown';
  const d=input?.asc_host==='codex'?codexDeliveryOf(tail.lines,m,{cut:tail.cut}):deliveryOf(tail.lines,m,{cut:tail.cut});
  if(d==='unknown')return 'unknown';
- if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* evidence is still valid for this call */}return 'delivered';}
+ if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* proof is tied only to the observed generation */}return currentState('delivered');}
  if(d==='lost'){
   // Removed only while it is still the marker read (another hook may have made a new one since).
   removeIfSame(file,m.raw);
-  return readMarker(file)?'pending':'none';
+  return readMarker(file)?'unknown':'none';
  }
- return 'pending';
+ return currentState('pending');
 }
