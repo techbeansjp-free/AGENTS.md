@@ -1089,6 +1089,10 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 
 Codexには対応しない。
 
+### ASCのhookの判定を記録する
+
+hookを起動するHostの環境変数`ASC_HOOK_TRACE`で有効にする。未設定と`0`・`off`等では何も記録しない。`1`（`on`・`true`・`yes`も可）では`<XDG_STATE_HOME（未設定なら~/.local/state）>/asc/hook-trace/<session_id>.jsonl`に追記する。絶対pathを書くとそのfileに追記する。1回の判定を1行のJSONで書く。項目は`time`・`host`・`kind`・`event`・`session_id`・`turn_id`・`decision`（`block`・`deny`・`ask`・`inject`・`none`・`error`）・`ms`である。入力の文・fileの中身・理由の文は書かない。記録の失敗はhookの結果を変えない。`decision`が`block`の行は、ASCがそのturnを止める判定をHostへ返した証拠である。Claude Codeでは、Nodeの前にshellで終わる前段の判定（Stop・secret-guard・prompt-context等）は記録されない。前段で終わる判定はblockしない。Hostの時間切れ等で止められたhookと、ASCの実行環境を読めないhookも行を残さない。行が無いことは、ASCが関与しなかった証拠にならない。Codexでは、`thread_history_1.sqlite`の`item_type='hookPrompt'`でもblockを確かめられる。
+
 ### 付録：既定のhookの待ち時間
 
 既定で登録する`secret-guard`と、`--notify-hook`で登録する`notify`のcommandと、手での登録例のcommand（Nodeを毎回起動する）を、使い捨てのfixture projectでshellから起動した時間である。macOS 26.7.3、Intel Core i7（4 core）、Node 20.12.2、各20回、2026-12-05、load average 約20。時間はshellの起動とstdinの受渡しを含む（空のshellで0.012秒）。Nodeの起動時間は負荷で大きく変わる（load average 約25〜100の時間帯では、手での登録の`secret-guard`が中央値0.20〜0.49秒、既定のcommandの普通の入力が0.035〜0.042秒だった）。

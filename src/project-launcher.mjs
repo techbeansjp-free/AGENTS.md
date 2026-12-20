@@ -17,6 +17,8 @@ const specCheckHook=process.argv.length===4&&process.argv[2]==='spec-check'&&pro
 const delegationStopHook=process.argv.length===4&&process.argv[2]==='delegation-stop'&&process.argv[3]==='--hook';
 // The UserPromptSubmit rule hook (#2179) only adds context; any error lets the prompt through.
 const promptContextHook=process.argv.length===4&&process.argv[2]==='prompt-context'&&process.argv[3]==='--hook';
+// The trace of an in-process hook, ended as error when the hook fails (the catch below turns the exit code to 0).
+let hookTrace;
 try {
  const location=fileURLToPath(import.meta.url);
  const pin=JSON.parse(fs.readFileSync(new URL('../runtime.json',import.meta.url),'utf8'));
@@ -37,6 +39,10 @@ try {
  const pkg=JSON.parse(fs.readFileSync(manifest,'utf8'));
  if(pkg.name!=='agent-skill-chain'||pkg.version!==pin.version)throw Error(`ASC runtime version mismatch: required ${pin.version}, found ${pkg.version}`);
  if(fs.realpathSync(cli)!==fs.realpathSync(path.join(path.dirname(manifest),'bin/asc-v05.mjs')))throw Error('ASC_CLI must identify the installed package CLI');
+ // (#2380) ASC_HOOK_TRACE: the hooks run in this process are recorded here (the CLI records the rest); unset loads nothing.
+ if(process.env.ASC_HOOK_TRACE&&(editHook||notifyHook||specCheckHook||delegationStopHook||promptContextHook||secretGuardHook)){
+  try{const {traceHookProcess}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/hook-trace.mjs')).href);hookTrace=traceHookProcess(process.argv[2]);}catch{/* fail open */}
+ }
  if(editHook){const {runEditContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/edit-context.mjs')).href);await runEditContextHook(process.stdin);}
  else if(notifyHook){const {runNotifyHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/notify.mjs')).href);await runNotifyHook(process.stdin);}
  else if(specCheckHook){const {runSpecCheckHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/spec-check.mjs')).href);await runSpecCheckHook(process.stdin);}
@@ -48,4 +54,4 @@ try {
  if(result.error)throw result.error;
  process.exitCode=result.status ?? 1;
  }
-}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook||promptContextHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}
+}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook||promptContextHook){try{hookTrace?.end('error');}catch{/* fail open */}process.exitCode=0;}else{console.error(error.message);process.exitCode=1;}}
