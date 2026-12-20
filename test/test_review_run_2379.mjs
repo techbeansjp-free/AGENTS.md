@@ -121,3 +121,22 @@ test('a command row is followed by its companion across any number of attachment
  const answered={type:'assistant',uuid:'a1',timestamp:at(1001),message:{content:[{type:'text',text:'x'}]}};
  assert.equal(transcript(t,[row,answered,companion]).entries,null);
 });
+
+test('a queued prompt written again as a typed row (linked by source_uuid) is one input; the same text without the link stays two (CodeRabbit on #2381)',t=>{
+ const text='作業中に送って、後で通常の行にも記録された依頼で、二十字を超える。';
+ const queued={type:'attachment',uuid:'q1',timestamp:at(1000),attachment:{type:'queued_command',prompt:text,source_uuid:'u-typed',commandMode:'prompt',origin:{kind:'human'},timestamp:at(1000)}};
+ const typedRow=uuid=>({type:'user',uuid,timestamp:at(1100),message:{content:text}});
+ assert.deepEqual(transcript(t,[queued,typedRow('u-typed')]).entries.map(e=>e.text),[text]);
+ assert.deepEqual(transcript(t,[queued,typedRow('u-other')]).entries.map(e=>e.text),[text,text],'only the id link drops a row');
+});
+
+test('a row that almost matches the command shape is rejected in linear time (CodeRabbit on #2381)',t=>{
+ const near='<command-args>x</command-args>'.repeat(26)+'!';
+ const row={type:'user',uuid:'r1',promptId:'p-r1',timestamp:at(1000),message:{role:'user',content:near}};
+ const companion={type:'user',uuid:'r1-m',isMeta:true,parentUuid:'r1',timestamp:at(1000),message:{role:'user',content:[{type:'text',text:SKILL_BODY}]}};
+ const started=process.hrtime.bigint();
+ transcript(t,[row,companion]);
+ assert.ok(Number(process.hrtime.bigint()-started)/1e6<500,'took too long');
+ const [ok,,okCompanion]=typed('c9',1000,{order:'name-first'});
+ assert.deepEqual(transcript(t,[ok,okCompanion]).entries.map(e=>e.text),[ASK],'a real command row still matches');
+});

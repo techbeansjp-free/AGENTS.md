@@ -738,7 +738,20 @@ const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidech
 // A local command (/rename, /model, /compact) has no such companion (its output is a <local-command-stdout> row) and is
 // still left out. The arguments the model passes to the Skill tool are never taken: that is an assistant tool_use, then a
 // tool result and a meta row with sourceToolUseID, and no command row (checked on Claude Code 2.1.336).
-const COMMAND_ROW=/^\s*(?:<command-(message|name|args)>[\s\S]*?<\/command-\1>\s*)+$/,COMMAND_ARGS=/<command-args>([\s\S]*?)<\/command-args>/;
+// The whole row is one or more <command-message|name|args> elements and whitespace. Scanned element by element (each
+// closes at its first closing tag) in linear time: a regular expression with a repeated lazy body backtracks
+// exponentially on a row that almost matches (CodeRabbit on #2381).
+const COMMAND_OPEN=/<command-(message|name|args)>/y,COMMAND_ARGS=/<command-args>([\s\S]*?)<\/command-args>/;
+const commandRow=text=>{
+ let i=0,elements=0;
+ for(;;){
+  while(i<text.length&&/\s/.test(text[i]))i++;
+  if(i===text.length)return elements>0;
+  COMMAND_OPEN.lastIndex=i;const open=COMMAND_OPEN.exec(text);if(!open)return false;
+  const close=text.indexOf(`</command-${open[1]}>`,COMMAND_OPEN.lastIndex);if(close<0)return false;
+  i=close+`</command-${open[1]}>`.length;elements++;
+ }
+};
 const plainRow=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
  &&record.rowSource!=='harness'&&record.rowSource!=='hook'&&(!record.origin||record.origin.kind==='human');
 // Only a non-empty id links two rows (fail-closed): a row without one, or '' on both, is no companion.
@@ -749,7 +762,7 @@ const promptCompanion=(row,next)=>next?.type==='user'&&next.isMeta===true&&!next
 const commandArgs=(record,next)=>{
  if(!plainRow(record))return [];
  const texts=textsOf(record.message?.content);
- if(texts.length!==1||!COMMAND_ROW.test(texts[0])||!promptCompanion(record,next))return [];
+ if(texts.length!==1||!commandRow(texts[0])||!promptCompanion(record,next))return [];
  const args=unpasted(texts[0].match(COMMAND_ARGS)?.[1]??'').trim();
  return args&&!HARNESS_TAG.test(args)&&!WHOLE_ELEMENT.test(args)?[args]:[];
 };
@@ -778,7 +791,10 @@ export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,con
    // #2379: a command row's companion is the next user row; any number of attachment or system rows (hook output and
    // the like) may lie between, and an assistant row ends the search (r0-Q1).
    const companion=i=>{for(let j=i+1;j<records.length;j++){const x=records[j];if(x?.type==='user')return x;if(x?.type==='assistant')return undefined;}return undefined;};
-   records.forEach((r,i)=>entries.push(...entriesOf(r,r?.type==='user'?companion(i):undefined)));
+   // A queued prompt may also be written again as a typed row: the attachment names that row by source_uuid. Only that
+   // id link drops the row (CodeRabbit on #2381); two inputs of the same text without the link are both kept.
+   const queuedSources=new Set(records.filter(r=>queuedTexts(r).length).map(r=>r.attachment.source_uuid).filter(idOf));
+   records.forEach((r,i)=>{if(r?.type==='user'&&idOf(r.uuid)&&queuedSources.has(r.uuid))return;entries.push(...entriesOf(r,r?.type==='user'?companion(i):undefined));});
   }catch{continue;}
  }
  if(!found)return none('このsessionの記録fileが無い');
