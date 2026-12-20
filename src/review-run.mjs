@@ -775,8 +775,10 @@ export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,con
   const file=path.join(projects,dir.name,`${sessionId}.jsonl`);
   try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT)continue;
    found=true;const records=[];for(const line of fs.readFileSync(file,'utf8').split('\n')){if(!line)continue;try{records.push(JSON.parse(line));}catch{continue;}}
-   // #2379: a command row's companion is the next user row (an attachment or system row may lie between).
-   records.forEach((r,i)=>entries.push(...entriesOf(r,records.slice(i+1,i+4).find(x=>x?.type==='user'))));
+   // #2379: a command row's companion is the next user row; any number of attachment or system rows (hook output and
+   // the like) may lie between, and an assistant row ends the search (r0-Q1).
+   const companion=i=>{for(let j=i+1;j<records.length;j++){const x=records[j];if(x?.type==='user')return x;if(x?.type==='assistant')return undefined;}return undefined;};
+   records.forEach((r,i)=>entries.push(...entriesOf(r,r?.type==='user'?companion(i):undefined)));
   }catch{continue;}
  }
  if(!found)return none('このsessionの記録fileが無い');

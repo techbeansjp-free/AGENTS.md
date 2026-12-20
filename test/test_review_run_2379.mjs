@@ -113,3 +113,11 @@ test('a prompt the user sent while the model was working (a queued_command attac
  ]);
  assert.deepEqual(s.entries.map(e=>e.text),['利用者のふつうの発話で、二十字を超える長さがある依頼。','作業中に送った追加の依頼で、二十字を超える長さがあるもの。','文字列で記録された作業中の依頼で、二十字を超える長さがあるもの。']);
 });
+
+test('a command row is followed by its companion across any number of attachment rows, but not across an assistant row (r0-Q1)',t=>{
+ const [row,,companion]=typed('c1',1000);
+ const hooks=Array.from({length:5},(_,k)=>({type:'attachment',uuid:`h${k}`,timestamp:at(1000),attachment:{type:'hook_additional_context'}}));
+ assert.deepEqual(transcript(t,[row,...hooks,companion]).entries.map(e=>e.text),[ASK]);
+ const answered={type:'assistant',uuid:'a1',timestamp:at(1001),message:{content:[{type:'text',text:'x'}]}};
+ assert.equal(transcript(t,[row,answered,companion]).entries,null);
+});
