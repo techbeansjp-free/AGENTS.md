@@ -753,7 +753,15 @@ const commandArgs=(record,next)=>{
  const args=unpasted(texts[0].match(COMMAND_ARGS)?.[1]??'').trim();
  return args&&!HARNESS_TAG.test(args)&&!WHOLE_ELEMENT.test(args)?[args]:[];
 };
-const entriesOf=(record,next)=>[...humanTexts(record),...commandArgs(record,next)].map(text=>({text,at:Date.parse(record.timestamp??''),uuid:typeof record.uuid==='string'?record.uuid:null}));
+// A prompt the user sent while the model was working is recorded as an attachment row (`queued_command`), not a user
+// row: origin.kind 'human' and commandMode 'prompt' mark it; a task notification queued the same way has another origin
+// and mode and is never taken (checked on Claude Code 2.1.336).
+const queuedTexts=record=>{
+ const a=record?.type==='attachment'&&!record.isSidechain&&!record.isMeta?record.attachment:null;
+ if(!a||a.type!=='queued_command'||a.commandMode!=='prompt'||a.origin?.kind!=='human')return [];
+ return textsOf(a.prompt).map(unpasted).filter(t=>t.trim()&&!HARNESS_TAG.test(t)&&!WHOLE_ELEMENT.test(t));
+};
+const entriesOf=(record,next)=>[...humanTexts(record),...queuedTexts(record),...commandArgs(record,next)].map(text=>({text,at:Date.parse(record.timestamp??''),uuid:typeof record.uuid==='string'?record.uuid:null}));
 /** The user's prompts of this session in order: {sessionId, entries:[{text, at (ms, NaN when the record has no time), uuid}]},
  * or {sessionId, entries:null, reason} when there is no record to read. */
 export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){

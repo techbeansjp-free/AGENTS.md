@@ -100,3 +100,16 @@ test('worktree-create with none makes the ASC update\'s worktree and records the
   assert.notEqual(r.status,0,issue);assert.match(r.stderr,/Positive Issue number required/,issue);
  }
 });
+
+test('a prompt the user sent while the model was working (a queued_command attachment) is a prompt of the user; a queued task notification is not',t=>{
+ const queued=(uuid,ms,prompt,{mode='prompt',origin={kind:'human'},sidechain=false}={})=>({type:'attachment',uuid,timestamp:at(ms),...(sidechain?{isSidechain:true}:{}),attachment:{type:'queued_command',prompt,commandMode:mode,origin,timestamp:at(ms)}});
+ const s=transcript(t,[
+  {type:'user',uuid:'h1',timestamp:at(1000),message:{content:'利用者のふつうの発話で、二十字を超える長さがある依頼。'}},
+  queued('q1',1100,[{type:'text',text:'作業中に送った追加の依頼で、二十字を超える長さがあるもの。'}]),
+  queued('q2',1200,'文字列で記録された作業中の依頼で、二十字を超える長さがあるもの。'),
+  queued('n1',1300,'<task-notification>\n<task-id>x</task-id>\n</task-notification>',{mode:'task-notification',origin:{kind:'task-notification',producer:'session-task'}}),
+  queued('n2',1400,'通知の形の行だが元が人でないもので、二十字を超える長さがある。',{origin:{kind:'task-notification'}}),
+  queued('s1',1500,'サブエージェントの中の行で、二十字を超える長さがあるもの。',{sidechain:true}),
+ ]);
+ assert.deepEqual(s.entries.map(e=>e.text),['利用者のふつうの発話で、二十字を超える長さがある依頼。','作業中に送った追加の依頼で、二十字を超える長さがあるもの。','文字列で記録された作業中の依頼で、二十字を超える長さがあるもの。']);
+});
