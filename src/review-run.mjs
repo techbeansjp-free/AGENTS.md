@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,questionCountProblem,questionDispositionGuidance,questionResponseProblem,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
+import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -79,7 +79,7 @@ export function additionalBranchFindings(worktree,previous,branch=currentBranch(
 // A retry of an unusable question result at the identical HEAD may carry exactly the findings from that failed attempt.
 // No approval to restart a different unresolved chain is inferred from a retry.
 function invalidQuestionEvidence(entry){
- const mismatch=entry?.status?.review&&(questionCountProblem(entry.result,entry.status.review.verdict)||questionResponseProblem(entry.result,entry.status.review));
+ const mismatch=entry?.status?.review&&questionEvidenceProblem(entry.result,entry.status);
  if(!mismatch||entryProblem(entry,{allowQuestionFailure:true})!==`${entry.file}: ${mismatch}`||entry.status.review.worktree?.tracked!==0||entry.status.review.worktree?.untracked!==0||!validDetachedBranches(entry.status.detachedBranches))return false;
  const {inScopeQuestions:asked,previous,kind}=entry.status.review;
  if(kind==='initial')return !asked?.length&&!previous?.length;
@@ -1397,7 +1397,10 @@ function questionReportLines(status,questions){
  const out=[],v=status.review.verdict;
  if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||status.review.carriedQuestions?.length)))out.push(`未処置の質問${questionDispositionGuidance}`);
  for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
- if(!questions.length)for(const record of status.review.carriedQuestions??[])out.push(`引き継いだ質問: ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')}。result.txtまたはrequest.mdで内容を確認し、PR本文に処置とasc-question-sourceを記録する。`);
+ if(!questions.length)for(const record of status.review.carriedQuestions??[]){
+  const texts=carriedQuestionTexts(record),shown=text=>text?`「${text.length>200?text.slice(0,200)+'…':text}」`:'（本文なし。result.txtまたはrequest.mdで確かめる）';
+  out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決め、PR本文に処置とasc-question-sourceを記録する。`);
+ }
  return out;
 }
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
