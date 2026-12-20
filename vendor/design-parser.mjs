@@ -13004,12 +13004,35 @@ function Br(a2) {
 }
 var Is = Br;
 function Rr(a2, e) {
+  let ranges = [],
+    ordered = true,
+    last = -1;
   for (let t of e) {
     let s = N(t),
       i = k(t);
-    a2 = a2.slice(0, s) + Is(a2.slice(s, i)) + a2.slice(i);
+    if (
+      !Number.isInteger(s) ||
+      !Number.isInteger(i) ||
+      s < 0 ||
+      i < s ||
+      i > a2.length
+    )
+      throw Error("Invalid comment range");
+    if (s < last) ordered = false;
+    last = s;
+    ranges.push([s, i]);
   }
-  return a2;
+  if (!ordered) ranges.sort((l2, r) => l2[0] - r[0]);
+  let parts = [],
+    at2 = 0;
+  for (let [s, i] of ranges) {
+    if (i <= at2) continue;
+    s = Math.max(s, at2);
+    parts.push(a2.slice(at2, s), Is(a2.slice(s, i)));
+    at2 = i;
+  }
+  parts.push(a2.slice(at2));
+  return parts.join("");
 }
 var Ur = new WeakMap();
 function Ns(a2) {

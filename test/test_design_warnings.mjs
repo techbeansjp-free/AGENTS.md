@@ -110,6 +110,26 @@ test('scanScript and relativeImports take time linear in valid and invalid sourc
  assert.equal(scanScript('(/[(/[\nx=/a+b/;').complete,false);
 });
 
+test('commented source retains bounded parser work as the file grows',()=>{
+ assertLinear(s=>scanScript(s,'sample.mjs'),n=>'// explain the next operation\nvisit();\n'.repeat(n),'commented source',2000);
+});
+
+test('vendored comment masking retains the upstream parser result for ordinary JS and TS syntax',async()=>{
+ const {scriptParsers}=await import('../vendor/design-parser.mjs');
+ const {parsers}=await import('prettier/plugins/babel');
+ const examples=[
+  ['babel','#!/usr/bin/env node\r\n/* header */\r\nconst first = 1 /* trailing */;\r\n// line\u2028const second = /x+/;\n'],
+  ['babel','/** @type {number} *//** another comment */ const count = 1;\nconst text = "/* string */";\nconst template = `x${count}`;\n'],
+  ['babel','const marker = "\u{1f642}";\r/* note */\u2029const next = /a+/;\n'],
+  ['babel-ts','import type {Value} from "./types.js"; /* note */\nconst value: Value = {} as Value /* end */;\nexport {value};\n'],
+ ];
+ for(const [name,source] of examples){
+  const upstream=JSON.parse(JSON.stringify(parsers[name].parse(source,{})));
+  const bundled=JSON.parse(JSON.stringify(scriptParsers[name].parse(source,{})));
+  assert.deepEqual(bundled,upstream,name);
+ }
+});
+
 test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{
  assertLinear(p=>regexProblems(p),n=>'(a?)'.repeat(n)+'x','regexProblems of (a?) repeated',200);
  assert.deepEqual(regexProblems('(a?)'.repeat(2000)+'x'),[`${dw.PATTERN_MAX}文字を超えるため検査していない`]);
