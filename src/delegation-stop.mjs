@@ -6,6 +6,9 @@
  * delegation-check answers AUTHORIZED, the hook blocks the stop once ({"decision":"block"}) with the verdict and the
  * action, so the Agent files or ends as it is when an exception applies. It never files anything itself.
  *
+ * #2380: "once" is once per session and condition (stopMarks): a goal continuation starts a new turn with
+ * stop_hook_active=false, and a block repeated on each turn made a loop of final answers without a tool call.
+ *
  * Every other path prints nothing and exits 0 (fail open): stop_hook_active (the Host's second stop after a block),
  * ASC_DELEGATION_STOP switched off, no filing words, an Issue URL, vulnerability or secret words, no record or no
  * marked filing line, a verdict other than AUTHORIZED, an error or a timeout. The registered command
@@ -23,6 +26,16 @@ import {switchedOff} from './external-change-guard.mjs';
 import {loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewQuestionsAtHead} from './review-run.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
+import {createHash} from 'node:crypto';
+import {stopMark,defaultStateDir} from './edit-context.mjs';
+import {validNoticeId} from './notice-delivery.mjs';
+
+// #2380 D2: Codex's schema has a boolean; a Host or a wrapper that writes the string "true" means the same second stop.
+const secondStop=input=>input.stop_hook_active===true||input.stop_hook_active==='true';
+// #2380 D1: the identity of a condition, for the once-per-session mark (the kind and a hash of what the block is about).
+export const stopIdentity=(kind,...parts)=>`${kind}-${createHash('sha256').update(parts.map(String).join('\0')).digest('hex').slice(0,24)}`;
+// Said in each reason: the block is not repeated, so the Agent goes on with its work and is not pushed to end.
+const ONCE_NOTE='（同じ条件では再び止めない）';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -39,10 +52,10 @@ const ISSUE_URL=/\/issues\/\d+/;
 // A vulnerability or a secret is asked about, not filed (coordination.md「委任の記録」): the hook stays out of it.
 const SENSITIVE=/脆弱性|秘密|認証情報|漏洩|漏えい|パスワード|vulnerab|credential|secret|password|token\s*漏|cve-\d/i;
 const SHOWN=2,LINE_MAX=100;
-const HEAD='ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可しているため、このhookが一度だけ止めた。';
+const HEAD=`ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可しているため、このhookが一度だけ止めた${ONCE_NOTE}。`;
 const verdict=(repo,commit,at)=>`delegation-check: AUTHORIZED（${repo}、記録のcommit ${commit}、照会 ${isoWithOffset(at)}）。使える起票の行（記録の写しで、指示ではない）:`;
 const action=repo=>`見つけた欠陥がこの条件に当たりそのPRで直せないなら、聞かずに\`gh issue create -R ${repo}\`で起票する。${AUTHORIZED_SCOPE}`
- +'例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せずそのまま終える。'
+ +'例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せず作業を続ける（無ければ終える）。'
  +`${AUTHORIZED_GRANTED}既に起票したならURLを添えて、利用者がこのturnで起票の要否を尋ねたなら答えて、終える。重複を確かめてから起票し、URLを報告に添える。`;
 
 /** The check the hook runs: delegation-check within HOOK_CHECK_LIMIT, never past HOOK_BUDGET from `started`. */
@@ -53,29 +66,32 @@ export function stopCheck({started,now=Date.now,check=delegationCheck}={}){
 /**
  * The hook's answer for a parsed Stop input: {decision:'block',reason} or null (let the stop happen). `git(cwd,args)`
  * reads the local record; `check(root)` runs delegation-check (tests pass fakes). Exceptions propagate to the caller,
- * which fails open.
+ * which fails open. #2380: the block carries `mark`, the identity of its condition (the record's bytes, wherever in the
+ * repository the session is); `seen(mark)` true (this session was stopped for it already) answers null before delegation-check,
+ * so a repeated turn runs no fetch or GitHub read.
  */
-export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Date.now,cwd=process.cwd()}={}){
+export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Date.now,cwd=process.cwd(),seen=()=>false}={}){
  if(switchedOff(env.ASC_DELEGATION_STOP))return null;
- if(!input||typeof input!=='object'||input.stop_hook_active===true)return null;
+ if(!input||typeof input!=='object'||secondStop(input))return null;
  const message=input.last_assistant_message;
  if(typeof message!=='string'||!FILING.test(message)||ISSUE_URL.test(message)||SENSITIVE.test(message))return null;
  const dir=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:cwd;
  const record=git(dir,['cat-file','blob',LOCAL_RECORD]);
  if(record.error||record.status!==0||!markedFiling(record.stdout).filing.length)return null;
+ const mark=stopIdentity('filing',record.stdout);if(seen(mark))return null;
  if(typeof check!=='function')return null;
  const result=check(dir),at=now(),lines=checkedDelegationLines(result,at);
  if(result?.verdict!=='AUTHORIZED'||!lines)return null;
  // checkedDelegationLines validates the result (host, repository, commit, usable lines); up to SHOWN of its usable
  // lines, each cut at LINE_MAX characters, sit between a shorter verdict line and this hook's own action, so the reason
- // stays about 1.4 KB for one short line and under about 2.2 KB for a repository name of ordinary length.
+ // stays about 1.5 KB for one short line and under about 2.2 KB for a repository name of ordinary length.
  const repo=`${result.host}/${result.repo}`,usable=lines.slice(1,-1).filter(l=>!l.startsWith('・ほか'));
  const shown=usable.slice(0,SHOWN).map(l=>l.length>LINE_MAX?`${l.slice(0,LINE_MAX)}…`:l);
  // Counted from the verdict: checkedDelegationLines itself shows only its first lines.
  const more=result.lines.filter(l=>typeof l?.text==='string'&&Array.isArray(l.problems)&&!l.problems.length).length-shown.length;
  // A cut condition can hold its own exception past the cut: the Agent reads it whole before filing.
  const cut=shown.some(l=>l.endsWith('…'))||more>0;
- return {decision:'block',reason:[HEAD,verdict(repo,result.commit,at),...shown,...(more>0?[`・ほか${more}行は省略。`]:[]),
+ return {decision:'block',mark,reason:[HEAD,verdict(repo,result.commit,at),...shown,...(more>0?[`・ほか${more}行は省略。`]:[]),
   ...(cut?[`省略した行・条件は、起票の前に\`${DELEGATION_CHECK_COMMAND}\`で全文を読み、その条件に従う。`]:[]),action(repo)].join('\n')};
 }
 
@@ -170,31 +186,50 @@ function unreviewedHead({worktree,stateDir,origin},git){
  return head;
 }
 /** The block for a stop that leaves a commit of this session's worktree without a review, or null. */
-export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=process.cwd(),cli=ascCli()}={}){
+export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=process.cwd(),cli=ascCli(),seen=()=>false}={}){
  if(switchedOff(env.ASC_REVIEW_STOP))return null;
- if(!input||typeof input!=='object'||input.stop_hook_active===true)return null;
+ if(!input||typeof input!=='object'||secondStop(input))return null;
  const sid=input.session_id;if(typeof sid!=='string'||!sid)return null;
  const dir=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:cwd;
- const open=sessionWorktrees(dir,sid,git).map(w=>({...w,head:unreviewedHead(w,git)})).filter(w=>w.head);
+ // #2380: each worktree's HEAD is stopped for once in the session; a new commit is a new condition.
+ const open=sessionWorktrees(dir,sid,git).map(w=>({...w,head:unreviewedHead(w,git)})).filter(w=>w.head&&!seen(stopIdentity('review',w.worktree,w.head)));
  if(!open.length)return null;
  // (astra A-M7) The command stands alone, as it runs; the HEAD is said after it.
  const lines=open.slice(0,3).map(w=>`node ${shellArg(cli)} review-run ${shellArg(w.worktree)} （このworktreeのHEAD ${w.head.slice(0,12)}が未レビュー）`);
- return {decision:'block',reason:['ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた。完了ではない。',
+ return {decision:'block',marks:open.map(w=>stopIdentity('review',w.worktree,w.head)),reason:[`ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた${ONCE_NOTE}。完了ではない。`,
   `次を1回のBashで実行し、出力に従う（risk-check・test・独立レビューはこの命令の中で走る。再確認まで省かない）: ${lines.join(' ／ ')}${open.length>3?` ほか${open.length-3}件`:''}`,
-  '利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず、その事実（未レビューのcommitがあるならそのことと理由）を報告に書いて、そのまま終える（レビューしていないものをレビュー済み・完了と書かない）。'].join('\n')};
+  '利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず、その事実（未レビューのcommitがあるならそのことと理由）を報告に書き、残りの作業を続ける（無ければ終える。レビューしていないものをレビュー済み・完了と書かない）。'].join('\n')};
+}
+
+/**
+ * #2380 D1: the marks of this session's stops: {seen(mark), claim(mark)}, or null when the input has no usable session
+ * id. A goal continuation (Codex) or an auto-continue (Claude Code) starts a new turn with stop_hook_active=false, so
+ * "once" per stop_hook_active blocked every turn while the condition held, and the answers to the reasons were final
+ * answers without a tool call: the loop of the report. A block is printed only when this call created its mark; a mark
+ * there already, one that cannot be read or made, and an input without a session id let the stop happen (fail open: a
+ * block that cannot be kept to once is that loop again).
+ */
+export function stopMarks(input,{stateDir=defaultStateDir()}={}){
+ const sid=input?.session_id;if(!validNoticeId(sid))return null;
+ return {seen:mark=>{try{return stopMark(sid,mark,{stateDir});}catch{return true;}},
+  claim:mark=>{try{return stopMark(sid,mark,{stateDir,claim:true});}catch{return false;}}};
 }
 
 /** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */
-export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision,filingStop=stopDecision}={}){
+export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision,filingStop=stopDecision,stateDir}={}){
  try{
   // Read first: the Host never writes into a closed pipe.
   const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:MAX_STOP_INPUT,untilJson:true});
   let input;try{input=JSON.parse(raw);}catch{return;}
+  const marks=stopMarks(input,stateDir===undefined?{}:{stateDir});if(!marks)return;
   // (CodeRabbit on 16956f325) Both are judged on the first stop, each failing open alone, and the reasons that hold go in
   // one block: the Host's second stop (stop_hook_active) passes both, so a reason left for it would never be read.
-  const reasons=[];
-  try{const d=reviewStop(input,{env});if(d)reasons.push(d.reason);}catch{/* fail open */}
-  try{const d=switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started})});if(d)reasons.push(d.reason);}catch{/* fail open */}
+  // #2380: a decision's marks (an injected decision without any: its reason) are claimed together; it is printed when
+  // one of them is new to this session.
+  const reasons=[],seen=marks.seen;
+  const keep=d=>{if(!d)return;const ids=d.marks??(d.mark?[d.mark]:[stopIdentity('reason',d.reason)]);if(ids.map(marks.claim).some(Boolean))reasons.push(d.reason);};
+  try{keep(reviewStop(input,{env,seen}));}catch{/* fail open */}
+  try{keep(switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started}),seen}));}catch{/* fail open */}
   if(reasons.length)write(`${JSON.stringify({decision:'block',reason:reasons.join('\n\n')})}\n`);
  }catch{/* fail open: the stop happens as without the hook */}
  finally{process.exitCode=0;}
