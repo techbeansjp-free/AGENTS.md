@@ -78,6 +78,21 @@ test('Given an unwritable trace path, When a hook runs, Then its output and exit
  assert.equal(bad.status,off.status);assert.equal(bad.stdout,off.stdout);assert.equal(bad.stderr,off.stderr);
 });
 
+test('Given a default trace directory others can write or a linked trace file, When a hook runs, Then nothing is written through them',{skip:process.platform==='win32'},t=>{
+ const root=fresh(t),dir=path.join(root,'asc-hook-trace'),victim=path.join(root,'victim');
+ fs.writeFileSync(victim,'keep\n');
+ fs.mkdirSync(dir);fs.chmodSync(dir,0o777);
+ const input=prompt(`key ${KEY}`,{session_id:'../bad'});
+ const off=run([cli,'secret-guard','--hook'],input,env(root));
+ const open=run([cli,'secret-guard','--hook'],input,env(root,'1'));
+ assert.equal(open.stdout,off.stdout);assert.deepEqual(fs.readdirSync(dir),[]);
+ fs.chmodSync(dir,0o700);fs.symlinkSync(victim,path.join(dir,'unknown.jsonl'));
+ const linked=run([cli,'secret-guard','--hook'],input,env(root,'1'));
+ assert.equal(linked.stdout,off.stdout);assert.equal(fs.readFileSync(victim,'utf8'),'keep\n');
+ const direct=run([cli,'secret-guard','--hook'],input,env(root,path.join(dir,'unknown.jsonl')));
+ assert.equal(direct.stdout,off.stdout);assert.equal(fs.readFileSync(victim,'utf8'),'keep\n');
+});
+
 test('classify reads the decision the Host gets',()=>{
  assert.equal(classify(''),'none');
  assert.equal(classify('{"decision":"block","reason":"x"}\n'),'block');

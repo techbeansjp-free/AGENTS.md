@@ -58,9 +58,23 @@ export function writeTrace({env=process.env,host,kind,input,output,ms,decision})
   if(!file)return;
   const line={time:new Date().toISOString(),host:v.asc_host==='codex'?'codex':host,kind,event:id(v.hook_event_name),
    session_id:id(v.session_id),turn_id:id(v.turn_id),decision:decision??classify(output),ms:Math.round(ms)};
-  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  fs.appendFileSync(file,JSON.stringify(line)+'\n',{mode:0o600});
+  append(file,JSON.stringify(line)+'\n',{shared:!path.isAbsolute(env.ASC_HOOK_TRACE)});
  }catch{/* fail open */}
+}
+
+const uid=typeof process.getuid==='function'?process.getuid():null;
+/**
+ * Append without following a link and only to a file this user owns. The default directory sits in a temporary
+ * directory others may write (Linux /tmp): it is used only when this user owns it and no one else can write it.
+ */
+function append(file,text,{shared}){
+ const dir=path.dirname(file);
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ if(shared&&uid!==null){const st=fs.lstatSync(dir);if(!st.isDirectory()||st.uid!==uid||(st.mode&0o022))return;}
+ const {O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW=0}=fs.constants;
+ const fd=fs.openSync(file,O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW,0o600);
+ try{const st=fs.fstatSync(fd);if(st.isFile()&&(uid===null||st.uid===uid))fs.writeSync(fd,text);}
+ finally{fs.closeSync(fd);}
 }
 
 /**
