@@ -1104,6 +1104,12 @@ Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 
+過去の未解決指摘の差分起点より、現在の初回レビューのbaseが進んでいる場合、通常の指摘引継ぎに加えて、間のbase区間を既存の正式なレビュー証拠で照合できます。必要な場合だけ、`merge-check`の通常の`--review-status`へ、`--review-base <過去のmerge-checkが保存したreviewSettlementのSHA-256> <その初回から最後までのstatus.json>...`を追加します。区間が複数なら繰り返します。新しい設定file・認証・依存関係は不要です。標準のレビュー・merge-check・Hook登録の引数は変わりません。
+
+この補助入力は既存のreceiptとstatusの所在だけです。ASCが同じrepositoryの公式PRのMERGED状態・HEAD・merge commitを読み、Gitの連続するfirst-parent区間、二つの親、review済みHEADとのtree一致、全partを含むcleanな初回からのレビュー鎖とHigh/Medium 0を照合します。現PRの実merge-baseからの全差分、旧指摘hashの全partへの引継ぎ、旧対象HEADの祖先関係、通常のCI・承認の照合は省きません。最大20区間で、別の補助証拠を使って合格したbase区間、歴史上のbranch名が一致しない証拠、欠落・不一致・未完了は受け付けません。
+
+受理した結合情報は現在の永続review settlementに束縛されます。旧指摘と元証跡は削除・書換えず、後日の読取りでも同じreceipt・status・結果・Gitを照合し、欠けたり変わったりすれば未解決として扱います。これはmergeの許可ではなく、以前の未解決を消す操作でもありません。
+
 branchが記録されていない旧版のレビューに未解決の指摘が残る場合は、判断者の承認を得て、元のworktreeで作業branchをcheckoutし、`host-session … --diff-base <base> --claim-legacy-review <status.jsonの完全SHA-256>`で全体を再レビューします。分割した記録については、保持された完了partの全てを個別の`--claim-legacy-review`で指定します。ASCは元の証跡ファイルとhash、repository・worktreeの帰属、HEADの祖先関係を照合し、共有の記録に指摘を引き継ぎます。元証跡の差分起点が不明な場合、全体の初回レビューに対する`merge-check`の実際のPR merge baseと証跡hashの合格記録が残って初めて解決と扱います。 branchとの関連付けがないdetached HEADで正当な質問のみを記録した場合も、判断者の承認後、元のworktreeで対象branchをcheckoutし、質問発行元の完全なstatus hashを同じ `--claim-legacy-review` へ指定すると、発行元と処置を引き継げます。別branchに既に帰属した質問は再帰属できません。
 
 `host-session <claude|codex> <project-directory> --name <内容> [--model <model>] --prompt-file <file> [--output-dir <new-directory>] [--expect-head <SHA>] [--expect-clean]`で指定した対象を読む新規セッションを起動します。Claude CodeのReviewerは`--model`を省くと`opus`で、弱いモデルを指定しても`opus`へ上げます。Codexでは`--model`が必須です。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeでの初回のレビューでは、Reviewerがどの道でも読む短い規約と変更されたfile（長いfileは変更行の周辺だけ）を、依頼の`## ASC review context`に先に入れます（16,000字まで。入らなかったfileは名前だけを挙げます。5秒を超えた場合や作れなかった場合は付けずに起動します。付けたか・字数・入れたfileは`status.json`の`reviewContext`に残ります）。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。標準出力は短い要約です（失敗の原因と対処・認可の是正の規則・`result.txt`へ足した是正の行（`claude`・`codex`ではその所在だけで、行は`result.txt`で読む）・経路2の完了時のPRの記録があればそれらと、最後に状態・判定・`result.txt`と`status.json`のpathの1行。標準エラーの最後の行も同じ1行だが、`2>&1`等で同じ出力先のとき、標準エラーに他の行が無ければ二重に出さない）。`status.json`と同じJSONを標準出力で受けるには`--json`を付けます。権限制限・復旧・未対応版の扱いは[別セッションの手順の詳細](../skills/asc/references/host-session-details.md)を参照してください。

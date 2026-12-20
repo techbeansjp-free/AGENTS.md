@@ -1224,7 +1224,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    const from=verified.initial.items[0].status.diff.mergeBase;
    if(entry.statusSha256.every(hash=>preceding.has(hash)))return entry.scopeBase==null||carriedScopeMatches(entry,from);
    // A known narrower committed scope may be replaced only by an actual full initial review carrying every hash.
-   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots))return true;
+   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots,receipt?.baseReviews?{repo:receipt.repo,segments:receipt.baseReviews}:null))return true;
    // Unknown scope can be replaced only by an initial full review checked against the PR's actual merge base.
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };

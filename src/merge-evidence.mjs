@@ -92,7 +92,7 @@ function settlementProblem(record,entries){
 function writeReviewSettlement(common,result,entries,passedAt){
  const review=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!entries?.length||!review)return null;
- const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt};
+ const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews}:{})};
  if(settlementProblem(record,entries))return null;
  // The merge check must have run from the same repository's checkout. Legacy evidence without a recorded common
  // directory can still be verified while its original target exists.
