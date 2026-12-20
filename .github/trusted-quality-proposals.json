@@ -1084,6 +1084,29 @@
           "afterSha256": "217dcc0865ea203bf91af32e3a49163b2fbdb17266489114ea2d85ea62dd9745"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-V05-DISTRIBUTION-RETIREMENT-001",
+      "status": "staged",
+      "fromVersion": 41,
+      "toVersion": 42,
+      "owner": "repository maintainer",
+      "rationale": "Issue #2186: ASC開発時の必須base validatorで、公開配布runtime台帳の消失pathを既存退役一覧へ照合し、退役一覧の過去pathとClaude/Codexの自動登録key・IDを静的ASTから照合する。候補コードは実行せず、新しい配布資産、利用者CI、依存、必須check、実行時処理、追加台帳は設けない。既存Host入口の所有証明による退役処理とcanonical preimageの意図的保持は維持する。",
+      "rollback": "登録済みproposalは削除せず、品質契約versionを減らさない。保護validatorの修正が必要な場合は対象bytesと根拠を独立レビューし、次versionの逆方向を既存二段階proposalで実施する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "scripts/check_project_quality.ts",
+          "beforeSha256": "7ea4b2c30897108268d75f77ac45f837915f6a2a8b6ca383bc3bb467c2ee43cc",
+          "afterSha256": "bee28f027f13bf2c10c067e250ef047faec39e10d4e6eb9f680f56e6a34a54ac"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "3d914f9348c9cc0ff8a79716700b9fcd4d2f3e711608004eb8f138bcba7f14d9",
+          "afterSha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
+        }
+      ]
     }
   ]
 }
