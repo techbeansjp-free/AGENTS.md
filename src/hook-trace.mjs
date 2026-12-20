@@ -1,6 +1,7 @@
 /**
  * (#2380 criterion 4) An opt-in record of ASC's hook decisions, so ASC's part in a turn can be told without the Host's
- * logs. ASC_HOOK_TRACE=1 (or on, true, yes) appends one JSON line per hook run to <tmpdir>/asc-hook-trace/<session>.jsonl;
+ * logs. ASC_HOOK_TRACE=1 (or on, true, yes) appends one JSON line per hook run to <tmpdir>/asc-hook-trace-<uid>/<session>.jsonl
+ * (asc-hook-trace where there is no uid, as on Windows);
  * an absolute path appends to that file. Unset or any other value: nothing is read, written or wrapped.
  *
  * A line holds identifiers and the kind of decision only (never the prompt, a file's content, a reason or a secret):
@@ -13,6 +14,7 @@ import path from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {switchedOn} from './external-change-guard.mjs';
 
+const uid=typeof process.getuid==='function'?process.getuid():null;
 export const traceOn=value=>typeof value==='string'&&(switchedOn(value)||path.isAbsolute(value));
 
 /** The file the line goes to, or null (off). A session id names the default file only when it is a plain file name. */
@@ -20,7 +22,8 @@ export function traceFile(value,session){
  if(!traceOn(value))return null;
  if(path.isAbsolute(value))return value;
  const name=typeof session==='string'&&/^[A-Za-z0-9._-]{1,128}$/.test(session)&&!/^\.+$/.test(session)?session:'unknown';
- return path.join(os.tmpdir(),'asc-hook-trace',`${name}.jsonl`);
+ // One directory per user (a shared /tmp would let the first user's directory refuse the others).
+ return path.join(os.tmpdir(),uid===null?'asc-hook-trace':`asc-hook-trace-${uid}`,`${name}.jsonl`);
 }
 
 /** The decision a hook's stdout carries to the Host. */
@@ -62,7 +65,6 @@ export function writeTrace({env=process.env,host,kind,input,output,ms,decision})
  }catch{/* fail open */}
 }
 
-const uid=typeof process.getuid==='function'?process.getuid():null;
 /**
  * Append without following a link and only to a file this user owns. The default directory sits in a temporary
  * directory others may write (Linux /tmp): it is used only when this user owns it and no one else can write it.

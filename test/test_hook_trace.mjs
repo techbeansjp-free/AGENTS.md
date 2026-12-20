@@ -18,6 +18,7 @@ const prompt=(text,extra={})=>JSON.stringify({hook_event_name:'UserPromptSubmit'
 const env=(root,trace)=>{const e={...process.env,TMPDIR:root,ASC_SECRET_GUARD:'1'};delete e.ASC_HOOK_TRACE;if(trace!==undefined)e.ASC_HOOK_TRACE=trace;return e;};
 const run=(args,input,e)=>spawnSync(process.execPath,args,{input,encoding:'utf8',env:e,timeout:60000});
 const lines=file=>fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+const traceDir=root=>path.join(root,typeof process.getuid==='function'?`asc-hook-trace-${process.getuid()}`:'asc-hook-trace');
 const fresh=t=>{const root=tempDir('asc-hook-trace-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root;};
 
 test('Given the trace unset or turned off, When a hook runs, Then no trace directory or file is made',t=>{
@@ -30,12 +31,12 @@ test('Given the trace unset or turned off, When a hook runs, Then no trace direc
  assert.equal(traceFile(undefined,'s'),null);assert.equal(traceFile('no','s'),null);
 });
 
-test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one line each in <tmpdir>/asc-hook-trace/<session>.jsonl without the prompt',t=>{
+test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one line each in <tmpdir>/asc-hook-trace-<uid>/<session>.jsonl without the prompt',t=>{
  const root=fresh(t);
  const blocked=run([cli,'secret-guard','--hook'],prompt(`key ${KEY}`),env(root,'1'));
  const passed=run([cli,'secret-guard','--hook'],prompt('hello'),env(root,'1'));
  assert.equal(blocked.status,0);assert.equal(passed.status,0);assert.equal(passed.stdout,'');
- const file=path.join(root,'asc-hook-trace','s-1.jsonl');
+ const file=path.join(traceDir(root),'s-1.jsonl');
  const text=fs.readFileSync(file,'utf8');
  assert.ok(!text.includes(KEY)&&!text.includes('hello'));
  const [a,b]=lines(file);
@@ -45,6 +46,14 @@ test('Given ASC_HOOK_TRACE=1, When Claude Code hooks block and pass, Then one li
  assert.equal(b.decision,'none');assert.ok(Number.isInteger(a.ms)&&a.ms>=0);assert.ok(!Number.isNaN(Date.parse(a.time)));
  // A session id that is not a plain file name never names the file.
  assert.equal(path.basename(traceFile('1','../x')),'unknown.jsonl');
+});
+
+test('Given prompt-context and edit-context (the other input reader), When they run with the trace on, Then the line names their session',t=>{
+ const root=fresh(t);
+ run([cli,'prompt-context','--hook'],prompt('hello',{session_id:'p-2'}),env(root,'1'));
+ run([cli,'edit-context','--hook'],JSON.stringify({hook_event_name:'PreToolUse',session_id:'p-2',cwd:root,tool_name:'Bash',tool_input:{command:'ls'}}),env(root,'1'));
+ const all=lines(path.join(traceDir(root),'p-2.jsonl'));
+ assert.deepEqual(all.map(l=>[l.kind,l.event,l.session_id]),[['prompt-context','UserPromptSubmit','p-2'],['edit-context','PreToolUse','p-2']]);
 });
 
 test('Given a Codex Stop, When delegation-stop blocks or cannot block, Then the adapter writes one line each and the CLI it starts has the trace off',async t=>{
@@ -79,7 +88,7 @@ test('Given an unwritable trace path, When a hook runs, Then its output and exit
 });
 
 test('Given a default trace directory others can write or a linked trace file, When a hook runs, Then nothing is written through them',{skip:process.platform==='win32'},t=>{
- const root=fresh(t),dir=path.join(root,'asc-hook-trace'),victim=path.join(root,'victim');
+ const root=fresh(t),dir=traceDir(root),victim=path.join(root,'victim');
  fs.writeFileSync(victim,'keep\n');
  fs.mkdirSync(dir);fs.chmodSync(dir,0o777);
  const input=prompt(`key ${KEY}`,{session_id:'../bad'});

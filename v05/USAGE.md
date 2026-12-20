@@ -1091,7 +1091,7 @@ Codexには対応しない。
 
 ### ASCのhookの判定を記録する
 
-hookを起動するHostの環境変数`ASC_HOOK_TRACE`で有効にする。未設定と`0`・`off`等では何も記録しない。`1`（`on`・`true`・`yes`も可）では`<OSの一時directory>/asc-hook-trace/<session_id>.jsonl`に追記する。絶対pathを書くとそのfileに追記する。1回の判定を1行のJSONで書く。項目は`time`・`host`・`kind`・`event`・`session_id`・`turn_id`・`decision`（`block`・`deny`・`ask`・`inject`・`none`・`error`）・`ms`である。入力の文・fileの中身・理由の文は書かない。記録の失敗はhookの結果を変えない。`decision`が`block`の行は、ASCがそのturnを止めた証拠である。Claude Codeでは、Nodeの前にshellで終わる前段の判定（Stop・secret-guard・prompt-context等）は記録されない。前段で終わる判定はblockしない。Codexでは、`thread_history_1.sqlite`の`item_type='hookPrompt'`でもblockを確かめられる。
+hookを起動するHostの環境変数`ASC_HOOK_TRACE`で有効にする。未設定と`0`・`off`等では何も記録しない。`1`（`on`・`true`・`yes`も可）では`<OSの一時directory>/asc-hook-trace-<uid>/<session_id>.jsonl`に追記する（Windowsでは`asc-hook-trace`）。絶対pathを書くとそのfileに追記する。1回の判定を1行のJSONで書く。項目は`time`・`host`・`kind`・`event`・`session_id`・`turn_id`・`decision`（`block`・`deny`・`ask`・`inject`・`none`・`error`）・`ms`である。入力の文・fileの中身・理由の文は書かない。記録の失敗はhookの結果を変えない。`decision`が`block`の行は、ASCがそのturnを止めた証拠である。Claude Codeでは、Nodeの前にshellで終わる前段の判定（Stop・secret-guard・prompt-context等）は記録されない。前段で終わる判定はblockしない。Codexでは、`thread_history_1.sqlite`の`item_type='hookPrompt'`でもblockを確かめられる。
 
 ### 付録：既定のhookの待ち時間
 
