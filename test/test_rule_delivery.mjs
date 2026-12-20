@@ -128,13 +128,15 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  // Not a gh pr command, or its help: nothing.
  assert.equal(context(preToolUse(bash('gh issue view 3','s2'),{stateDir})),'');
  assert.equal(context(preToolUse(bash('gh pr view --help','s2'),{stateDir})),'');
- // merge-check prints the section itself: the hook marks it given and gives nothing at the next gh pr.
- assert(!noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light`,'s3'),{stateDir})),'the hook provides proof-bearing rule text instead of anticipating CLI output');
+ // The CLI owns the normal output; only its recorded result proves delivery.
+ const cliTranscript=path.join(stateDir,'cli-delivery.jsonl');fs.writeFileSync(cliTranscript,'');
+ assert(noRule(preToolUse({...bash(`node ${CLI} merge-check o/r 1 --head x --base main --light`,'s3'),tool_use_id:'cli3',transcript_path:cliTranscript},{stateDir})));
+ fs.writeFileSync(cliTranscript,JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'cli3',content:actionRules('merge')}]}})+'\n');
  // Review (final HEAD) M1: a CLI path that does not resolve (here, relative to the hook's cwd /w) or cannot be checked
  // prints nothing: the hook gives the rule.
  for(const [k,c] of ['node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node ~/x/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node $D/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light'].entries())
   assert(context(preToolUse(bash(c,`s3-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
- assert(!context(preToolUse(bash('gh pr view 1','s3'),{stateDir})).includes(blocks('merge-grant')[1]));
+ assert(!context(preToolUse({...bash('gh pr view 1','s3'),tool_use_id:'read3',transcript_path:cliTranscript},{stateDir})).includes(blocks('merge-grant')[1]));
  // review M1: merge-check --after-merge prints only the post-merge rules, and a merge-check whose stderr is thrown away
  // prints nothing the model reads: both give the rule like a gh pr command.
  assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --after-merge','s4'),{stateDir})).includes(blocks('merge-grant')[0]));
@@ -150,7 +152,7 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  { const b=bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s9-bg');b.tool_input.run_in_background=true;
   assert(context(preToolUse(b,{stateDir})).includes(blocks('merge-grant')[0])); }
  // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
- assert(!noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light | jq .`,'s7'),{stateDir})),'future stderr is not evidence of delivered rules');
+ assert(noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light | jq .`,'s7'),{stateDir})),'stdout piping keeps the CLI-owned rule on stderr without duplicating it');
  // A subagent has its own Context: it gets the rule itself.
  assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));
 });
@@ -208,4 +210,12 @@ test('the prompt hook is a default UserPromptSubmit hook whose shell starts Node
  assert.equal(run(json('Merge it')).stdout,'RAN');
  assert.equal(run(json('サブエージェントに任せて')).stdout,'RAN');
  for(const r of [run(json('gcdを追加して')),run(json('マージ'),{ASC_PROMPT_CONTEXT:'0'})]){assert.equal(r.stdout,'');assert.equal(r.status,0);}
+});
+
+test('ordinary merge-check emits its rule once through CLI stderr without hook duplication',()=>{
+ const stateDir=tmp(),command=`node ${MC_CLI} merge-check o/r 1 --head`;
+ const hook=context(rawPreToolUse({...bash(command,'cli-once'),tool_use_id:'cli-call'},{stateDir,decision:{env:{}}}));
+ const cli=spawnSync(process.execPath,[MC_CLI,'merge-check','o/r','1','--head'],{encoding:'utf8',cwd:os.tmpdir()});
+ assert.notEqual(cli.status,0);const block=blocks('merge-grant')[0];
+ assert.equal((hook+cli.stderr).split(block).length-1,1);
 });

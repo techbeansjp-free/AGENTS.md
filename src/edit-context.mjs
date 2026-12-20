@@ -28,7 +28,7 @@ import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
-import {noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
+import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -190,14 +190,17 @@ function storageCapability(dir){
  };
 }
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
-const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+const markerOf=(sessionId,dir,id,agentId)=>{
+ if(!validNoticeId(sessionId)||agentId!==undefined&&!validNoticeId(agentId))throw Error('Invalid notice identity');
+ return path.join(dir,`${createHash('sha256').update(agentId===undefined?sessionId:`${sessionId}\0${agentId}`).digest('hex').slice(0,32)}.${id}`);
+};
 // After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
 // the main thread of that session, so each section (and the once-only guidance of the other hooks) is given again when
 // next needed. Only this user's own marker directory and only plain files named for that session are removed; a
 // subagent's markers (another hash) are kept, and so are the marks of the work (WORK, DOCS, CREATED: not sections given;
 // #2179 review M-2). Returns the number removed; never throws.
 export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
- if(typeof sessionId!=='string'||!sessionId)return 0;
+ if(!validNoticeId(sessionId))return 0;
  const prefix=createHash('sha256').update(sessionId).digest('hex').slice(0,32)+'.';
  let removed=0;
  try{
@@ -231,7 +234,7 @@ export function alreadyRead(input,{stateDir=defaultStateDir(),storageReady=stora
  const none=()=>false;
  try{
   const sid=input?.session_id,file=input?.transcript_path;
-  if(typeof sid!=='string'||!sid||(typeof input?.agent_id==='string'&&input.agent_id)||typeof file!=='string'||!path.isAbsolute(file))return none;
+  if(!validNoticeContext(input)||noticeThread(input).agentId!==null||typeof file!=='string'||!path.isAbsolute(file))return none;
   if(!storageReady())return none;
   // Any entry by that name counts (lstat: a link is not followed), and so does an error other than its absence.
   try{fs.lstatSync(markerOf(sid,stateDir,NO_DEDUPE));return none;}catch(e){if(e?.code!=='ENOENT')return none;}
@@ -408,7 +411,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  if(!target.trigger&&!target.create&&!target.createDocs)return {output:'',section:null};
  // Validate storage before any notice observation can create a lock or retire a record.
- const recordable=rest.storageReady??storageCapability(stateDir);
+ const capability=rest.storageReady??storageCapability(stateDir);
+ const recordable=()=>validNoticeContext(input)&&capability();
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
@@ -806,6 +810,7 @@ const OVERSIZED_CHECK={decision:'ask',reason:'ASCの安全判定ができなか�
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const optional=(v,type)=>v===undefined||typeof v===type;
 function malformedInput(input){
+ if(!noticeThread(input).valid)return true;
  if(!plainObject(input)||typeof input.tool_name!=='string'||!input.tool_name||!optional(input.cwd,'string'))return true;
  const tool=input.tool_name,t=input.tool_input;
  if(tool==='Bash')return !plainObject(t)||typeof t.command!=='string'||!t.command.trim()||!optional(t.run_in_background,'boolean');
@@ -846,7 +851,7 @@ export function startedCommandDecision(command,cwd,decide=toolDecision){
 // State is observed only after the lazy storage-capability check; no factory call creates state.
 export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageReady=storageCapability(stateDir)){
  const sid=input?.session_id;
- if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false,state:()=>'none'});
+ if(!validNoticeContext(input))return Object.assign(()=>null,{given:()=>false,state:()=>'unknown',source:()=>null});
  const recordable=storageReady;
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
@@ -865,7 +870,8 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
  const source=id=>observedSources.get(id)??null;
  if(!mark)return Object.assign(id=>!given(id),{given,source,state});
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
- // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
+ // only when no text remains because existing Context evidence already contains the whole rule.
+ // Future CLI output is pending until its own recorded result proves delivery.
  return Object.assign((id,text,{delivered=false}={})=>{
   if(!recordable()||unavailable.has(id))return null;
   try{
@@ -890,8 +896,10 @@ const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
  * it; its assistant records are sidechain records, and its API requests are recorded there too), or the Host's
  * agent_transcript_path when given. The main thread's is transcript_path. */
 export function responseTranscript(input){
- const aid=input?.agent_id,main=input?.transcript_path;
- if(typeof aid!=='string'||!aid)return {file:main,sidechain:false};
+ const thread=noticeThread(input);
+ if(!validNoticeContext(input))return {file:null,sidechain:thread.agentId!==null||!thread.valid};
+ const aid=thread.agentId,main=input?.transcript_path;
+ if(aid===null)return {file:main,sidechain:false};
  if(typeof input.agent_transcript_path==='string'&&path.isAbsolute(input.agent_transcript_path))return {file:input.agent_transcript_path,sidechain:true};
  if(!/^[\w-]{1,200}$/.test(aid)||typeof main!=='string'||!path.isAbsolute(main)||!main.endsWith('.jsonl'))return {file:null,sidechain:true};
  return {file:path.join(main.slice(0,-'.jsonl'.length),'subagents',`agent-${aid}.jsonl`),sidechain:true};

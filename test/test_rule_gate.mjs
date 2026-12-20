@@ -18,7 +18,7 @@ import {fileURLToPath} from 'node:url';
 import {preToolUse} from '../src/edit-context.mjs';
 import {RULES} from '../src/rule-delivery.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
-import {entryRules,hooksRegistered} from '../src/action-rules.mjs';
+import {actionRules,entryRules,hooksRegistered} from '../src/action-rules.mjs';
 import {editHookEntry,legacyEditHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
@@ -56,8 +56,10 @@ test('the first bound gh pr merge of a session is refused once with the whole me
 
 test('a session already shown the merge rule (merge-check, a gh pr command) is not refused',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- out(bash(`node ${CLI} merge-check o/r 12 --head ${H} --base main --light`,'g2'),o);
- assert.equal(out(bash(merge,'g2'),o).permissionDecision,undefined);
+ const transcript=path.join(o.fixtureRoot,'cli-output.jsonl');fs.writeFileSync(transcript,'');
+ out({...bash(`node ${CLI} merge-check o/r 12 --head ${H} --base main --light`,'g2'),transcript_path:transcript,tool_use_id:'cli'},o);
+ fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'cli',content:actionRules('merge')}]}})+'\n'+JSON.stringify({type:'api-request'})+'\n');
+ assert.equal(out({...bash(merge,'g2'),transcript_path:transcript,tool_use_id:'merge'},o).permissionDecision,undefined);
  out(bash('gh pr view 12','g3'),o);
  assert.equal(out(bash(merge,'g3'),o).permissionDecision,undefined);
 });

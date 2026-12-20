@@ -477,14 +477,28 @@ test('an interrupted safety-record lock requests user confirmation on every appl
  for(const id of ['two','three'])assert.equal(ctx(preToolUse(agent('safety-lock',id,file),o)).permissionDecision,'ask');
 });
 
-test('short record contention completes before the bounded wait expires',async t=>{
+test('a deterministically released record lock succeeds on the next bounded publication attempt',t=>{
+ const {d}=setup(t),marker=path.join(d,'released-record'),lock=marker+'.notice-lock',link=fs.linkSync;
+ fs.writeFileSync(lock,JSON.stringify({pid:process.pid,owner:'synthetic-owner',at:Date.now()}));let attempts=0;
+ fs.linkSync=(source,target,...args)=>{
+  if(target===lock&&++attempts===3)fs.unlinkSync(lock);
+  return link(source,target,...args);
+ };
+ try{publishNotice(marker,'complete');}finally{fs.linkSync=link;}
+ assert.equal(attempts,3);assert.equal(fs.readFileSync(marker,'utf8'),'complete');assert.equal(fs.existsSync(lock),false);
+});
+
+test('short record contention completes within the bound or retries after the owner releases',async t=>{
  const {d}=setup(t),marker=path.join(d,'short-record');
  const source=`import {withNoticeLock} from ${JSON.stringify(new URL('../src/notice-delivery.mjs',import.meta.url).href)};withNoticeLock(process.argv[1],()=>{process.send('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15);});`;
  const child=spawn(process.execPath,['--input-type=module','-e',source,marker],{stdio:['ignore','ignore','inherit','ipc']});
  const closed=new Promise(resolve=>child.on('close',resolve));
  await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
- publishNotice(marker,'complete');
- assert.equal(await closed,0);assert.equal(fs.readFileSync(marker,'utf8'),'complete');
+ let busy=false;
+ try{publishNotice(marker,'complete');}catch(error){assert.equal(error.code,'EBUSY');busy=true;assert.equal(fs.existsSync(marker),false);}
+ assert.equal(await closed,0);
+ if(busy)publishNotice(marker,'complete');
+ assert.equal(fs.readFileSync(marker,'utf8'),'complete');
  assert.equal(fs.existsSync(marker+'.notice-lock'),false);
 });
 
@@ -684,4 +698,52 @@ test('shared notice recovery keeps its own failed release unknown for the rest o
    assert.equal(once.state('custom'),'unknown',evidence);
   }finally{fs.unlinkSync=unlink;}
  }
+});
+
+test('invalid thread metadata never reads parent delivery or already-read evidence',async t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{}}};
+ const parent=agent('identity-parent','parent',file),first=ctx(preToolUse(parent,o));
+ w([use('parent','Agent'),added('parent',first.permissionDecisionReason),result('parent'),{type:'api-request'}]);
+ assert.equal(ctx(preToolUse({...parent,tool_use_id:'next'},o)).permissionDecision,undefined);
+ const {alreadyRead,responseTranscript}=await import('../src/edit-context.mjs');let parentReads=0;
+ const reads=Object.fromEntries(['readFileSync','statSync','lstatSync','openSync'].map(method=>[method,fs[method]]));
+ for(const [method,read] of Object.entries(reads))fs[method]=(target,...args)=>{if(target===file||String(target).startsWith(stateDir+path.sep))parentReads++;return read(target,...args);};
+ try{
+  for(const agent_id of [17,null,'',false,[],{},undefined,'../parent','line\nbreak','a'.repeat(201)]){
+   const invalid={...parent,tool_use_id:'invalid',agent_id};
+   assert.equal(ctx(preToolUse(invalid,o)).permissionDecision,'ask');
+   assert.equal(onceGiven(invalid,stateDir).state('model-selection'),'unknown');
+   assert.equal(alreadyRead(invalid,{stateDir})('parent proof'),false);assert.equal(responseTranscript(invalid).file,null);
+   assert.ok(editContext({...write('identity-parent','edit',file),agent_id},{stateDir,probe:()=>({docker:false,workspace:false})}).output);
+  }
+  assert.equal(parentReads,0);
+ }finally{for(const [method,read] of Object.entries(reads))fs[method]=read;}
+ assert.equal(ctx(preToolUse({...parent,tool_use_id:'sub',agent_id:'valid-subagent'},o)).permissionDecision,'deny');
+});
+
+test('CLI-owned merge rules remain pending until actual output and recover on lost or unknown delivery',async t=>{
+ const {actionRules,ACTION_RULES}=await import('../src/action-rules.mjs');const {guidanceOf}=await import('../src/guidance-section.mjs');const {fileURLToPath}=await import('node:url');
+ const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ for(const outcome of ['delivered','lost','unknown','empty-result']){
+  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{}}},sid='cli-'+outcome;
+  const request={session_id:sid,tool_use_id:'cli',cwd:'/w',transcript_path:file,tool_name:'Bash',tool_input:{command:`node ${cli} merge-check o/r 1 --head`}};
+  assert.equal((ctx(preToolUse(request,o)).additionalContext??'').includes(guidanceOf(ACTION_RULES.merge.blocks[0]).text),false,'the CLI owns the merge rule; unrelated CI guidance is retained');
+  assert.equal(onceGiven(request,stateDir).state('merge-grant'),'pending','a scheduled CLI is never delivery proof');
+  if(outcome==='unknown')fs.rmSync(file);
+  else w([use('cli'),...(outcome==='lost'?[cancelled('cli')]:[]),result('cli',outcome==='delivered'?actionRules('merge'):'result without the rule')]);
+  const next={...request,tool_use_id:'next'};
+  assert.equal(onceGiven(next,stateDir).state('merge-grant'),{delivered:'delivered',lost:'none',unknown:'unknown','empty-result':'unknown'}[outcome]);
+  if(outcome==='lost')assert.ok(ctx(preToolUse({...next,tool_input:{command:'gh pr view 1'}},o)).additionalContext);
+  if(['unknown','empty-result'].includes(outcome))assert.equal(ruleGate({...next,tool_input:{command:'gh pr merge 1 --match-head-commit '+ 'a'.repeat(40)}},{once:onceGiven(next,stateDir),env:{}}).decision,'ask');
+ }
+});
+
+test('Codex CLI rule text is pending before completion and proven only by its own recorded output',async t=>{
+ const {actionRules}=await import('../src/action-rules.mjs');
+ const {file,stateDir,write:w}=setup(t),cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const request={asc_host:'codex',session_id:'codex-cli',tool_use_id:'cli',cwd:'/w',transcript_path:file,tool_name:'Bash',tool_input:{command:`node ${cli} merge-check o/r 1 --head`}};
+ preToolUse(request,{stateDir,decision:{env:{}}});assert.equal(onceGiven(request,stateDir).state('merge-grant'),'pending');
+ const timestamp=new Date().toISOString();
+ w([{type:'response_item',timestamp,payload:{type:'function_call',call_id:'cli'}},{type:'response_item',timestamp,payload:{type:'function_call_output',call_id:'cli',output:actionRules('merge')}}]);
+ assert.equal(onceGiven({...request,tool_use_id:'next'},stateDir).state('merge-grant'),'delivered');
 });

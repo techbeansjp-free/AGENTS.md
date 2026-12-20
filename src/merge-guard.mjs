@@ -30,7 +30,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 import {ruleText} from './rule-delivery.mjs';
-import {entryOutput} from './action-rules.mjs';
+import {entryOutput,actionRules} from './action-rules.mjs';
+import {validNoticeContext} from './notice-delivery.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -429,7 +430,12 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){return giveRule('merge-grant','merge-checkの結果に先立ち、このsessionで規則を示す',options);}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){
+  // This synchronous CLI emits the existing rule to stderr. Track that future text
+  // as pending; only its actual result can establish delivery.
+  if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant',actionRules('merge',options.packageRoot));
+  return '';
+ }
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
@@ -486,11 +492,10 @@ const SIBLING={
  * that set the marker); options.read: the block is already in the Context; options.sameResponse(toolUseId): whether
  * that call is in the same response as this one. */
 export function ruleGate(input,options={}){
- const once=options.once,sid=input?.session_id;
+ const once=options.once;
  const needed=gatedRules(input,options);
  if(!needed.length)return null;
- const validId=value=>typeof value==='string'&&/^[\w-]{1,200}$/.test(value);
- if(!validId(sid)||!validId(input?.tool_use_id)||typeof once?.given!=='function')return {decision:'ask',reason:needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。'};
+ if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return {decision:'ask',reason:needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。'};
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
  const shown=[],siblings=[],unconfirmed=[];

@@ -7,9 +7,19 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 
 const ID=/^[\w-]{1,200}$/,PROBE=80,TAIL=2<<20,CLOCK_SLACK=1000;
+export const validNoticeId=value=>typeof value==='string'&&ID.test(value);
+// Absence denotes the main thread. A present invalid identifier never denotes it.
+export function noticeThread(input){
+ if(input===null||typeof input!=='object'||!('agent_id' in input))return {valid:true,agentId:null};
+ return validNoticeId(input.agent_id)?{valid:true,agentId:input.agent_id}:{valid:false,agentId:null};
+}
+export function validNoticeContext(input,{requireTool=false}={}){
+ return validNoticeId(input?.session_id)&&noticeThread(input).valid&&
+  (!(requireTool||'tool_use_id' in input)||validNoticeId(input.tool_use_id));
+}
 // The probe of a notice: the start of its own text (one line at most), which the output that gives it holds verbatim.
 export const probeOf=text=>typeof text==='string'?text.split('\n').find(l=>l.trim())?.slice(0,PROBE)??'':'';
-const toolOf=input=>typeof input?.tool_use_id==='string'&&ID.test(input.tool_use_id)?input.tool_use_id:'';
+const toolOf=input=>validNoticeId(input?.tool_use_id)?input.tool_use_id:'';
 /** The content of a marker made by the hook of `input` for a notice whose text starts with `text`. A plain tool_use_id
  * Every new notice is pending, including Hosts without a readable transcript. */
 export function pendingContent(input,text){
