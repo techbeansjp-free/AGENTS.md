@@ -213,10 +213,28 @@ test('ordinary requests following a code span still receive merge guidance',()=>
  for(const prompt of ['`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`は配列を返す'])assert.equal(promptWants('merge-grant',prompt),false,prompt);
 });
 
+test('return descriptions depend on the predicate regardless of the returned value',()=>{
+ for(const value of ['配列','null','undefined','false','0','空文字列','Map<string, number>','入力を整形した値','`null`']){
+  for(const ending of ['','。','ので呼出し側を直してください']){
+   const prompt=`関数\`merge(x)\`は${value}を返す${ending}`;
+   assert.equal(promptWants('merge-grant',prompt),false,prompt);
+  }
+ }
+});
+
+test('conditional requests following a code span retain their guidance',()=>{
+ for(const condition of ['が失敗したら再試行してください','が終わったら報告して','が失敗する場合は確認して','が失敗するので再試行してください','は結果を返したら報告して','は結果を返すまで待ってください']){
+  const prompt=`PR #12の\`merge(squash)\`${condition}`;
+  assert.equal(promptWants('merge-grant',prompt),true,prompt);
+ }
+});
+
 test('prompt merge classification scans repeated names and code spans in linear work',()=>{
  for(const [label,make] of [
   ['one long name',n=>'merge'.repeat(n)],
   ['one closed code span',n=>'`'+('merge(x) '.repeat(n))+'`の戻り値を直して'],
   ['many separated names',n=>('src/merge/file.ts ').repeat(n)],
+  ['many return descriptions',n=>('`merge(x)`はnullを返す。').repeat(n)],
+  ['many incomplete descriptions',n=>('`merge(x)`は長い説明の途中').repeat(n)],
  ])assertLinear(text=>promptWants('merge-grant',text),make,label,1000);
 });

@@ -29,9 +29,22 @@ export const PROMPT_WORDS={
 // whole merge rule (about 2.9k characters). Only those plain name shapes are left out; any other `merge` still counts
 // (merged, Merge, auto-merge, merge-check, `gh pr merge`, a code span of `merge` alone, mergeして), so a doubtful shape
 // gives the rule. The rule also comes with the first `gh pr` command and merge-check prints it before every merge.
-// Only concrete descriptions of code suppress guidance; particles alone also occur
-// in ordinary requests, which should still receive the advisory rule.
-const CODE_NAMED=/^(?:を(?:直|修正|読|呼|使|書き|変更|消|削除|追加|足|テスト|調)|の(?:戻り値|引数|定義|実装|型)|が(?:落ち|失敗|例外)|は(?:配列|値|結果|真偽値|文字列|数値|オブジェクト|Promise)を返)/;
+// Concrete code references and declarative predicates identify code explanations.
+// A return description is identified by its object and predicate, regardless of
+// the value named as the object. A failure used as the condition of a request is
+// still an operation request; only a completed failure statement names code.
+// The sticky patterns start at the closing span. The object phrase is bounded by
+// a sentence or span boundary (a single marked value is also an object).
+const CODE_REFERENCES=/(?:を(?:直|修正|読|呼|使|書き|変更|消|削除|追加|足|テスト|調)|の(?:戻り値|引数|定義|実装|型))/y;
+const CODE_RETURN=/[はが](?:[ \t]*`[^`\r\n]+`[ \t]*|[^`、。！？!?\r\n]+?)を返(?:す|します|した|しました|さない|しません|している|しています)(?=$|[。．.!?！？\r\n]|ので|ため|から)/y;
+const CODE_FAILURE=/が(?:落ちる|落ちます|失敗する|失敗します|例外を(?:投げる|投げます|出す|出します))(?=[ \t]*(?:$|[。．.!?！？\r\n]))/y;
+function codeNamedAfter(text,offset){
+ for(const pattern of [CODE_REFERENCES,CODE_RETURN,CODE_FAILURE]){
+  pattern.lastIndex=offset;
+  if(pattern.test(text))return true;
+ }
+ return false;
+}
 // Matches are visited in source order. Each name and code-span boundary is scanned
 // once even when it contains many occurrences of merge.
 function nameClassifier(text){
@@ -40,7 +53,7 @@ function nameClassifier(text){
  const callAt=at=>{
   while(nextTick>=0&&nextTick<at){
    inside=!inside;nextTick=text.indexOf('`',nextTick+1);
-   codeNamed=nextTick>=0&&CODE_NAMED.test(text.slice(nextTick+1));
+   codeNamed=inside&&nextTick>=0&&codeNamedAfter(text,nextTick+1);
   }
   if(inside)return codeNamed;
   let next=at+1;while(next<text.length&&/\s/.test(text[next]))next++;
