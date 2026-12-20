@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import * as dw from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
@@ -54,9 +55,48 @@ test('scanScript: regex literals and RegExp strings with their lines; not divisi
  assert(!code.includes('(a+)+')&&code.split('\n').length===7,'comments blanked, lines kept');
 });
 
+test('#2348: established source grammar decodes string escapes and flags, including multiline constructs',()=>{
+ const source=[
+  String.raw`const a = new /* between */ RegExp(`,
+  String.raw`  "\u005cs+",`,
+  '  "gy");',
+  'if (a) /x+/u.test("x");',
+  'const b = RegExp("x" + "y");',
+  'const c = obj.RegExp("x");',
+  'const text = "new RegExp(\'x\')";',
+  'const jsx = <span>{/b+/.test("b")}</span>;',
+ ].join('\n');
+ const scanned=scanScript(source,'example.jsx');
+ assert.equal(scanned.complete,true);
+ assert.deepEqual(scanned.regexes.map(({line,endLine,pattern,flags})=>[line,endLine,pattern,flags]),[
+  [1,3,'\\s+','gy'],[4,4,'x+','u'],[8,8,'b+',''],
+ ]);
+ assert.equal(scanScript('const a = RegExp("x", flags);','example.js').complete,false);
+ assert.equal(scanScript('const a = /[;','example.js').complete,false);
+ const ts=scanScript('import type {A} from "./a.js"; const value: A = {} as A;','example.ts');
+ assert.equal(ts.complete,true);assert.deepEqual(ts.imports,[{spec:'./a.js',line:1}]);
+ assert.deepEqual(scanScript(String.raw`import ".\u002fa.js";`,'example.mjs').imports,[{spec:'./a.js',line:1}]);
+});
+
+test('#2348: regex grammar validates flags and unsupported patterns without claiming complete observation',()=>{
+ assert.match(regexProblems('(', '')[0],/構文を解析できない/);
+ assert.match(regexProblems('a','gg')[0],/構文を解析できない/);
+ assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+});
+
+test('#2348: nullable next items and overlapping start separators do not claim a fixed start',()=>{
+ assert.deepEqual(kinds('\\b\\w*@'),['leading']);
+ assert.deepEqual(kinds('(?<![ab])[ab]*@'),['leading']);
+ assert.deepEqual(kinds('(?:^|\\n)\\s*#'),['leading']);
+ assert.deepEqual(kinds('(?:^|\\n)\\d*#'),[]);
+ assert.deepEqual(kinds('(?:^|/)[^/]*#'),[]);
+ assert.deepEqual(kinds('\\b\\w+@'),[]);
+ assert.deepEqual(kinds('(?<![ab])[ab]+@'),[]);
+});
+
 test('scanScript (review L1): a JSX closing tag is not a regular expression, and a template literal nested in ${} keeps the places after it',()=>{
  const pat=src=>scanScript(src).regexes.map(r=>[r.line,r.pattern]);
- assert.deepEqual(pat("const v = <b>x</b>{s.replace(/\\s+$/,'')};"),[[1,'\\s+$']]);
+ assert.deepEqual(pat("const v = <><b>x</b>{s.replace(/\\s+$/,'')}</>;"),[[1,'\\s+$']]);
  assert.deepEqual(pat("const v = `a${`b`}c ${s.replace(/\\s+$/,'')}`;\nconst w = /x+y/;"),[[1,'\\s+$'],[2,'x+y']]);
  assert.deepEqual(pat("const v = `a${ {k:`/${1}/`}.k }b/c`;\nconst w = 1 / 2 / 3;\nconst x = /z+$/;"),[[3,'z+$']],'braces inside ${} and a template inside it');
  assert.deepEqual(pat("const v = `x\n${a}\ny`;\nconst w = /q+r/;"),[[4,'q+r']],'lines counted through a template');
@@ -64,11 +104,173 @@ test('scanScript (review L1): a JSX closing tag is not a regular expression, and
  assert.deepEqual(pat("if (a < /x+y/.exec(s).length) f(a/b/c);"),[[1,'x+y']]);
 });
 
-test('scanScript and relativeImports take time linear in the input (review M2: an unclosed / is division, read once; line numbers counted as they go)',()=>{
+test('scanScript and relativeImports take time linear in valid and invalid source (review M2)',()=>{
  assertLinear(s=>scanScript(s),n=>'(/['.repeat(n),'scanScript of (/[ repeated',4000);
- assertLinear(s=>relativeImports(s),n=>"import a from './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
- // The unclosed / of the repeat does not hide a closed one on the next line.
- assert.deepEqual(scanScript('(/[(/[\nx=/a+b/;').regexes.map(r=>r.pattern),['a+b']);
+ assertLinear(s=>relativeImports(s),n=>"import './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
+ // Invalid sources must not silently become complete empty observations.
+ assert.equal(scanScript('(/[(/[\nx=/a+b/;').complete,false);
+});
+
+test('commented source retains bounded parser work as the file grows',()=>{
+ assertLinear(s=>scanScript(s,'sample.mjs'),n=>'// explain the next operation\nvisit();\n'.repeat(n),'commented source',2000);
+});
+
+test('direct parser preserves warning observations, comment masks and UTF-16/Git line positions',()=>{
+ const examples=[
+  ['sample.mjs','#!/usr/bin/env node\r\n/* header */\r\nconst first = 1 /* trailing */;\r\n// line\u2028const second = /x+/;\n',
+   ['/* header */','/* trailing */','// line'],[{line:4,endLine:4,pattern:'x+',flags:''}],[]],
+  ['sample.mjs','/**\n * First note 🙂\r\n *//**\n * Second note\n */ const p = /x+/;\nconst text = "/* string */";\n',
+   ['/**\n * First note 🙂\r\n */','/**\n * Second note\n */'],[{line:5,endLine:5,pattern:'x+',flags:''}],[]],
+  ['sample.mjs','const marker = "\u{1f642}";\r/* note */\u2029const next = /a+/;\n',
+   ['/* note */'],[{line:1,endLine:1,pattern:'a+',flags:''}],[]],
+  ['sample.ts','import type {Value} from "./types.js"; /* note */\nconst value: Value = {} as Value /* end */;\nexport {value};\n',
+   ['/* note */','/* end */'],[],[{spec:'./types.js',line:1}]],
+ ];
+ for(const [file,source,comments,regexes,imports] of examples){
+  const code=comments.reduce((masked,comment)=>masked.replace(comment,comment.replace(/[^\n\r]/g,' ')),source);
+  assert.deepEqual(scanScript(source,file),{code,regexes,imports,complete:true});
+  assert.equal(code.length,source.length,'UTF-16 offsets are preserved');
+ }
+});
+
+const annotationCases=JSON.parse(fs.readFileSync(new URL('./fixtures/design-warnings/annotation-cases.json',import.meta.url),'utf8'));
+
+test('annotations and adjacent comments keep warning meanings in ordinary JavaScript and TypeScript',()=>{
+ for(const file of ['sample.js','sample.ts']){
+  const sources=[annotationCases.ordinary,annotationCases.annotated,annotationCases.satisfies,...annotationCases.equivalence];
+  if(file.endsWith('.ts'))sources.push(annotationCases.typescript);
+  for(const source of sources){
+   const actual=scanScript(source,file);
+   const imports=source.includes('import "./sample.mjs"')?[{spec:'./sample.mjs',line:2}]:[];
+   assert.deepEqual({regexes:actual.regexes,imports:actual.imports,complete:actual.complete},{regexes:[],imports,complete:true},source);
+   assert.equal(actual.code.length,source.length);
+   const breaks=text=>[...text.matchAll(/[\n\r]/g)].map(match=>match.index);
+   assert.deepEqual(breaks(actual.code),breaks(source),source);
+  }
+ }
+});
+
+test('explicit CommonJS and TypeScript module syntax retain the warning scanner observations',()=>{
+ const common='with ({value:1}) { var n=010; delete n; }\nconst p=/a+b/; import("./dynamic.js");';
+ const cjs=scanScript(common,'sample.cjs');
+ assert.equal(cjs.complete,true);assert.deepEqual(cjs.regexes,[{line:2,endLine:2,pattern:'a+b',flags:''}]);assert.deepEqual(cjs.imports,[{spec:'./dynamic.js',line:2}]);
+ assert.equal(scanScript(common,'sample.mjs').complete,false,'do not loosen module syntax');
+ const cts='import {Value} from "./module.js";\ntype T=import("./type.js").T;\nconst p:RegExp=/a+b/; export {p};';
+ assert.deepEqual(scanScript(cts,'sample.cts'),{code:cts,regexes:[{line:3,endLine:3,pattern:'a+b',flags:''}],imports:[{spec:'./module.js',line:1},{spec:'./type.js',line:2}],complete:true});
+});
+
+test('proposal syntax and recovered or rejected errors retain the warning scanner observations',()=>{
+ for(const source of ['const y = x |> f;','const y = x |> %.length;','const y = %Intrinsic(1);']){
+  const parsed=scanScript(source+' const p=/x+/;','sample.mjs');
+  assert.equal(parsed.complete,true,source);assert.deepEqual(parsed.regexes,[{line:1,endLine:1,pattern:'x+',flags:''}],source);
+ }
+ for(const source of ['break;','continue;','export default 1; export default 2;','function f(...args, x) {}']){
+  const parsed=scanScript(source+' const p=/x+/;','sample.mjs');
+  assert.equal(parsed.complete,false,source);assert.deepEqual(parsed.regexes,[],source);
+ }
+ const recovered=scanScript('const x=1; const x=2; const p=/x+/;','sample.mjs');
+ assert.equal(recovered.complete,false);assert.deepEqual(recovered.regexes,[{line:1,endLine:1,pattern:'x+',flags:''}]);
+});
+
+test('block comment line scanning does not search beyond comment ranges',async()=>{
+ // Observe the character span sent to the new-line regex, rather than time on a loaded CI runner.
+ const nativeTest=RegExp.prototype.test,source=/\r\n|[\r\n\u2028\u2029]/g.source;let work=0;
+ try{
+  RegExp.prototype.test=function(value){
+   if(this.global&&this.source===source)work+=Math.max(0,String(value).length-this.lastIndex);
+   return Reflect.apply(nativeTest,this,[value]);
+  };
+  const {scriptParsers}=await import(new URL('../vendor/design-parser.mjs?block-comment-work',import.meta.url));
+  for(const name of ['babel','babel-ts']){
+   const count=n=>{
+    work=0;
+    const parsed=scriptParsers[name].parse(Array.from({length:n},()=>'/* note */ visit();').join(' '),{});
+    assert.equal(parsed.errors.length,0);assert.equal(parsed.program.body.length,n);
+    return work;
+   };
+   const small=count(128),large=count(512);
+   assert(large<=8*(small+1)+16,`${name}: block comment line scanning must be bounded`);
+  }
+ }finally{RegExp.prototype.test=nativeTest;}
+});
+
+test('annotation lookup does not rescan a growing list for each parenthesized expression',async()=>{
+ // Import a separate copy after observing the native backward-search predicate.
+ // Measuring comparisons keeps the specific regression deterministic on loaded runners.
+ const findLast=Array.prototype.findLast;let comparisons=0,scriptParsers;
+ try{
+  Array.prototype.findLast=function(predicate,thisArg){
+   return findLast.call(this,(...args)=>{comparisons++;return Reflect.apply(predicate,thisArg,args);});
+  };
+  ({scriptParsers}=await import(new URL('../vendor/design-parser.mjs?annotation-comparisons',import.meta.url)));
+ }finally{Array.prototype.findLast=findLast;}
+ for(const name of ['babel','babel-ts'])for(const kind of ['ordinary','annotated','satisfies']){
+  const count=n=>{
+   comparisons=0;
+   const parsed=scriptParsers[name].parse(annotationCases[kind].repeat(n),{});
+   assert.equal(parsed.errors.length,0);assert.equal(parsed.program.body.length,n);
+   return comparisons;
+  };
+  const small=count(128),large=count(512);
+  assert(large<=8*(small+1)+16,`${name} ${kind}: growing input must not cause repeated whole-list searches`);
+ }
+});
+
+test('normalization bounds total source range and adjacent comment work',async()=>{
+ // Count character work and array shifts, rather than timings on a loaded runner.
+ // Import a fresh parser so its references to native methods are also measured.
+ const methods=['trim','trimEnd','trimStart','split','matchAll'];
+ const originals=new Map(methods.map(name=>[name,String.prototype[name]]));
+ const slice=String.prototype.slice,splice=Array.prototype.splice;
+ let work=0;
+ try{
+  for(const [name,original] of originals)String.prototype[name]=function(...args){
+   work+=this.length;return Reflect.apply(original,this,args);
+  };
+  String.prototype.slice=function(...args){const result=slice.apply(this,args);work+=result.length;return result;};
+  Array.prototype.splice=function(start,...args){work+=this.length-Math.min(this.length,Math.max(0,start<0?this.length+start:start));return splice.call(this,start,...args);};
+  const {scriptParsers}=await import(new URL('../vendor/design-parser.mjs?source-range-work',import.meta.url));
+  const families=[
+   n=>annotationCases.annotated.repeat(n),
+   n=>annotationCases.prefix+' '.repeat(64*n)+annotationCases.expression.repeat(n),
+   n=>annotationCases.docComment.repeat(n)+annotationCases.ordinaryStatement.repeat(n),
+   n=>annotationCases.ordinaryStatement.repeat(n),
+  ];
+  for(const name of ['babel','babel-ts'])for(const family of families){
+   const count=n=>{
+    const input=family(n);work=0;
+    const ast=scriptParsers[name].parse(input,{}),observed=work;
+    assert.equal(ast.errors.length,0);assert.equal(ast.program.body.length,n);
+    return observed;
+   };
+   const small=count(64),large=count(256);
+   assert(large<=8*(small+1)+64,`${name}: total source range work must scale with input`);
+  }
+ }finally{
+  for(const [name,original] of originals)String.prototype[name]=original;
+  String.prototype.slice=slice;Array.prototype.splice=splice;
+ }
+});
+
+test('failed character-set expression parses release the shared parser state before the next pattern',async()=>{
+ const {RegExpParser}=await import('../vendor/design-parser.mjs');
+ const parse=RegExpParser.prototype.parsePattern,calls=[];
+ try{
+  RegExpParser.prototype.parsePattern=function(...args){
+   calls.push({parser:this,retained:this._state._expressionBufferMap.size});
+   return parse.apply(this,args);
+  };
+  assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+  for(const [invalid,valid] of [['[a&&b&&]','[a&&a]+'],['[a--b--]','[a--b]+']]){
+   assert.match(regexProblems(invalid,'v')[0],/構文を解析できない/);
+   assert.deepEqual(regexProblems(valid,'v'),[]);
+  }
+  assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+  assert(calls.every(call=>call.retained===0),'a failed AST must not remain in the next parse');
+  assert.notEqual(calls[1].parser,calls[2].parser);
+  assert.notEqual(calls[3].parser,calls[4].parser);
+  assert.equal(calls[4].parser,calls[5].parser,'successful parses retain ordinary parser reuse');
+ }finally{RegExpParser.prototype.parsePattern=parse;}
 });
 
 test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{
@@ -105,6 +307,22 @@ test('relativeImports: literal examples never become edges; actual import and re
   [`import(${longComment} './a.mjs');`,'./a.mjs'],
   [`export {a} ${longComment} from './a.mjs';`,'./a.mjs']);
  for(const [source,spec] of actual)assert.deepEqual(relativeImports(source),[{spec,line:1}],source);
+});
+
+test('TypeScript import types use literal relative specifiers at their physical lines',()=>{
+ const cases=[
+  ['type X = import("./b.ts").B;',[{spec:'./b.ts',line:1}]],
+  ['type X = typeof\n  import("./b.ts");',[{spec:'./b.ts',line:2}]],
+  ['type X = import("./b.ts");',[{spec:'./b.ts',line:1}]],
+  ['type X = import("./b.ts", { with: { type: "json" } }).B;',[{spec:'./b.ts',line:1}]],
+  ['type X = import("./b.ts").B<import("./c.ts").C>;',[{spec:'./b.ts',line:1},{spec:'./c.ts',line:1}]],
+  [String.raw`type X = import(".\u002fb.ts").B;`,[{spec:'./b.ts',line:1}]],
+  ['type X = import("external-package").B; const example = "import ./b.ts";',[]],
+ ];
+ for(const [source,imports] of cases){
+  const parsed=scanScript(source,'sample.ts');assert.equal(parsed.complete,true);assert.deepEqual(parsed.imports,imports);
+ }
+ assert.equal(scanScript('type X = import(moduleName);','sample.ts').complete,false);
 });
 
 test('relative imports and one report per cycle of relative imports through changed files, with the import lines (review M2, L2)',t=>{
@@ -155,6 +373,55 @@ const repoOf=t=>{
  fs.mkdirSync(path.join(root,'src'));fs.mkdirSync(path.join(root,'test'));
  return {root,g,git,w:(f,s)=>fs.writeFileSync(path.join(root,f),s)};
 };
+
+test('#2348: multiline pattern changes and invalid source observations are reported conservatively',t=>{
+ const {root,g,git,w}=repoOf(t);
+ const source=(flags)=>`export const value = new RegExp(\n  "x+",\n  "${flags}");\n`;
+ // A static pattern with valid flags is observed; invalid source cannot produce a disappeared-warning decision.
+ w('src/example.mjs',source('g'));g('add','.');g('commit','-qm','base');
+ w('src/example.mjs',source('gg'));
+ const result=dw.designWarningScopes(root,'main',null,git).current;
+ assert.equal(result.complete,false);
+ assert.match(result.lines.join('\n'),/構文を解析できない/);
+ w('src/example.mjs','export const value = /[;\n');
+ const invalid=dw.designWarningScopes(root,'main',null,git).current;
+ assert.equal(invalid.complete,false);
+ assert.match(invalid.lines.join('\n'),/構文解析できないscript/);
+});
+
+test('#2348: Git physical lines preserve warning observations for all JavaScript line separators',t=>{
+ const {root,g,git,w}=repoOf(t);
+ g('config','core.autocrlf','false');
+ const prefix='export const marker="\u{1f642}";';
+ const source=separator=>prefix+separator+'export const value=/a+$/;'+separator+'import "./b.mjs";\n';
+ w('src/a.mjs',prefix+'\n');w('src/b.mjs','import "./a.mjs";\n');
+ g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ w('src/a.mjs',source('\n'));g('add','.');g('commit','-qm','reviewed');const reviewed=git(root,['rev-parse','HEAD']);
+ const previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,2);
+ for(const [label,separator,regexLine,importLine] of [
+  ['LF','\n',2,3],['CRLF','\r\n',2,3],['CR','\r',1,1],['LS','\u2028',1,1],['PS','\u2029',1,1],
+ ]){
+  const text=source(separator);w('src/a.mjs',text);
+  const parsed=scanScript(text,'a.mjs');
+  assert.equal(parsed.regexes[0].line,regexLine,label);
+  assert.equal(parsed.regexes[0].endLine,regexLine,label);
+  assert.equal(parsed.imports[0].line,importLine,label);
+  const current=dw.designWarningScopes(root,base,reviewed,git);
+  assert.equal(current.current.complete,true,label);
+  assert.equal(current.correction.complete,true,label);
+  assert.equal(current.current.items.length,2,label);
+  const lines=current.current.lines.join('\n');
+  assert(lines.includes(`src/a.mjs:${regexLine} 正規表現`),label);
+  assert(lines.includes('この変更で足したimportが載る'),label);
+  assert(lines.includes(`src/a.mjs:${importLine} → src/b.mjs:1`),label);
+  const compared=dw.compareDesignWarnings({...current,previous});
+  assert(!compared.some(line=>line.includes('消失、解消の判断')),label);
+ }
+ // Constructor ranges use the same physical offset mapping, including a final flag on a later LF line.
+ const constructor=scanScript('const x=1;\u2028new RegExp(\r\n  "x+", "g");','sample.mjs');
+ assert.deepEqual(constructor.regexes.map(({line,endLine})=>[line,endLine]),[[1,2]]);
+});
 
 test('designWarnings: only added lines of changed code that is not a test; the question line with any changed code',t=>{
  const {root,g,git,w}=repoOf(t);
@@ -291,6 +558,53 @@ test('#2348 warning scopes: a re-check reports correction warnings and disappear
  assert.equal(dw.designWarningScopes(root,base,null,git).current.complete,false,'unreadable or over-size changed source is not an empty complete check');
 });
 
+
+test('decoded line breaks remain in warning identity but are escaped in the snapshot display',t=>{
+ const {root,g,git,w}=repoOf(t);
+ w('src/a.mjs','export const n=1;\n');g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);
+ g('checkout','-qb','feature');
+ const source=String.raw`const value = RegExp('(?:x\r\n)+y');`;
+ const pattern=scanScript(source,'src/a.mjs').regexes[0].pattern;
+ const [problem]=regexProblems(pattern);
+ assert(/[\r\n]/.test(problem),'the analytical reason retains its original line breaks');
+ w('src/a.mjs',source+'\n');g('add','.');g('commit','-qm','warning');
+ const prior=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(prior.complete,true);assert.equal(prior.items.length,1);
+ assert.equal(prior.items[0].key,createHash('sha256').update(JSON.stringify(['regex','src/a.mjs',pattern,'',problem])).digest('hex'));
+ assert(!/[\r\n]/.test(prior.items[0].line));
+ assert(prior.items[0].line.includes('\\r\\n'));
+ const shifted='// explanation\n'+source+'\n';
+ w('src/a.mjs',shifted);g('add','.');g('commit','-qm','shifted');
+ const current=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(current.complete,true);assert.equal(current.items[0].key,prior.items[0].key);
+ assert(!dw.compareDesignWarnings({correction:current,current,previous:prior}).some(line=>line.includes('消失、解消の判断')));
+});
+
+test('type import rewrites retain the same cycle and warning identity across review scopes',t=>{
+ const {root,g,git,w}=repoOf(t);
+ const a='export interface A { value: number }\n';
+ w('src/a.ts',a);w('src/b.ts','import type {A} from "./a.ts";\nexport interface B { value: A }\n');
+ g('add','.');g('commit','-qm','base');const base=git(root,['rev-parse','HEAD']);g('checkout','-qb','feature');
+ const ordinary='import type {B} from "./b.ts";\nexport type X = B;\n';
+ w('src/a.ts',ordinary+a);g('add','.');g('commit','-qm','ordinary import');
+ let previousHead=git(root,['rev-parse','HEAD']);
+ let previous=dw.designWarningScopes(root,base,null,git).current;
+ assert.equal(previous.complete,true);assert.equal(previous.items.length,1);
+ for(const rewritten of ['export type X = import("./b.ts").B;\n','// Type query\nexport type X = typeof import("./b.ts");\n']){
+  w('src/a.ts',rewritten+a);g('add','.');g('commit','-qm','type import');
+  const scopes=dw.designWarningScopes(root,base,previousHead,git);
+  for(const scope of [scopes.current,scopes.correction]){
+   assert.equal(scope.complete,true);assert.equal(scope.items.length,1);assert.equal(scope.items[0].key,previous.items[0].key);
+   assert(scope.items[0].line.includes('この変更で足したimportが載る'));
+  }
+  assert(!dw.compareDesignWarnings({...scopes,previous}).some(line=>line.includes('消失、解消の判断')));
+  previousHead=git(root,['rev-parse','HEAD']);previous=scopes.current;
+ }
+ w('src/a.ts','export type X = number;\n'+a);g('add','.');g('commit','-qm','remove import');
+ const removed=dw.designWarningScopes(root,base,previousHead,git);
+ assert.equal(removed.current.complete,true);assert.equal(removed.current.items.length,0);
+ assert(dw.compareDesignWarnings({...removed,previous}).some(line=>line.includes('消失、解消の判断')));
+});
 
 test('#2348 warning comparison preserves multiplicity of identical warning keys across movement and partial disappearance',t=>{
  const {root,g,git,w}=repoOf(t);
