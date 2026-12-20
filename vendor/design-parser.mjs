@@ -12915,7 +12915,6 @@ var wr =
 var Ir = X("findLast", function () {
   if (Array.isArray(this)) return wr;
 });
-var bs = Ir;
 var Bt = Symbol.for("comments");
 function Nr(a2) {
   return this[a2 < 0 ? this.length + a2 : a2];
@@ -13627,10 +13626,36 @@ function Hr(a2, e) {
             let p = false;
             if (s !== "oxc-ts") {
               if (!n) {
-                n = [];
-                for (let d of i) ws(d) && n.push(k(d));
+                let ends = [];
+                for (let d of i) if (ws(d)) ends.push(k(d));
+                if (
+                  ends.every(
+                    (end, index) => index === 0 || end >= ends[index - 1],
+                  )
+                )
+                  n = { ends, values: ends };
+                else {
+                  let positions = ends
+                    .map((end, index) => ({ end, index }))
+                    .sort((left, right) => left.end - right.end);
+                  let latest = -1;
+                  n = {
+                    ends: positions.map((position) => position.end),
+                    values: positions.map(
+                      (position) =>
+                        ends[(latest = Math.max(latest, position.index))],
+                    ),
+                  };
+                }
               }
-              let f = bs(0, n, (d) => d <= c);
+              let low = 0,
+                high = n.ends.length;
+              while (low < high) {
+                let mid = Math.floor((low + high) / 2);
+                if (n.ends[mid] <= c) low = mid + 1;
+                else high = mid;
+              }
+              let f = n.values[low - 1];
               p = f && t.slice(f, c).trim().length === 0;
             }
             return p

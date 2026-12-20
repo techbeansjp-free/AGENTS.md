@@ -119,7 +119,7 @@ test('vendored comment masking retains the upstream parser result for ordinary J
  const {parsers}=await import('prettier/plugins/babel');
  const examples=[
   ['babel','#!/usr/bin/env node\r\n/* header */\r\nconst first = 1 /* trailing */;\r\n// line\u2028const second = /x+/;\n'],
-  ['babel','/** @type {number} *//** another comment */ const count = 1;\nconst text = "/* string */";\nconst template = `x${count}`;\n'],
+  ['babel','/** Example count *//** another comment */ const count = 1;\nconst text = "/* string */";\nconst template = `x${count}`;\n'],
   ['babel','const marker = "\u{1f642}";\r/* note */\u2029const next = /a+/;\n'],
   ['babel-ts','import type {Value} from "./types.js"; /* note */\nconst value: Value = {} as Value /* end */;\nexport {value};\n'],
  ];
@@ -128,6 +128,65 @@ test('vendored comment masking retains the upstream parser result for ordinary J
   const bundled=JSON.parse(JSON.stringify(scriptParsers[name].parse(source,{})));
   assert.deepEqual(bundled,upstream,name);
  }
+});
+
+const annotationCases=JSON.parse(fs.readFileSync(new URL('./fixtures/design-warnings/annotation-cases.json',import.meta.url),'utf8'));
+
+test('annotation lookup preserves upstream JS and TS AST results',async()=>{
+ const {scriptParsers}=await import('../vendor/design-parser.mjs');
+ const {parsers}=await import('prettier/plugins/babel');
+ for(const name of ['babel','babel-ts']){
+  const sources=[annotationCases.ordinary,annotationCases.annotated,annotationCases.satisfies,...annotationCases.equivalence];
+  if(name==='babel-ts')sources.push(annotationCases.typescript);
+  for(const source of sources){
+   const upstream=JSON.parse(JSON.stringify(parsers[name].parse(source,{})));
+   const bundled=JSON.parse(JSON.stringify(scriptParsers[name].parse(source,{})));
+   assert.deepEqual(bundled,upstream,name);
+  }
+ }
+});
+
+test('annotation lookup does not rescan a growing list for each parenthesized expression',async()=>{
+ // Import a separate copy after observing the native backward-search predicate.
+ // Measuring comparisons keeps the specific regression deterministic on loaded runners.
+ const findLast=Array.prototype.findLast;let comparisons=0,scriptParsers;
+ try{
+  Array.prototype.findLast=function(predicate,thisArg){
+   return findLast.call(this,(...args)=>{comparisons++;return Reflect.apply(predicate,thisArg,args);});
+  };
+  ({scriptParsers}=await import(new URL('../vendor/design-parser.mjs?annotation-comparisons',import.meta.url)));
+ }finally{Array.prototype.findLast=findLast;}
+ for(const name of ['babel','babel-ts'])for(const kind of ['ordinary','annotated','satisfies']){
+  const count=n=>{
+   comparisons=0;
+   const parsed=scriptParsers[name].parse(annotationCases[kind].repeat(n),{});
+   assert.equal(parsed.errors.length,0);assert.equal(parsed.program.body.length,n);
+   return comparisons;
+  };
+  const small=count(128),large=count(512);
+  assert(large<=8*(small+1)+16,`${name} ${kind}: growing input must not cause repeated whole-list searches`);
+ }
+});
+
+test('failed character-set expression parses release the shared parser state before the next pattern',async()=>{
+ const {RegExpParser}=await import('../vendor/design-parser.mjs');
+ const parse=RegExpParser.prototype.parsePattern,calls=[];
+ try{
+  RegExpParser.prototype.parsePattern=function(...args){
+   calls.push({parser:this,retained:this._state._expressionBufferMap.size});
+   return parse.apply(this,args);
+  };
+  assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+  for(const [invalid,valid] of [['[a&&b&&]','[a&&a]+'],['[a--b--]','[a--b]+']]){
+   assert.match(regexProblems(invalid,'v')[0],/構文を解析できない/);
+   assert.deepEqual(regexProblems(valid,'v'),[]);
+  }
+  assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+  assert(calls.every(call=>call.retained===0),'a failed AST must not remain in the next parse');
+  assert.notEqual(calls[1].parser,calls[2].parser);
+  assert.notEqual(calls[3].parser,calls[4].parser);
+  assert.equal(calls[4].parser,calls[5].parser,'successful parses retain ordinary parser reuse');
+ }finally{RegExpParser.prototype.parsePattern=parse;}
 });
 
 test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{

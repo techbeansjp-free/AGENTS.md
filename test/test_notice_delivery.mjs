@@ -644,3 +644,44 @@ test('retirement receipt distinguishes removed generation from failed lock relea
  assert.equal(receipt.removed,true);assert.equal(receipt.releaseFailed,true);assert.equal(fs.existsSync(file),false);
  assert.equal(noticeState(file,{session_id:'s',tool_use_id:'t'},null),'pending','remaining live lock is not delivery proof');
 });
+
+test('notice recovery preserves guidance when releasing its own lock fails',t=>{
+ for(const evidence of ['unknown','lost','delivered','pending'])for(const releaseFailed of [false,true]){
+  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})},sid=`retirement-${evidence}-${releaseFailed}`;
+  const first=editContext(write(sid,'old',file),o);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.precheck')));
+  if(evidence==='unknown')w([use('old','Write'),result('old')]);
+  if(evidence==='lost')w([use('old','Write'),cancelled('old'),result('old')]);
+  if(evidence==='delivered')w([use('old','Write'),added('old',ctx(first.output).additionalContext),result('old')]);
+  const unlink=fs.unlinkSync;
+  fs.unlinkSync=(target,...args)=>{
+   if(releaseFailed&&target===marker+'.notice-lock')throw Object.assign(Error('release failed'),{code:'EIO'});
+   return unlink(target,...args);
+  };
+  try{
+   const next=editContext(write(sid,'next',file),o);
+   assert.equal(!!next.sections?.includes('precheck'),releaseFailed||evidence==='unknown'||evidence==='lost',`${evidence}/${releaseFailed}`);
+  }finally{fs.unlinkSync=unlink;}
+ }
+});
+
+test('shared notice recovery keeps its own failed release unknown for the rest of the call',t=>{
+ for(const evidence of ['unknown','lost','delivered','pending']){
+  const {file,stateDir,write:w}=setup(t),sid=`shared-retirement-${evidence}`;
+  assert.equal(onceGiven(write(sid,'old',file),stateDir)('custom','notice'),true);
+  const marker=path.join(stateDir,fs.readdirSync(stateDir).find(name=>name.endsWith('.once-custom')));
+  if(evidence==='unknown')w([use('old','Write'),result('old')]);
+  if(evidence==='lost')w([use('old','Write'),cancelled('old'),result('old')]);
+  if(evidence==='delivered')w([use('old','Write'),added('old','notice'),result('old')]);
+  const unlink=fs.unlinkSync;
+  fs.unlinkSync=(target,...args)=>{
+   if(target===marker+'.notice-lock')throw Object.assign(Error('release failed'),{code:'EIO'});
+   return unlink(target,...args);
+  };
+  try{
+   const once=onceGiven(write(sid,'next',file),stateDir);
+   assert.equal(once('custom','notice'),null,evidence);
+   assert.equal(once.state('custom'),'unknown',evidence);
+  }finally{fs.unlinkSync=unlink;}
+ }
+});

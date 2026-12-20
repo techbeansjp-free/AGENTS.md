@@ -199,12 +199,14 @@ export function noticeState(file,input,transcript,m=readMarker(file),recovery={}
  // Record uncertainty from locking/generation checks never authorizes retiring a payload.
  // Only uncertainty established from this observed payload's delivery evidence can do so.
  recovery.canRetire=false;
+ recovery.releaseFailed=false;
  const lockState=lockedState(file);
  if(lockState!==null)return lockState;
  if(!m)return 'none';
  const currentState=state=>{
-  const validate=()=>withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown');
+  const validate=()=>withNoticeLock(file,()=>readMarker(file)?.raw===m.raw?state:'unknown',recovery);
   try{return validate();}catch{
+   if(recovery.releaseFailed)return 'unknown';
    const locked=lockedState(file);
    if(locked!==null)return locked;
    // A normal release raced with observation. Revalidate, never use the old snapshot as proof.
@@ -224,7 +226,8 @@ export function noticeState(file,input,transcript,m=readMarker(file),recovery={}
  if(d==='delivered'){try{publishNotice(proof,m.raw);}catch{/* proof is tied only to the observed generation */}return currentState('delivered');}
  if(d==='lost'){
   // Removed only while it is still the marker read (another hook may have made a new one since).
-  removeIfSame(file,m.raw);
+  removeIfSame(file,m.raw,recovery);
+  if(recovery.releaseFailed)return 'unknown';
   return readMarker(file)?'unknown':'none';
  }
  return currentState('pending');

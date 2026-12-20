@@ -1,0 +1,12 @@
+{
+  "ordinary": "/* ordinary explanation */ (value);\n",
+  "annotated": "/** @type {number} */ (value);\n",
+  "satisfies": "/** @satisfies {number} */ (value);\n",
+  "equivalence": [
+    "(first);\n/** @type {number} */ (second);\n/** @satisfies {number} */ ((third));\n(fourth);\n",
+    "/** @type {number} */ /** @satisfies {number} */\r\n(value);\r/* ordinary */\u2028(other);\n",
+    "const label = \"\ud83d\ude42\";\n/** @type {number} */\u2029(value); /* trailing */\n",
+    "/** @type {number} */  /* intervening note */ (first);\n(second);\n"
+  ],
+  "typescript": "const value: number = (1);\n/** @satisfies {number} */ (value);\n"
+}

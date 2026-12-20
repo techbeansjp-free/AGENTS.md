@@ -192,7 +192,12 @@ export const PATTERN_MAX=4096;
 function inspectRegex(pattern,flags){
  if(pattern.length>PATTERN_MAX)return {problems:[`${PATTERN_MAX}文字を超えるため検査していない`],complete:false};
  let top;
- try{top=patternTree(pattern,flags);}catch{return {problems:['正規表現の構文を解析できないため検査していない'],complete:false};}
+ try{top=patternTree(pattern,flags);}catch{
+  // regexpp can retain unfinished character-set expression nodes after a parse
+  // error. Release the failed parser; successful parses may still reuse one.
+  regexParser=undefined;
+  return {problems:['正規表現の構文を解析できないため検査していない'],complete:false};
+ }
  const problems=[];
  for(const it of nested(top))problems.push(`入れ子の量指定子\`${clip(pattern.slice(it.from,it.to))}\`は、繰り返しの区切りが無く、指数か二乗の時間になり得る`);
  if(!flags.includes('y')){

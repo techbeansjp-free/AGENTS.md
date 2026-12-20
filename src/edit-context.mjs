@@ -414,7 +414,20 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2325: a section counts as given when its marker says delivered, or while the call that gave it is not over (a lost
  // one is given again: src/notice-delivery.mjs). Marks of the work (WORK, DOCS, CREATED) are plain markers: present.
  let transcript;const tr=()=>transcript??=responseTranscript(input).file;
- const given=id=>{if(!recordable())return false;const file=markerOf(sid,stateDir,id,aid);if(readMarker(file)?.fact)return true;const m=readMarker(file),recovery={},state=noticeState(file,input,tr(),m,recovery);if(state==='unknown'){if(m&&recovery.canRetire)removeIfSame(file,m.raw);const current=noticeState(file,input,tr());return current==='pending'||current==='delivered';}return state!=='none';};
+ // A failed release of our own lock is uncertain for the rest of this call.
+ const unavailable=new Set();
+ const given=id=>{
+  if(!recordable()||unavailable.has(id))return false;
+  const file=markerOf(sid,stateDir,id,aid),m=readMarker(file),recovery={};
+  if(m?.fact)return true;
+  let state=noticeState(file,input,tr(),m,recovery);
+  if(state==='unknown'&&!recovery.releaseFailed){
+   if(m&&recovery.canRetire)removeIfSame(file,m.raw,recovery);
+   if(!recovery.releaseFailed)state=noticeState(file,input,tr(),undefined,recovery);
+  }
+  if(recovery.releaseFailed){unavailable.add(id);return false;}
+  return state==='pending'||state==='delivered';
+ };
  if(SECTIONS.every(s=>given(s.id)))return {output:'',section:null};
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(recordable()&&target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);publishNotice(markerOf(sid,stateDir,ENTRY,aid),JSON.stringify({fact:true}));}catch{/* unmarked: the line may come once */}}
@@ -499,9 +512,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // recording delivery; safety rules separately request Host confirmation. Other storage failures remain advisory.
  // #2325: the marker is pending (this call's id and the start of the section's text) until a later call finds the text
  // in what reached the model (src/notice-delivery.mjs).
- const claim=(id,text,content=pendingContent(input,text))=>{if(recordable())publishNotice(markerOf(sid,stateDir,id,aid),content);};
+ const claim=(id,text,content=pendingContent(input,text))=>{if(recordable()&&!unavailable.has(id))publishNotice(markerOf(sid,stateDir,id,aid),content);};
  const mine=toGive.filter(({s,g})=>{
-  if(!recordable())return true;
+  if(!recordable()||unavailable.has(s.id))return true;
   const file=markerOf(sid,stateDir,s.id,aid),content=pendingContent(input,g.text);
   try{claim(s.id,g.text,content);return true;}
   catch(error){
@@ -838,8 +851,14 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  // #2325: state(id) is 'none' (never given, or lost: given by a call whose output did not reach the model), 'pending'
  // (given by a call not over yet) or 'delivered' (src/notice-delivery.mjs); given(id) is pending or delivered.
- let transcript;const observedSources=new Map();
- const state=id=>{if(!recordable()){observedSources.set(id,null);return 'unknown';}const marker=readMarker(at(id));const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker);observedSources.set(id,marker?.tool??null);return result;};
+ let transcript;const observedSources=new Map(),unavailable=new Set();
+ const state=id=>{
+  if(!recordable()||unavailable.has(id)){observedSources.set(id,null);return 'unknown';}
+  const marker=readMarker(at(id)),recovery={};
+  const result=noticeState(at(id),input,transcript??=responseTranscript(input).file,marker,recovery);
+  if(recovery.releaseFailed){unavailable.add(id);observedSources.set(id,null);return 'unknown';}
+  observedSources.set(id,marker?.tool??null);return result;
+ };
  const given=id=>['pending','delivered'].includes(state(id));
  // #2179: the marker holds the tool_use_id of the call that gave the section (none for a prompt): a call of the same
  // response may run before the model reads that call's result (sameResponse).
@@ -848,16 +867,17 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
  // once(id, text): text is the notice's own text (its start is the probe the delivery is checked by); delivered: true
  // for a notice that reaches the model another way than this hook's output (merge-check's stderr in the call's result).
  return Object.assign((id,text,{delivered=false}={})=>{
-  if(!recordable())return null;
+  if(!recordable()||unavailable.has(id))return null;
   try{
    ownDir(stateDir);
    const observed=readMarker(at(id)),recovery={};
-   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery)==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw);
+   if(noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery)==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
+   if(recovery.releaseFailed){unavailable.add(id);return null;}
    const c=delivered?JSON.stringify({delivered:typeof input?.tool_use_id==='string'?input.tool_use_id:''}):pendingContent(input,text);
    publishNotice(at(id),c);
    return true;
   }catch(e){
-   if(publicationOutcome(e)?.releaseFailed)return null;
+   if(publicationOutcome(e)?.releaseFailed){unavailable.add(id);return null;}
    // Only confirmed pending/delivered records suppress advisory text. Missing or
    // unconfirmed state (including retirement after EEXIST) retains the display fallback.
    return e?.code==='EEXIST'&&['pending','delivered'].includes(state(id))?false:null;
