@@ -214,8 +214,9 @@ test('reached questions require exactly one visible and verdict-consistent answe
  const result=unresolved+'\nASC-REVIEW high=0 medium=0 low=0\n',status={schema:'asc-host-session/v1',status:'completed',targetHead:'a'.repeat(40),review:{schema:'asc-review-evidence/v1',round:1,previous:[],worktree:{tracked:0},resultSha256:sha256(result),...review}};
  assert.match(entryProblem({file:'/review/status.json',status,result}),/reports no High or Medium/);
 });
-test('the CommonMark bundle is reproducible and runs from an isolated packed installation',t=>{
+test('the CommonMark and design parser bundles are reproducible and run from an isolated packed installation',t=>{
  execFileSync(process.execPath,['scripts/build-markdown-parser.mjs','--check'],{stdio:'pipe'});
+ execFileSync(process.execPath,['scripts/build-design-parser.mjs','--check'],{stdio:'pipe'});
  const root=tempDir('asc-markdown-distributed-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const npm=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
  const pack=JSON.parse(execFileSync(process.execPath,[npm,'pack','--ignore-scripts','--json','--pack-destination',root,'--cache',path.join(root,'npm-cache'),'--loglevel=silent'],{encoding:'utf8',timeout:120000}));
@@ -224,9 +225,13 @@ test('the CommonMark bundle is reproducible and runs from an isolated packed ins
  const installed=path.join(prefix,'node_modules','agent-skill-chain');
  assert(fs.existsSync(path.join(installed,'vendor','markdown-parser-LICENSES.txt')));
  assert(!fs.existsSync(path.join(installed,'node_modules','micromark')));
+ assert.match(fs.readFileSync(path.join(installed,'vendor','design-parser-LICENSES.txt'),'utf8'),/@babel\/parser@/);
+ for(const dependency of ['prettier','@eslint-community/regexpp'])assert(!fs.existsSync(path.join(installed,'node_modules',dependency)));
  const probe=`import {questionRecordLines,unfencedLines} from ${JSON.stringify(path.join(installed,'src','review-evidence.mjs'))};console.log(JSON.stringify([questionRecordLines(${JSON.stringify('> Example\n>     continued\nmarker')}),unfencedLines(${JSON.stringify('``` bad`\nrevoke')})]));`;
  const output=execFileSync(process.execPath,['--input-type=module','-e',probe],{cwd:root,encoding:'utf8'});
  assert.deepEqual(JSON.parse(output),[[],['``` bad`','revoke']]);
+ const designProbe=`import {scanScript,regexProblems} from ${JSON.stringify(path.join(installed,'src','design-warnings.mjs'))};console.log(JSON.stringify([scanScript('import type {A} from "./a.js";','sample.ts').imports,regexProblems('a+','u')]));`;
+ assert.deepEqual(JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',designProbe],{cwd:root,encoding:'utf8'})),[[{spec:'./a.js',line:1}],[]]);
 });
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};

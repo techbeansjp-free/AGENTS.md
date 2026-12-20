@@ -6,181 +6,90 @@
  *   quantified group that holds a quantifier with no fixed token between the repeats (nested quantifiers);
  * - a cycle of relative imports through a changed file, once per cycle, with its path, and whether an import the change
  *   added is on it.
- * A light static check in place of eslint-plugin-regexp and madge (not dependencies of this package): it reads regular
- * expression literals and RegExp('...') of the added lines only, and relative import/export specifiers. It may miss
+ * The bundled Babel and regexpp parsers recognize JavaScript/TypeScript source and regular expression syntax. The
+ * heuristic reads regular expression literals and RegExp('...') on added lines, and relative import/export specifiers. It may miss
  * kinds (overlapping alternatives, a quantified class that overlaps its separator, as (?:\w+\w)+) and may warn on a
  * pattern only ever run on short strings; the warning says what it saw and the writer decides. A form it cannot tell is
  * warned of (a warning stops nothing).
- * The check is linear in what it reads (each file read and scanned once, one import graph, its strongly connected
- * components), with bounds on the files, the bytes and the time; past a bound it says so in one line and stops checking.
+ * Each file is read and parsed once, one import graph is built, and its strongly connected components found. File,
+ * byte and elapsed-time bounds stop further inspection; a parser failure or unknown syntax makes the result incomplete.
  */
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import {isCodePath,TEST_PATH} from './guidance-section.mjs';
 import {hunkSpans} from './review-context.mjs';
+
+// Node >=22.13 can load this synchronous ESM bundle on demand. Ordinary CLI commands do not load parsers.
+const requireParser=createRequire(import.meta.url);
 
 export const SCRIPT_PATH=/\.(?:[cm]?[jt]sx?)$/i;
 export const WARN_MAX=10;
 const FILE_MAX=2_000_000;
 /** The bounds of one check: files read, bytes read, milliseconds. */
 export const DESIGN_LIMITS=Object.freeze({files:5000,bytes:50_000_000,ms:20_000});
-const KEYWORD_BEFORE_REGEX=new Set(['return','typeof','case','do','else','in','of','new','delete','void','throw','yield','await','instanceof']);
-
-/** Recognizes the literal specifier of a relative import, not an expression containing the word "from".
- * It consumes only the scanner's real code tokens, with strings and opaque template/regex text distinct from words. */
-function importTracker(){
- const imports=[];let current=null,previous='';
- const found=spec=>{
-  if(/^\.{1,2}\/[^'"\n]+$/.test(spec))imports.push({spec,line:current.line});
- };
- const transition=(kind,value)=>{
-  const word=kind==='word',punct=kind==='punct',literal=kind==='string';
-  const is=v=>punct&&value===v,keyword=v=>word&&value===v;
-  const importing=current.kind==='import';
-  switch(current.state){
-   case 'start':
-    if(importing&&literal)return 'found';
-    if(importing&&is('('))return 'dynamic';
-    if(is('{'))return 'named';
-    if(is('*'))return 'star';
-    if(keyword('type'))return 'type';
-    return importing&&word?'default':null;
-   case 'type':
-    if(is('{'))return 'named';
-    if(is('*'))return 'star';
-    if(importing&&keyword('from'))return 'specifier';
-    if(importing&&is(','))return 'more';
-    return importing&&word?'default':null;
-   case 'default':return is(',')?'more':keyword('from')?'specifier':null;
-   case 'more':return is('{')?'named':is('*')?'star':null;
-   case 'named':return is('}')?'clause':word||literal||is(',')?'named':null;
-   case 'star':return keyword('as')?'alias':!importing&&keyword('from')?'specifier':null;
-   case 'alias':return word||literal?'clause':null;
-   case 'clause':return keyword('from')?'specifier':null;
-   case 'specifier':return literal?'found':null;
-   case 'dynamic':return literal?'argument':null;
-   case 'argument':return is(')')||is(',')?'dynamicFound':null;
-   default:return null;
-  }
- };
- const feed=(kind,value,line)=>{
-  // The streaming state is constant-sized; comments and whitespace do not consume its token transitions.
-  const next=current&&transition(kind,value);
-  if(next==='found'||next==='dynamicFound'){
-   found(next==='found'?value:current.spec);current=null;
-  }else if(next){
-   current.state=next;
-   if(next==='argument')current.spec=value;
-  }else{
-   current=null;
-   if(kind==='word'&&previous!=='.'&&(value==='import'||value==='export'))current={kind:value,state:'start',line};
-  }
-  previous=kind==='punct'?value:'';
- };
- return {imports,feed};
-}
-
-/**
- * Walk JavaScript source once: strings, template literals (with ${} nested to any depth), comments and regular
- * expression literals. Returns {code (comments blanked, line breaks kept), regexes: [{line, pattern, flags}], imports}. A `/` is
- * a regular expression where an expression may begin (after an operator, an opening bracket, a comma or a keyword), not
- * right after `<` (a JSX closing tag `</b>`); else division. A `/` whose literal does not close on its line is division,
- * and the rest of that line is not read again for another opening `/` (linear time).
- */
-export function scanScript(source){
- const s=String(source),out=[],regexes=[],opened=[],tracker=importTracker();
- const words=/(?:[$\p{ID_Continue}\u200c\u200d]|\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]{1,6}\}))+/uy;
- let i=0,line=1,prev='',word='',depth=0,unclosed=-1;
- const push=(from,to)=>{out.push(s.slice(from,to));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
- const blank=(from,to)=>{const t=s.slice(from,to);out.push(t.replace(/[^\n]/g,' '));for(let k=from;k<to;k++)if(s.charCodeAt(k)===10)line++;};
- // A template literal's text from `from` (after ` or the } that closes a ${): to its end `, or into the code of a ${.
- const template=from=>{
-  tracker.feed('opaque','',line);
-  let j=from;while(j<s.length&&s[j]!=='`'&&!(s[j]==='$'&&s[j+1]==='{'))j+=s[j]==='\\'?2:1;
-  if(j<s.length&&s[j]==='$'){opened.push(depth);depth++;push(i,j+2);i=j+2;prev='{';word='';return;}
-  const to=Math.min(j+1,s.length);push(i,to);i=to;prev='`';word='';
- };
- while(i<s.length){
-  const c=s[i];
-  if(c==='/'&&s[i+1]==='/'){const e=s.indexOf('\n',i);const to=e<0?s.length:e;blank(i,to);i=to;continue;}
-  if(c==='/'&&s[i+1]==='*'){const e=s.indexOf('*/',i+2);const to=e<0?s.length:e+2;blank(i,to);i=to;continue;}
-  if(c==='`'){template(i+1);continue;}
-  if(c==='{'){tracker.feed('punct',c,line);depth++;prev=c;word='';push(i,i+1);i++;continue;}
-  if(c==='}'){depth--;if(opened.length&&opened.at(-1)===depth){opened.pop();template(i+1);continue;}tracker.feed('punct',c,line);prev=c;word='';push(i,i+1);i++;continue;}
-  if(c==='"'||c==="'"){
-   let j=i+1;while(j<s.length&&s[j]!==c&&s[j]!=='\n')j+=s[j]==='\\'?2:1;
-   const to=Math.min(j+1,s.length);
-   // RegExp('...') with one plain string: the string is the pattern.
-   if(/\bRegExp\s*\(\s*$/.test(s.slice(Math.max(0,i-40),i)))regexes.push({line,pattern:s.slice(i+1,j).replace(/\\([\s\S])/g,'$1'),flags:''});
-   tracker.feed(s[j]===c?'string':'opaque',s.slice(i+1,j),line);
-   push(i,to);i=to;prev=c;word='';continue;
-  }
-  if(c==='/'&&i>unclosed&&s[i-1]!=='<'&&(prev===''||'(,=:[!&|?{};+-*%<>~^'.includes(prev)||KEYWORD_BEFORE_REGEX.has(word))){
-   let j=i+1,inClass=false;
-   while(j<s.length&&s[j]!=='\n'&&(inClass||s[j]!=='/')){if(s[j]==='\\')j++;else if(s[j]==='[')inClass=true;else if(s[j]===']')inClass=false;j++;}
-   if(j<s.length&&s[j]==='/'){
-    let k=j+1;while(k<s.length&&/[a-z]/i.test(s[k]))k++;
-    regexes.push({line,pattern:s.slice(i+1,j),flags:s.slice(j+1,k)});tracker.feed('opaque','',line);push(i,k);i=k;prev='/';word='';continue;
-   }
-   unclosed=j;
-  }
-  if(/\s/.test(c)){push(i,i+1);i++;continue;}
-  words.lastIndex=i;const token=words.exec(s);
-  if(token){
-   word=token[0];const j=words.lastIndex;
-   tracker.feed('word',word,line);
-   prev='a';push(i,j);i=j;continue;
-  }
-  tracker.feed('punct',c,line);prev=c;word='';push(i,i+1);i++;
+/** Extract literal expressions from established syntax trees. Unsupported or erroneous source is an incomplete
+ * observation. With no filename, callers inspecting standalone snippets may use either JS or TS syntax. */
+export function scanScript(source,file){
+ const text=String(source),regexes=[],imports=[];
+ const parsers=file?[(/\.[cm]?tsx?$/i.test(file)?'babel-ts':'babel')]:['babel','babel-ts'];
+ let ast=null;
+ for(const parser of parsers){
+  try{const {scriptParsers}=requireParser('../vendor/design-parser.mjs');const candidate=scriptParsers[parser].parse(text,{});ast=candidate;if(!candidate.errors.length)break;}catch{/* try the other syntax when the caller supplied no filename */}
  }
- return {code:out.join(''),regexes,imports:tracker.imports};
+ if(!ast)return {code:text,regexes,imports,complete:false};
+ let complete=ast.errors.length===0;
+ const recordImport=(node,spec)=>{
+  if(typeof spec==='string'&&/^\.{1,2}\/[^\n]+$/.test(spec))imports.push({spec,line:node.loc.start.line});
+ };
+ const stack=[ast.program];
+ while(stack.length){
+  const node=stack.pop(),line=node.loc?.start.line;
+  if(node.type==='RegExpLiteral')regexes.push({line,endLine:node.loc.end.line,pattern:node.pattern,flags:node.flags});
+  if((node.type==='CallExpression'||node.type==='NewExpression')&&node.callee.type==='Identifier'&&node.callee.name==='RegExp'){
+   const [pattern,flags]=node.arguments;
+   if(pattern?.type==='StringLiteral'){
+    if(!flags||flags.type==='StringLiteral')regexes.push({line,endLine:node.loc.end.line,pattern:pattern.value,flags:flags?.value??''});
+    else complete=false;
+   }
+  }
+  if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression'].includes(node.type)&&node.source?.type==='StringLiteral')recordImport(node,node.source.value);
+  if(node.type==='CallExpression'&&node.callee.type==='Import'&&node.arguments[0]?.type==='StringLiteral')recordImport(node,node.arguments[0].value);
+  // AST edges only, excluding comment attachments and position metadata. Iterative to bound the JS call stack.
+  const children=[];
+  for(const [name,value] of Object.entries(node)){
+   if(name==='loc'||name.endsWith('Comments'))continue;
+   if(Array.isArray(value)){for(const child of value)if(child?.type)children.push(child);}
+   else if(value?.type)children.push(value);
+  }
+  for(let i=children.length-1;i>=0;i--)stack.push(children[i]);
+ }
+ let at=0;const code=[];
+ for(const comment of ast.comments){
+  code.push(text.slice(at,comment.start),text.slice(comment.start,comment.end).replace(/[^\n\r]/g,' '));at=comment.end;
+ }
+ code.push(text.slice(at));
+ return {code:code.join(''),regexes,imports,complete};
 }
 
-/** Parse a regular expression pattern into alternatives of sequences of items {atom, q, from, to}. Throws nothing: an
- * unbalanced pattern gives what was read. */
-export function parsePattern(p){
- let i=0;
- const quant=()=>{
-  let q=null;
-  if(p[i]==='*'){q={min:0,max:Infinity};i++;}
-  else if(p[i]==='+'){q={min:1,max:Infinity};i++;}
-  else if(p[i]==='?'){q={min:0,max:1};i++;}
-  else if(p[i]==='{'){const m=/^\{(\d+)(,(\d*))?\}/.exec(p.slice(i));if(m){q={min:Number(m[1]),max:m[2]?(m[3]?Number(m[3]):Infinity):Number(m[1])};i+=m[0].length;}}
-  if(q&&p[i]==='?')i++;
-  return q;
- };
- const atom=()=>{
-  const c=p[i];
-  if(c==='^'||c==='$'){i++;return {kind:'anchor',text:c};}
-  if(c==='\\'){
-   const d=p[i+1]??'';
-   if(d==='b'||d==='B'){i+=2;return {kind:'anchor',text:'\\'+d};}
-   let j=i+2;
-   if((d==='u'||d==='p'||d==='P'||d==='k')&&/[{<]/.test(p[j]??'')){const e=p.indexOf(p[j]==='{'?'}':'>',j);j=e<0?p.length:e+1;}
-   else if(d==='u')j+=4;else if(d==='x')j+=2;else if(d==='c')j+=1;
-   const text=p.slice(i,j);i=j;return {kind:'char',text,wide:/^\\[SWD]$/.test(text)};
+let regexParser;
+// Adapt the grammar's nodes to the warning heuristic's sequences. No pattern is executed.
+function patternTree(pattern,flags){
+ if(!regexParser){const {RegExpParser}=requireParser('../vendor/design-parser.mjs');regexParser=new RegExpParser({ecmaVersion:2024});}
+ const parsedFlags=regexParser.parseFlags(flags);
+ const tree=regexParser.parsePattern(pattern,0,pattern.length,parsedFlags);
+ const alt=node=>({alts:node.alternatives.map(a=>({items:a.elements.map(item)}))});
+ const atom=node=>{
+  if(node.type==='Assertion'){
+   if(node.alternatives)return {kind:node.kind==='lookahead'?'ahead':'behind',alt:alt(node),negative:node.negate};
+   return {kind:'anchor',text:node.raw};
   }
-  if(c==='['){
-   let j=i+1;if(p[j]==='^')j++;if(p[j]===']')j++;
-   while(j<p.length&&p[j]!==']')j+=p[j]==='\\'?2:1;
-   const text=p.slice(i,j+1);i=j+1;return {kind:'char',text,wide:text.startsWith('[^')};
-  }
-  if(c==='('){
-   const m=/^\((\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/.exec(p.slice(i));i+=m[0].length;
-   const head=m[1]??'';const kind=head==='?='||head==='?!'?'ahead':head==='?<='||head==='?<!'?'behind':'group',negative=head.endsWith('!');
-   const inner=alt();if(p[i]===')')i++;return {kind,alt:inner,negative};
-  }
-  i++;return {kind:'char',text:c,wide:c==='.'};
+  if(node.alternatives)return {kind:'group',alt:alt(node)};
+  return {kind:'char',text:node.raw,wide:node.raw==='.'||node.negate===true,node};
  };
- const seq=()=>{
-  const items=[];
-  while(i<p.length&&p[i]!=='|'&&p[i]!==')'){const from=i,a=atom(),q=a.kind==='anchor'?null:quant();items.push({atom:a,q,from,to:i});}
-  return {items};
- };
- const alt=()=>{const alts=[seq()];while(p[i]==='|'){i++;alts.push(seq());}return {alts};};
- const top=alt();
- return top;
+ const item=node=>({atom:atom(node.type==='Quantifier'?node.element:node),q:node.type==='Quantifier'?{min:node.min,max:node.max}:null,from:node.start,to:node.end});
+ return alt(tree);
 }
 
 const unbounded=q=>Boolean(q)&&q.max===Infinity;
@@ -199,9 +108,9 @@ const anyRun=it=>unbounded(it.q)&&it.atom.kind==='char'&&/^(?:\.|\\[SWD])$/.test
 const fixesStart=(it,next,multiline)=>{
  const a=it.atom,n=next?.atom;
  if(a.kind==='anchor'&&a.text==='^')return !multiline;
- if(a.kind==='anchor'&&a.text==='\\b')return n?.kind==='char'&&n.text==='\\w';
+ if(a.kind==='anchor'&&a.text==='\\b')return n?.kind==='char'&&n.text==='\\w'&&(next.q?.min??1)>0;
  if(a.kind==='behind'&&a.negative&&a.alt.alts.length===1&&a.alt.alts[0].items.length===1){
-  const only=a.alt.alts[0].items[0];return !only.q&&only.atom.kind==='char'&&n?.kind==='char'&&only.atom.text===n.text;
+  const only=a.alt.alts[0].items[0];return !only.q&&only.atom.kind==='char'&&n?.kind==='char'&&only.atom.text===n.text&&(next.q?.min??1)>0;
  }
  return false;
 };
@@ -209,9 +118,32 @@ const zeroWidth=it=>it.atom.kind==='anchor'||it.atom.kind==='ahead'||it.atom.kin
 // ^ without m is not read past: a group each alternative of which is fixed or matches a token ((?:^|\/)[^/]*) fixes it.
 const canBeEmpty=(it,multiline)=>!(it.atom.kind==='anchor'&&it.atom.text==='^'&&!multiline)&&(zeroWidth(it)||Boolean(it.q&&it.q.min===0)
  ||it.atom.kind==='group'&&it.atom.alt.alts.some(a=>a.items.every(x=>canBeEmpty(x,multiline))));
+// A start-anchor alternative may be paired with a separator the following run can itself match. Only a known
+// exclusion of that literal from the run (e.g. a negated class) proves separation. Other forms remain conservative.
+const excludesCharacter=(node,value,ignoreCase)=>{
+ if(ignoreCase)return false;
+ if(node.type==='Character')return node.value!==value;
+ if(node.type==='CharacterSet'&&['space','digit','word'].includes(node.kind)){
+  const char=String.fromCodePoint(value);
+  const contains=node.kind==='space'?/^\s$/u.test(char):node.kind==='digit'?/^\d$/u.test(char):/^\w$/u.test(char);
+  return node.negate?contains:!contains;
+ }
+ if(node.type==='CharacterClass'&&node.elements.every(e=>e.type==='Character'||e.type==='CharacterClassRange')){
+  const contains=node.elements.some(e=>e.type==='Character'?e.value===value:e.min.value<=value&&value<=e.max.value);
+  return node.negate?contains:!contains;
+ }
+ return false;
+};
+function overlappingStart(it,next,multiline,ignoreCase){
+ if(multiline||it.atom.kind!=='group'||!next?.atom.node||!unbounded(next.q))return false;
+ const alts=it.atom.alt.alts;
+ if(!alts.some(a=>a.items.length===1&&a.items[0].atom.text==='^'))return false;
+ return alts.some(a=>a.items.length===1&&!a.items[0].q&&a.items[0].atom.node?.type==='Character'&&
+  !excludesCharacter(next.atom.node,a.items[0].atom.node.value,ignoreCase));
+}
 /** The first unbounded run a search may start at any position, read past the items that can match nothing (also inside
  * a group), when something after it can reject the match; null when a fixed token or a start fixesStart can tell comes first. */
-function leading(items,after,multiline){
+function leading(items,after,multiline,ignoreCase){
  // after[k]: something after item k can reject the match; found once from the right (no copy of the rest per item).
  const rest=new Array(items.length);let later=after;
  for(let k=items.length-1;k>=0;k--){rest[k]=later;later=later||mandatory(items[k]);}
@@ -219,10 +151,10 @@ function leading(items,after,multiline){
   const it=items[k],followed=()=>rest[k];
   if(fixesStart(it,items[k+1],multiline))return null;
   if(unbounded(it.q))return followed()?it:null;
-  if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f,multiline);if(r)return r;}}
+  if(it.atom.kind==='group'){const f=followed();for(const s of it.atom.alt.alts){const r=leading(s.items,f,multiline,ignoreCase);if(r)return r;}}
   // A lookahead reads on from each position too ((?=.*\d).{8,}); what follows inside it is all that can reject it.
-  if(it.atom.kind==='ahead')for(const s of it.atom.alt.alts){const r=leading(s.items,false,multiline);if(r)return r;}
-  if(!canBeEmpty(it,multiline))return null;
+  if(it.atom.kind==='ahead')for(const s of it.atom.alt.alts){const r=leading(s.items,false,multiline,ignoreCase);if(r)return r;}
+  if(!canBeEmpty(it,multiline)&&!overlappingStart(it,items[k+1],multiline,ignoreCase))return null;
  }
  return null;
 }
@@ -238,15 +170,20 @@ const clip=(t,n=60)=>t.length>n?`${t.slice(0,n)}…`:t;
 /** The reasons a pattern may take time that grows with the square of the input or faster; [] if none was seen. */
 // A longer pattern is not read: one line says so (the nesting of the checks is at most quadratic in the pattern).
 export const PATTERN_MAX=4096;
-export function regexProblems(pattern,flags=''){
- if(pattern.length>PATTERN_MAX)return [`${PATTERN_MAX}文字を超えるため検査していない`];
- const top=parsePattern(pattern),problems=[];
+function inspectRegex(pattern,flags){
+ if(pattern.length>PATTERN_MAX)return {problems:[`${PATTERN_MAX}文字を超えるため検査していない`],complete:false};
+ let top;
+ try{top=patternTree(pattern,flags);}catch{return {problems:['正規表現の構文を解析できないため検査していない'],complete:false};}
+ const problems=[];
  for(const it of nested(top))problems.push(`入れ子の量指定子\`${clip(pattern.slice(it.from,it.to))}\`は、繰り返しの区切りが無く、指数か二乗の時間になり得る`);
  if(!flags.includes('y')){
-  const lead=top.alts.map(s=>leading(s.items,false,flags.includes('m'))).find(Boolean);
+  const lead=top.alts.map(s=>leading(s.items,false,flags.includes('m'),flags.includes('i'))).find(Boolean);
   if(lead)problems.push(`先頭の\`${clip(pattern.slice(lead.from,lead.to))}\`を開始位置ごとに読み直し、入力長の二乗の時間になり得る（先頭をmの無い^で固定するか、(?<![…])で同じ文字の続きを除くか、1回の走査にする）`);
  }
- return problems;
+ return {problems,complete:true};
+}
+export function regexProblems(pattern,flags=''){
+ try{return inspectRegex(pattern,flags).problems;}catch{return ['正規表現の構文を解析できないため検査していない'];}
 }
 
 /** Relative specifiers of import/export ... from, import '...' and import('...') in source, with their lines. */
@@ -282,9 +219,9 @@ function scriptReader(root,{read=readRegular,lim,now,started}){
   catch(error){if(!['ENOENT','ENOTDIR'].includes(error?.code))markIncomplete();return false;}
  };
  const cache=new Map();let bytes=0,files=0,cut=null;
+ const timeExceeded=()=>{if(!cut&&now()-started>lim.ms)cut=cutReason('ms',lim);return Boolean(cut);};
  const get=file=>{
-  if(cut)return null;
-  if(now()-started>lim.ms){cut=cutReason('ms',lim);return null;}
+  if(timeExceeded())return null;
   if(cache.has(file))return cache.get(file);
   if(files>=lim.files){cut=cutReason('files',lim);return null;}
   files++;
@@ -293,13 +230,14 @@ function scriptReader(root,{read=readRegular,lim,now,started}){
   if(text!==null){
    bytes+=Buffer.byteLength(text,'utf8');
    if(bytes>lim.bytes){cut=cutReason('bytes',lim);return null;}
-   try{scanned=scanScript(text);}catch{/* a warning scan never prevents review */}
+   try{scanned=scanScript(text,file);if(!scanned.complete)markIncomplete();}catch{/* a warning scan never prevents review */}
+   if(timeExceeded())return null;
   }
   if(scanned===null)markIncomplete();
   cache.set(file,scanned);
   return scanned;
  };
- return {get,safe,markIncomplete,get incomplete(){return incomplete;},get cut(){return cut;}};
+ return {get,safe,markIncomplete,timeExceeded,get incomplete(){return incomplete;},get cut(){return cut;}};
 }
 
 /**
@@ -427,9 +365,9 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
  if(!code.length)return missingScopes?unchecked('変更したscriptの行範囲を読めない'):{lines:[],items:[],complete:true};
  const items=[],scripts=[];let cut=null,count=0,complete=missingScopes===0;
  const warn=(parts,line)=>{count++;if(items.length<WARN_MAX)items.push({key:warningKey(parts),line});};
- const isAdded=(rel,line)=>{
+ const isAdded=(rel,line,endLine=line)=>{
   const l=added.get(rel);if(l==='all')return true;if(!l)return false;
-  let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>line)hi=m-1;else return true;}
+  let lo=0,hi=l.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(l[m][1]<line)lo=m+1;else if(l[m][0]>endLine)hi=m-1;else return true;}
   return false;
  };
  for(const rel of code.filter(f=>SCRIPT_PATH.test(f))){
@@ -439,11 +377,15 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
   scripts.push(abs);
   try{
    for(const r of scanned.regexes){
-    if(!isAdded(rel,r.line))continue;
-    if(r.pattern.length>PATTERN_MAX)complete=false;
-    for(const p of regexProblems(r.pattern,r.flags))warn(['regex',rel,r.pattern,r.flags,p],`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
+    if(reader.timeExceeded()){cut=reader.cut;break;}
+    if(!isAdded(rel,r.line,r.endLine))continue;
+    const observation=inspectRegex(r.pattern,r.flags);
+    if(!observation.complete)complete=false;
+    for(const p of observation.problems)warn(['regex',rel,r.pattern,r.flags,p],`- ${rel}:${r.line} 正規表現 /${clip(r.pattern,80)}/${r.flags}：${p}`);
    }
-  }catch{complete=false;}
+   if(reader.timeExceeded())cut=reader.cut;
+  }catch{complete=false;reader.markIncomplete();}
+  if(cut)break;
  }
  if(!cut){
   try{
@@ -460,6 +402,7 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
  const lines=[];
  if(count)lines.push(`ASC review-run: 設計の警告（止めない。直すか、残す理由をPR本文の「設計の確認」に書く）${count>WARN_MAX?`。${count}件のうち${WARN_MAX}件`:''}:`,...items.map(item=>item.line));
  if(cut)lines.push(`ASC review-run: 設計の警告の検査を上限（${cut}）で打ち切った。以降は見ていない。止めない。`);
+ if(!cut&&reader.incomplete)lines.push('ASC review-run: 設計の警告の検査で読取り・構文解析できないscriptがある。警告の消失は判定していない。止めない。');
  if(missingScopes)lines.push(`ASC review-run: 設計の警告の検査で変更したscript ${missingScopes}件の行範囲を読めない。警告の消失は判定していない。止めない。`);
  lines.push(DESIGN_QUESTION);
  return {lines,items,complete:complete&&!cut&&!reader.incomplete&&count<=WARN_MAX};

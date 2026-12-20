@@ -54,9 +54,48 @@ test('scanScript: regex literals and RegExp strings with their lines; not divisi
  assert(!code.includes('(a+)+')&&code.split('\n').length===7,'comments blanked, lines kept');
 });
 
+test('#2348: established source grammar decodes string escapes and flags, including multiline constructs',()=>{
+ const source=[
+  String.raw`const a = new /* between */ RegExp(`,
+  String.raw`  "\u005cs+",`,
+  '  "gy");',
+  'if (a) /x+/u.test("x");',
+  'const b = RegExp("x" + "y");',
+  'const c = obj.RegExp("x");',
+  'const text = "new RegExp(\'x\')";',
+  'const jsx = <span>{/b+/.test("b")}</span>;',
+ ].join('\n');
+ const scanned=scanScript(source,'example.jsx');
+ assert.equal(scanned.complete,true);
+ assert.deepEqual(scanned.regexes.map(({line,endLine,pattern,flags})=>[line,endLine,pattern,flags]),[
+  [1,3,'\\s+','gy'],[4,4,'x+','u'],[8,8,'b+',''],
+ ]);
+ assert.equal(scanScript('const a = RegExp("x", flags);','example.js').complete,false);
+ assert.equal(scanScript('const a = /[;','example.js').complete,false);
+ const ts=scanScript('import type {A} from "./a.js"; const value: A = {} as A;','example.ts');
+ assert.equal(ts.complete,true);assert.deepEqual(ts.imports,[{spec:'./a.js',line:1}]);
+ assert.deepEqual(scanScript(String.raw`import ".\u002fa.js";`,'example.mjs').imports,[{spec:'./a.js',line:1}]);
+});
+
+test('#2348: regex grammar validates flags and unsupported patterns without claiming complete observation',()=>{
+ assert.match(regexProblems('(', '')[0],/構文を解析できない/);
+ assert.match(regexProblems('a','gg')[0],/構文を解析できない/);
+ assert.deepEqual(regexProblems('[a&&a]+','v'),[]);
+});
+
+test('#2348: nullable next items and overlapping start separators do not claim a fixed start',()=>{
+ assert.deepEqual(kinds('\\b\\w*@'),['leading']);
+ assert.deepEqual(kinds('(?<![ab])[ab]*@'),['leading']);
+ assert.deepEqual(kinds('(?:^|\\n)\\s*#'),['leading']);
+ assert.deepEqual(kinds('(?:^|\\n)\\d*#'),[]);
+ assert.deepEqual(kinds('(?:^|/)[^/]*#'),[]);
+ assert.deepEqual(kinds('\\b\\w+@'),[]);
+ assert.deepEqual(kinds('(?<![ab])[ab]+@'),[]);
+});
+
 test('scanScript (review L1): a JSX closing tag is not a regular expression, and a template literal nested in ${} keeps the places after it',()=>{
  const pat=src=>scanScript(src).regexes.map(r=>[r.line,r.pattern]);
- assert.deepEqual(pat("const v = <b>x</b>{s.replace(/\\s+$/,'')};"),[[1,'\\s+$']]);
+ assert.deepEqual(pat("const v = <><b>x</b>{s.replace(/\\s+$/,'')}</>;"),[[1,'\\s+$']]);
  assert.deepEqual(pat("const v = `a${`b`}c ${s.replace(/\\s+$/,'')}`;\nconst w = /x+y/;"),[[1,'\\s+$'],[2,'x+y']]);
  assert.deepEqual(pat("const v = `a${ {k:`/${1}/`}.k }b/c`;\nconst w = 1 / 2 / 3;\nconst x = /z+$/;"),[[3,'z+$']],'braces inside ${} and a template inside it');
  assert.deepEqual(pat("const v = `x\n${a}\ny`;\nconst w = /q+r/;"),[[4,'q+r']],'lines counted through a template');
@@ -64,11 +103,11 @@ test('scanScript (review L1): a JSX closing tag is not a regular expression, and
  assert.deepEqual(pat("if (a < /x+y/.exec(s).length) f(a/b/c);"),[[1,'x+y']]);
 });
 
-test('scanScript and relativeImports take time linear in the input (review M2: an unclosed / is division, read once; line numbers counted as they go)',()=>{
+test('scanScript and relativeImports take time linear in valid and invalid source (review M2)',()=>{
  assertLinear(s=>scanScript(s),n=>'(/['.repeat(n),'scanScript of (/[ repeated',4000);
- assertLinear(s=>relativeImports(s),n=>"import a from './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
- // The unclosed / of the repeat does not hide a closed one on the next line.
- assert.deepEqual(scanScript('(/[(/[\nx=/a+b/;').regexes.map(r=>r.pattern),['a+b']);
+ assertLinear(s=>relativeImports(s),n=>"import './a.mjs';\n".repeat(n),'relativeImports of many imports',4000);
+ // Invalid sources must not silently become complete empty observations.
+ assert.equal(scanScript('(/[(/[\nx=/a+b/;').complete,false);
 });
 
 test('regexProblems takes time linear in a pattern of many groups that can match nothing; a pattern past PATTERN_MAX is not read (second review M1)',()=>{
@@ -155,6 +194,21 @@ const repoOf=t=>{
  fs.mkdirSync(path.join(root,'src'));fs.mkdirSync(path.join(root,'test'));
  return {root,g,git,w:(f,s)=>fs.writeFileSync(path.join(root,f),s)};
 };
+
+test('#2348: multiline pattern changes and invalid source observations are reported conservatively',t=>{
+ const {root,g,git,w}=repoOf(t);
+ const source=(flags)=>`export const value = new RegExp(\n  "x+",\n  "${flags}");\n`;
+ // A static pattern with valid flags is observed; invalid source cannot produce a disappeared-warning decision.
+ w('src/example.mjs',source('g'));g('add','.');g('commit','-qm','base');
+ w('src/example.mjs',source('gg'));
+ const result=dw.designWarningScopes(root,'main',null,git).current;
+ assert.equal(result.complete,false);
+ assert.match(result.lines.join('\n'),/構文を解析できない/);
+ w('src/example.mjs','export const value = /[;\n');
+ const invalid=dw.designWarningScopes(root,'main',null,git).current;
+ assert.equal(invalid.complete,false);
+ assert.match(invalid.lines.join('\n'),/構文解析できないscript/);
+});
 
 test('designWarnings: only added lines of changed code that is not a test; the question line with any changed code',t=>{
  const {root,g,git,w}=repoOf(t);
