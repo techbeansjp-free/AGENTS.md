@@ -1,3 +1,4 @@
+import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /**
  * #2179: the entry rules worktree-create prints instead of a `Skill(asc)` call (src/action-rules.mjs).
  * - The text holds, byte for byte, every block of skills/asc/SKILL.md that the rule ledger marks mustStayInEntry (the
@@ -17,8 +18,9 @@ import {fileURLToPath} from 'node:url';
 import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,ENTRY_READS,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
 import {editHookEntry,promptHookEntry,readTriggerText,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {entryGuidance} from '../src/merge-guard.mjs';
-import {onceGiven,preToolUse} from '../src/edit-context.mjs';
+import {onceGiven,preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
 
+const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
 const ledger=JSON.parse(fs.readFileSync(path.join(root,'docs/asc-rule-ledger.json'),'utf8'));
@@ -283,7 +285,8 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
  const stateDir=path.join(path.dirname(f.dir),'state');
  const asc='node .agent-skill-chain/bin/asc.mjs worktree-create . 7 feature x main';
  const input=(command,session_id='s1')=>({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command},cwd:f.dir,session_id});
- const give=(command,session)=>entryGuidance(input(command,session),{env:{},packageRoot:root,once:onceGiven(input(command,session),stateDir)});
+ const deliverEntry=deliveredNotice((call,options)=>{const text=entryGuidance(call,{...options,once:onceGiven(call,options.stateDir)});return text?JSON.stringify({hookSpecificOutput:{additionalContext:text}}):'';});
+ const give=(command,session)=>{const out=deliverEntry(input(command,session),{env:{},packageRoot:root,stateDir});return out?JSON.parse(out).hookSpecificOutput.additionalContext:'';};
  // The whole output is shown: the CLI's own stderr carries the rules, the hook adds nothing.
  for(const whole of [asc,`${asc} 2>&1`,`cat CLAUDE.md | head -5; ${asc}`,`${asc} && cat src/a.js | head -40`,`ls > /dev/null\n${asc}`,'echo worktree-create | cat','node .agent-skill-chain/bin/asc.mjs worktree-create --help | cat',`printf y | ${asc}`])
   assert.equal(give(whole,'whole'),'',whole);
