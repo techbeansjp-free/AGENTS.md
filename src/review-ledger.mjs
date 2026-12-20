@@ -558,10 +558,13 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       const original=Array.isArray(source.files)&&Array.isArray(source.statusSha256)?source:marker.source;
       if(!original||!Array.isArray(original.statusSha256)||!sameHashSet(original.statusSha256,marker.hashes))return false;
       const coverageSource={...source,files:original.files,statusSha256:original.statusSha256,results:original.results,...(!expected?{committedOnly:undefined}:{})};
-      const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
-      const coverage=receipt?.baseReviews?{repo:receipt.repo,segments:receipt.baseReviews}:null;
-      if(coverage&&(receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner)))return false;
-      if(index!==0||!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+      if(index!==0)return false;
+      if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
+       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
+       const coverage=receipt?.baseReviews?{repo:receipt.repo,segments:receipt.baseReviews}:null;
+       if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+      }
      }
      if(source.scopeBase==null&&!direct){
       const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
@@ -980,15 +983,20 @@ export function recordReview({commonDir,branch,review}){
  return file;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
-export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null}){
+export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
  if(!commonDir||!branch||!covered.size||!proof?.length)return;
  const dir=ledgerBranchDir(commonDir,branch);let names;
  try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return;throw error;}
  for(const name of names){
-  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
-  if(entryProblem(entry,branch,name))continue;
-  if(entry.statusSha256.every(h=>covered.has(h))&&canRemove(entry))recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',{branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null});
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch(error){if(!requireVerifiedResolution&&error instanceof SyntaxError)continue;throw error;}
+  if(entryProblem(entry,branch,name)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review record cannot be verified before retirement');continue;}
+  if(entry.statusSha256.every(h=>covered.has(h))){
+   if(!canRemove(entry)){if(requireVerifiedResolution)throw stop('ASC_CHAIN_BROKEN','The old review scope could not be verified before retirement');continue;}
+   const source={branch:entry.branch,targetHead:entry.targetHead,scopeBase:entry.scopeBase,detachedBranches:entry.detachedBranches,committedOnly:entry.committedOnly,files:entry.files,statusSha256:entry.statusSha256,results:entry.results,verifiedReceipt:verifiedReceipt??null};
+   recordLegacyResolution(commonDir,entry.statusSha256,proof,'resolved',source);
+   if(requireVerifiedResolution&&!resolvedMarker(settlement(commonDir,entry.statusSha256,'resolved'),keyOf(entry.statusSha256),source,proof[0].status?.targetDirectory,commonDir))throw stop('ASC_CHAIN_BROKEN','The old review resolution could not be verified after publication');
+  }
  }
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */

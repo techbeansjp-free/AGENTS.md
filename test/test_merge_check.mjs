@@ -2133,3 +2133,15 @@ test('reviewed base CLI refuses unavailable required settlement before reporting
  const failedRetirement=spawnSync(process.execPath,['--import',retirementFailure,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(failedRetirement.status,0);assert.doesNotMatch(failedRetirement.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(fs.readFileSync(reuseObserved,'utf8'),'yes','the failed publication reused this exact existing receipt identity');assert.deepEqual(fs.readFileSync(receiptFile),receiptBytes,'a reused genuine historical receipt must not be revoked');assert.equal(readLedger(f.repo,['feature']).length,1);
  const restored=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.equal(restored.status,0,restored.stdout+'\n'+restored.stderr);const result=JSON.parse(restored.stdout);assert.equal(result.passed,true);assert(result.mergeEvidence.reviewSettlement);assert.equal(readLedger(f.repo,['feature']).length,0);
 });
+
+test('reviewed base retirement refuses transient old-record and marker verification I/O failures',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ for(const failure of ['old-record','old-proof','marker']){
+  const f=reviewedBaseFixture(t),before=readLedger(f.repo,['feature'])[0],original=fs.readFileSync(before.ledgerFile),result=f.run(f.baseReviews);assert.equal(result.passed,true);result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+  const read=fs.readFileSync;let observed=false;
+  fs.readFileSync=(file,...args)=>{const stack=new Error().stack,target=String(file),hit=failure==='old-record'?target===before.ledgerFile&&stack.includes('removeSuperseded'):failure==='old-proof'?target===f.owed.files[0]&&stack.includes('cleanReviewScope'):target.includes('/asc-review-open/resolved/')&&stack.includes('resolvedMarker');if(!observed&&hit){observed=true;throw Object.assign(Error('synthetic transient EIO'),{code:'EIO'});}return read(file,...args);};
+  try{assert.equal(settleVerifiedReview(result,f.current),false,failure+' cannot be reported as persisted');assert.equal(observed,true);}finally{fs.readFileSync=read;}
+  assert.deepEqual(fs.readFileSync(before.ledgerFile),original,'the authentic old record is preserved');if(failure!=='marker')assert.equal(readLedger(f.repo,['feature']).length,1);
+  assert.equal(settleVerifiedReview(result,f.current),true,'the same valid proof can recover after the I/O fault');assert.equal(readLedger(f.repo,['feature']).length,0);assert.deepEqual(fs.readFileSync(before.ledgerFile),original);
+ }
+});
