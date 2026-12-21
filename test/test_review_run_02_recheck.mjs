@@ -496,7 +496,7 @@ test('A-H4, B-M2: a --test-command whose failure cannot reach its exit status is
 test('#2421: a test command cut at its time limit is reported as a time-out with the running file, not as a failed test',async t=>{
  const f=setup(t,{testCommand:true});
  const head=git(f.repo,'rev-parse','HEAD');
- const cut=(log)=>(command,args,options)=>{fs.writeSync(options.stdio[1],log);return {error:Object.assign(Error('spawnSync node ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
+ const cut=(log)=>(command,args,options=args)=>{fs.writeSync(options.stdio[1],log);return {error:Object.assign(Error('spawnSync node ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
  const interrupted=['✔ fast a (1.3ms)','✔ fast s (0.9ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 3','ℹ pass 2','ℹ fail 0','ℹ cancelled 1','','✖ failing tests:','','test at test/test_slow.mjs:1:1','✖ test/test_slow.mjs (1800000.1ms)',''].join('\n');
  const v=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted)});
  assert.equal(v.ok,false);
@@ -508,6 +508,22 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  // A shell that is stopped before its node:test runner can report leaves no such section: the last test that ended is shown.
  const other=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut('✔ fast a (1.6ms)\n✔ fast s (1.7ms)\n')});
  assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。打ち切りの前に失敗した試験: なし。/,other.message);
+ // CodeRabbit on #2423: a file name with brackets keeps them (only the trailing "(<file>:<line>:<col>)" is dropped), a long
+ // name is matched whole before a line is shortened, every interrupted file is matched (only the shown list is cut to 5,
+ // so a failure after five interrupted lines is still named), and a declared command is narrowed in its declaration.
+ const section=names=>['✔ fast a (1.3ms)','','Interrupted while running:','',...names.map(n=>`⚠ ${n} (${n}:1:1)`),...names.map(n=>`✖ ${n} (1800000.1ms)`),'✖ real failure (2ms)',''].join('\n');
+ const bracket=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(['route(auth).test.mjs']))});
+ assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,bracket.message);
+ const longName=`${'a'.repeat(139)}.test.mjs`;
+ const long=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section([longName]))});
+ assert.match(long.message,/打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,long.message);
+ const six=['t1','t2','t3','t4','t5','t6'].map(n=>`test/${n}.test.mjs`);
+ const many=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(six))});
+ assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,many.message);
+ assert.match(many.message,/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,many.message);
+ const plain=setup(t);
+ const given=runVerification({worktree:plain.repo,base:'main',head:git(plain.repo,'rev-parse','HEAD'),o:{testCommand:'npm test'},run:cut(section(six))});
+ assert.match(given.message??JSON.stringify(given),/--test-commandで対象を絞って同じ命令を実行する/,given.message);
  // --pre-commit stops the chain with the same time-out, before the commit.
  const {preCommitStep}=await import('../src/review-run.mjs');
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
@@ -529,9 +545,10 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  const stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`},run:short});
  // The section comes only where the runner itself gets the signal: on macOS (/bin/sh runs the last command in its own
  // process). On Linux CI the shell takes the SIGTERM and the runner prints nothing more (Node 24 and the 22.13 floor
- // alike; CodeRabbit on #2423), so there the explicit fallback is shown. Either way the time-out is told apart and the
+ // alike; CodeRabbit on #2423), so there the explicit fallback is shown. Node 22.13 (the engines floor) prints no such
+ // section on macOS either (off a TTY its default reporter is TAP; CodeRabbit on #2423), so below 24 the fallback is accepted. Either way the time-out is told apart and the
  // finished quick.test.mjs is never named as the file that ran out of time.
- const running=process.platform==='darwin'?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
+ const running=process.platform==='darwin'&&Number(process.versions.node.split('.')[0])>=24?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
  assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過0分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
  // Any other error is still a failed test.
  const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});

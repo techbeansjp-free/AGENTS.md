@@ -923,11 +923,13 @@ export function originalCheck(original,identified,session){
  return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
-/** Lines of a test log that name a failure (node:test, TAP, jest, vitest, pytest, go), at most 5; the last lines if none. */
+/** Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each. */
+const failedLines=log=>[...new Set(String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim())
+ .filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
+/** Lines of a test log that name a failure, at most 5; the last lines if none. */
 export function failedTests(log){
- const lines=String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(Boolean);
- const hits=lines.filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l));
- return [...new Set(hits)].slice(0,5).map(l=>oneLine(l,150)).concat(hits.length?[]:lines.slice(-2).map(l=>oneLine(l,150)));
+ const hits=failedLines(log);
+ return hits.length?hits.slice(0,5).map(l=>oneLine(l,150)):String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(Boolean).slice(-2).map(l=>oneLine(l,150));
 }
 /** The count lines a runner prints at its end (node:test ℹ pass/fail, jest/vitest Tests:, pytest "N passed"), at most 4. */
 export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:ℹ (?:tests|pass|fail) \d+|# (?:tests|pass|fail) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)).slice(-4).map(l=>oneLine(l,120));
@@ -1042,14 +1044,18 @@ function execTest({worktree,declared,command,run=spawnSync,platform=process.plat
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
  * files node:test reports as running when it was stopped (the lines under "Interrupted while running:", the location
- * dropped), at most 5. A runner that prints no such section gives none.
+ * dropped: a trailing "(<path>:<line>:<col>)", so a name that has brackets of its own keeps them), all of them and whole
+ * (CodeRabbit on #2423: the caller matches them against the failed lines and cuts only what it shows). A runner that
+ * prints no such section gives none.
  */
 export function interruptedTests(log){
  const lines=String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim());
  const at=lines.indexOf('Interrupted while running:');if(at<0)return [];
  const names=[];
- for(const line of lines.slice(at+1)){if(!line)continue;const m=/^⚠\s+(.+?)(?:\s+\([^()]*\))?$/.exec(line);if(!m)break;names.push(m[1]);}
- return [...new Set(names)].slice(0,5).map(n=>oneLine(n,150));
+ for(const line of lines.slice(at+1)){if(!line)continue;if(!/^⚠\s+/.test(line))break;const item=line.replace(/^⚠\s+/,'');
+  // node:test prints the file and then its own location "(<file>:<line>:<col>)"; a location without brackets is the fallback.
+  names.push((/^(.+?)\s+\(\1:\d+:\d+\)$/.exec(item)??/^(.+?)\s+\([^()]*:\d+:\d+\)$/.exec(item)??[item,item])[1]);}
+ return [...new Set(names)];
 }
 const minutesSeconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
 /** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
@@ -1061,9 +1067,14 @@ function testFailure(x,then){
  // #2421: a test cut at the limit is no failed test: the time-out, the files still running and the elapsed time come first,
  // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
  if(t.error?.code==='ETIMEDOUT'){
-  const running=interruptedTests(x.log),cut=new Set(running);
-  const failed=failedTests(x.log).filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&![...cut].some(n=>l.replace(/^✖\s+/,'').startsWith(`${n} (`)));
-  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?running.join(' / '):`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。Reviewerを起動していない。時間のかかる試験fileを速くするか、--test-commandで対象を絞って同じ命令を実行する。log: ${x.logFile}`;
+  // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
+  const running=interruptedTests(x.log);
+  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
+  const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
+  const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
+  // A declared testCommand runs before --test-command (runVerification), so the way to narrow it is the declaration.
+  const narrow=x.declared?'.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）':'--test-commandで対象を絞って';
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
