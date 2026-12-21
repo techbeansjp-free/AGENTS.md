@@ -131,4 +131,10 @@ test('#2419: mergedPrBranchOf reads only merged PRs of the same head branch and 
  assert.equal(mergedPrBranchOf(reply([{...merged,head:{ref:'topic',repo:{full_name:'fork/r'}}}]),'o/r','o/r')('topic'),false,'a fork of the same name');
  assert.equal(mergedPrBranchOf(reply([]),'o/r','o/r')('topic'),false);
  assert.throws(()=>mergedPrBranchOf(reply({message:'x'}),'o/r','o/r')('topic'),/cannot be read/);
+ // Missing or invalid identifiers never match (no '' === '' or undefined comparison), and are rejected before any read.
+ const noRepo={merged_at:'2026-12-19T00:00:00Z',head:{ref:'topic',repo:null}};
+ calls.length=0;
+ for(const [headRepo,name] of [['','topic'],[undefined,'topic'],['o/r',''],['o/r',undefined],['o/r',null]])assert.equal(mergedPrBranchOf(reply([noRepo,{...merged,head:{ref:name,repo:{full_name:headRepo}}}]),'o/r',headRepo)(name),false);
+ assert.equal(calls.length,0,'nothing is read for an invalid identifier');
+ assert.equal(mergedPrBranchOf(reply([noRepo,{...merged,merged_at:''}]),'o/r','o/r')('topic'),false,'a PR without its head repository or merge time');
 });

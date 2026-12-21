@@ -316,6 +316,8 @@ const branchName=value=>validBranchName(value)?value:null;
 export function mergedPrBranchOf(gh,repo,headRepo,confirmed=new Set()){
  const owner=String(headRepo).split('/')[0];
  return name=>{
+  // Fail closed before comparing: an invalid repository or branch name matches nothing (no '' === '' match).
+  if(!REPO.test(String(repo))||!REPO.test(String(headRepo))||!validBranchName(name))return false;
   const pulls=gh(['api',`repos/${repo}/pulls?state=closed&per_page=100&head=${encodeURIComponent(`${owner}:${name}`)}`]);
   if(!Array.isArray(pulls))throw Error(`the PRs of ${name} cannot be read`);
   const merged=pulls.some(pr=>typeof pr?.merged_at==='string'&&pr.merged_at!==''&&pr.head?.ref===name&&String(pr.head?.repo?.full_name??'').toLowerCase()===String(headRepo).toLowerCase());
