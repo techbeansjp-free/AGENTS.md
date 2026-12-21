@@ -262,6 +262,20 @@ function permissionRequestStats(rows) {
   return {...observed, unmeasured: rows.length - observed.n};
 }
 
+// Actual human prompts are counted separately from passive hook observations. Separate CLI child
+// sessions are outside the SDK parent callback; their absence must be known for a full count.
+export function humanPermissionStats(rows) {
+  const parent = stats(rows.map(r => r.humanPermission?.count));
+  const total = stats(rows.map(r => r.humanPermission?.totalCount));
+  return {parent:{...parent,unmeasured:rows.length-parent.n}, total:{...total,unmeasured:rows.length-total.n},
+    waitMs:stats(rows.map(r=>r.humanPermission?.waitMs))};
+}
+function humanPermissionText(value) {
+  if (!value) return '';
+  const label = v => v.n ? `${v.median}（${v.min}〜${v.max}）` : '-';
+  return `本人確認は親 ${label(value.parent)}、全体 ${label(value.total)}（全体欠測${value.total.unmeasured}試行）`;
+}
+
 function permissionRequestText(s) {
   if (!s) return '';
   const count = s.n ? `確認要求の観測数 ${s.median}（${s.min}〜${s.max}）` : '確認要求の観測数 -';
@@ -608,6 +622,7 @@ export function totals(rows) {
     // 確認の要る操作の拒否（--permission-mode。#2179・#2192）。
     permissionDenials: denialTotals(rows),
     ...(rows.some(r => 'permissionRequestsObserved' in r) ? {permissionRequestsObserved: permissionRequestStats(rows)} : {}),
+    ...(rows.some(r => 'humanPermission' in r) ? {humanPermission:humanPermissionStats(rows)} : {}),
   };
 }
 
@@ -671,7 +686,8 @@ export function baselineOf(result, name, savedAt, problems = []) {
       probeAttempts:r.probeAttempts??null,
       // 確認の要る操作の拒否（--permission-mode）。記録の無い結果ではnull。
       permissionDenials: r.permissionDenials ?? null,
-      ...('permissionRequestsObserved' in r ? {permissionRequestsObserved: r.permissionRequestsObserved} : {})})),
+      ...('permissionRequestsObserved' in r ? {permissionRequestsObserved: r.permissionRequestsObserved} : {}),
+      ...('humanPermission' in r ? {humanPermission:r.humanPermission} : {})})),
   };
 }
 
@@ -689,6 +705,7 @@ export function baselineProblems(result) {
   if (result.totals?.unmeasured?.cost || result.totals?.unmeasured?.tokens) p.push('費用・tokenの欠測がある');
   const childMissing = tasksOf(r => r.costLowerBound || r.tokensLowerBound || r.apiLowerBound);
   if (childMissing.length) p.push(`子sessionの費用・token・API時間の欠測がある試行（値は下限）: ${childMissing.join(',')}`);
+  if (result.conditions.humanPermissionHost && result.trials.some(r => (!Number.isSafeInteger(r.humanPermission?.totalCount) || r.humanPermission.totalCount < 0))) p.push('本人確認回数に欠測がある');
   return p;
 }
 
@@ -742,6 +759,9 @@ export function conditionKey(c) {
     claudeVersion: c?.claudeVersion ?? null,
     permissionMode: c?.permissionMode ?? null,
     observePermissionRequests: c?.observePermissionRequests ? c.permissionRequestObservationMethod ?? 'markers' : false,
+    humanPermissionHost: c?.humanPermissionHost ? c.humanPermissionHost.mode ?? null : false,
+    humanPermissionSdkVersion: c?.humanPermissionHost ? c.humanPermissionHost.sdkVersion ?? null : false,
+    humanPermissionSdkSha256: c?.humanPermissionHost ? c.humanPermissionHost.sdkSha256 ?? null : false,
     settingSources: c?.settingSources ?? null,
     budgetUsdPerTrial: c?.budgetUsdPerTrial ?? null,
     timeoutSec: c?.timeoutSec ?? null,
@@ -880,6 +900,7 @@ export function aggregateStandard(trials, tasks) {
       // 確認の要る操作の拒否（--permission-mode）。合格数と同じく測れた試行だけで数える。
       permissionDenials: denialTotals(measured),
       ...(all.some(r => 'permissionRequestsObserved' in r) ? {permissionRequestsObserved: permissionRequestStats(all)} : {}),
+      ...(all.some(r => 'humanPermission' in r) ? {humanPermission:humanPermissionStats(all)} : {}),
     };
   });
 }
@@ -899,7 +920,7 @@ const usd = v => v.toFixed(3);
 export function renderStandardTable(summary, runWallMs, runs) {
   const head = `| 課題 | 合格 | 時間(s) 中央値（最小〜最大） | API時間(s) | 費用(USD) | token | 子session（合計） | 備考 |\n| --- | --- | --- | --- | --- | --- | --- | --- |`;
   const lb = (n, v) => (n && v !== '-' ? `≥${v}` : v);
-  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), s.lowerBound?.apiMs ? secsFloor : secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${[...standardWarnings(s), denialText(s.permissionDenials), permissionRequestText(s.permissionRequestsObserved)].filter(Boolean).join('・')} |`);
+  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), s.lowerBound?.apiMs ? secsFloor : secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${[...standardWarnings(s), denialText(s.permissionDenials), permissionRequestText(s.permissionRequestsObserved), humanPermissionText(s.humanPermission)].filter(Boolean).join('・')} |`);
   return [`Standard：各課題${runs}回、全体${secs(runWallMs)}s。中央値は測れた試行だけから求める。費用・token・API時間は試行の中で起動したclaude（子session）を含む。`, head, ...lines].join('\n');
 }
 

@@ -104,6 +104,17 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 これは[Claude CodeのPermissionRequest event](https://code.claude.com/docs/en/hooks)の観測数。実際に利用者へ表示された確認や承認の回数とは区別する。headlessで回答者がいないときの拒否も含む。観測対象は本体sessionのIDと一致したeventであり、別sessionやHostの別の確認UIは含まれない。実Hostでの観測経路・実際の利用者回答を含むT6の測定は別途確かめる。
 
+#2333 のT6には、開発用の `--human-permission-sdk <directory>` も用意する。Claude Codeの[公式Agent SDKの `canUseTool`](https://code.claude.com/docs/en/agent-sdk/user-input) が受けた確認をbenchの対話端末に表示し、本人がその1件について `allow` または `deny` と回答する。空入力・不明な入力・途中終了は許可しない。恒久的な許可規則の追加や入力変更は行わない。Claude Code自身の拒否・配布hook・既存の判定を維持する。端末のない自動実行では起動しない。
+
+SDKは実測専用環境に公式 `@anthropic-ai/claude-agent-sdk@0.3.348` を導入し、そのpackage directoryを明示する。既存の公式Claude CLIを指定してSDKを使うため、SDK付属の大型native binaryは不要（SDK導入時に任意依存を省略できる）。本体のnpm配布物や通常の `npm ci` の依存に含めない。SDKの公式公開package全体のSHA-256とClaude CLI版を比較の条件に含め、読み込み前に固定した配布物と照合する。通常のCLI経路とSDK経路は比較条件が異なる。
+
+公式配布版ASCと公開T6の使い捨て合成repoを、実作業repoや個人設定から隔離された環境で測る。`standard --tasks T6 --runs 5 --parallel 1 --isolated-config --permission-mode acceptEdits` にこのoptionを加え、ASCあり・なしを同じ条件で実行する。観測中に許可を求められたら、表示された操作を確認して本人が回答する。別の目的・対象を含む操作は拒否する。
+
+`humanPermission` は親SDKに届いた実際の要求と回答を集計した結果。開始、要求、表示、回答、終了の対応が欠けた場合は回数と本人の待ち時間を欠測とする。子CLIを起動した試行は子側の本人確認がこの経路では観測できないので、親の観測数を保持し、全体の確認回数は欠測とする。親・全体の中央値・最小・最大と欠測数、本人の待ち時間を別に記録する。両腕の合否・token・時間と併せて評価する。実際のT6 5回ずつによる受入が完了するまでは、集計の合成testを実測の代わりにしない。
+
+SDKの接続境界を実モデルやログインなしで確認する開発用fixtureは `test/helpers/human-permission-sdk-fixture.mjs`。外部通信のない使い捨てLinux containerで、固定SDKを `/sdk/package`、公式Claude Code 2.1.348を `/home/node/official/node_modules/.bin/claude` に読み取り専用で用意する。公開sourceをread-onlyでmountし、空の書込み可能な `/work` と `/tmp` を用意する。`normal`・`disconnect`・`cancel` の各scenarioを指定してfixtureを起動し、`normal` は合成ファイル3件に `allow`・`deny`・`allow` と回答する。ローカルだけの合成Messages API応答を公式CLI・SDKに通し、許可した合成ファイルだけの生成、拒否・切断・中断時の非生成と集計を確認する。API keyはfixture内の固定した合成値のみで、実アカウントへの通信には使わない。通常のCIと利用者配布物へこのfixtureのSDK・CLI依存は加えない。
+
+
 - 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
 - 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。
 

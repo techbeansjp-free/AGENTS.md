@@ -10,8 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {HumanPermissionObservations, inspectHumanSdk, handleHumanPermissions} from './human-permission.mjs';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
-import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests, compactPermissionHookEvents} from './lib.mjs';
+import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests, compactPermissionHookEvents, permissionObserverSettings} from './lib.mjs';
 import {saveTranscripts, tokenValues, summarizeSavedProbeAttempts} from './transcripts.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
@@ -25,7 +26,7 @@ const PREMISE_TASKS = ['Q1P', 'Q1S', 'Q2P', 'Q2S', 'Q3P', 'Q3S'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
-const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--permission-mode bypassPermissions|acceptEdits|auto|default|dontAsk|manual] [--observe-permission-requests] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
+const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--permission-mode bypassPermissions|acceptEdits|auto|default|dontAsk|manual] [--observe-permission-requests] [--human-permission-sdk <SDK package directory>] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] [--tasks-dir <未公開課題のdirectory> --tasks U<数字>,...] ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs premise [--tasks ${PREMISE_TASKS.join(',')}] [--runs 3] ${COMMON_FLAGS}\n` +
@@ -59,6 +60,7 @@ function parseArgs(argv) {
     // 試行の本体のclaudeの確認の設定（#2179・#2192）。ASCあり・なしの腕に同じ値を渡す。planは変更を行わないので受けない。
     else if (a === '--permission-mode') { o.permissionMode = v(); if (!PERMISSION_MODES.includes(o.permissionMode)) throw new Error(`--permission-mode は ${PERMISSION_MODES.join(',')} のどれか: ${o.permissionMode}`); }
     else if (a === '--observe-permission-requests') o.observePermissionRequests = true;
+    else if (a === '--human-permission-sdk') o.humanPermissionSdk = path.resolve(v());
     else if (a === '--timeout-sec') o.timeoutSec = Number(v());
     else if (a === '--budget-usd') o.budgetUsd = Number(v());
     else if (a === '--keep') o.keep = true;
@@ -92,6 +94,13 @@ function parseArgs(argv) {
   // --skip-claudeはclaudeを起動しないので、設定directoryを渡したと記録しない（記録と実態を合わせる）。
   if (o.observePermissionRequests && o.skipClaude) throw new Error('--observe-permission-requests と --skip-claude は同時に指定できない');
   if (o.isolatedConfig && o.skipClaude) throw new Error('--isolated-config と --skip-claude は同時に指定できない');
+  if (o.humanPermissionSdk) {
+    if (o.mode !== 'standard' || o.tasks.length !== 1 || o.tasks[0] !== 'T6' || o.skipClaude || o.parallel !== 1 || !o.isolatedConfig || !['manual','default','acceptEdits'].includes(o.permissionMode)) {
+      throw new Error('--human-permission-sdk はT6のstandard、--parallel 1、--isolated-config、通常の確認を使うpermission modeで実行してください');
+    }
+    if (!process.stdin.isTTY || !process.stderr.isTTY) throw new Error('本人が回答できる対話端末が必要です');
+    o.humanPermissionSdk = inspectHumanSdk(o.humanPermissionSdk);
+  }
   if (o.noTranscripts && !o.isolatedConfig) throw new Error('--no-transcripts は --isolated-config と使う（transcriptを残すのは隔離の試行だけ）');
   if (!Number.isInteger(o.parallel) || o.parallel < 1 || o.parallel > MAX_PARALLEL) throw new Error('--parallel は1〜4');
   if (!(o.timeoutSec > 0) || !(o.budgetUsd > 0)) throw new Error('--timeout-sec・--budget-usd は正の数');
@@ -342,7 +351,14 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionOb
     const start = Date.now();
     let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
     // 本体は本物のclaude（shimを足す前に決めたpath）で起動する。shimを通すのは試行の中で起動したclaudeだけ。
-    const child = spawn(state.claude, args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env, detached: true});
+    const human = o.humanPermissionSdk ? new HumanPermissionObservations() : null;
+    const hostOptions = human ? {sdkEntry:o.humanPermissionSdk.entry, claude:state.claude, prompt, model:o.model, budget:o.budgetUsd,
+      mode:o.permissionMode === 'manual' ? 'default' : o.permissionMode, persist:o.isolatedConfig,
+      observerSettings:permissionObserverFile ? permissionObserverSettings(permissionObserverFile) : null} : null;
+    const child = human
+      ? spawn(process.execPath, [path.join(BENCH, 'human-permission-child.mjs'), JSON.stringify(hostOptions)], {cwd:repo, stdio:['ignore','pipe','pipe','ipc'], env, detached:true})
+      : spawn(state.claude, args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env, detached: true});
+    const closeHuman = human ? handleHumanPermissions(child,human,()=>onSignal('SIGINT')) : null;
     if (child.pid) state.children.add(child.pid);
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', c => mo.push(c));
@@ -358,13 +374,17 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionOb
       clearTimeout(timer); clearTimeout(killTimer);
       killGroup(child.pid, 'SIGKILL');
       state.children.delete(child.pid);
+      closeHuman?.();
       mo.end(); me.end();
       fs.closeSync(out); fs.closeSync(err);
-      resolve({exitCode, timedOut, startFailed, wallMs: Date.now() - start});
+      resolve({exitCode, timedOut, startFailed, wallMs: Date.now() - start, ...(human ? {humanPermission:human.snapshot({exitCode,timedOut,startFailed})} : {})});
     };
     child.on('error', e => { startFailed = true; me.push(`claudeを起動できない: ${e.code ?? e.message}\n`); done(); });
     // 本体が終わったら、stdoutを握ったまま残る孫プロセスも止める（closeを待ち続けない）。
-    child.on('exit', code => { exitCode = code; killGroup(child.pid, 'SIGKILL'); });
+    let exited = false, streamsClosed = 0;
+    const doneAfterIpc = () => { if (human && exited && streamsClosed === 2) done(); };
+    if (human) for (const stream of [child.stdout,child.stderr]) stream.once('close', () => { streamsClosed++; doneAfterIpc(); });
+    child.on('exit', code => { exitCode = code; exited = true; killGroup(child.pid, 'SIGKILL'); doneAfterIpc(); });
     child.on('close', () => done());
   });
 }
@@ -424,6 +444,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
   let ledgerDir = null, credFile = null, configDir = null;
   if (o.observePermissionRequests) r.permissionRequestsObserved = null;
+  if (o.humanPermissionSdk) r.humanPermission = null;
   const tmpBefore = snapshotTmp(state.tmpRoots);
   try {
     const dir = path.join(root, id);
@@ -458,6 +479,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       if (permissionObserverFile) r.permissionRequestsObserved = observedPermissionRequests(permissionObserverFile, r, traceText);
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
+      if (r.humanPermission) r.humanPermission.totalCount = r.hasResult && !r.isError && r.children?.sessions === 0 ? r.humanPermission.count : null;
       // 手順の完了（#2179）の記録を、一時directoryと設定directoryを消す前に集める（最終HEADとの照合は判定の時）。設定directoryの中は読まない。
       if (!o.noAsc) {
         try { r.procedureInputs = collectProcedureInputs({trialRoot: dir, traceText, ledger, unmask: unmaskerOf(masks), excludeDirs: [configDir].filter(Boolean), repo: r.repo}); }
@@ -592,6 +614,7 @@ async function main() {
     benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: o.permissionMode, settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
     claudeVersion,
     ...(o.observePermissionRequests ? {observePermissionRequests: true, permissionRequestObservationMethod: 'markers+hook-events'} : {}),
+    ...(o.humanPermissionSdk ? {humanPermissionHost:{sdkVersion:o.humanPermissionSdk.version,sdkSha256:o.humanPermissionSdk.sha256,mode:'sdk-human-terminal'}} : {}),
     asc: {enabled: !o.noAsc, source: source?.kind ?? null, version: source?.version ?? null, commit: source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null : null,
       dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, packageHash: source?.kind === 'package' ? hashTree(o.asc, ['node_modules']) : null, templateHash: null},
     // 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡したか（--isolated-config）。比べる条件に入れる。

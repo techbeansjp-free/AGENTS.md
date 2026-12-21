@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {setTimeout,clearTimeout} from 'node:timers';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +13,8 @@ import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, 
 import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
 import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests, compactPermissionHookEvents} from '../bench/lib.mjs';
+import {HumanPermissionObservations, permissionPromptText, inspectHumanSdk} from '../bench/human-permission.mjs';
+import {conditionKey, humanPermissionStats} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -1851,4 +1854,154 @@ process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","i
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
+});
+
+
+test('#2333: actual human confirmations count only matched displayed and answered requests', () => {
+  const observed = new HumanPermissionObservations();
+  observed.start();
+  assert.equal(observed.request('a'), true);
+  observed.displayed('a'); observed.answer('a', 'allow', 20);
+  assert.equal(observed.request('b'), true);
+  observed.displayed('b'); observed.answer('b', 'deny', 30);
+  observed.finish(2);
+  assert.deepEqual(observed.snapshot({exitCode:0}), {count:2,displayed:2,answered:2,allowed:1,denied:1,incomplete:false,waitMs:50});
+  assert.equal(observed.snapshot({exitCode:0,timedOut:true}).count, null);
+  const zero = new HumanPermissionObservations(); zero.start(); zero.finish(0);
+  assert.equal(zero.snapshot({exitCode:0}).count, 0);
+});
+
+test('#2333: stale, missing, duplicate and interrupted permission observations are not complete', () => {
+  for (const alter of [
+    o => o.request('a'),
+    o => o.displayed('a'),
+    o => o.answer('other','allow'),
+    o => o.answer('a','unexpected'),
+    o => o.interrupt('a'),
+    o => o.finish(0),
+  ]) {
+    const o = new HumanPermissionObservations(); o.start(); o.request('a'); o.displayed('a');
+    alter(o); o.answer('a','deny'); o.finish(1);
+    assert.equal(o.snapshot({exitCode:0}).count, null);
+  }
+  const o = new HumanPermissionObservations(); o.start(); o.request('a'); o.answer('a','allow'); o.finish(1);
+  assert.equal(o.snapshot({exitCode:0}).count,null, 'a reply before display does not establish a human answer');
+});
+
+test('#2333: permission prompt cannot conceal omitted input or emit terminal control characters', () => {
+  assert.equal(permissionPromptText({id:null,tool:'Bash',input:{command:'pwd'}}),null);
+  assert.equal(permissionPromptText({id:'a',tool:'Bash',input:{command:'x'.repeat(16001)}}),null);
+  const shown = permissionPromptText({id:'a',tool:'Bash',input:{command:'pwd\u001b[2J\u202E'}});
+  assert.ok(shown.includes('pwd'));
+  assert.ok(!shown.includes('\u001b') && !shown.includes('\u202E'));
+  assert.ok(shown.includes('\\u001b') && shown.includes('\\u202e'));
+});
+
+test('#2333: parent counts and full counts remain distinct and SDK identity is a comparison condition', () => {
+  const s=humanPermissionStats([{humanPermission:{count:2,totalCount:2,waitMs:10}}, {humanPermission:{count:4,totalCount:null,waitMs:20}}, {humanPermission:null}]);
+  assert.deepEqual(s.parent,{n:2,median:3,min:2,max:4,unmeasured:1});
+  assert.deepEqual(s.total,{n:1,median:2,min:2,max:2,unmeasured:2});
+  assert.equal(conditionKey({}).humanPermissionHost,false);
+  const host={mode:'sdk-human-terminal',sdkVersion:'0.3.348',sdkSha256:'abc'};
+  assert.equal(conditionKey({humanPermissionHost:host}).humanPermissionSdkSha256,'abc');
+});
+
+test('#2333: opt-in permission host refuses unattended or out-of-scope bench invocation before a model starts', () => {
+  const bench=fileURLToPath(new URL('../bench/run.mjs',import.meta.url));
+  const args=['standard','--runs','2','--parallel','1','--no-asc','--isolated-config','--permission-mode','acceptEdits','--human-permission-sdk','/not-an-sdk'];
+  const unattended=spawnSync(process.execPath,[bench,...args,'--tasks','T6'],{encoding:'utf8',timeout:5000});
+  assert.notEqual(unattended.status,0);
+  assert.match(unattended.stderr,/本人が回答できる対話端末/);
+  const wrongTask=spawnSync(process.execPath,[bench,...args,'--tasks','T1'],{encoding:'utf8',timeout:5000});
+  assert.notEqual(wrongTask.status,0);
+  assert.match(wrongTask.stderr,/T6のstandard/);
+});
+
+
+test('#2333: a claimed SDK version alone does not identify the official permission host package', () => {
+  const dir=tempDir('asc-sdk-fixture-');
+  try {
+    fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@anthropic-ai/claude-agent-sdk',version:'0.3.348',main:'sdk.mjs'}));
+    fs.writeFileSync(path.join(dir,'sdk.mjs'),'// inert fixture');
+    assert.throws(()=>inspectHumanSdk(dir),/固定した公式配布物と一致しません/);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('#2333: incomplete confirmation waits remain unknown instead of measured zero', () => {
+  for (const end of ['invalid','abort','timeout']) {
+    const o=new HumanPermissionObservations(); o.start(); o.request('a'); o.displayed('a');
+    if (end === 'invalid') o.answer('a','invalid',50000);
+    if (end === 'abort') o.interrupt('a');
+    o.finish(1);
+    const actual=o.snapshot({exitCode:0,timedOut:end === 'timeout'});
+    assert.equal(actual.count,null);
+    assert.equal(actual.waitMs,null);
+    assert.equal(humanPermissionStats([{humanPermission:actual}]).waitMs.n,0);
+  }
+});
+
+// Real readline stream input and Node IPC, using the production callback transport.
+// The child is an inert synthetic fixture, not a model. PTY smoke checks can use this same fixture.
+function runHumanPermissionFixture(scenario, replies) {
+  const fixture=fileURLToPath(new URL('./helpers/human-permission-fixture.mjs',import.meta.url));
+  const child=spawn(process.execPath,[fixture,'parent',scenario],{stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',env:{TERM:'dumb',...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})}});
+  return new Promise((resolve,reject)=>{
+    let output=''; const sent=new Set();
+    const timer=setTimeout(()=>{
+      try { if (process.platform==='win32') child.kill(); else process.kill(-child.pid,'SIGKILL'); } catch { /* fixture has exited */ }
+      reject(new Error(`permission fixture timed out: ${scenario}\n${output.slice(-2000)}`));
+    },12000);
+    const read=chunk=>{
+      output+=String(chunk);
+      for (const [id,answer] of Object.entries(replies)) {
+        const marker=output.indexOf(`fixture-${id}.txt`);
+        if (sent.has(id) || marker < 0 || output.indexOf('[deny]',marker)<0) continue;
+        sent.add(id);child.stdin.write(answer==='\u0003'?answer:`${answer}\n`);
+      }
+      if (output.includes('FIXTURE_SUMMARY') && !child.stdin.writableEnded) child.stdin.end();
+    };
+    child.stdout.on('data',read);child.stderr.on('data',read);
+    child.on('error',error=>{clearTimeout(timer);reject(error);});
+    child.on('close',code=>{
+      clearTimeout(timer);
+      try {
+        assert.equal(code,0,output);
+        const decisions=JSON.parse(/FIXTURE_DECISIONS (\[[^\r\n]*\])/.exec(output)?.[1]);
+        const summaryText=/FIXTURE_SUMMARY (\{[^\r\n]*\})/.exec(output)?.[1];
+        assert.ok(summaryText,output);
+        const summary=JSON.parse(summaryText);
+        assert.equal(sent.size,Object.keys(replies).length);
+        resolve({decisions,summary,interrupted:output.includes('FIXTURE_INTERRUPTED')});
+      } catch(error) {reject(error);}
+    });
+  });
+}
+
+test('#2333: terminal input and IPC deliver the exact one-time fixture permission answer', {timeout:30000}, async () => {
+  const normal=await runHumanPermissionFixture('normal',{a:'allow',b:'deny',c:''});
+  assert.deepEqual(normal.decisions,[{id:'a',behavior:'allow',sameInput:true},{id:'b',behavior:'deny',sameInput:false},{id:'c',behavior:'deny',sameInput:false}]);
+  assert.equal(normal.summary.count,3);
+  assert.equal(normal.summary.allowed,1);
+  assert.equal(normal.summary.denied,2);
+  const invalid=await runHumanPermissionFixture('invalid',{invalid:'yes'});
+  assert.equal(invalid.decisions[0].behavior,'deny');
+  assert.equal(invalid.summary.count,null);
+  assert.equal(invalid.summary.waitMs,null);
+});
+
+test('#2333: the fixture permission callback refuses cancellation and disconnected IPC', {timeout:30000}, async () => {
+  const aborted=await runHumanPermissionFixture('abort',{'after-cancel':'allow'});
+  assert.deepEqual(aborted.decisions,[{id:'cancelled',behavior:'deny',sameInput:false},{id:'after-cancel',behavior:'allow',sameInput:true}]);
+  assert.equal(aborted.summary.count,null);
+  const disconnected=await runHumanPermissionFixture('disconnect',{});
+  assert.equal(disconnected.decisions[0].behavior,'deny');
+  assert.equal(disconnected.summary.count,null);
+});
+
+
+test('#2333: Ctrl-C in a terminal permission prompt invokes trial interruption', {timeout:20000}, async () => {
+  const interrupted=await runHumanPermissionFixture('sigint',{sigint:'\u0003'});
+  assert.equal(interrupted.interrupted,true);
+  assert.equal(interrupted.decisions[0].behavior,'deny');
+  assert.equal(interrupted.summary.count,null);
 });
