@@ -199,3 +199,29 @@ test('#2421: a question only full commit ids decide is asked once per repository
  n=0;ask(['merge-base','main',b],{isolated:true});ask(['merge-base','main',b],{isolated:true});assert.equal(n,2,'a branch name is asked each time');
  n=0;ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});assert.equal(n,2,'the working tree is read each time');
 });
+
+// #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no
+// answer is kept there; a linked worktree finds the shallow file in the common directory.
+test('#2421: in a shallow clone a commit-id question is asked each time, so deepening gives the new answer',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const old=git('rev-parse','HEAD');git('tag','old');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const tip=git('rev-parse','HEAD');
+ const shallow=path.join(root,'shallow'),linked=path.join(root,'linked');
+ execFileSync('git',['clone','-q','--depth','1',`file://${repo}`,shallow],{stdio:'pipe'});
+ const inShallow=(...args)=>execFileSync('git',args,{cwd:shallow,encoding:'utf8',stdio:'pipe'});
+ inShallow('fetch','-q','--depth','1','origin','tag','old');inShallow('worktree','add','-q','--detach',linked,tip);
+ const args=['--no-replace-objects','merge-base','--is-ancestor',old,tip];
+ let n=0;const ask=cwd=>readGitOnce(cwd,args,{},()=>(n++,spawnSync('git',args,{cwd,encoding:'utf8'}))).status;
+ assert.equal(ask(shallow),1,'the cut history does not reach the old commit');assert.equal(ask(shallow),1);assert.equal(ask(linked),1);
+ assert.equal(n,3,'nothing kept in a shallow clone');
+ inShallow('fetch','-q','--unshallow');
+ assert.equal(fs.existsSync(path.join(shallow,'.git','shallow')),false);
+ assert.equal(ask(shallow),0,'deepened: the new answer, not a kept one');assert.equal(ask(linked),0,'the linked worktree too');
+});
+
+test('#2421: with grafts a commit-id question is asked each time',{skip:process.platform==='win32'},t=>{
+ const {repo,git}=repository(t);
+ const a=git('rev-parse','HEAD');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const b=git('rev-parse','HEAD');
+ fs.mkdirSync(path.join(repo,'.git','info'),{recursive:true});fs.writeFileSync(path.join(repo,'.git','info','grafts'),`${b}\n`);
+ let n=0;const args=['merge-base',a,b];const ask=()=>readGitOnce(repo,args,{isolated:true},()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ ask();ask();assert.equal(n,2);
+});

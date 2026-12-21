@@ -31,7 +31,8 @@ export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'
    2. What only full object ids decide (objectQuery): the merge base of two commits, whether one is an ancestor of the
       other, and which paths differ between two commits (names only, no rename detection). A commit id fixes its whole
       history, so the answer is kept for the process and the repository (keyed as in 1), only with replace objects off.
-      Names and HEAD are never in such a question; an answer that could not be computed is not kept.
+      Names and HEAD are never in such a question; an answer that could not be computed is not kept. A shallow clone or
+      grafts cut that history, and another process may deepen it during a run, so there nothing is kept (cutHistory).
    3. Anything read twice inside one synchronous read pass (oneGitReadPass): one judgement that reads the same state
       several times reads it once, as if it had been read at the start of the pass. No pass spans an await, so none spans
       a Host run, and nothing in a pass writes. A read that failed to run (timeout, buffer) is not kept. */
@@ -69,6 +70,17 @@ function repositoryMark(directory){
  const checkout=checkoutMark(directory);if(checkout!==null)return checkout;
  try{const real=fs.realpathSync(directory);if(!fs.existsSync(path.join(real,'HEAD')))return null;return `${real}\0${identity(fs.statSync(path.join(real,'objects'),{bigint:true}))}`;}catch{return null;}
 }
+/** Whether the repository `mark` names may have its history cut (a shallow file or grafts in its common directory), or
+ * whether that cannot be told. A few file checks, no Git child. */
+function cutHistory(mark){
+ const parts=mark.split('\0');
+ // A checkout mark ends with the `.git` directory's identity, or with a `.git` file's text and its Git directory's.
+ const gitDir=parts.length===3?path.join(parts[1],'.git'):parts.length===5?path.resolve(parts[1],/^gitdir: (.+?)\r?$/m.exec(parts[3])[1]):parts[0];
+ try{
+  const common=fs.existsSync(path.join(gitDir,'commondir'))?path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))):gitDir;
+  return fs.existsSync(path.join(common,'shallow'))||fs.existsSync(path.join(common,'info','grafts'))||fs.existsSync(path.join(gitDir,'shallow'));
+ }catch{return true;}
+}
 /** `run()` (a spawnSync of Git with `args` after its global options, in `cwd`) or an answer it gave before (see above).
  * `options` names everything else that changes the output (encoding, buffer, isolation). */
 export function readGitOnce(cwd,args,options,run){
@@ -88,11 +100,11 @@ export function readGitOnce(cwd,args,options,run){
  }
  if(objectQuery(args,options)){
   const mark=repositoryMark(cwd);
-  if(mark!==null){
+  if(mark!==null&&!cutHistory(mark)){
    const key=JSON.stringify([query,mark,options]),known=repositoryPaths.get(key);
    if(known)return known;
    const result=run();
-   if(!result.error&&(result.status===0||result.status===1&&args.includes('merge-base'))&&repositoryMark(cwd)===mark)repositoryPaths.set(key,result);
+   if(!result.error&&(result.status===0||result.status===1&&args.includes('merge-base'))&&repositoryMark(cwd)===mark&&!cutHistory(mark))repositoryPaths.set(key,result);
    return result;
   }
  }
