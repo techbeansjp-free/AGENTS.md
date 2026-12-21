@@ -112,6 +112,8 @@ SDKは実測専用環境に公式 `@anthropic-ai/claude-agent-sdk@0.3.348` を�
 
 `humanPermission` は親SDKに届いた実際の要求と回答を集計した結果。開始、要求、表示、回答、終了の対応が欠けた場合は回数と本人の待ち時間を欠測とする。子CLIを起動した試行は子側の本人確認がこの経路では観測できないので、親の観測数を保持し、全体の確認回数は欠測とする。親・全体の中央値・最小・最大と欠測数、本人の待ち時間を別に記録する。両腕の合否・token・時間と併せて評価する。実際のT6 5回ずつによる受入が完了するまでは、集計の合成testを実測の代わりにしない。
 
+SDKの接続境界を実モデルやログインなしで確認する開発用fixtureは `test/helpers/human-permission-sdk-fixture.mjs`。外部通信のない使い捨てLinux containerで、固定SDKを `/sdk/package`、公式Claude Code 2.1.348を `/home/node/official/node_modules/.bin/claude` に読み取り専用で用意する。公開sourceをread-onlyでmountし、空の書込み可能な `/work` と `/tmp` を用意する。`normal`・`disconnect`・`cancel` の各scenarioを指定してfixtureを起動し、`normal` は合成ファイル3件に `allow`・`deny`・`allow` と回答する。ローカルだけの合成Messages API応答を公式CLI・SDKに通し、許可した合成ファイルだけの生成、拒否・切断・中断時の非生成と集計を確認する。API keyはfixture内の固定した合成値のみで、実アカウントへの通信には使わない。通常のCIと利用者配布物へこのfixtureのSDK・CLI依存は加えない。
+
 
 - 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
 - 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。
