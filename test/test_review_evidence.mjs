@@ -599,6 +599,30 @@ test('questionCountProblem checks the count and numbering of question labels out
  const ticks='## ASC questions\n- Q1 Is a lone ` possible?\n- Does another caller reach this?\n## ASC findings\n'+verdict;
  assert.equal(questionOccurrences(ticks),2);assert.match(questionCountProblem(ticks,count),/without a Q<n> label/);
 });
+test('#2428: a zero count (0 件。) as the only line of the questions section means no questions; a question that mentions 0件 still counts',()=>{
+ const zero={high:0,medium:0,low:0,question:0},one={...zero,question:1};
+ const text=(line,count=0)=>`## ASC questions\n${line}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=${count}\n`;
+ // The reported result, and the same count in other widths, spaces, list markers, brackets and wording.
+ for(const line of ['0 件。','0件','０件','０ 件。','0　件','- 0 件。','1. 0 件','**0 件。**','（0 件）','質問は0件です。','質問：0件','0 questions','Zero questions.','0 件（今回の差分では該当なし）']){
+  assert.equal(questionOccurrences(text(line)),0,line);assert.equal(questionCountProblem(text(line),zero),null,line);
+  assert.equal(emptyQuestionRecord({result:text(line)}),true,line);
+  // A verdict counting a question is still a mismatch: its text is missing.
+  assert.match(questionCountProblem(text(line,1),one),/must list Q1 through Q1/,line);
+  assert.equal(emptyQuestionRecord({result:text(line,1)}),false,line);
+ }
+ // A line that is not just a zero count stays an unlabelled question.
+ for(const line of ['0件になる理由は？','0 件の呼出し元は確認したか','10件','5 件','00件','0 件の質問がある','Why are there 0 questions?']){
+  assert.equal(questionOccurrences(text(line)),1,line);assert.match(questionCountProblem(text(line),zero),/without a Q<n> label/,line);
+  assert.equal(emptyQuestionRecord({result:text(line)}),false,line);
+  assert.deepEqual(carriedQuestionTexts({result:text(line),count:1}),[line],line);
+ }
+ // A zero count beside a real question does not hide it.
+ const mixed='## ASC questions\n- Q1 Reach\n- 0 件\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
+ assert.equal(questionOccurrences(mixed),1);assert.equal(questionCountProblem(mixed,one),null);
+ // The rule before #2378 still reads 0 件。 as a question, so a failure recorded then remains readable evidence.
+ assert.match(questionCountProblem(text('0 件。'),zero,{legacy:true}),/without a Q<n> label/);
+});
+
 test('no-question notes keep exact bracket, verdict and legacy evidence boundaries',()=>{
  const zero={high:0,medium:0,low:0,question:0};
  const text=(line,count=0)=>`## ASC questions\n${line}\n## ASC findings\nASC-REVIEW high=0 medium=0 low=0 question=${count}\n`;

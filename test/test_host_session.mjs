@@ -1679,6 +1679,27 @@ test('#2378: a question failure recorded before the fix (an unlabelled （なし
  assert.equal(emptyQuestionRecord({count:1,result:'## ASC questions\n（なし）\n'}),false);
  assert.deepEqual(carriedQuestionTexts({count:2,result:'## ASC questions\nQ1 Reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n'}),['Q1 Reach',null]);
 });
+test('#2428: a zero count (0 件。) completes the review with no question; a failure recorded before the fix stays valid evidence and is no question debt',async t=>{
+ const f=recheckFixture(t);
+ const reported='## ASC questions\n0 件。\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ for(const text of [reported,reported.replace('0 件。','０件')]){
+  const run=await f.review(text,{diffBase:f.branch});
+  assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
+  const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]));assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[],text);
+ }
+ // A real question that mentions 0件, and a verdict counting a question whose text is a zero count, still fail.
+ for(const text of ['## ASC questions\n0件になる理由は？\nASC-REVIEW high=0 medium=0 low=0 question=0\n',reported.replace('question=0','question=1')]){
+  const failed=await f.review(text,{diffBase:f.branch});assert.equal(failed.result.status,'failed',text);assert.equal(failed.result.failure.cause,'review-question-evidence');
+ }
+ // The same record as v0.5.494 wrote it: a failed review whose result says only 0 件。, counted then as an unlabelled question.
+ const failed=await f.review('## ASC questions\nAnother unlabelled line\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const [entry]=loadReviewStatus([failed.outputDir]);
+ const legacy={...entry,result:reported,status:{...entry.status,review:{...entry.status.review,resultSha256:evidenceSha256(reported)}}};
+ assert.equal(verifiedQuestionFailure(legacy),true);assert.equal(legacy.status.status,'failed');
+ assert.deepEqual(carriedQuestionTexts({count:1,result:reported}),['0 件。']);
+ assert.equal(emptyQuestionRecord({count:1,result:reported}),true);
+ assert.equal(emptyQuestionRecord({count:1,result:'## ASC questions\n0件になる理由は？\nASC-REVIEW high=0 medium=0 low=0 question=0\n'}),false);
+});
 test('#2388: a question failure recorded before the fix (an answer line with its source hash) stays valid failure evidence; the re-check runs after it',async t=>{
  const f=recheckFixture(t);
  const first=await f.review('## ASC questions\nQ1 a null id\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:f.branch});

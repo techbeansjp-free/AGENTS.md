@@ -535,12 +535,16 @@ export function reviewTimestamp(value){
 
 // #2378: how a Reviewer says "no questions". Brackets around the word (（なし）, (none), 「なし」, 【なし】) and a trailing
 // full stop are removed first; only the whole remaining line is compared, so a sentence that merely contains なし is not one.
-const NO_QUESTION_WORD=/^(?:none|no questions?|n\/a|なし|無し|ありません|該当なし|特になし|特にありません|質問なし|質問はありません|質問はなし)$/i;
+// #2428: a zero count (0 件, 0件, ０件, 質問は0件です, 0 questions, zero questions; half- or full-width digits and spaces)
+// says the same; the count must be the whole line, so a question that mentions 0件 still counts.
+const NO_QUESTION_WORD=/^(?:none|no questions?|n\/a|なし|無し|ありません|該当なし|特になし|特にありません|質問なし|質問はありません|質問はなし|(?:質問(?:は|数)?[:：]?[ \t\u3000]*)?[0０][ \t\u3000]*件(?:です|でした)?|(?:[0０]|zero)[ \t\u3000]*questions?)$/i;
 // Before #2378 only these words, with markers and emphasis removed, meant "no questions". Kept to read failures recorded then.
 const LEGACY_NO_QUESTION=/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i;
+// Like FIRST_RECORD_CHARACTER, but a digit goes only as part of an ordered-list marker (1. / 1)): 0 件 keeps its count (#2428).
+const NO_QUESTION_MARKERS=/^(?:\d{1,9}[.)]|[ \t>*_+\-.)[\]#`])*/;
 /** 'none' when the line says there are no questions, 'noted' when it says so and adds a note in brackets (なし（…）), else null. */
 function noQuestionMarker(line){
- let text=line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_`]/g,'').trim().replace(/[.。]$/,'').trim();
+ let text=line.replace(NO_QUESTION_MARKERS,'').replace(/[*_`]/g,'').trim().replace(/[.。]$/,'').trim();
  for(let pass=0;pass<3;pass++){
   const close={'（':'）','(':')','「':'」','【':'】'}[text[0]];
   if(!close||!text.endsWith(close))break;
