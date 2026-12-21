@@ -126,6 +126,7 @@ test('#2419: review questions of uncommitted content of a merged PR branch use t
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
  for(const merged of [undefined,()=>[],()=>[{headSha:f.merged,mergedAt:EARLIER}],()=>[{headSha:f.base,mergedAt:LATER}]])
   assert.throws(()=>f.map(head,f.base,f.tip,merged),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
+ assert.throws(()=>f.map(head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>f.unknown('review questions')(error)&&error.message.includes('(merged PRs of merged-topic could not be read: gh failed)'),'the PRs cannot be read: stops and says why');
  assert.deepEqual(f.map(head,f.base,f.tip,()=>[{headSha:f.merged,mergedAt:LATER}]).branches,['published-topic']);
 });
 

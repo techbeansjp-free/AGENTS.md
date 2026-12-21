@@ -909,7 +909,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown; establish the Git branch mapping`);
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  }
  if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
