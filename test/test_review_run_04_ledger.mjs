@@ -23,7 +23,7 @@ test('submission output is held until the exact verified evidence is still valid
    if(!changed&&rendering(value)){changed=true;original=read(resultFile);fs.appendFileSync(resultFile,'changed during rendering');}
    return parse(value,...rest);
   });
-  try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation/);}
+  try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation|a record that cannot be trusted/);}
   finally{mock.mock.restore();if(original)fs.writeFileSync(resultFile,original);}
  };
  await changedDuringOutput(['--request-file',f.requestFile]);
@@ -34,7 +34,8 @@ test('submission output is held until the exact verified evidence is still valid
   if(!published&&rendering(value)){published=true;rememberQuestionHead(common,head,source,'feature',{count:1,result:'Q1 reach',committedOnly:true});}
   return parse(value,...rest);
  });
- try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/review inventory changed during validation/);}
+ // #2389: the change is read again (the whole check) and the question published meanwhile still withholds the submission.
+ try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/review inventory changed during validation|先行レビューの質問が今回の証跡鎖に含まれていない/);}
  finally{duringOutput.mock.restore();fs.rmSync(path.join(common,'asc-review-open','question-evidence',head,`${source}.json`),{force:true});}
  const restored=await f.run([]);assert.equal(restored.exitCode,0,restored.stdout);assert.equal(f.launches().length,1);
 });
@@ -476,7 +477,8 @@ test('#2324: reviews completing at once each keep their own record; a clean revi
    }
    return read.call(fs,file,...args);
   };
-  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/Run the same command again/.test(error.message));
+  // #2389: the change is read again (the whole judgement): the record as it is now has lost the expected entry.
+  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');assert(replaced);
  }finally{fs.readFileSync=read;}
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
  fs.writeFileSync(record.ledgerFile,original);

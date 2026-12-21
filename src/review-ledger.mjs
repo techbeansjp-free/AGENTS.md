@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -31,6 +31,8 @@ const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
 const stop=(code,message)=>Object.assign(Error(message),{code});
+// #2389: a record read for this judgement changed while it was read; retryOnConcurrentChange repeats the whole judgement.
+const changedStop=message=>{noteConcurrentChange();return stop('ASC_CHAIN_UNREADABLE',message);};
 
 export {validBranchName} from './source-limits.mjs';
 export {validDetachedBranches} from './review-evidence.mjs';
@@ -551,7 +553,7 @@ function questionInventory(common){
 }
 function questionLedger(common,expected=null,snapshots){
  const root=path.join(common,LEDGER_DIR),inventory=questionInventory(common),{legacy,targets,claims,identity}=inventory,records=[],seen=new Set();
- if(expected!==null&&identity!==expected)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while its branch ownership was being checked. Run the same command again');
+ if(expected!==null&&identity!==expected)throw changedStop('The review question ledger changed while its branch ownership was being checked. Run the same command again');
  if(snapshots)retainReviewInventory(snapshots,`review questions:${common}`,()=>questionInventory(common).identity,identity);
  for(const head of legacy){const file=questionFile(common,head);if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN','A legacy review question record is not a regular file');if(snapshots)readReviewEvidenceFile(file,snapshots);}
  for(const [target,names] of targets)for(const name of names){
@@ -575,7 +577,7 @@ function questionLedger(common,expected=null,snapshots){
   records.push(record);
  }
  if(claims.length)throw stop('ASC_CHAIN_BROKEN','An original review question ownership record is missing');
- if(questionInventory(common).identity!==identity)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while being read. Run the same command again');
+ if(questionInventory(common).identity!==identity)throw changedStop('The review question ledger changed while being read. Run the same command again');
  return {legacy,records,identity};
 }
 /** An unassociated detached question can be assigned only by an explicit exact status claim in its original worktree. */
@@ -896,7 +898,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   }));
   if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
  }
- if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
+ if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
@@ -920,14 +922,14 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
   try{allNames=fs.readdirSync(dir);names=allNames.filter(n=>ENTRY_NAME.test(n)).sort();}
   catch(error){if(error.code==='ENOENT'&&!expected.length)continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
   for(const name of expected.filter(name=>!names.includes(name))){
-   if(allNames.some(pending=>pending.startsWith(`.${name}.`)&&pending.endsWith('.tmp')))throw stop('ASC_CHAIN_UNREADABLE',`A review record of ${branch} is being published or was interrupted. Run the same command again`);
+   if(allNames.some(pending=>pending.startsWith(`.${name}.`)&&pending.endsWith('.tmp')))throw changedStop(`A review record of ${branch} is being published or was interrupted. Run the same command again`);
    throw stop('ASC_CHAIN_BROKEN',`An expected review record of ${branch} is missing; restore it before relying on review evidence`);
   }
   for(const name of names){
    const file=path.join(dir,name);let entry;
    try{entry=JSON.parse(readReviewEvidenceFile(file,observed).toString('utf8'));}
    catch(error){
-    if(error.code==='ENOENT')throw stop('ASC_CHAIN_UNREADABLE',`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
+    if(error.code==='ENOENT')throw changedStop(`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
     throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be read (${error.code??error.message}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
    }
    const problem=entryProblem(entry,branch,name);
@@ -937,7 +939,7 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
  }
  const accepted=new Map(observed);
  for(const item of out)item.resolved=resolvedMarker(settlement(common,item.entry.statusSha256,'resolved'),keyOf(item.entry.statusSha256),item.entry,worktree,common,accepted);
- if(ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
+ if(ledgerInventory(common,wanted)!==before)throw changedStop('The review ledger changed while open findings were being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(observed,{includeDeferred:false});}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  if(snapshots)for(const [key,snapshot] of observed)snapshots.set(key,snapshot);
  // All accepted resolutions share their captures. The final evidence comparison follows the last inventory read;

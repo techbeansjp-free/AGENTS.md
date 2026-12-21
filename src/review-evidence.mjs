@@ -1303,6 +1303,39 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
  return `an earlier review of this work (${left.map(one=>one.dir).join(', ')}) left High ${sum('high')} and Medium ${sum('medium')} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in a worktree of this branch (it takes the open findings over) and pass that chain. The carried review must cover the earlier review’s recorded merge base, or have its missing scope verified by merge-check.`;
 }
 
+/**
+ * #2389: a record a judgement depends on that changes while it is being judged (another worktree's review publishing its
+ * record, a ledger entry, a branch tip) is counted here, also where a reader turns the throw into a more cautious answer.
+ * retryOnConcurrentChange repeats the whole judgement (a new attempt with new captures) a few times, at short bounded
+ * intervals, only when such a change was seen; past the bound it returns the last attempt's answer as before (the stop
+ * that says the record changed). A judgement is never returned from captures that changed while it was made (TOCTOU).
+ */
+let concurrentChanges=0;
+export const concurrentRetry={delays:[500,1500,3000],sleep:ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)};
+export function noteConcurrentChange(){concurrentChanges++;}
+function changedDuringValidation(message){concurrentChanges++;return Error(message);}
+/** `failed(result)`: a returned answer that is a refusal (merge-check's failed item, review-run's withheld submission). */
+export function retryOnConcurrentChange(attempt,{failed=()=>false}={}){
+ for(let index=0;;index++){
+  const before=concurrentChanges;let result,error,threw=false;
+  try{result=attempt();}catch(caught){error=caught;threw=true;}
+  if(concurrentChanges===before||index>=concurrentRetry.delays.length||!threw&&!failed(result)){if(threw)throw error;return result;}
+  concurrentRetry.sleep(concurrentRetry.delays[index]);
+ }
+}
+/** #2389: add the captures one part of a judgement made in its own map; a capture of the same record that differs is a change. */
+export function mergeRetainedSnapshots(target,source){
+ const bytes=value=>value?value.bytes:null,same=(a,b)=>a===b||Boolean(a&&b&&a.equals(b));
+ for(const [key,snapshot] of source){
+  const previous=target.get(key);
+  if(!previous){target.set(key,snapshot);continue;}
+  const equal='readInventory' in snapshot?'readInventory' in previous&&previous.inventory===snapshot.inventory
+   :'fileHash' in snapshot?'fileHash' in previous&&previous.fileHash===snapshot.fileHash
+   :!('readInventory' in previous)&&!('fileHash' in previous)&&same(bytes(previous.plan),bytes(snapshot.plan))&&same(bytes(previous.index),bytes(snapshot.index));
+  if(!equal)throw changedDuringValidation(`${key}: the retained review evidence changed during validation`);
+ }
+}
+
 export const SPLIT_PLAN_FILE='split-plan.json',SPLIT_PLAN_SCHEMA='asc-review-split-plan/v1';
 const literalPath=value=>typeof value==='string'&&value.startsWith(':(literal)')?value.slice(':(literal)'.length):null;
 const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -1322,7 +1355,7 @@ function splitPlanSnapshot(root){
 }
 function verifySplitPlanUnchanged(root,snapshot){
  const current=splitPlanSnapshot(root);
- if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+ if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw changedDuringValidation(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
 }
 function splitIndexSnapshot(root){
  const file=path.join(root,SPLIT_INDEX_FILE),location=resolveReviewLocation(file,{allowMissing:true});
@@ -1333,7 +1366,7 @@ function splitIndexSnapshot(root){
 }
 function verifySplitIndexUnchanged(root,snapshot){
  const current=splitIndexSnapshot(root);
- if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+ if(snapshot===null?current!==null:current===null||!snapshot.bytes.equals(current.bytes))throw changedDuringValidation(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
 }
 /** Capture the bytes actually used by a decision, including explicitly permitted absence. */
 export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
@@ -1345,7 +1378,7 @@ export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
  if(bytes===null&&!allowMissing)throw Error(`${file}: the review evidence is missing`);
  if(snapshots){
   const fileHash=bytes===null?null:sha256(bytes),previous=snapshots.get(file);
-  if(previous&&previous.fileHash!==fileHash)throw Error(`${file}: the retained review evidence changed during validation`);
+  if(previous&&previous.fileHash!==fileHash)throw changedDuringValidation(`${file}: the retained review evidence changed during validation`);
   snapshots.set(file,{fileHash});
  }
  return bytes;
@@ -1353,7 +1386,7 @@ export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
 /** Retain a consistent view of a record inventory for the same acceptance decision. */
 export function retainReviewInventory(snapshots,key,readInventory,inventory,{deferred=false}={}){
  const previous=snapshots.get(key);
- if(previous&&previous.inventory!==inventory)throw Error(`${key}: the review inventory changed during validation`);
+ if(previous&&previous.inventory!==inventory)throw changedDuringValidation(`${key}: the review inventory changed during validation`);
  snapshots.set(key,{inventory,readInventory,deferred});
 }
 export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}){
@@ -1361,12 +1394,12 @@ export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}
   if('readInventory' in snapshot){
    // Git relationship checks are repeated at the outer acceptance boundary, not for every evidence file read.
    if(snapshot.deferred&&!includeDeferred)continue;
-   if(snapshot.readInventory()!==snapshot.inventory)throw Error(`${location}: the review inventory changed during validation`);
+   if(snapshot.readInventory()!==snapshot.inventory)throw changedDuringValidation(`${location}: the review inventory changed during validation`);
    continue;
   }
   if('fileHash' in snapshot){
    const bytes=readReviewEvidenceFile(location,undefined,{allowMissing:true});
-   if((bytes===null?null:sha256(bytes))!==snapshot.fileHash)throw Error(`${location}: the retained review evidence changed during validation`);
+   if((bytes===null?null:sha256(bytes))!==snapshot.fileHash)throw changedDuringValidation(`${location}: the retained review evidence changed during validation`);
    continue;
   }
   verifySplitPlanUnchanged(location,snapshot.plan);verifySplitIndexUnchanged(location,snapshot.index);
@@ -1380,8 +1413,8 @@ export function readReviewSplitSnapshot(root,snapshots){
  else{
   const inventory=new Set(fs.readdirSync(root));
   snapshot={plan:splitPlanSnapshot(root),index:splitIndexSnapshot(root)};
-  if(inventory.has(SPLIT_PLAN_FILE)!==Boolean(snapshot.plan))throw Error(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
-  if(inventory.has(SPLIT_INDEX_FILE)!==Boolean(snapshot.index))throw Error(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
+  if(inventory.has(SPLIT_PLAN_FILE)!==Boolean(snapshot.plan))throw changedDuringValidation(`${path.join(root,SPLIT_PLAN_FILE)}: the retained split plan changed during validation`);
+  if(inventory.has(SPLIT_INDEX_FILE)!==Boolean(snapshot.index))throw changedDuringValidation(`${path.join(root,SPLIT_INDEX_FILE)}: the retained split index changed during validation`);
   verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
   snapshots.set(root,snapshot);
  }
@@ -1573,7 +1606,7 @@ export function loadReviewStatus(paths,{allowIncompleteSplit=false,snapshots=new
    if(allowIncompleteSplit&&!fs.existsSync(parentIndex)){
     try{
      const snapshot=recoverySnapshot??readReviewSplitSnapshot(root,snapshots);
-     if(snapshot.index!==null)throw Error(`${parentIndex}: the split index changed during validation`);
+     if(snapshot.index!==null)throw changedDuringValidation(`${parentIndex}: the split index changed during validation`);
      validateSplitPlan(root,[entry],{},snapshot.plan);verifySplitPlanUnchanged(root,snapshot.plan);verifySplitIndexUnchanged(root,snapshot.index);
      return [entry];
     }catch(error){return [{file:entry.file,error:error.message}];}
