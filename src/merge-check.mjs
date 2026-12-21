@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {hiddenQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -460,7 +460,9 @@ function commentLines(body,marker){
 }
 function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview){
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
- const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>" (review.md「質問の処置」)`;
+ const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>", and put any <…> in the body in backticks (review.md「質問の処置」)`;
+ // #2401: a record line hidden as HTML etc. is still not counted; name it so the cause is visible.
+ for(const {line,text,reason} of hiddenQuestionRecords(prData.body))problems.push(`line ${line} "${text.trim().slice(0,80)}" is not read as a record because ${reason}`);
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
   const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
   if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
