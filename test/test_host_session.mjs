@@ -54,6 +54,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
  if(${JSON.stringify(mode)}==='killed')process.kill(process.pid,'SIGKILL');
+ if(args.includes('--resume')&&!input.startsWith('/rename')&&fs.existsSync(${JSON.stringify(path.join(root,'fill.txt'))})){fs.appendFileSync(${JSON.stringify(path.join(root,'fill-input'))},input);console.log(JSON.stringify({type:'result',session_id:value('--resume'),is_error:false,result:fs.readFileSync(${JSON.stringify(path.join(root,'fill.txt'))},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed'}));process.exit(0);}
  if(args.includes('--resume')){fs.appendFileSync(${JSON.stringify(path.join(root,'rename-input'))},input);if(${JSON.stringify(mode)}==='rename-mutate')await mutate();if(${JSON.stringify(mode)}==='rename-json-error'){console.log(JSON.stringify({type:'result',is_error:true,num_turns:0,result:'rename refused'}));process.exit(0);}if(${JSON.stringify(mode)}==='rename-local'){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:mode==='cut-error'?1:0});});
@@ -991,7 +992,7 @@ test('claude-subagent --complete: a failed save of status.json is reported as st
  const f=subagentFixture(t);f.install(f.primary);
  const failSave=path.join(f.root,'fail-save.mjs');
  fs.writeFileSync(failSave,`import fs from 'node:fs';const n=Number(process.env.ASC_TEST_FAIL_STATUS_SAVE);let count=0;const write=fs.writeFileSync;
-fs.writeFileSync=function(file,...rest){if(String(file).endsWith('/status.json')&&++count===n)throw Object.assign(Error('ENOSPC: no space left on device (test)'),{code:'ENOSPC'});return write.call(this,file,...rest);};\n`);
+fs.writeFileSync=function(file,...rest){if(/\\/status\\.json(\\.\\d+\\.tmp)?$/.test(String(file))&&++count===n)throw Object.assign(Error('ENOSPC: no space left on device (test)'),{code:'ENOSPC'});return write.call(this,file,...rest);};\n`);
  const env={...process.env,CLAUDE_CONFIG_DIR:f.configDirectory};
  const complete=(dir,agentId,save)=>spawnSync(process.execPath,[...(save?['--import',pathToFileURL(failSave).href]:[]),path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',dir,'--agent-id',agentId],{encoding:'utf8',env:save?{...env,ASC_TEST_FAIL_STATUS_SAVE:String(save)}:env});
  const status=dir=>JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8')).status;
@@ -1479,10 +1480,25 @@ test('claude: --previous-review sends the previous findings, the fix diff since 
  fs.writeFileSync(path.join(f.target,'other.txt'),'UNCOMMITTED\n');
  await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/1 tracked file\(s\) have uncommitted changes; a re-check reviews committed remediation only/);
  git(f.target,'checkout','--','other.txt');
- // The last re-check left no High or Medium: its Low is recorded, and no further re-check runs.
- f.commit('marker.txt','LOW FIX\n');
- await assert.rejects(f.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]}),/left no High or Medium/);
- assert.equal(fs.existsSync(path.join(f.root,'review-2'))||fs.existsSync(path.join(f.root,'review-4')),false,'Nothing is written for a refused re-check');
+ // #2411: the last re-check left no High or Medium; a commit after it (a CI fix) gets a re-check of its diff alone:
+ // the request holds the previous result as data and the diff since that HEAD, not the whole change.
+ f.commit('marker.txt','CI FIX\n');
+ const delta=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]});
+ assert.equal(delta.result.status,'completed',delta.result.error);
+ assert.deepEqual([delta.status.review.kind,delta.status.review.round,delta.status.diff.mergeBase],['delta',0,fixed]);
+ assert(delta.sent.includes('## ASC re-check of the commits after a review without High or Medium')&&!delta.sent.includes('## ASC re-check after remediation')&&delta.sent.includes('This is not a new review of the whole change'),delta.sent);
+ assert(delta.sent.includes('+CI FIX')&&!delta.sent.includes('+FIXED')&&!delta.sent.includes('-PRIMARY'),'Only the commits since the previous HEAD are attached');
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,second.outputDir,delta.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,delta.status.targetHead);
+ assert.equal(verifyEvidenceChain(loadReviewStatus([first.outputDir,delta.outputDir])).ok,false,'A chain without the re-check before it is broken');
+ // A Medium it finds is fixed and re-checked as after a first review: round 1 of its own part of the chain.
+ f.commit('marker.txt','CI FIX 2\n');
+ const found=await f.review('M1 x\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[delta.outputDir]});
+ assert.deepEqual([found.status.review.kind,found.status.review.round],['delta',0]);
+ f.commit('marker.txt','CI FIX 3\n');
+ const fixedAgain=await f.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[found.outputDir]});
+ assert.deepEqual([fixedAgain.status.review.kind,fixedAgain.status.review.round],['remediation',1]);
+ assert(fixedAgain.sent.includes('## ASC re-check after remediation'));
 });
 test('claude: a re-check after a Low-only first review runs once, and a third re-check is refused',async t=>{
  const f=recheckFixture(t);
@@ -1512,9 +1528,9 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,second.outputDir]));
  assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[['r0-Q1',[]],['r0-Q2',[true]]]);
- // After that clean re-check a further one runs only for a reached question, here one of the first review.
+ // After that clean re-check a further re-check of findings runs only for a reached question, here one of the first
+ // review (#2411: without one, it would be a re-check of the later commits).
  f.commit('marker.txt','FIXED Q1\n');
- await assert.rejects(f.review('x',{previousReviews:[second.outputDir]}),/left no High or Medium finding/);
  // #2388: the answer may carry its source hash after the id, as the re-check asks of a design escalation's resolved line.
  const third=await f.review(`- r0-Q1 [source ${firstSha}]: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[second.outputDir],inScopeQuestions:['r0-Q1']});
  assert.equal(third.result.status,'completed',third.result.error);
@@ -1533,6 +1549,37 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  assert.equal('inScopeQuestions' in forgot.status.review,false);
  const same=await g.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[forgot.outputDir],inScopeQuestions:['r0-Q1']});
  assert.equal(same.status.targetHead,forgot.status.targetHead);assert.equal(same.status.review.round,2);assert.equal(verifyEvidenceChain(loadReviewStatus([raised.outputDir,forgot.outputDir,same.outputDir])).ok,true);
+});
+test('#2412: a re-check that left out a reached question\'s answer line is filled once from the same session; any other reply fails as before',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC questions\nQ1 a null id\nQ2 an empty list\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=2\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIXED\n');
+ // The form of PR #2409 reviews 005 and 006: None under the questions heading and no answer line.
+ const forgot='## ASC questions\nNone\n\n## ASC findings\n- M1 x: resolved\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ const fill=path.join(f.root,'fill.txt'),inScopeQuestions=['r0-Q1','r0-Q2'];
+ fs.writeFileSync(fill,'- r0-Q1: resolved\n- r0-Q2: resolved\n');
+ const filled=await f.review(forgot,{previousReviews:[first.outputDir],inScopeQuestions});
+ assert.equal(filled.result.status,'completed',filled.result.error);
+ // The request names each reached question's exact answer line in the result format, apart from the questions heading.
+ const format=filled.sent.slice(filled.sent.indexOf('## ASC review result format'));
+ assert(format.includes('"- r0-Q1: resolved" or "- r0-Q1: unresolved (<file:line>, <why>)"; "- r0-Q2: resolved"')&&format.includes('never put them under ## ASC questions'),format);
+ // Only the reply's lines were added; the verdict and the findings are the Reviewer's.
+ const result=fs.readFileSync(path.join(filled.outputDir,'result.txt'),'utf8');
+ assert.equal(result,'## ASC questions\nNone\n\n## ASC findings\n- r0-Q1: resolved\n- r0-Q2: resolved\n- M1 x: resolved\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n\n');
+ const fillCall=JSON.parse(fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').at(-2));
+ assert.deepEqual(fillCall.slice(0,3),['-p','--resume',filled.status.sessionId]);assert(fillCall.includes('Read,Glob,Grep')&&fillCall.includes('--max-turns'),fillCall);
+ assert(fs.readFileSync(path.join(f.root,'fill-input'),'utf8').includes('"- r0-Q1: resolved", "- r0-Q2: resolved"'));
+ assert.deepEqual(filled.status.review.questionFill,{questions:['r0-Q1','r0-Q2'],resultSha256Before:sha(`${forgot}\n`),reply:{sha256:sha('- r0-Q1: resolved\n- r0-Q2: resolved\n'),text:'- r0-Q1: resolved\n- r0-Q2: resolved\n'},accepted:true,lines:['- r0-Q1: resolved','- r0-Q2: resolved']});
+ assert.equal(filled.status.review.resultSha256,sha(result));
+ // The chain and merge-check read the filled result: both questions confirmed by a clean re-check.
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,filled.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[['r0-Q1',[true]],['r0-Q2',[true]]]);
+ // A reply that would change the findings is refused (more cases: test_review_evidence): the result stays as written and fails.
+ fs.writeFileSync(fill,'- r0-Q1: resolved\n- r0-Q2: resolved\n- H1: a new finding\n');
+ const refused=await f.review(forgot,{previousReviews:[first.outputDir],inScopeQuestions});
+ assert.equal(refused.result.failure?.cause,'review-question-evidence');
+ assert.equal(fs.readFileSync(path.join(refused.outputDir,'result.txt'),'utf8').includes('- r0-Q1: resolved'),false);
+ assert.equal(refused.status.review.questionFill.accepted,false);
 });
 test('an invalid question verdict remains an obligation after a fresh review',async t=>{
  const f=recheckFixture(t);
@@ -1573,6 +1620,30 @@ test('#2400: a re-check answers a carried question by its alias or a shortened i
  fs.writeFileSync(path.join(failed.outputDir,'result.txt'),text);fs.writeFileSync(statusFile,JSON.stringify(status,null,2)+'\n');
  const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
  assert.equal(verifiedQuestionFailure({...entry,status:{...entry.status,status:'completed',failure:undefined}}),false);
+});
+// #2416: a first review (as after --restart) answers the questions it carries; an answer of resolved in a review without
+// High or Medium confirms the question as a re-check asked about it would, and nothing else does (fail closed).
+test('#2416: a first review answers a carried question; only resolved without High or Medium confirms it',async t=>{
+ const f=recheckFixture(t);
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`;
+ const table=[
+  ['- C1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[true]],
+  [`- ${id}: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,[true]],
+  ['ASC-REVIEW high=0 medium=0 low=0 question=0\n',[]],
+  ['- C1: unresolved (a.mjs:1, still reached)\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[false]],
+  ['- C1: resolved\n- M1 other: x\nASC-REVIEW high=0 medium=1 low=0 question=0\n',[false]],
+  ['- C1: resolved\n- C1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[false]],
+  ['- C2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[]],
+ ];
+ for(const [text,want] of table){
+  const run=await f.review(text,{diffBase:f.branch});
+  assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
+  assert(run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions once under ## ASC findings'),run.sent);
+  assert(run.sent.includes(`source ${source}\n\`\`\`text\n## ASC questions\nQ1 check reach`)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
+  const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
+  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,want]],text);
+ }
 });
 test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{
  const f=recheckFixture(t);
@@ -2563,10 +2634,10 @@ test('remediationNote partition: round × verdict × authorization diff × route
     assert(note.includes(caveatA),cell);
     continue;
    }
-   // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。')&&note.includes('未レビューのcommitが残り、merge-checkが止める。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
+   // Path B: record, add no commit, no command (#2411: a commit after it gets a re-check of its diff alone); the caveat stays (fail closed).
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。')&&note.includes('足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
    assert.equal(note.includes('以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。'),round<2,cell);
-   assert.equal(note.includes('再確認はもう起動できない。'),round===2,cell);
+   assert.equal(note.includes('再確認はもう起動できない。'),false,cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
   }
@@ -2576,8 +2647,8 @@ test('remediationNote partition: round × verdict × authorization diff × route
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 // Path B end to end: a real re-check ending with Low only gets the line before the verdict, route 1 stdout points to it,
-// and the re-check after it is refused, as the line says.
-test('claude: a re-check ending with Low only carries the record-only line; no further re-check runs',async t=>{
+// and a commit after it gets a re-check of its diff alone (#2411), as the line says.
+test('claude: a re-check ending with Low only carries the record-only line; a later commit gets a re-check of its diff',async t=>{
  const f=recheckFixture(t);
  f.commit('a.txt','A\n');
  const first=await f.review('M1 rounding\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
@@ -2586,11 +2657,12 @@ test('claude: a re-check ending with Low only carries the record-only line; no f
  assert.equal(last.result.status,'completed',last.result.error);assert.equal(last.status.review.round,1);
  const text=fs.readFileSync(path.join(last.outputDir,'result.txt'),'utf8'),lines=text.trimEnd().split('\n');
  assert.equal(lines.at(-1),'ASC-REVIEW high=0 medium=0 low=1');assert.equal(last.status.review.resultSha256,sha(text));
- assert(lines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：再確認でHigh・Mediumは0。')&&lines.at(-2).includes('commitを足すと'),lines.at(-2));
+ assert(lines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：再確認でHigh・Mediumは0。')&&lines.at(-2).includes('足したcommitの差分だけを再確認する'),lines.at(-2));
  assert.equal(last.status.review.remediationNoteSha256,sha(lines.at(-2)));
  assert.deepEqual(hostSessionOutput(last.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(last.result)]);
  f.commit('c.txt','C\n');
- await assert.rejects(f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[last.outputDir]}),/no further re-check is run/);
+ const after=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[last.outputDir]});
+ assert.deepEqual([after.status.review.kind,after.status.review.round],['delta',0]);
 });
 // #2306 scenarios (astra §5) and the tests that hold them:
 // | Scenario | Test |
@@ -2656,25 +2728,21 @@ test('#2306: the check of base merge resolutions runs after a closed chain and a
  await assert.rejects(f.review('x',{previousReviews:[closed.outputDir]}),/there is nothing to re-check \(merge-check accepts clean merges of the base[,)]/);
  // Two more base merges, each resolved by hand: one check covers every merge since the reviewed HEAD.
  const m1=conflictMerge(f),m2=conflictMerge(f,'BASE V2\n','PR AND BASE V2\n');
- // A commit that is not a base merge after them (a Low fix): refused as before, and the message says what is allowed.
- f.commit('marker.txt','LOW FIX\n');
- await assert.rejects(f.review('x',{previousReviews:[closed.outputDir]}),/left no High or Medium finding\..*no further re-check is run.*Only merges of the base may follow.*is not a merge.*this same command/s);
- git(f.target,'reset','--hard',m2);
+ // #2411: a commit that is not a base merge after them makes it a re-check of the later commits (below), not this check.
  const check=await f.review(CLEAN,{previousReviews:[closed.outputDir]});
  assert.equal(check.result.status,'completed',check.result.error);
  assert.deepEqual([check.status.review.kind,check.status.review.round,check.status.review.resolution.merges],['merge-resolution',0,[m2,m1,cleanMerge]]);
  assert.deepEqual(check.status.diff.coveredPathList,['shared.txt'],'clean.txt and base.txt, clean base changes, stay out');
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,closed.outputDir,check.outputDir]));
  assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,m2);
- // After the check left nothing, a fix commit is still not re-checked (the closed chain stays closed) ...
- f.commit('marker.txt','LOW FIX\n');
- await assert.rejects(f.review('x',{previousReviews:[check.outputDir]}),/left no High or Medium finding\..*no further re-check is run/s);
- git(f.target,'reset','--hard',m2);
- // ... and a merge of another branch is not a base merge.
+ // #2411: after the check left nothing, a merge of another branch is not a base merge: its diff gets a re-check of the
+ // later commits, like every other commit.
  git(f.primary,'branch','other',first.status.targetHead);
  const other=path.join(f.root,'other wt');git(f.primary,'worktree','add',other,'other');fs.writeFileSync(path.join(other,'other.txt'),'OTHER BRANCH\n');git(other,'add','other.txt');git(other,'commit','-m','other');
  git(f.target,'merge','--no-edit','other');
- await assert.rejects(f.review('x',{previousReviews:[check.outputDir]}),/no further re-check is run.*merges a commit that is not on/s);
+ const later=await f.review(CLEAN,{previousReviews:[check.outputDir]});
+ assert.deepEqual([later.status.review.kind,later.status.review.round],['delta',0]);
+ assert(later.sent.includes('OTHER BRANCH')&&later.sent.includes('## ASC re-check of the commits after a review without High or Medium'));
  // After two re-checks, the second without High or Medium.
  const g=recheckFixture(t);
  g.commit('shared.txt','PR VERSION\n','pr change');
@@ -2718,7 +2786,9 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir,one.outputDir,two.outputDir]));
  assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,two.status.targetHead);
  f.commit('marker.txt','MORE\n');
- await assert.rejects(f.review('x',{previousReviews:[two.outputDir]}),/left no High or Medium/);
+ const more=await f.review(CLEAN,{previousReviews:[two.outputDir]});
+ assert.deepEqual([more.status.review.kind,more.status.review.round],['delta',0]);
+ assert.equal(verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir,one.outputDir,two.outputDir,more.outputDir])).ok,true);
  // Two re-checks with a finding left: the loop stops, also in this part of the chain.
  const g=recheckFixture(t);
  g.commit('shared.txt','PR VERSION\n','pr change');
@@ -2729,15 +2799,16 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  assert(noteOfResult(previous.outputDir).includes('判断者へ報告'),noteOfResult(previous.outputDir));
  g.commit('marker.txt','FIX 3\n');
  await assert.rejects(g.review('x',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
- // Low only: recorded, no command (a fix after it would be refused).
+ // Low only: recorded, no command (a fix after it gets a re-check of its diff alone, #2411).
  const l=recheckFixture(t);
  l.commit('shared.txt','PR VERSION\n','pr change');
  const lFirst=await l.review(CLEAN,{diffBase:l.branch});
  conflictMerge(l);
  const low=await l.review('L1 wording\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[lFirst.outputDir]});
  const lowNote=noteOfResult(low.outputDir);
- assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('node '),lowNote);
- // #2310: no command to run (a re-check after it is refused), but the way a hand-resolved base merge is still checked.
+ assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('足したcommitの差分だけを再確認する')&&!lowNote.includes('node '),lowNote);
+ // #2310: no command to run (a commit after it gets a re-check of its diff, #2411), but the way a hand-resolved base merge
+ // is still checked.
  assert(lowNote.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる'),lowNote);
 });
 // #2306 (astra M1): both sides made the same change to a path. The launch and merge-check share one judgement

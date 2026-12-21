@@ -1,12 +1,12 @@
 // #2179: review-run tests, independently scheduled by the existing Node test runner.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {runToKillPoint,countGit,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
-import {performance} from 'node:perf_hooks';
 import {shellArg} from '../src/guidance-section.mjs';
 import {runHostSession} from '../src/host-session.mjs';
 import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../src/review-evidence.mjs';
@@ -23,7 +23,7 @@ test('submission output is held until the exact verified evidence is still valid
    if(!changed&&rendering(value)){changed=true;original=read(resultFile);fs.appendFileSync(resultFile,'changed during rendering');}
    return parse(value,...rest);
   });
-  try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation/);}
+  try{const denied=await f.run(args);assert(changed);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/changed during validation|a record that cannot be trusted/);}
   finally{mock.mock.restore();if(original)fs.writeFileSync(resultFile,original);}
  };
  await changedDuringOutput(['--request-file',f.requestFile]);
@@ -34,7 +34,8 @@ test('submission output is held until the exact verified evidence is still valid
   if(!published&&rendering(value)){published=true;rememberQuestionHead(common,head,source,'feature',{count:1,result:'Q1 reach',committedOnly:true});}
   return parse(value,...rest);
  });
- try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/review inventory changed during validation/);}
+ // #2389: the change is read again (the whole check) and the question published meanwhile still withholds the submission.
+ try{const denied=await f.run([]);assert(published);assert.equal(denied.exitCode,2,denied.stdout);assert(!denied.stderr.includes('merge-check'));assert.match(denied.stdout,/review inventory changed during validation|先行レビューの質問が今回の証跡鎖に含まれていない/);}
  finally{duringOutput.mock.restore();fs.rmSync(path.join(common,'asc-review-open','question-evidence',head,`${source}.json`),{force:true});}
  const restored=await f.run([]);assert.equal(restored.exitCode,0,restored.stdout);assert.equal(f.launches().length,1);
 });
@@ -278,11 +279,15 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
   assert(prReviewBranches(f.repo,'o/r',prBranch).branches.includes('feature'),'the valid receipt allows the actually mapped local branch');
   if(prBranch!=='feature'){
    git(f.repo,'branch','--unset-upstream','feature');
-   const started=performance.now();
-   assert.deepEqual(openChain(f.repo).statusSha256,[old],'losing the tracking relationship invalidates the prior resolution receipt');
-   assert.throws(()=>prReviewBranches(f.repo,'o/r',prBranch),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/mapping is unknown/.test(error.message),'the former mapped branch is refused without recursive resolution');
-   const elapsed=performance.now()-started;
-   assert(elapsed<15000,`the mapping recheck must finish without recursive Git calls (took ${Math.round(elapsed)}ms)`);
+   // #2425: the Git processes are counted, not the wall-clock time: a bound of 15 seconds failed on a loaded machine. The
+   // recheck runs 49 (2026-12-22); recursive resolution re-reads the ledger and the mapping for every entry, and the 15
+   // seconds it was bounded by allowed several hundred.
+   const counted=countGit(f.root);
+   try{
+    assert.deepEqual(openChain(f.repo).statusSha256,[old],'losing the tracking relationship invalidates the prior resolution receipt');
+    assert.throws(()=>prReviewBranches(f.repo,'o/r',prBranch),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/mapping is unknown/.test(error.message),'the former mapped branch is refused without recursive resolution');
+   }finally{counted.restore();}
+   if(counted.calls()!==null)assert(counted.calls()<=150,`the mapping recheck must finish without recursive Git calls (ran ${counted.calls()} Git processes)`);
   }
  }
 });
@@ -411,7 +416,7 @@ test('#2324: independent processes publish High-only and Medium-only findings to
  // Both independent processes stop at the real publication boundary, after writing their expected record and pending file.
  const script=`import fs from 'node:fs';import {recordReview} from ${JSON.stringify(module)};
 const [record,own,other]=process.argv.slice(1),rename=fs.renameSync;
-fs.renameSync=(from,to)=>{fs.writeFileSync(own,'ready');const deadline=Date.now()+15000;while(!fs.existsSync(other)){if(Date.now()>deadline)throw Error('the other publisher did not reach the same boundary');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};
+fs.renameSync=(from,to)=>{fs.writeFileSync(own,'ready');const deadline=Date.now()+${WAIT_BOUND_MS};while(!fs.existsSync(other)){if(Date.now()>deadline)throw Error('the other publisher did not reach the same boundary');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};
 recordReview(JSON.parse(record));`;
  await Promise.all(reviews.map((review,index)=>new Promise((resolve,reject)=>{
   const child=spawn(process.execPath,['--input-type=module','-e',script,JSON.stringify({commonDir:common,branch:'feature',review}),ready[index],ready[1-index]],{stdio:['ignore','ignore','pipe']});
@@ -476,7 +481,8 @@ test('#2324: reviews completing at once each keep their own record; a clean revi
    }
    return read.call(fs,file,...args);
   };
-  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/Run the same command again/.test(error.message));
+  // #2389: the change is read again (the whole judgement): the record as it is now has lost the expected entry.
+  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');assert(replaced);
  }finally{fs.readFileSync=read;}
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
  fs.writeFileSync(record.ledgerFile,original);
@@ -670,7 +676,7 @@ test('#2340 H14: a process killed before any split result can safely retry its p
  const open=fs.openSync;fs.openSync=function(file,...args){const fd=open.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-01','result.txt'))){
  const status=path.join(path.dirname(file),'status.json'),plan=path.join(path.dirname(path.dirname(file)),'split-plan.json');if(JSON.parse(fs.readFileSync(status,'utf8')).status!=='running'||!fs.existsSync(plan))throw Error('review identity must be published before output');process.kill(process.pid,'SIGKILL');}return fd;};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(path.join(f.root,'claude'))},diffMaxBytes:12000})});`);
- const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ runToKillPoint(script);
  const root=path.join(stateOf(f),'001','review'),blank=path.join(root,'part-01','result.txt'),planFile=path.join(root,'split-plan.json');
  assert.equal(fs.statSync(blank).size,0);assert(!fs.existsSync(path.join(root,'split.json')));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert.deepEqual(run.completedParts,[]);assert.equal(openChain(f.repo),null);
@@ -746,7 +752,7 @@ test('#2340 H14: a killed host process retains completed parts beside a planned 
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  for(const name of ['f','g','h','i','j','k','l','m'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const slow=path.join(f.root,'claude-slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+${WAIT_BOUND_MS};while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const open=fs.openSync;fs.openSync=function(file,...args){const fd=open.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-05','result.txt'))){
@@ -755,7 +761,7 @@ test('#2340 H14: a killed host process retains completed parts beside a planned 
  if(JSON.parse(fs.readFileSync(status,'utf8')).status!=='running'||!fs.existsSync(plan))throw Error('review identity must be published before output');
  fs.unlinkSync(status);process.kill(process.pid,'SIGKILL');}return fd;};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
- const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ runToKillPoint(script);
  const root=path.join(stateOf(f),'001','review'),blank=path.join(root,'part-05','result.txt');
  assert.equal(fs.statSync(blank).size,0);assert(!fs.existsSync(path.join(root,'part-05','status.json')));assert(!fs.existsSync(path.join(root,'split.json')));
  assert.equal(reviewRuns(stateOf(f))[0].state,'failed');assert(openChain(f.repo)?.medium>0);
@@ -775,12 +781,12 @@ test('an interrupted split part with retained output but no completed status can
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const root=path.join(stateOf(f),'001','review'),first=path.join(root,'part-01','status.json'),slow=path.join(f.root,'slow-result'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8');
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(first)},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(first)},deadline=Date.now()+${WAIT_BOUND_MS};while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).status==='completed')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt-result.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const read=fs.readFileSync;fs.readFileSync=function(file,...args){const value=read.call(fs,file,...args);if(typeof file==='string'&&file.endsWith(path.join('part-05','result.txt'))&&value.length>0)process.kill(process.pid,'SIGKILL');return value;};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
- const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ runToKillPoint(script);
  const interrupted=path.join(root,'part-05');assert(fs.statSync(path.join(interrupted,'result.txt')).size>0);assert.equal(JSON.parse(fs.readFileSync(path.join(interrupted,'status.json'),'utf8')).status,'running');
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.review.verdict.medium>0));assert(openChain(f.repo)?.medium>0);
  const before=git(f.repo,'rev-parse','HEAD');f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before);assert.equal(openChain(f.repo),null);

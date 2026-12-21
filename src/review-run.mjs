@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,sav
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,retryOnConcurrentChange,mergeRetainedSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -43,7 +43,10 @@ import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
-export function additionalBranchFindings(worktree,previous,branch=currentBranch(worktree)){
+export function additionalBranchFindings(worktree,previous,branch){
+ return retryOnConcurrentChange(()=>additionalBranchFindingsOnce(worktree,previous,branch===undefined?currentBranch(worktree):branch),{failed:Boolean});
+}
+function additionalBranchFindingsOnce(worktree,previous,branch){
  const linked=new Set(previous.map(item=>item.statusSha256));
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
@@ -89,7 +92,7 @@ function invalidQuestionEvidence(entry){
   const prior=linkedReviewGroup(previous),files=previousReviewChainFiles(prior.map(item=>item.file),{relatedBranches:relatedReviewBranches});
   const evidence=verifyEvidenceChain(loadReviewStatus(files),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
   if(!evidence.ok||evidence.last.items.length!==prior.length||entry.status.diff?.mergeBase!==evidence.last.targetHead)return false;
-  const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=kind===MERGE_RESOLUTION_KIND?transition.mergeResolution:transition.recheck;
+  const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=transitionOf(transition,kind);
   const reopened=kind==='remediation'&&next.refused==='closed'&&last.round<MAX_RECHECKS&&asked?.length>0;
   if((!reopened&&(next.refused||next.kind!==kind))||entry.status.review.round!==(reopened?last.round+1:next.round))return false;
   return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
@@ -104,7 +107,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
  const hashes=[];let restarted=false,identity=null,mismatch=false;
  const attempt=({status})=>{
   const review=status.review,links=review?.previous;
-  if(!review||review.schema!=='asc-review-evidence/v1'||!['initial','remediation','merge-resolution'].includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0||!Array.isArray(links)||links.some(link=>typeof link?.statusSha256!=='string'||!/^[a-f0-9]{64}$/.test(link.statusSha256)||typeof link.targetHead!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(link.targetHead)))return null;
+  if(!review||review.schema!=='asc-review-evidence/v1'||!REVIEW_KINDS.includes(review.kind)||!Number.isSafeInteger(review.round)||review.round<0||!Array.isArray(links)||links.some(link=>typeof link?.statusSha256!=='string'||!/^[a-f0-9]{64}$/.test(link.statusSha256)||typeof link.targetHead!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(link.targetHead)))return null;
   return JSON.stringify([review.kind,review.round,review.base,links.map(link=>[link.statusSha256,link.targetHead]).sort()]);
  };
  for(const run of [...runs].reverse()){
@@ -202,13 +205,29 @@ const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
 const RUN_NAME=/^\d{3,9}$/;
-export function reviewRuns(stateDir,snapshots=new Map()){
+export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context=''}={}){
  const namesOf=()=>{
   try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
   catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
  };
- const names=namesOf();retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>JSON.stringify(namesOf()),JSON.stringify(names));
- return names.map(n=>judgeRun(path.join(stateDir,n),snapshots));
+ if(!relevant){
+  const names=namesOf();retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>JSON.stringify(namesOf()),JSON.stringify(names));
+  return names.map(n=>judgeRun(path.join(stateDir,n),snapshots));
+ }
+ // #2389: another worktree's record is read only for what this judgement owes (relevant: the runs of the selected
+ // branches, and every run whose owner cannot be told: broken, without a branch, detached). Each run is judged in its own
+ // captures and only the relevant ones join the judgement, so a review of another branch writing its record meanwhile
+ // (a new run directory, its status.json rewritten) does not stop it. A run with no record yet (empty) owes nothing.
+ // The inventory kept is the relevant runs' identity: a run that becomes relevant before the judgement is returned
+ // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it. Its key is not the one of the
+ // whole inventory, and names what decides relevance (context): one judgement may read the same record both ways
+ // (merge-check reads every worktree of the PR branch whole, and each reads the others for what they owe).
+ const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
+ const identity=list=>JSON.stringify(list.map(({name,run})=>[name,run.state,run.statusHashes??null,(run.completedParts??[]).map(entry=>entry.statusSha256),run.problem??null]));
+ const kept=judged();
+ for(const {own} of kept)mergeRetainedSnapshots(snapshots,own);
+ retainReviewInventory(snapshots,`review runs (relevant to ${context}):${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
+ return kept.map(({run})=>run);
 }
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
 export function judgeRun(dir,snapshots=new Map()){
@@ -488,11 +507,21 @@ export function reviewQuestionsAtHead(worktree,head,base,snapshots){
 }
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
-export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots=new Map()}={}){
+// #2389: a caller that owns no captures gets the whole judgement repeated (new captures) when a record it depends on
+// changed while it was read; a caller that passes its captures repeats its own judgement.
+export function openChain(worktree,options={}){
+ if(options.snapshots)return openChainOnce(worktree,options);
+ // (CodeRabbit on #2409) A reader may turn a change into a more cautious answer (readLedger keeps resolved findings open):
+ // an answer that owes something, given after a change was seen, is read again too.
+ return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
+}
+function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
- const allRuns=reviewRuns(stateDir,snapshots),runs=allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
+ // #2389: another worktree's record (legacyOnly) is read only for the runs this judgement depends on (reviewRuns).
+ const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base])}:undefined);
+ const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
@@ -1393,7 +1422,8 @@ export function findingLines(status,resultText,entries){
  const v=status.review.verdict,total=v.high+v.medium+v.low,result=path.join(status.outputDir,'result.txt');
  if(!total)return [];
  const fallback=why=>[`ASC review-run: 指摘の1行の一覧を作れない（${why}）。指摘は${result}で読む。`];
- if(status.review.kind==='initial'){
+ // #2411: a re-check of later commits is asked for the catalogue of a first review (verdictSection 'initial').
+ if(status.review.kind==='initial'||status.review.kind===DELTA_KIND){
   const list=findingsCatalogue(resultText);
   if(!list)return fallback(`${FINDINGS_BLOCK}の目録が無いか読めない`);
   const count=s=>list.filter(f=>f.severity===s).length;
@@ -1410,7 +1440,7 @@ export function findingLines(status,resultText,entries){
  return [`- 前回の指摘でresolved: ${r.resolved.length}件`,...r.open.map(l=>`- ${oneLine(l)}`)];
 }
 
-const roundLabel=review=>review.kind==='initial'?'初回':`再確認${review.round}/${MAX_RECHECKS}`;
+const roundLabel=review=>review.kind==='initial'?'初回':review.kind===DELTA_KIND?'後のcommitの差分の再確認':`再確認${review.round}/${MAX_RECHECKS}`;
 /** The ids of the High and Medium findings left open (the catalogue's ids, a re-check line's leading id), or counts. */
 export function openIds(status,resultText){
  const v=status.review.verdict,counts=`High ${v.high}件・Medium ${v.medium}件`;
@@ -1419,7 +1449,7 @@ export function openIds(status,resultText){
   const ids=parts.flatMap(part=>{const pv=part.status?.review?.verdict;if(!pv)return [null];if(!(pv.high+pv.medium))return [];const own=openIds(part.status,part.text);return own.startsWith('High ')?[null]:own.split(', ').map(id=>`${part.label}:${id}`);});
   return ids.length===v.high+v.medium&&ids.every(Boolean)?ids.join(', '):counts;
  }
- if(status.review.kind==='initial'){
+ if(status.review.kind==='initial'||status.review.kind===DELTA_KIND){
   const list=findingsCatalogue(resultText),ids=list?.filter(f=>f.severity!=='Low').map(f=>oneLine(f.id,12));
   return ids?.length===v.high+v.medium&&ids.every(Boolean)?ids.join(', '):counts;
  }
@@ -1463,6 +1493,10 @@ const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
 export function nextStep(status,questions=[],design=null){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
+ // #2422: a Low is fixed with one re-check only after a first review. After a re-check, a check of base merge
+ // resolutions or a re-check of later commits (round 0 too), the Low are recorded, as in host-session's line
+ // (remediationNote); the table of the launch (reviewTransitions) tells them apart by the kind, not the round.
+ const closed=Boolean(reviewTransitions({kind:status.review.kind,round,open:0}).recheck.refused);
  if(hm>0&&design?.kind==='escalate')return designEscalationLine(design);
  if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。`;
  if(hm>0){
@@ -1471,11 +1505,11 @@ export function nextStep(status,questions=[],design=null){
  }
  if(questions.length||v.question>0||status.review.carriedQuestions?.length){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
-  const low=v.low>0?`${round?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!round?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
+  const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
   if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
   return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
- if(v.low>0&&round)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足すと未レビューのcommitが残り、merge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
+ if(v.low>0&&closed)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足した場合は、同じ命令で足したcommitの差分だけを再確認する。再確認なしではmerge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
  if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
  return '次: 指摘なし。これ以上の検証・再実行は不要。報告へ進む。';
 }
@@ -1711,7 +1745,9 @@ export async function runReviewRun(args,deps={}){
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
  // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
- const submissionLines=(run,options)=>{
+ // #2389: a record it depends on that changed while it was read repeats the whole check (new captures), bounded.
+ const submissionLines=(run,options)=>retryOnConcurrentChange(()=>submissionLinesOnce(run,options),{failed:result=>Boolean(result.problem)});
+ const submissionLinesOnce=(run,options)=>{
   try{
    const snapshots=new Map();
    const head=git(worktree,['rev-parse','HEAD']);
@@ -2077,14 +2113,12 @@ export async function runReviewRun(args,deps={}){
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
-  const reached=Boolean(o.inScopeQuestions?.length),questionRetry=transition?.refused==='closed'&&reached&&round<MAX_RECHECKS;
+  const reached=Boolean(o.inScopeQuestions?.length);
   const limit=transition?.refused==='limit'||transition?.refused==='closed'&&reached&&round>=MAX_RECHECKS;
-  const lowLast=transition?.refused==='closed'&&!questionRetry&&!limit&&last.status.review.kind==='remediation';
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
   stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${LIMIT_REPORT}`)
-   :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
-  if(!limit&&!lowLast)stdout.push(retryLine(cmd));
+  if(!limit)stdout.push(retryLine(cmd));
   return done(1);
  }
  const judged=state.status==='completed'?judgeRun(runDir):null;

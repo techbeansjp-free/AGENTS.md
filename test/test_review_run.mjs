@@ -2,13 +2,14 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {runToKillPoint,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {shellArg} from '../src/guidance-section.mjs';
-import {runHostSession} from '../src/host-session.mjs';
+import {runHostSession,remediationNote} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,verifyEvidenceChain,designEscalationOf,previousReviews,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import * as reviewRunModule from '../src/review-run.mjs';
@@ -220,12 +221,12 @@ test('#2301 M11: real split interruption after authentic invalid question status
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Interrupted reach\n## ASC findings\nM1 Interrupted debt\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
  for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const slow=path.join(f.root,'slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8').replace(JSON.stringify(path.join(f.root,'calls.jsonl')),JSON.stringify(path.join(f.root,'interrupted-calls.jsonl')));
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+${WAIT_BOUND_MS};while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const mkdir=fs.mkdirSync;fs.mkdirSync=function(file,...args){if(typeof file==='string'&&file.endsWith(path.sep+'part-05'))process.kill(process.pid,'SIGKILL');return mkdir.call(fs,file,...args);};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
- const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ runToKillPoint(script);
  const root=path.join(stateOf(f),'001','review');assert(!fs.existsSync(path.join(root,'split.json')));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.status==='failed'&&entry.status.failure?.cause==='review-question-evidence'&&entry.status.review.verdict?.medium===1));assert(openChain(f.repo)?.medium>0);
  const count=f.launches().length;f.review(CLEAN);const recovered=await f.run(['--request-file',f.requestFile]);assert.equal(recovered.exitCode,0,recovered.stdout);
@@ -248,8 +249,11 @@ test('#2301 M1: a failed prelaunch test preserves a second reached question and 
  const stopped=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(stopped.exitCode,0,stopped.stdout);assert.equal(f.launches().length,before);assert.doesNotMatch(stopped.stdout,/そのcommitを取り除く/);
  const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
  f.failTests(false);f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,before+1);assert.match(good.stdout,/質問 r0-Q2: 対象内の再確認済み/);
- f.commit('src/api/route.mjs','export const route=4;\n');const closed=await f.run([]);assert.notEqual(closed.exitCode,0);assert.match(closed.stdout,/そのcommitを取り除く/);
+ f.commit('src/api/route.mjs','export const route=4;\n');
  const limit=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(limit.exitCode,0);assert.match(limit.stdout,/再確認の上限に達したため、対象内となった質問/);assert.equal(f.launches().length,before+1);
+ // #2411: without a question, the commit after the closed last re-check gets a re-check of its diff alone, not a refusal.
+ f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');const later=await f.run([]);assert.equal(later.exitCode,0,later.stdout);assert.doesNotMatch(later.stdout,/そのcommitを取り除く/);assert.equal(f.launches().length,before+2);
+ assert.equal(loadReviewStatus([reviewRuns(reviewStateDir(f.repo)).at(-1).outputDir])[0].status.review.kind,'delta');
 });
 test('#2301 M1: adding a test to close a question retains its question ID in the recovery command',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
@@ -306,7 +310,7 @@ test('#2348 convergence: legacy and invalid marker keep the ordinary re-check pa
 });
 
 test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
- const status=round=>({review:{round,verdict:{high:0,medium:0,low:1,question:1}}});
+ const status=round=>({review:{kind:round?'remediation':'initial',round,verdict:{high:0,medium:0,low:1,question:1}}});
  for(const round of [0,1]){
   const note=reviewRunModule.nextStep(status(round));
   assert.match(note,/質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し/);
@@ -317,6 +321,30 @@ test('question guidance combines safe Low fixes only with needed remediation and
  assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
  const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
  assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+});
+
+// #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
+// review-run's next step agrees with host-session's line in result.txt (Low recorded, no fix or command, a later commit
+// re-checked by its diff). Only a first review keeps the optional Low fix with its re-check.
+test('#2422: the next step after Low only follows the kind of the review, as host-session\'s line does',()=>{
+ const resultText='## ASC findings\n- L1 wording\nASC-REVIEW high=0 medium=0 low=1\n';
+ const status=(kind,round,question=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:1,question}}});
+ for(const [kind,round] of [['delta',0],['merge-resolution',0],['remediation',1],['remediation',2]]){
+  const cell=`${kind} ${round}`,step=reviewRunModule.nextStep(status(kind,round));
+  const note=remediationNote({review:status(kind,round).review,resultText,outputDir:'/out'});
+  for(const text of [step,note]){
+   assert.match(text,/直さず/,cell);assert.match(text,/足したcommitの差分だけを再確認する/,cell);
+   assert.match(text,/認可の過剰な許可の指摘だけは[^。]*判断者へ報告する/,cell);
+   assert.doesNotMatch(text,/直した場合は|再確認は必須|node /,cell);
+  }
+  // With a question, the Low follow the same condition: no fix with a required re-check.
+  const asked=reviewRunModule.nextStep(status(kind,round,1));
+  assert.match(asked,/認可の過剰な許可の指摘は判断者へ報告する/,cell);assert.doesNotMatch(asked,/直した場合は|重要度の表記によらず直す/,cell);
+ }
+ const first=reviewRunModule.nextStep(status('initial',0));
+ assert.match(first,/直した場合は、編集と同じBashの末尾で/);assert.match(first,/再確認は必須/);assert.doesNotMatch(first,/足したcommitの差分だけ/);
+ const firstAsked=reviewRunModule.nextStep(status('initial',0,1));
+ assert.match(firstAsked,/重要度の表記によらず直す/);assert.match(firstAsked,/直した場合は/);
 });
 
 test('an explicit reached question can be confirmed on the same HEAD without an artificial commit',async t=>{
