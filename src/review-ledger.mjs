@@ -832,7 +832,11 @@ function ledgerInventory(common,branches=null){
  const keys=(branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key))).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,snapshots=new Map()}={}){
+/** (#2398) baseTip is the current tip of the PR's merge target (not the chain's older merge base). A record of a branch
+ * whose mapping is unknown is no longer this PR's when every reviewed HEAD it owes is committed content contained by
+ * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
+ * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map()}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
@@ -840,6 +844,19 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,sna
  const aliases=new Map();
  const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],snapshots));return aliases.get(name);};
  const independentBranch=name=>{const refs=branches.filter(([ref])=>aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
+ const branchTip=alias=>{
+  const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
+  if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review records cannot be read');
+  retainReviewInventory(snapshots,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
+  return tip;
+ };
+ const inTip=(target,committedOnly)=>{
+  if(committedOnly!==true||!validHead(baseTip)||!validHead(target))return false;
+  const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,baseTip]);
+  return answer.status===0;
+ };
+ const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
+ const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target,committedOnly])=>inTip(target,committedOnly))&&!owners.some(tipInPr);
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -853,7 +870,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,sna
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
-  if(readLedger(worktree,[name],{snapshots}).length)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+  const open=readLedger(worktree,[name],{snapshots});
+  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly]),[name]))throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -864,10 +882,10 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,sna
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
+  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
-   const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
-   if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review questions cannot be read');
-   retainReviewInventory(snapshots,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
+   const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));
   if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
