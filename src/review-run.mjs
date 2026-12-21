@@ -44,7 +44,7 @@ import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
 export function additionalBranchFindings(worktree,previous,branch){
- return retryOnConcurrentChange(()=>additionalBranchFindingsOnce(worktree,previous,branch===undefined?currentBranch(worktree):branch));
+ return retryOnConcurrentChange(()=>additionalBranchFindingsOnce(worktree,previous,branch===undefined?currentBranch(worktree):branch),{failed:Boolean});
 }
 function additionalBranchFindingsOnce(worktree,previous,branch){
  const linked=new Set(previous.map(item=>item.statusSha256));
@@ -511,7 +511,9 @@ export function reviewQuestionsAtHead(worktree,head,base,snapshots){
 // changed while it was read; a caller that passes its captures repeats its own judgement.
 export function openChain(worktree,options={}){
  if(options.snapshots)return openChainOnce(worktree,options);
- return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}));
+ // (CodeRabbit on #2409) A reader may turn a change into a more cautious answer (readLedger keeps resolved findings open):
+ // an answer that owes something, given after a change was seen, is read again too.
+ return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
 }
 function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}

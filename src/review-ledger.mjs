@@ -929,7 +929,8 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
    const file=path.join(dir,name);let entry;
    try{entry=JSON.parse(readReviewEvidenceFile(file,observed).toString('utf8'));}
    catch(error){
-    if(error.code==='ENOENT')throw changedStop(`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
+    // (CodeRabbit on #2409) Listed above and gone now, whichever reader saw it go (lstat or read): a change, read again.
+    if(error.code==='ENOENT'||!fs.existsSync(file))throw changedStop(`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
     throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be read (${error.code??error.message}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
    }
    const problem=entryProblem(entry,branch,name);
