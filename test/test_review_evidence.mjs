@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -202,6 +202,43 @@ test('CommonMark record markers must start in data belonging to ordinary prose',
   assert(questionRecordLines(`Example [link](https://example.org "literal \u0060 in a title")\n${marker}`).includes(marker));
   assert(questionRecordLines(`- **${marker}**`).includes(`- **${marker}**`));
  }
+});
+test('#2412: only a result whose sole question problem is a missing answer line is filled, and only by resolved lines for those questions',()=>{
+ const source='c'.repeat(64),id=`r0-${source}-Q1`,asked=[{id,statusSha256:'a'.repeat(64),question:1,alias:'C1'},{id:'r1-Q2',statusSha256:'b'.repeat(64),question:2}];
+ const review={kind:'remediation',inScopeQuestions:asked,verdict:null},verdict='ASC-REVIEW high=0 medium=0 low=0 question=0';
+ const none=`## ASC findings\n- M1 x: resolved\n\n${verdict}\n`;
+ assert.deepEqual(missingQuestionAnswers(none,review).map(entry=>entry.id),[id,'r1-Q2']);
+ assert.deepEqual(missingQuestionAnswers(`## ASC findings\n- C1: resolved\n${verdict}\n`,review).map(entry=>entry.id),['r1-Q2']);
+ // Not a missing line: answered, answered twice, malformed, a question count problem, unresolved without High or Medium, no verdict.
+ for(const text of [`- C1: resolved\n- r1-Q2: resolved\n${verdict}\n`,`- C1: resolved\n- C1: resolved\n${verdict}\n`,`- C1: unresolved\n${verdict}\n`,`## ASC questions\nQ1 a\n${verdict}\n`,`- C1: unresolved (a.mjs:1, why)\n${verdict}\n`,'- M1 x: resolved\n'])
+  assert.deepEqual(missingQuestionAnswers(text,review),[],text);
+ assert.deepEqual(missingQuestionAnswers(none,{...review,inScopeQuestions:undefined}),[]);
+ // #2412 review 001 M1: with two hashed questions (C1, C2), a missing C1 beside a broken or doubtful C2 is no missing line only.
+ const two=[{id,statusSha256:'a'.repeat(64),question:1,alias:'C1'},{id:`r0-${'d'.repeat(64)}-Q2`,statusSha256:'b'.repeat(64),question:2,alias:'C2'}],both={...review,inScopeQuestions:two};
+ for(const c2 of ['- C2: unresolved','- C2: unresolved (a.mjs:1, why)','- C2: resolved\n- C2: resolved'])assert.deepEqual(missingQuestionAnswers(`${c2}\n${verdict}\n`,both),[],c2);
+ assert.deepEqual(missingQuestionAnswers(`- C2: resolved\n${verdict}\n`,both).map(entry=>entry.alias),['C1']);
+ assert.deepEqual(missingQuestionAnswers(`- C1: resolved\n${verdict}\n`,both).map(entry=>entry.alias),['C2']);
+ const prompt=questionFillPrompt(missingQuestionAnswers(none,review));
+ assert(prompt.includes(`C1 (${id}), r1-Q2`)&&prompt.includes('"- C1: resolved", "- r1-Q2: resolved"'),prompt);
+ // Accepted: the alias or the id, in any order, with a fence around it; the lines go under the findings heading, as the request names them.
+ for(const reply of ['- C1: resolved\n- r1-Q2: resolved',`\`\`\`text\n- r1-Q2: resolved\n- ${id}: resolved\n\`\`\``]){
+  const filled=fillQuestionAnswers(none,review,reply);assert(filled,reply);
+  assert.equal(filled.text.replace(filled.lines.map(line=>line+'\n').join(''),''),none,reply);
+  assert.equal(missingQuestionAnswers(filled.text,review).length,0);assert.equal(questionResponseProblem(filled.text,{...review,verdict:parseVerdict(filled.text)}),null);
+ }
+ // Without a findings heading, and with the questions heading last, the lines go before the verdict and are not read as questions.
+ for(const text of [`- M1 x: resolved\n\n${verdict}\n`,`## ASC findings\n- M1 x: resolved\n## ASC questions\nNone\n\n${verdict}\n`]){
+  const filled=fillQuestionAnswers(text,review,'- C1: resolved\n- r1-Q2: resolved');assert(filled,text);
+  assert.equal(parseVerdict(filled.text).question,0);assert.equal(questionResponseProblem(filled.text,{...review,verdict:parseVerdict(filled.text)}),null,filled.text);
+ }
+ // Refused: a missing or repeated line, unresolved, a verdict, a finding, prose, an unknown id, an empty reply.
+ for(const reply of ['- C1: resolved','- C1: resolved\n- C1: resolved\n- r1-Q2: resolved','- C1: resolved\n- r1-Q2: unresolved (a.mjs:1, why)',`- C1: resolved\n- r1-Q2: resolved\n${verdict.replace('high=0','high=1')}`,'- C1: resolved\n- r1-Q2: resolved\n- H1: new','Both are resolved.\n- C1: resolved\n- r1-Q2: resolved','- C1: resolved\n- r9-Q2: resolved','unresolved','',null])
+  assert.equal(fillQuestionAnswers(none,review,reply),null,String(reply));
+ assert.equal(fillQuestionAnswers(`- C1: resolved\n- r1-Q2: resolved\n${verdict}\n`,review,'- C1: resolved'),null,'nothing is missing');
+ // The result format names each reached question's exact line apart from the questions heading; without them it is as before.
+ const format=verdictSection('remediation',{reached:asked});
+ assert(format.includes('"- C1: resolved" or "- C1: unresolved (<file:line>, <why>)"; "- r1-Q2: resolved" or "- r1-Q2: unresolved (<file:line>, <why>)"')&&format.includes('never put them under ## ASC questions'),format);
+ assert.equal(verdictSection('remediation',{reached:[]}),verdictSection('remediation'));assert.equal(verdictSection('remediation').includes('found reached'),false);
 });
 test('reached questions require exactly one visible and verdict-consistent answer',()=>{
  const id='r0-Q1',statusSha256='a'.repeat(64),asked=[{id,statusSha256,question:1}],review={kind:'remediation',inScopeQuestions:asked,verdict:{high:0,medium:0,low:0}};

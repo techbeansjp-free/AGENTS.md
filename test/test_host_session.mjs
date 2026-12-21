@@ -54,6 +54,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
  if(${JSON.stringify(mode)}==='killed')process.kill(process.pid,'SIGKILL');
+ if(args.includes('--resume')&&!input.startsWith('/rename')&&fs.existsSync(${JSON.stringify(path.join(root,'fill.txt'))})){fs.appendFileSync(${JSON.stringify(path.join(root,'fill-input'))},input);console.log(JSON.stringify({type:'result',session_id:value('--resume'),is_error:false,result:fs.readFileSync(${JSON.stringify(path.join(root,'fill.txt'))},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed'}));process.exit(0);}
  if(args.includes('--resume')){fs.appendFileSync(${JSON.stringify(path.join(root,'rename-input'))},input);if(${JSON.stringify(mode)}==='rename-mutate')await mutate();if(${JSON.stringify(mode)}==='rename-json-error'){console.log(JSON.stringify({type:'result',is_error:true,num_turns:0,result:'rename refused'}));process.exit(0);}if(${JSON.stringify(mode)}==='rename-local'){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:mode==='cut-error'?1:0});});
@@ -1548,6 +1549,37 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  assert.equal('inScopeQuestions' in forgot.status.review,false);
  const same=await g.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[forgot.outputDir],inScopeQuestions:['r0-Q1']});
  assert.equal(same.status.targetHead,forgot.status.targetHead);assert.equal(same.status.review.round,2);assert.equal(verifyEvidenceChain(loadReviewStatus([raised.outputDir,forgot.outputDir,same.outputDir])).ok,true);
+});
+test('#2412: a re-check that left out a reached question\'s answer line is filled once from the same session; any other reply fails as before',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC questions\nQ1 a null id\nQ2 an empty list\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=2\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIXED\n');
+ // The form of PR #2409 reviews 005 and 006: None under the questions heading and no answer line.
+ const forgot='## ASC questions\nNone\n\n## ASC findings\n- M1 x: resolved\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ const fill=path.join(f.root,'fill.txt'),inScopeQuestions=['r0-Q1','r0-Q2'];
+ fs.writeFileSync(fill,'- r0-Q1: resolved\n- r0-Q2: resolved\n');
+ const filled=await f.review(forgot,{previousReviews:[first.outputDir],inScopeQuestions});
+ assert.equal(filled.result.status,'completed',filled.result.error);
+ // The request names each reached question's exact answer line in the result format, apart from the questions heading.
+ const format=filled.sent.slice(filled.sent.indexOf('## ASC review result format'));
+ assert(format.includes('"- r0-Q1: resolved" or "- r0-Q1: unresolved (<file:line>, <why>)"; "- r0-Q2: resolved"')&&format.includes('never put them under ## ASC questions'),format);
+ // Only the reply's lines were added; the verdict and the findings are the Reviewer's.
+ const result=fs.readFileSync(path.join(filled.outputDir,'result.txt'),'utf8');
+ assert.equal(result,'## ASC questions\nNone\n\n## ASC findings\n- r0-Q1: resolved\n- r0-Q2: resolved\n- M1 x: resolved\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n\n');
+ const fillCall=JSON.parse(fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').at(-2));
+ assert.deepEqual(fillCall.slice(0,3),['-p','--resume',filled.status.sessionId]);assert(fillCall.includes('Read,Glob,Grep')&&fillCall.includes('--max-turns'),fillCall);
+ assert(fs.readFileSync(path.join(f.root,'fill-input'),'utf8').includes('"- r0-Q1: resolved", "- r0-Q2: resolved"'));
+ assert.deepEqual(filled.status.review.questionFill,{questions:['r0-Q1','r0-Q2'],resultSha256Before:sha(`${forgot}\n`),reply:{sha256:sha('- r0-Q1: resolved\n- r0-Q2: resolved\n'),text:'- r0-Q1: resolved\n- r0-Q2: resolved\n'},accepted:true,lines:['- r0-Q1: resolved','- r0-Q2: resolved']});
+ assert.equal(filled.status.review.resultSha256,sha(result));
+ // The chain and merge-check read the filled result: both questions confirmed by a clean re-check.
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,filled.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[['r0-Q1',[true]],['r0-Q2',[true]]]);
+ // A reply that would change the findings is refused (more cases: test_review_evidence): the result stays as written and fails.
+ fs.writeFileSync(fill,'- r0-Q1: resolved\n- r0-Q2: resolved\n- H1: a new finding\n');
+ const refused=await f.review(forgot,{previousReviews:[first.outputDir],inScopeQuestions});
+ assert.equal(refused.result.failure?.cause,'review-question-evidence');
+ assert.equal(fs.readFileSync(path.join(refused.outputDir,'result.txt'),'utf8').includes('- r0-Q1: resolved'),false);
+ assert.equal(refused.status.review.questionFill.accepted,false);
 });
 test('an invalid question verdict remains an obligation after a fresh review',async t=>{
  const f=recheckFixture(t);

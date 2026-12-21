@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -614,6 +614,29 @@ export function codexReviewReadablePaths({gitCommonDir}){
  */
 export function claudeRenameArguments({sessionId,name,model}){
  return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--output-format','json','--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
+}
+/**
+ * #2412: the one resume that asks the same Reviewer session for the answer lines its result left out
+ * (fillMissingAnswers). The review's own restrictions are kept; it may not read files again (one turn, no tools needed).
+ */
+export function claudeQuestionFillArguments({model,sessionId,instruction,name}){
+ return ['-p','--resume',sessionId,'--model',model,'--output-format','json','--restricted','--permission-mode','dontAsk','--tools','Read,Glob,Grep','--strict-mcp-config','--settings','{"disableAllHooks":true}','--max-turns','1','--append-system-prompt',instruction,'-n',name];
+}
+const QUESTION_FILL_TIMEOUT=300000;
+/**
+ * #2412: a result whose only question problem is a missing answer line for a reached question is not thrown away: the
+ * same session is asked once for those lines only (ask), and fillQuestionAnswers adds them, refusing any reply that
+ * would change the verdict or the findings. status.json records the attempt (review.questionFill). Refused or failed,
+ * result.txt stays as the Reviewer wrote it, and the review fails as before (review-question-evidence).
+ */
+async function fillMissingAnswers(state,outputDir,ask){
+ const file=path.join(outputDir,'result.txt'),result=fs.readFileSync(file,'utf8'),missing=missingQuestionAnswers(result,state.review);
+ if(!missing.length)return;
+ let reply=null,error=null;
+ try{reply=await ask(questionFillPrompt(missing));}catch(caught){error=caught.message;}
+ const filled=typeof reply==='string'?fillQuestionAnswers(result,state.review,reply):null;
+ state.review.questionFill={questions:missing.map(entry=>entry.id),resultSha256Before:sha256(result),reply:typeof reply==='string'?{sha256:sha256(reply),text:reply.slice(0,2000)}:null,accepted:Boolean(filled),...(filled?{lines:filled.lines}:{}),...(error?{error:error.slice(0,500)}:{})};
+ if(filled)fs.writeFileSync(file,filled.text,{mode:0o600});
 }
 export function claudeRenameInput(name){return `/rename 済: ${name}`;}
 
@@ -1724,7 +1747,7 @@ export async function runHostSession(options){
  // HEAD (a canDelete whose changed line names nothing), so the rules reach the Reviewer, and are recorded for the
  // remediation rules after the review. A part of a split review (--diff-path) reads its own paths only.
  const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
- const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1819,6 +1842,16 @@ export async function runHostSession(options){
    if(result.code!==0)throw Error(`Claude exited ${result.code}`+(result.signal?` (signal ${result.signal})`:'')+(ending?` (${claudeEnding(response)})`:''));
    const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
+   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
+   if(review&&!ephemeral)await fillMissingAnswers(state,outputDir,async prompt=>{
+    let out='';
+    const run=await command(executable,claudeQuestionFillArguments({model,sessionId:state.sessionId,instruction:targetInstruction,name:state.name}),{cwd,input:prompt,timeout:Math.min(timeout,QUESTION_FILL_TIMEOUT),env:reviewEnv,out:b=>{out+=b;},err:()=>{}});
+    fs.writeFileSync(path.join(outputDir,'question-fill.jsonl'),out,{flag:'wx',mode:0o600});
+    if(run.error||run.code!==0)throw Error(run.error??`Claude exited ${run.code}`);
+    let reply=null;try{reply=JSON.parse(out);}catch{/* not a result */}
+    const unfinished=claudeUnfinishedReason(reply,state.sessionId);if(unfinished)throw Error(unfinished);
+    return reply.result;
+   });
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
    if(!ephemeral){
