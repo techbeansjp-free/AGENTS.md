@@ -812,11 +812,11 @@ export function designEscalationGroup(items,verifiedPrevious=null){
 export const designEscalationLine=outcome=>outcome?.kind==='escalate'?DESIGN_ESCALATION_REPORT:outcome?.kind==='invalid'?`ASC: 設計の見直しの記録を確かめられない（${outcome.reason}）。指摘の重要度と再確認の条件は維持する。`:null;
 
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
-export function verdictSection(kind){
+export function verdictSection(kind,{reached=[]}={}){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
  const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
-  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
+  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)",${reachedAnswers(reached)} then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
  // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
  // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
  // record only"), security in general, destruction or data loss, and a value from a trust boundary, at the boundary the
@@ -833,6 +833,57 @@ export function verdictSection(kind){
  return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium and never a Question, even when you cannot tell whether it is reached (then say what you checked and what is unknown): authorization (over-permission whatever its label), other security (a secret leak, injection, privilege escalation, an untrusted value used unchecked), destruction or data loss, and a value from a trust boundary, as its writer can make it, where the diff touches the boundary or a changed function the value reaches (HTTP, CLI arguments, environment variables, external API responses, a user-supplied file, data another process or user can write, such as under /tmp, a shared config or database; not data only this code writes, edited by hand). List questions under ${QUESTIONS_HEADING}, before ${FINDINGS_HEADING}, each starting with its id (Q1, Q2, ...). Use one top-level list item per question, with any supporting details nested inside that item. With no question, write only None there, without brackets.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
 }
 
+/**
+ * #2412: the answer lines a re-check owes for the reached questions (review.inScopeQuestions), each in its exact form, in
+ * the result format the Reviewer writes by. PR #2409 (reviews 005, 006): told only in the re-check section, the Reviewer
+ * wrote None under the questions heading and no answer line, twice.
+ */
+function reachedAnswers(reached){
+ if(!Array.isArray(reached)||!reached.length)return '';
+ const names=reached.map(entry=>entry.alias??entry.id);
+ return ` then, still under ${FINDINGS_HEADING}, exactly one answer line for each previous question the parent found reached, even when it is resolved: ${names.map(name=>`"- ${name}: resolved" or "- ${name}: unresolved (<file:line>, <why>)"`).join('; ')}. These lines answer earlier questions and are not new questions: never put them under ${QUESTIONS_HEADING} (with no new question, write only None there). A result without one of them cannot be used;`;
+}
+/** #2412: the reached questions a result has no answer line for, when that is its only question problem (else none). */
+export function missingQuestionAnswers(result,review){
+ const asked=review?.inScopeQuestions,verdict=parseVerdict(result);
+ if(!Array.isArray(asked)||!asked.length||!verdict||questionIdentityProblem(review)||questionCountProblem(result,verdict))return [];
+ const {replies,ambiguous}=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked});
+ if(ambiguous.length)return [];
+ const missing=asked.filter(entry=>!replies.get(entry.id)?.length);
+ // Any other problem (a repeated or malformed answer, unresolved without High or Medium) is not a missing line.
+ const others={...review,verdict,inScopeQuestions:asked.filter(entry=>!missing.includes(entry))};
+ return missing.length&&(!others.inScopeQuestions.length||!questionResponseProblem(result,others))?missing:[];
+}
+/** #2412: what the same Reviewer session is asked for the missing answer lines only. */
+export function questionFillPrompt(missing){
+ const names=missing.map(entry=>entry.alias??entry.id);
+ return `Your review result above has no answer line for ${names.length===1?'this previous question':'these previous questions'} the parent found reached: ${missing.map(entry=>entry.alias?`${entry.alias} (${entry.id})`:entry.id).join(', ')}. Reply with only ${names.length===1?'that line':'those lines'}, one per question, from the review you already did: ${names.map(name=>`"- ${name}: resolved"`).join(', ')}. Write nothing else: no verdict line, no finding, no explanation. ASC adds ${names.length===1?'the line':'the lines'} to your result under ${FINDINGS_HEADING} and changes nothing else. If a question is not resolved, reply with only the word unresolved; that review is then run again in full.`;
+}
+/**
+ * #2412: the result with the missing answer lines from the Reviewer's reply (questionFillPrompt), or null. Only a
+ * "- <alias or id>: resolved" line for each missing question, once, is taken; any other line (a verdict, a finding,
+ * unresolved) refuses the reply, so the verdict and the findings stay those of the result. The lines go after the last
+ * findings heading or before the verdict line, wherever the result then has no question problem and the same verdict.
+ */
+export function fillQuestionAnswers(result,review,reply){
+ const missing=missingQuestionAnswers(result,review);
+ if(!missing.length||typeof reply!=='string')return null;
+ const lines=reply.split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^(?:`{3,}|~{3,})[\w-]*$/.test(line));
+ const names=new Map(missing.flatMap(entry=>[[entry.id,entry],...(entry.alias?[[entry.alias,entry]]:[])])),taken=new Set(),added=[];
+ for(const line of lines){
+  const match=/^- ([^:\s]+): resolved$/.exec(line),entry=match&&names.get(match[1]);
+  if(!entry||taken.has(entry.id))return null;
+  taken.add(entry.id);added.push(`- ${entry.alias??entry.id}: resolved`);
+ }
+ if(taken.size!==missing.length)return null;
+ const text=String(result).split('\n'),verdict=JSON.stringify(parseVerdict(result));
+ const heading=text.findLastIndex(line=>/^ {0,3}##[ \t]+ASC findings[ \t]*$/i.test(line.replace(/[*_`]/g,'')));
+ for(const index of [...(heading>=0?[heading+1]:[]),...remediationNoteSlots(text)]){
+  const candidate=[...text.slice(0,index),...added,...text.slice(index)].join('\n');
+  if(JSON.stringify(parseVerdict(candidate))===verdict&&!reviewQuestionProblem(candidate,{...review,verdict:null}))return {text:candidate,lines:added};
+ }
+ return null;
+}
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
  * (openChain in review-run.mjs): the earlier results as data, each judged again at this HEAD. */
 // (CodeRabbit 4th on 4098d42f9) The earlier results go into the request whole: a cut one would drop the findings past the
