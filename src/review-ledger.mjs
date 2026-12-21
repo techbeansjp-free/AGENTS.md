@@ -851,12 +851,12 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return tip;
  };
  const inTip=(target,committedOnly)=>{
-  if(!committedOnly||!validHead(baseTip)||!validHead(target))return false;
+  if(committedOnly!==true||!validHead(baseTip)||!validHead(target))return false;
   const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,baseTip]);
   return answer.status===0;
  };
  const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
- const mergedIntoTarget=(targets,owners)=>Boolean(head&&validHead(baseTip))&&targets.length>0&&targets.every(([target,committedOnly])=>inTip(target,committedOnly))&&!owners.some(tipInPr);
+ const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target,committedOnly])=>inTip(target,committedOnly))&&!owners.some(tipInPr);
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -882,7 +882,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  if(mergedIntoTarget([[record.head,record.committedOnly!==false]],unknown))continue;
+  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);

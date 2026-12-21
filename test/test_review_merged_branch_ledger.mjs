@@ -18,7 +18,7 @@ function fixture(t){
  const common=path.join(repo,'.git');let serial=0;
  const findings=(branch,targetHead,extra={})=>{const key=(++serial).toString(16).padStart(64,'0');
   return recordReview({commonDir:common,branch,review:{dir:`/reviews/${key}`,targetHead,files:[`/reviews/${key}/status.json`],statusSha256:[key],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true,...extra}});};
- const question=(branch,head)=>rememberQuestionHead(common,head,(++serial).toString(16).padStart(64,'0'),branch,{count:1,result:'Q1 reach',committedOnly:true});
+ const question=(branch,head,extra={committedOnly:true})=>rememberQuestionHead(common,head,(++serial).toString(16).padStart(64,'0'),branch,{count:1,result:'Q1 reach',...extra});
  const map=(head,base,baseTip)=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip});
  const unknown=what=>error=>error.code==='ASC_CHAIN_UNREADABLE'&&error.message.includes(what)&&error.message.includes('mapping is unknown');
  // main: base ← (merge of merged-topic) = tip; the PR branch started at base, before merged-topic was merged.
@@ -76,6 +76,12 @@ test('#2398: review questions of a deleted branch use the current tip, not the o
  // The PR later merged its target, so the question's HEAD is an ancestor of the PR HEAD but not of the old merge base.
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
  assert.throws(()=>f.map(head,f.base),f.unknown('review questions'),'without the tip the question looks like this PR\'s');
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
+ assert.throws(()=>f.map('not-a-head',f.base,f.tip),error=>error.code?.startsWith('ASC_CHAIN_'),'an invalid PR HEAD establishes nothing');
+ // A question record that does not state its committed scope is not shown to be merged by its HEAD.
+ f.question('legacy-topic',f.merged,{});
+ assert.throws(()=>f.map(head,f.base,f.tip),f.unknown('review questions'));
+ fs.rmSync(path.join(f.repo,'.git','asc-review-open','question-evidence',f.merged),{recursive:true,force:true});
  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
  // A question on this PR's own commit stays relevant.
  f.question('gone-topic',f.head);
