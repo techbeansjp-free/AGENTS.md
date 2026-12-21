@@ -248,8 +248,11 @@ test('#2301 M1: a failed prelaunch test preserves a second reached question and 
  const stopped=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(stopped.exitCode,0,stopped.stdout);assert.equal(f.launches().length,before);assert.doesNotMatch(stopped.stdout,/そのcommitを取り除く/);
  const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
  f.failTests(false);f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,before+1);assert.match(good.stdout,/質問 r0-Q2: 対象内の再確認済み/);
- f.commit('src/api/route.mjs','export const route=4;\n');const closed=await f.run([]);assert.notEqual(closed.exitCode,0);assert.match(closed.stdout,/そのcommitを取り除く/);
+ f.commit('src/api/route.mjs','export const route=4;\n');
  const limit=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(limit.exitCode,0);assert.match(limit.stdout,/再確認の上限に達したため、対象内となった質問/);assert.equal(f.launches().length,before+1);
+ // #2411: without a question, the commit after the closed last re-check gets a re-check of its diff alone, not a refusal.
+ f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');const later=await f.run([]);assert.equal(later.exitCode,0,later.stdout);assert.doesNotMatch(later.stdout,/そのcommitを取り除く/);assert.equal(f.launches().length,before+2);
+ assert.equal(loadReviewStatus([reviewRuns(reviewStateDir(f.repo)).at(-1).outputDir])[0].status.review.kind,'delta');
 });
 test('#2301 M1: adding a test to close a question retains its question ID in the recovery command',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
