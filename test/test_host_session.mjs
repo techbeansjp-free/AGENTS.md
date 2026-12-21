@@ -1574,6 +1574,29 @@ test('#2400: a re-check answers a carried question by its alias or a shortened i
  const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
  assert.equal(verifiedQuestionFailure({...entry,status:{...entry.status,status:'completed',failure:undefined}}),false);
 });
+// #2416: a first review (as after --restart) answers the questions it carries; an answer of resolved in a review without
+// High or Medium confirms the question as a re-check asked about it would, and nothing else does (fail closed).
+test('#2416: a first review answers a carried question; only resolved without High or Medium confirms it',async t=>{
+ const f=recheckFixture(t);
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`;
+ const table=[
+  ['- C1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[true]],
+  [`- ${id}: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,[true]],
+  ['ASC-REVIEW high=0 medium=0 low=0 question=0\n',[]],
+  ['- C1: unresolved (a.mjs:1, still reached)\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[false]],
+  ['- C1: resolved\n- M1 other: x\nASC-REVIEW high=0 medium=1 low=0 question=0\n',[false]],
+  ['- C1: resolved\n- C1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[false]],
+  ['- C2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',[]],
+ ];
+ for(const [text,want] of table){
+  const run=await f.review(text,{diffBase:f.branch});
+  assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
+  assert(run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions once under ## ASC findings'),run.sent);
+  const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
+  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,want]],text);
+ }
+});
 test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{
  const f=recheckFixture(t);
  for(const none of ['（なし）','(none)','特になし','- なし','- 「なし」。','なし（質問はありません）']){
