@@ -332,7 +332,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
  retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,snapshots});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
- if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
@@ -399,7 +399,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  if(openContext){
   try{
-   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,snapshots});
+   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,baseTip,snapshots});
    const missing=questionCoverageProblem(records,entries,chain);
    if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
   }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
