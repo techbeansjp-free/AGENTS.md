@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -603,7 +603,7 @@ test('#2428: a zero count (0 件。) as the only line of the questions section m
  const zero={high:0,medium:0,low:0,question:0},one={...zero,question:1};
  const text=(line,count=0)=>`## ASC questions\n${line}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=${count}\n`;
  // The reported result, and the same count in other widths, spaces, list markers, brackets and wording.
- for(const line of ['0 件。','0件','０件','０ 件。','0　件','- 0 件。','1. 0 件','**0 件。**','（0 件）','質問は0件です。','質問：0件','0 questions','Zero questions.','0 件（今回の差分では該当なし）']){
+ for(const line of ['0 件。','0件','０件','０ 件。','0　件','- 0 件。','1. 0 件','**0 件。**','（0 件）','質問は0件です。','質問：0件','0 questions','Zero questions.']){
   assert.equal(questionOccurrences(text(line)),0,line);assert.equal(questionCountProblem(text(line),zero),null,line);
   assert.equal(emptyQuestionRecord({result:text(line)}),true,line);
   // A verdict counting a question is still a mismatch: its text is missing.
@@ -623,6 +623,42 @@ test('#2428: a zero count (0 件。) as the only line of the questions section m
  for(const line of ['1 なし','2 None','1. なし','3 （なし）'])assert.equal(questionOccurrences(text(line)),0,line);
  // The rule before #2378 still reads 0 件。 as a question, so a failure recorded then remains readable evidence.
  assert.match(questionCountProblem(text('0 件。'),zero,{legacy:true}),/without a Q<n> label/);
+});
+
+test('#2428 CodeRabbit: 10.0件 is not a list marker before 0件, and a note that asks something stays a question',()=>{
+ const zero={high:0,medium:0,low:0,question:0};
+ const text=line=>`## ASC questions\n${line}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`;
+ // A number marker needs a space after it, as Markdown reads one; otherwise the digits are part of the count.
+ for(const line of ['10.0件','1.0件','0.0件','1)0件','.0件',')0件','10.0 questions']){
+  assert.equal(questionOccurrences(text(line)),1,line);assert.match(questionCountProblem(text(line),zero),/without a Q<n> label/,line);
+  assert.equal(emptyQuestionRecord({result:text(line)}),false,line);
+ }
+ for(const line of ['1. 0件','10. 0件','1) 0 件。','- 1. 0件'])assert.equal(questionOccurrences(text(line)),0,line);
+ // A bracketed note with a question mark is a question, after a zero count or a word; a plain note is still a note.
+ // A zero count takes no note (it may hold a question: 0 件（呼出し元は未確認）); a word takes one without a question mark.
+ for(const line of ['0 件（別の呼出し元は届くか？）','0件 (Does another caller reach this?)','0 件（別の呼出し元は届くか）','0 件（呼出し元は未確認）','0 件（今回の差分では該当なし）','なし（別の呼出し元は届くか?）','None (Is the fallback reached?)','（なし（確認は要るか？））']){
+  assert.equal(questionOccurrences(text(line)),1,line);assert.match(questionCountProblem(text(line),zero),/without a Q<n> label/,line);
+  assert.equal(emptyQuestionRecord({result:text(line)}),false,line);
+  assert.deepEqual(carriedQuestionTexts({result:text(line),count:1}),[line],line);
+ }
+ for(const line of ['なし（補足）','None (Checked callers and documented examples)','なし（今回の差分では該当なし）'])assert.equal(questionOccurrences(text(line)),0,line);
+ // A completed review saved before with a word and a question in its note is now refused: it may have hidden a question.
+ assert.match(questionCountProblem(text('なし（別の呼出し元は届くか？）'),zero),/without a Q<n> label/);
+});
+
+test('#2428 CodeRabbit: a zero count alone is stored as None for an ASC before #2428; nothing else changes',()=>{
+ const text=(line,count=0)=>`## ASC questions\n${line}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=${count}\n`;
+ for(const line of ['0 件。','- ０件','1. 0 件','**0 questions**','（0 件）']){
+  const got=normalizedNoQuestionResult(text(line));
+  assert.equal(got?.text,text('None'),line);
+  assert.deepEqual(got.record,{resultSha256Before:sha256(text(line)),lines:[{line:2,text:line}]},line);
+ }
+ // CRLF and the other lines are kept as they are.
+ const crlf=text('0 件。').replace(/\n/g,'\r\n');
+ assert.equal(normalizedNoQuestionResult(crlf).text,text('None').replace(/\n/g,'\r\n'));
+ // Words #2378 already reads, a real question, a question count or no verdict: kept as written.
+ for(const result of [text('（なし）'),text('None'),text('なし（補足）'),text('0件になる理由は？'),text('0 件。',1),text('0 件（届くか？）'),'## ASC questions\n0 件。\n',
+  '## ASC questions\n- Q1 Reach\n- 0 件\nASC-REVIEW high=0 medium=0 low=0 question=1\n'])assert.equal(normalizedNoQuestionResult(result),null,result);
 });
 
 test('no-question notes keep exact bracket, verdict and legacy evidence boundaries',()=>{

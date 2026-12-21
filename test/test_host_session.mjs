@@ -1686,7 +1686,15 @@ test('#2428: a zero count (0 件。) completes the review with no question; a fa
   const run=await f.review(text,{diffBase:f.branch});
   assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
   const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]));assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[],text);
+  // CodeRabbit: stored as None, so an ASC before #2428 reads it too; the original line and hash stay in status.json.
+  const [entry]=loadReviewStatus([run.outputDir]),stored=fs.readFileSync(path.join(run.outputDir,'result.txt'),'utf8');
+  assert(stored.startsWith('## ASC questions\nNone\n\n## ASC findings\nNone\n'),stored);
+  assert.equal(entry.status.review.resultSha256,evidenceSha256(stored));
+  assert.deepEqual(entry.status.review.noQuestionNormalized,{resultSha256Before:evidenceSha256(text+'\n'),lines:[{line:2,text:text.split('\n')[1]}]});
  }
+ // A result #2378 already reads is stored as written.
+ const words=await f.review(reported.replace('0 件。','（なし）'),{diffBase:f.branch});
+ assert.equal(loadReviewStatus([words.outputDir])[0].status.review.noQuestionNormalized,undefined);
  // A real question that mentions 0件, and a verdict counting a question whose text is a zero count, still fail.
  for(const text of ['## ASC questions\n0件になる理由は？\nASC-REVIEW high=0 medium=0 low=0 question=0\n',reported.replace('question=0','question=1')]){
   const failed=await f.review(text,{diffBase:f.branch});assert.equal(failed.result.status,'failed',text);assert.equal(failed.result.failure.cause,'review-question-evidence');
@@ -2203,6 +2211,12 @@ test('#2348 design escalation retains new and carried question guidance without 
  assert(inheritedOnly.includes('未処置の質問')&&inheritedOnly.includes(`r0-${carried}-Q1`)&&!inheritedOnly.includes('--previous-review'),inheritedOnly);
  const none=remediationNote({...state,review:{...state.review,carriedQuestions:[]},resultText:text.replace('## ASC questions\nQ1 another caller\n','').replace(' question=1','')},'/cli.mjs');
  assert.equal(none,`ASCの是正（host-sessionが追記。Reviewerの文ではない）：${DESIGN_ESCALATION_REPORT}`);
+ // #2428: a carried record whose only question line is 0 件。 (carried before the fix) is no question; a real one beside it is.
+ const zero={source:'b'.repeat(64),count:1,result:'## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
+ const noQuestion=text.replace('## ASC questions\nQ1 another caller\n','').replace(' question=1','');
+ assert.equal(remediationNote({...state,review:{...state.review,carriedQuestions:[zero]},resultText:noQuestion},'/cli.mjs'),none);
+ const beside=remediationNote({...state,review:{...state.review,carriedQuestions:[zero,...state.review.carriedQuestions]},resultText:noQuestion},'/cli.mjs');
+ assert(beside.includes(`r0-${carried}-Q1`)&&!beside.includes(`r0-${zero.source}-Q1`),beside);
 });
 
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the

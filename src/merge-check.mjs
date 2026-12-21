@@ -418,7 +418,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
 }
 
 /**
@@ -458,7 +458,7 @@ function commentLines(body,marker){
  const prefix=`${marker} `;
  return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
 }
-function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview){
+function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview,settled=new Set()){
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
  const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>", and put any <…> in the body in backticks (review.md「質問の処置」)`;
  // #2401: a record line hidden as HTML etc. is still not counted; name it so the cause is visible.
@@ -466,6 +466,8 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
   const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
   if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
+  // #2428: a record of a carried question that holds none under the current rule is allowed and not required.
+  if(settled.has(id))continue;
   if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
   if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
   records.set(id,{id,disposition:match[2],searched:(match[3]??'').trim()});
@@ -476,7 +478,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
  if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
  const extra={expected,records:[...records.values()],sources:Object.fromEntries(questions.map(q=>[q.id,q.source]))};
  const sources=markedLines(prData.body,QUESTION_SOURCE_LINE);
- for(const source of sources)if(!byId.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
+ for(const source of sources)if(!byId.has(source.split(/\s+/)[0])&&!settled.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
  if(!problems.length)for(const {id,source} of questions){
   if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
  }
@@ -880,11 +882,12 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip);
   }));
   let questionCheck=null;
+  let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -904,9 +907,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
-   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd);
+   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd,new Set(settled));
   }
-  if(!questionCheck&&(markedLines(prData.body,QUESTION_LINE).length||markedLines(prData.body,QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
+  const unsettled=marker=>markedLines(prData.body,marker).filter(line=>!settled.includes(line.split(/\s+/)[0]));
+  if(!questionCheck&&(unsettled(QUESTION_LINE).length||unsettled(QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(questionCheck)items.push(attempt('questions',()=>{

@@ -541,13 +541,17 @@ const NO_QUESTION_WORD=/^(?:none|no questions?|n\/a|なし|無し|ありませ�
 const ZERO_QUESTION_COUNT=/^(?:(?:質問(?:は|数)?[:：]?[ \t\u3000]*)?[0０][ \t\u3000]*件(?:です|でした)?|(?:[0０]|zero)[ \t\u3000]*questions?)$/i;
 // Before #2378 only these words, with markers and emphasis removed, meant "no questions". Kept to read failures recorded then.
 const LEGACY_NO_QUESTION=/^(?:none|no questions|なし|ありません|該当なし)[.。]?$/i;
-// Like FIRST_RECORD_CHARACTER, but a digit goes only as part of an ordered-list marker (1. / 1)): 0 件 keeps its count (#2428).
-const COUNT_MARKERS=/^(?:\d{1,9}[.)]|[ \t>*_+\-.)[\]#`])*/;
+// Like FIRST_RECORD_CHARACTER, but a digit goes only as part of an ordered-list marker (1. / 1) followed by a space, as
+// Markdown reads one): 0 件 keeps its count, and 10.0件 or 1)0件 is not a marker before 0件 (#2428).
+const COUNT_MARKERS=/^(?:\d{1,9}[.)](?=[ \t])|[ \t>*_+\-[\]#`])*/;
 /** 'none' when the line says there are no questions, 'noted' when it says so and adds a note in brackets (なし（…）), else null.
- * The words keep the marker removal of #2378 (so 1 なし still reads as before); a zero count keeps its own digit (#2428). */
+ * The words keep the marker removal of #2378 (so 1 なし still reads as before); a zero count keeps its own digit and takes
+ * no note (#2428 CodeRabbit: 0 件（…） may hold a question, and the Reviewer is asked for None alone). */
 function noQuestionMarker(line){
- return noQuestionText(line.replace(FIRST_RECORD_CHARACTER,''),NO_QUESTION_WORD)??noQuestionText(line.replace(COUNT_MARKERS,''),ZERO_QUESTION_COUNT);
+ return noQuestionText(line.replace(FIRST_RECORD_CHARACTER,''),NO_QUESTION_WORD)??(noQuestionText(line.replace(COUNT_MARKERS,''),ZERO_QUESTION_COUNT)==='none'?'none':null);
 }
+/** #2428: the line says no questions only as a zero count, which a version before #2428 reads as a question. */
+const zeroCountOnly=line=>noQuestionText(line.replace(FIRST_RECORD_CHARACTER,''),NO_QUESTION_WORD)===null&&noQuestionText(line.replace(COUNT_MARKERS,''),ZERO_QUESTION_COUNT)==='none';
 function noQuestionText(stripped,words){
  let text=stripped.replace(/[*_`]/g,'').trim().replace(/[.。]$/,'').trim();
  for(let pass=0;pass<3;pass++){
@@ -564,6 +568,9 @@ function noQuestionText(stripped,words){
  if(!open)return null;
  const start=text.lastIndexOf(open,end-2);
  if(start<=0||text.indexOf(close,start+1)!==end-1)return null;
+ // #2428 CodeRabbit: a note that asks something (a question mark in it) is a question, not a note: なし（…か？） stays one.
+ // A completed review saved by #2378 with such a note is refused on reading; run that review again.
+ if(/[?？]/.test(text.slice(start+1,end-1)))return null;
  return words.test(text.slice(0,start).trim().replace(/[.。]$/,''))?'noted':null;
 }
 /**
@@ -571,7 +578,7 @@ function noQuestionText(stripped,words){
  * is not one. "なし（…）" counts only as a note when the verdict counts no question and the line is the section's only
  * entry; otherwise it stays an unlabelled question. legacy reads with the rule before #2378 (failures recorded then).
  */
-function questionEntries(text,{legacy=false}={}){
+function questionEntries(text,{legacy=false,zeroCounts=null}={}){
  const questions=[],source=String(text??''),result=source.replace(/\nASC recovery question: the verdict reported \d+ question\(s\) whose text is absent\. Identify their reach in the full retry or obtain the decision owner's disposition of the missing evidence\.\s*$/,'');
  const verdict=parseVerdict(result),verdictAt=verdict?verdictLineIndex(result.split(/\r\n?|\n/g)):-1;const seenItems=new Set();let inside=false,questionHeading=0,questionListSeen=false;
  for(const {line,index,heading,record,entryStart,questionRecord,item,itemContent} of questionLines(result)){
@@ -588,6 +595,7 @@ function questionEntries(text,{legacy=false}={}){
    if(legacy){if(!LEGACY_NO_QUESTION.test(line.replace(FIRST_RECORD_CHARACTER,'').replace(/[*_]/g,'').trim()))questions.push({number:null,line});continue;}
    const marker=noQuestionMarker(line);
    if(marker!=='none')questions.push({number:null,line,noted:marker==='noted'});
+   if(zeroCounts&&marker&&zeroCountOnly(line))zeroCounts.push(index);
   }
  }
  if(!legacy&&questions.length===1&&questions[0].noted&&verdict&&(verdict.question??0)===0)return [];
@@ -603,6 +611,26 @@ export function emptyQuestionRecord(record){
  const verdict=parseVerdict(record.result);
  return Boolean(verdict)&&(verdict.question??0)===0&&questionEntries(record.result).length===0;
 }
+/**
+ * #2428: a result that the current rule reads as having no question (question=0) only because a line of the questions
+ * section is a zero count (0 件。) is stored with that line as None, the form the Reviewer is asked for, so an ASC before
+ * #2428 reading the evidence does not take it for an unlabelled question. Only that line changes; the verdict and the
+ * question reading must stay the same, or the result is kept as it is. Returns {text, record} (record: the hash of the
+ * result before and each original line, for review.noQuestionNormalized) or null when nothing changes.
+ */
+export function normalizedNoQuestionResult(text){
+ const verdict=parseVerdict(text);
+ if(!verdict||(verdict.question??0)!==0)return null;
+ const zeroCounts=[];
+ if(questionEntries(text,{zeroCounts}).length||!zeroCounts.length)return null;
+ const parts=String(text).split(/(\r\n?|\n)/),lines=[];
+ for(const index of zeroCounts){const original=parts[2*index];if(typeof original!=='string')return null;lines.push({line:index+1,text:original});parts[2*index]='None';}
+ const normalized=parts.join('');
+ if(JSON.stringify(parseVerdict(normalized))!==JSON.stringify(verdict)||questionEntries(normalized).length)return null;
+ return {text:normalized,record:{resultSha256Before:sha256(text),lines}};
+}
+/** #2428: the carried question records that are still question debt under the current rule (see emptyQuestionRecord). */
+export const carriedQuestionDebt=review=>(review?.carriedQuestions??[]).filter(record=>!emptyQuestionRecord(record));
 /** #2378: the text of each carried question occurrence (null when absent), so the coordinator can judge it without opening files. */
 export function carriedQuestionTexts(record){
  const current=questionEntries(record.result),occurrences=current.length>=record.count?current:questionEntries(record.result,{legacy:true});
@@ -1326,7 +1354,9 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
    const carried=groupCarriedQuestions(group.items);
    for(const record of carried)for(let n=1;n<=record.count;n++){
     const key=`${record.source}#${n}`;if(byKey.has(key))continue;
-    const id=carriedQuestionId(record.source,n),q={id,group:index,file:group.items[0].file,source:record.source,raisedAt:record.raisedAt,askedBy:[],carried:true};
+    // #2428: a carried record that holds no question under the current rule (emptyQuestionRecord: 0 件。 carried before the
+    // fix) keeps its id, so a later answer or re-check that names it still verifies, but it is no question debt.
+    const id=carriedQuestionId(record.source,n),q={id,group:index,file:group.items[0].file,source:record.source,raisedAt:record.raisedAt,askedBy:[],carried:true,...(emptyQuestionRecord(record)?{empty:true}:{})};
     if(questionNames.has(id))return fail(`Duplicate carried question ${id}`);
     questionNames.add(id);questions.push(q);byKey.set(key,q);
    }
@@ -1388,7 +1418,7 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
  try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return fail(error.message);}
- return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions,lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
+ return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions:questions.filter(q=>!q.empty),settledQuestions:questions.filter(q=>q.empty).map(q=>q.id),lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
   ...(group.kind===MERGE_RESOLUTION_KIND?{file:group.items[0].file,merges:group.items[0].status.review.resolution?.merges??null}:{})}))};
 }
 

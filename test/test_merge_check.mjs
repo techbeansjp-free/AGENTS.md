@@ -1113,6 +1113,43 @@ test('#2416: a first review that answered a carried question resolved lets 対�
   assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`),answer);
  }
 });
+// #2428 (CodeRabbit): a first review that carried a failure whose only question line was 0 件。 (taken for a question
+// before #2428) owes nothing for it: the chain reads it with the current rule. A real carried question still owes.
+test('#2428: a carried question that holds none under the current rule is no question debt; a real one still is',()=>{
+ const zeroResult='## ASC questions\n0 件。\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ const realResult='## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ const zero=sha256('zero count carried'),real=sha256('real question carried');
+ const carry=(records,answer='')=>{const [entry]=reviewChain([{head:REVIEWED,result:`${answer}ASC-REVIEW high=0 medium=0 low=0 question=0\n`}]);
+  entry.status.review.carriedQuestions=records.map(([source,result])=>({source,count:1,result,raisedAt:'2026-12-01T00:00:00Z'}));
+  const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);return [{...entry,statusSha256:sha256(bytes)}];};
+ const zid=`r0-${zero}-Q1`,rid=`r0-${real}-Q1`;
+ // Alone: no question, with or without an earlier record of it in the PR body or a resolved answer.
+ for(const [body,answer] of [['Relates to #1\n',''],[`Relates to #1\n\n- asc-question ${zid} 未確認 探した場所: src/a.mjs\n- asc-question-source ${zid} ${zero}\n`,''],['Relates to #1\n','- C1: resolved\n']]){
+  const chain=verifyEvidenceChain(carry([[zero,zeroResult]],answer));
+  assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[]);assert.deepEqual(chain.settledQuestions,[zid]);
+  const got=questions(body,carry([[zero,zeroResult]],answer),()=>{},{bind:false});
+  assert.equal(got.found,undefined,body);assert.equal(got.result.items.find(i=>i.name==='reviewEvidence').status,'pass');
+ }
+ // Beside a real carried question, the real one keeps its id, its alias (C2) and its debt.
+ const both=carry([[zero,zeroResult],[real,realResult]]);
+ assert.deepEqual(verifyEvidenceChain(both).questions.map(q=>q.id),[rid]);
+ const owed=questions('Relates to #1\n',both);
+ assert.equal(owed.result.passed,false);assert.match(owed.found.detail,new RegExp(`no record of ${rid}`));
+ // The real one is still answered by its alias C2 (the empty one keeps C1), and its 対象内 then passes.
+ const answered=carry([[zero,zeroResult],[real,realResult]],'- C1: resolved\n- C2: resolved\n');
+ assert.equal(verifyEvidenceChain(answered).questions[0].askedBy.at(-1)?.clean,true);
+ const settled=questions(`Relates to #1\n\n- asc-question ${rid} 対象内\n`,answered);
+ assert.equal(settled.found.status,'pass',settled.found.detail);
+ // A real carried question alone still owes its record.
+ const alone=questions('Relates to #1\n',carry([[real,realResult]]));
+ assert.equal(alone.result.passed,false);assert.match(alone.found.detail,new RegExp(`no record of ${rid}`));
+ // A record of an id outside the evidence still fails.
+ const stray=questions(`Relates to #1\n\n- asc-question r0-${'e'.repeat(64)}-Q1 未確認 探した場所: x\n`,carry([[zero,zeroResult]]),()=>{},{bind:false});
+ assert.equal(stray.found.status,'fail');assert.match(stray.found.detail,/records review questions/);
+ // A completed review saved by #2378 whose note asks something is refused now: the note may have hidden a question.
+ const asks=reviewChain([{head:REVIEWED,result:'## ASC questions\nなし（別の呼出し元は届くか？）\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n'}]);
+ assert.match(verifyEvidenceChain(asks).reason,/without a Q<n> label/);
+});
 test('questions: a clean verdict alone does not confirm a question that was never answered',()=>{
  const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
  assert.equal(result.result.passed,false);

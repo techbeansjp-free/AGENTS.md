@@ -320,6 +320,12 @@ test('question guidance combines safe Low fixes only with needed remediation and
  assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
  const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
  assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+ // #2428: a carried record whose only question line is 0 件。 is no question; a real carried one still is.
+ const carrying=records=>({review:{kind:'initial',round:0,verdict:{high:0,medium:0,low:0,question:0},carriedQuestions:records}});
+ const zero={source:'b'.repeat(64),count:1,result:'## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
+ const real={source:'c'.repeat(64),count:1,result:'## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
+ assert.equal(reviewRunModule.nextStep(carrying([zero])),reviewRunModule.nextStep(carrying([])));
+ assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);
 });
 
 // #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
