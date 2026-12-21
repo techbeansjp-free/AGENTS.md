@@ -70,20 +70,20 @@ Gitの対象では、初回・再確認とも、依頼の末尾に重要度の�
 
 High・Mediumの無いレビューの後に、baseの取込みで衝突を手で解消した場合は、再確認と同じコマンド（`--previous-review <最後のレビューの出力先>`）で、解消だけを確認する。新しい引数は無い。ASCが次の条件を機械で判定し、満たせばこの確認として起動する。
 
-- 前回のレビューにHigh・Mediumが無い。前回は、初回、最後の再確認、2回目の再確認、この確認のどれでもよい。
+- 前回のレビューにHigh・Mediumが無い。前回は、初回、最後の再確認、2回目の再確認、この確認、後のcommitの差分の再確認のどれでもよい。
 - 前回のHEADの後のcommitが、baseのmergeだけである。各commitは親が2つで、1つ目の親が前回のHEADの側、2つ目の親がbase（初回の`--diff-base`）の上にある。取込みが複数回でもよい。
 - 1つ目の親をたどると、前回のHEADに着く。前回のHEADがbase側（2つ目の親）からだけ入った場合は、条件を満たさない。`merge-check`も1つ目の親をたどって前回のHEADを探すためである。
 - 取込みは20回までである。`merge-check`がたどるのは20回までなので、21回以上なら起動せずに止まる。`--diff-base <base>`で初回のレビューをやり直す。
 
 この確認は是正の再確認ではないので、再確認の回数に数えない。差分は[再確認](#再確認)と同じ規則で絞る。入るのは、競合を解消したpathと、どちらかの側の変更を落としたpathである。baseの変更を採らなかったpathは、base側との差分も入る。片側だけが変え、mergeがその変更をそのまま採ったpathは入らない（clean mergeと同じ扱い）。両側が同じpathを違う内容に変えた場合は、離れた行どうしでGitが衝突なしに結合しても、そのpathは確認に入る。判定（`src/base-merge.mjs`）がpath単位で、両側の変更が同じかだけを見るためである。前回の指摘は依頼に入らない。独立したReviewer・モデル・読取り専用・`testCommand`の起動前の実行は、再確認と同じである。
 
-- 条件を満たさない場合は、これまでの再確認の規則のまま扱う。High・Mediumの無い再確認かこの確認の後に、baseのmerge以外のcommitがあれば、起動せずに止まり、理由（どのcommitがbaseのmergeでないか）と次にすることを示す。
+- 条件を満たさない場合は、[再確認](#再確認)の規則のまま扱う。初回の後は、その後のcommitを是正の再確認（回数1）として確かめる。High・Mediumの無い再確認・この確認・後のcommitの差分の再確認の後に、baseのmerge以外のcommitがあれば（baseのmergeとの混在を含む）、この確認ではなく、後のcommitの差分の再確認（`review.kind`が`delta`、回数0から）として起動する。差分は再確認と同じ規則で絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。
 - clean mergeの取込みだけなら、確認するものが無いので止まる（`merge-check`がclean mergeとして受け入れる）。clean mergeとは、両側が変えたpathが無いか、あっても両側が同じ変更（内容とmode）をしたpathだけで、mergeが両側の変更をそのまま採った取込みである。Gitの衝突の有無では決まらない。取込みがclean mergeかは、起動側と`merge-check`が同じ判定（`src/base-merge.mjs`）で決めるので、起動側が止まった取込みは`merge-check`が受け入れる。それでも`merge-check`が認めない場合は、手元とGitHubで取込みの読み方が違う（手元のbaseが古い等）。baseを更新して同じコマンドを実行するか、`--diff-base <base>`で初回のレビューをやり直す。
 - 解消で落としたbase側の行に認可の行があれば、通常の差分に現れなくても、認可の確認規則が依頼に付く。
 - 2つ目の親がbaseの上に無いと判定された場合で、取り込んだのがbaseのcommitなら、手元のbase（初回の`--diff-base`の名前）が古い。更新して同じコマンドを実行する。
 - `status.json`の`review`は、`kind`が`merge-resolution`、`round`が0になり、`resolution`に、baseのcommitと、確認したmerge commit（新しい順）が残る。`previous`は前回の`status.json`のhashを名指しする。
-- この確認でHigh・Mediumが出たら、`result.txt`の「ASCの是正」の行のとおり、初回の後と同じく是正して再確認する（再確認は2回まで。残れば判断者へ報告する）。High・Mediumが無ければ（Lowは直さずPRへ記録する）、その後は次のbaseの取込みの確認か、上限までの残り回数で対象内になった質問を`--in-scope-question`に指定する再確認ができる。
-- `merge-check --review-status`には、初回からこの確認（と、その後の再確認）までの`status.json`（自動で組に分けたレビューは出力先か`split.json`）を順に渡す。`merge-check`は、この確認の前のレビューにHigh・Mediumが無いこと、差分が前回のHEADから始まること、前回のHEADからこの確認のHEADまでのcommitがGitHubの上でbaseのmergeだけであること、それが`resolution`の記録と一致することを照合する。
+- この確認でHigh・Mediumが出たら、`result.txt`の「ASCの是正」の行のとおり、初回の後と同じく是正して再確認する（再確認は2回まで。残れば判断者へ報告する）。High・Mediumが無ければ（Lowは直さずPRへ記録する）、その後は次のbaseの取込みの確認か、後のcommitの差分の再確認（baseのclean mergeを除くcommitを足した場合。同じ`--previous-review`で起動する）か、上限までの残り回数で対象内になった質問を`--in-scope-question`に指定する再確認ができる。
+- `merge-check --review-status`には、初回からこの確認（と、その後の再確認・後のcommitの差分の再確認）までの`status.json`（自動で組に分けたレビューは出力先か`split.json`）を順に渡す。`merge-check`は、この確認の前のレビューにHigh・Mediumが無いこと、差分が前回のHEADから始まること、前回のHEADからこの確認のHEADまでのcommitがGitHubの上でbaseのmergeだけであること、それが`resolution`の記録と一致することを照合する。
 
 
 ## 結果と失敗
