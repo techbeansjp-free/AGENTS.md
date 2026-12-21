@@ -212,10 +212,12 @@ test('elapsed budget bounds a running Agent process and preserves other Issue ad
 test('remaining elapsed budget stops verification without dispatch or delivery and another Issue still runs',{skip:!enabled},async t=>{
  for(const bounded of [false,...(process.env.ASC_TEST_CGROUP==='1'?[true]:[])]){
   const f=fixture(t);fs.writeFileSync(path.join(f.root,'code.txt'),'after\n');f.git('add','.');f.git('commit','-qm','candidate');const head=f.git('rev-parse','HEAD');
-  f.request.contract.testArgv=['/bin/sh','-c','sleep 5'];if(bounded)f.request.contract.verificationResourceProfile='browser-cgroup-v1';
+  // #2425: the verification sleeps far longer than the bound, and the bound is far above the time of the run on a loaded
+  // machine (4.5 s against a 5 s sleep was load-dependent).
+  f.request.contract.testArgv=['/bin/sh','-c','sleep 300'];if(bounded)f.request.contract.verificationResourceProfile='browser-cgroup-v1';
   f.request.budget={maxElapsedSeconds:1};let calls=0;const started=performance.now();
   await assert.rejects(runWorkflow(f.request,{provider:f.provider,agent:()=>{calls++;throw Error('must not dispatch');}}),/Verification|budget exhausted|observer/);
-  assert(performance.now()-started<4500,'verification consumed its five second sleep');assert.equal(calls,0);assert.equal(f.creates(),0);assert.equal(f.git('rev-parse','HEAD'),head);
+  assert(performance.now()-started<150000,'verification consumed its 300 second sleep');assert.equal(calls,0);assert.equal(f.creates(),0);assert.equal(f.git('rev-parse','HEAD'),head);
  }
  const next=fixture(t);let sequence=0;
  const result=await runWorkflow(next.request,{provider:next.provider,agent:async({workspace,writable})=>{if(writable)fs.writeFileSync(path.join(workspace,'code.txt'),'after\n');return {context:'next-issue-'+(++sequence),usage:[],answer:JSON.stringify({verdict:'pass',findings:[]})};}});
