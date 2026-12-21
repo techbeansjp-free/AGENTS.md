@@ -1906,6 +1906,18 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
   }
   save();const restored=execute(args);assert.equal(restored.status,0,restored.stderr+restored.stdout);assert.equal(hook(),null);
  }
+ // #2389: a record the check depends on (this worktree's review record) that changes during the judgement is read again
+ // with the whole check: once, the check passes from the record as it is now; on every read, it fails after the bound
+ // of reads (3 waits) and its merge record is revoked, as before.
+ const state=path.join(common,'asc-review'),racing=path.join(root,'racing.cjs');
+ fs.writeFileSync(racing,`const fs=require('node:fs'),path=require('node:path'),list=fs.readdirSync;let reads=0,made=0;fs.readdirSync=(dir,...rest)=>{if(String(dir)===${JSON.stringify(state)}&&reads++>0&&(process.env.ASC_TEST_RACE==='always'||!made))fs.mkdirSync(path.join(${JSON.stringify(state)},String(900+made++)),{recursive:true});return list(dir,...rest);};`);
+ const race=mode=>spawnSync(process.execPath,['--require',racing,cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',splitRoot],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_RACE:mode},cwd:root});
+ for(const mode of ['once','always']){
+  save();fs.rmSync(state,{recursive:true,force:true});
+  const raced=race(mode);fs.rmSync(state,{recursive:true,force:true});
+  if(mode==='once'){assert.equal(raced.status,0,raced.stderr+raced.stdout);assert.equal(hook(),null);continue;}
+  assert.notEqual(raced.status,0,raced.stdout);assert.match(raced.stdout+raced.stderr,/review inventory changed during validation/);assert.equal(hook()?.decision,'deny');
+ }
  save();git('checkout','-q','--detach');
  const [detached]=reviewChain([{head,mergeBase:baseSha,branch:null,target:root,gitDir:common,gitCommonDir:common}]);
  detached.status.detachedBranches=['feature'];fs.writeFileSync(detached.file,JSON.stringify(detached.status));

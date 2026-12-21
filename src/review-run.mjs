@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,sav
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,mergeRetainedSnapshots} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -43,7 +43,10 @@ import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
-export function additionalBranchFindings(worktree,previous,branch=currentBranch(worktree)){
+export function additionalBranchFindings(worktree,previous,branch){
+ return retryOnConcurrentChange(()=>additionalBranchFindingsOnce(worktree,previous,branch===undefined?currentBranch(worktree):branch),{failed:Boolean});
+}
+function additionalBranchFindingsOnce(worktree,previous,branch){
  const linked=new Set(previous.map(item=>item.statusSha256));
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found`);
@@ -202,13 +205,29 @@ const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
 const RUN_NAME=/^\d{3,9}$/;
-export function reviewRuns(stateDir,snapshots=new Map()){
+export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context=''}={}){
  const namesOf=()=>{
   try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
   catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
  };
- const names=namesOf();retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>JSON.stringify(namesOf()),JSON.stringify(names));
- return names.map(n=>judgeRun(path.join(stateDir,n),snapshots));
+ if(!relevant){
+  const names=namesOf();retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>JSON.stringify(namesOf()),JSON.stringify(names));
+  return names.map(n=>judgeRun(path.join(stateDir,n),snapshots));
+ }
+ // #2389: another worktree's record is read only for what this judgement owes (relevant: the runs of the selected
+ // branches, and every run whose owner cannot be told: broken, without a branch, detached). Each run is judged in its own
+ // captures and only the relevant ones join the judgement, so a review of another branch writing its record meanwhile
+ // (a new run directory, its status.json rewritten) does not stop it. A run with no record yet (empty) owes nothing.
+ // The inventory kept is the relevant runs' identity: a run that becomes relevant before the judgement is returned
+ // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it. Its key is not the one of the
+ // whole inventory, and names what decides relevance (context): one judgement may read the same record both ways
+ // (merge-check reads every worktree of the PR branch whole, and each reads the others for what they owe).
+ const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
+ const identity=list=>JSON.stringify(list.map(({name,run})=>[name,run.state,run.statusHashes??null,(run.completedParts??[]).map(entry=>entry.statusSha256),run.problem??null]));
+ const kept=judged();
+ for(const {own} of kept)mergeRetainedSnapshots(snapshots,own);
+ retainReviewInventory(snapshots,`review runs (relevant to ${context}):${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
+ return kept.map(({run})=>run);
 }
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
 export function judgeRun(dir,snapshots=new Map()){
@@ -488,11 +507,21 @@ export function reviewQuestionsAtHead(worktree,head,base,snapshots){
 }
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
-export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots=new Map()}={}){
+// #2389: a caller that owns no captures gets the whole judgement repeated (new captures) when a record it depends on
+// changed while it was read; a caller that passes its captures repeats its own judgement.
+export function openChain(worktree,options={}){
+ if(options.snapshots)return openChainOnce(worktree,options);
+ // (CodeRabbit on #2409) A reader may turn a change into a more cautious answer (readLedger keeps resolved findings open):
+ // an answer that owes something, given after a change was seen, is read again too.
+ return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
+}
+function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
- const allRuns=reviewRuns(stateDir,snapshots),runs=allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
+ // #2389: another worktree's record (legacyOnly) is read only for the runs this judgement depends on (reviewRuns).
+ const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base])}:undefined);
+ const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
@@ -1716,7 +1745,9 @@ export async function runReviewRun(args,deps={}){
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
  const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
  // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
- const submissionLines=(run,options)=>{
+ // #2389: a record it depends on that changed while it was read repeats the whole check (new captures), bounded.
+ const submissionLines=(run,options)=>retryOnConcurrentChange(()=>submissionLinesOnce(run,options),{failed:result=>Boolean(result.problem)});
+ const submissionLinesOnce=(run,options)=>{
   try{
    const snapshots=new Map();
    const head=git(worktree,['rev-parse','HEAD']);
