@@ -991,7 +991,7 @@ test('claude-subagent --complete: a failed save of status.json is reported as st
  const f=subagentFixture(t);f.install(f.primary);
  const failSave=path.join(f.root,'fail-save.mjs');
  fs.writeFileSync(failSave,`import fs from 'node:fs';const n=Number(process.env.ASC_TEST_FAIL_STATUS_SAVE);let count=0;const write=fs.writeFileSync;
-fs.writeFileSync=function(file,...rest){if(String(file).endsWith('/status.json')&&++count===n)throw Object.assign(Error('ENOSPC: no space left on device (test)'),{code:'ENOSPC'});return write.call(this,file,...rest);};\n`);
+fs.writeFileSync=function(file,...rest){if(/\\/status\\.json(\\.\\d+\\.tmp)?$/.test(String(file))&&++count===n)throw Object.assign(Error('ENOSPC: no space left on device (test)'),{code:'ENOSPC'});return write.call(this,file,...rest);};\n`);
  const env={...process.env,CLAUDE_CONFIG_DIR:f.configDirectory};
  const complete=(dir,agentId,save)=>spawnSync(process.execPath,[...(save?['--import',pathToFileURL(failSave).href]:[]),path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',dir,'--agent-id',agentId],{encoding:'utf8',env:save?{...env,ASC_TEST_FAIL_STATUS_SAVE:String(save)}:env});
  const status=dir=>JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8')).status;

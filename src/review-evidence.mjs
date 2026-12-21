@@ -79,7 +79,7 @@ const PART_DIR=/^part-\d{2,3}$/;
 export function expandReviewDirs(dirs){
  return dirs.flatMap(dir=>{
   if(fs.existsSync(path.join(dir,'status.json'))||!fs.existsSync(path.join(dir,SPLIT_INDEX_FILE)))return [dir];
-  let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
+  let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw unparsedRecord(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
   return splitDirectories(dir,index);
  });
 }
@@ -885,7 +885,7 @@ export function mergeResolutionSection({previous,merges,base,baseSideDiff=''}){
 export function readReviewOutput(dir,snapshots){
  let statusFile=dir;
  let bytes;try{statusFile=path.join(resolveReviewLocation(absoluteReviewPath(dir)),'status.json');bytes=readReviewEvidenceFile(statusFile,snapshots);}catch(error){throw Error(`Cannot read review status ${statusFile}: ${error.code??error.message}`,{cause:error});}
- let status;try{status=JSON.parse(bytes.toString('utf8'));}catch{throw Error(`Review status ${statusFile} is not JSON`);}
+ let status;try{status=JSON.parse(bytes.toString('utf8'));}catch{throw unparsedRecord(`Review status ${statusFile} is not JSON`);}
  if(!status||typeof status!=='object'||Array.isArray(status))throw Error(`Review status ${statusFile} is not a JSON object`);
  const result=readReviewEvidenceFile(path.join(path.dirname(statusFile),'result.txt'),snapshots,{allowMissing:true})?.toString('utf8')??null;
  return {file:statusFile,status,statusSha256:sha256(bytes),result};
@@ -1314,6 +1314,10 @@ let concurrentChanges=0;
 export const concurrentRetry={delays:[500,1500,3000],sleep:ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)};
 export function noteConcurrentChange(){concurrentChanges++;}
 function changedDuringValidation(message){concurrentChanges++;return Error(message);}
+/** #2389 (reviews 003 M1, 004 N1): a record that is not JSON may be one an older ASC is writing in place (read empty or cut
+ * off). It counts as a change where its bytes are read, so the whole judgement is read again; past the bound it stops as before. */
+function unparsedRecord(message){concurrentChanges++;return Error(message);}
+function parseRecord(bytes){try{return JSON.parse(bytes.toString('utf8'));}catch(error){concurrentChanges++;throw error;}}
 /** `failed(result)`: a returned answer that is a refusal (merge-check's failed item, review-run's withheld submission). */
 export function retryOnConcurrentChange(attempt,{failed=()=>false}={}){
  for(let index=0;;index++){
@@ -1351,7 +1355,7 @@ function splitPlanSnapshot(root){
  if(!stat)return null;
  if(!stat.isFile()||stat.size>4*1024*1024)throw Error(`${file}: invalid persisted split plan file`);
  const bytes=fs.readFileSync(file);
- return {bytes,record:JSON.parse(bytes.toString('utf8'))};
+ return {bytes,record:parseRecord(bytes)};
 }
 function verifySplitPlanUnchanged(root,snapshot){
  const current=splitPlanSnapshot(root);
@@ -1362,7 +1366,7 @@ function splitIndexSnapshot(root){
  if(location===null)return null;
  if(!fs.lstatSync(file).isFile())throw Error(`${file}: the retained split index is not a regular file`);
  const bytes=fs.readFileSync(location);
- return {bytes,index:JSON.parse(bytes.toString('utf8'))};
+ return {bytes,index:parseRecord(bytes)};
 }
 function verifySplitIndexUnchanged(root,snapshot){
  const current=splitIndexSnapshot(root);
