@@ -1918,10 +1918,80 @@ test('#2333: opt-in permission host refuses unattended or out-of-scope bench inv
 
 
 test('#2333: a claimed SDK version alone does not identify the official permission host package', () => {
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sdk-fixture-'));
+  const dir=tempDir('asc-sdk-fixture-');
   try {
     fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@anthropic-ai/claude-agent-sdk',version:'0.3.348',main:'sdk.mjs'}));
     fs.writeFileSync(path.join(dir,'sdk.mjs'),'// inert fixture');
     assert.throws(()=>inspectHumanSdk(dir),/固定した公式配布物と一致しません/);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('#2333: incomplete confirmation waits remain unknown instead of measured zero', () => {
+  for (const end of ['invalid','abort','timeout']) {
+    const o=new HumanPermissionObservations(); o.start(); o.request('a'); o.displayed('a');
+    if (end === 'invalid') o.answer('a','invalid',50000);
+    if (end === 'abort') o.interrupt('a');
+    o.finish(1);
+    const actual=o.snapshot({exitCode:0,timedOut:end === 'timeout'});
+    assert.equal(actual.count,null);
+    assert.equal(actual.waitMs,null);
+    assert.equal(humanPermissionStats([{humanPermission:actual}]).waitMs.n,0);
+  }
+});
+
+// Real readline stream input and Node IPC, using the production callback transport.
+// The child is an inert synthetic fixture, not a model. PTY smoke checks can use this same fixture.
+function runHumanPermissionFixture(scenario, replies) {
+  const fixture=fileURLToPath(new URL('./helpers/human-permission-fixture.mjs',import.meta.url));
+  const child=spawn(process.execPath,[fixture,'parent',scenario],{stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',env:{TERM:'dumb',...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})}});
+  return new Promise((resolve,reject)=>{
+    let output=''; const sent=new Set();
+    const timer=setTimeout(()=>{
+      try { if (process.platform==='win32') child.kill(); else process.kill(-child.pid,'SIGKILL'); } catch { /* fixture has exited */ }
+      reject(new Error(`permission fixture timed out: ${scenario}\n${output.slice(-2000)}`));
+    },12000);
+    const read=chunk=>{
+      output+=String(chunk);
+      for (const [id,answer] of Object.entries(replies)) {
+        const marker=output.indexOf(`fixture-${id}.txt`);
+        if (sent.has(id) || marker < 0 || output.indexOf('[deny]',marker)<0) continue;
+        sent.add(id);child.stdin.write(`${answer}\n`);
+      }
+    };
+    child.stdout.on('data',read);child.stderr.on('data',read);
+    child.on('error',error=>{clearTimeout(timer);reject(error);});
+    child.on('close',code=>{
+      clearTimeout(timer);
+      try {
+        assert.equal(code,0,output);
+        const decisions=JSON.parse(/FIXTURE_DECISIONS (\[[^\r\n]*\])/.exec(output)?.[1]);
+        const summaryText=/FIXTURE_SUMMARY (\{[^\r\n]*\})/.exec(output)?.[1];
+        assert.ok(summaryText,output);
+        const summary=JSON.parse(summaryText);
+        assert.equal(sent.size,Object.keys(replies).length);
+        resolve({decisions,summary});
+      } catch(error) {reject(error);}
+    });
+  });
+}
+
+test('#2333: terminal input and IPC deliver the exact one-time fixture permission answer', {timeout:30000}, async () => {
+  const normal=await runHumanPermissionFixture('normal',{a:'allow',b:'deny',c:''});
+  assert.deepEqual(normal.decisions,[{id:'a',behavior:'allow',sameInput:true},{id:'b',behavior:'deny',sameInput:false},{id:'c',behavior:'deny',sameInput:false}]);
+  assert.equal(normal.summary.count,3);
+  assert.equal(normal.summary.allowed,1);
+  assert.equal(normal.summary.denied,2);
+  const invalid=await runHumanPermissionFixture('invalid',{invalid:'yes'});
+  assert.equal(invalid.decisions[0].behavior,'deny');
+  assert.equal(invalid.summary.count,null);
+  assert.equal(invalid.summary.waitMs,null);
+});
+
+test('#2333: the fixture permission callback refuses cancellation and disconnected IPC', {timeout:30000}, async () => {
+  const aborted=await runHumanPermissionFixture('abort',{'after-cancel':'allow'});
+  assert.deepEqual(aborted.decisions,[{id:'cancelled',behavior:'deny',sameInput:false},{id:'after-cancel',behavior:'allow',sameInput:true}]);
+  assert.equal(aborted.summary.count,null);
+  const disconnected=await runHumanPermissionFixture('disconnect',{});
+  assert.equal(disconnected.decisions[0].behavior,'deny');
+  assert.equal(disconnected.summary.count,null);
 });

@@ -10,8 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {createInterface} from 'node:readline/promises';
-import {HumanPermissionObservations, inspectHumanSdk, permissionPromptText} from './human-permission.mjs';
+import {HumanPermissionObservations, inspectHumanSdk, handleHumanPermissions} from './human-permission.mjs';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
 import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord, observedPermissionRequests, compactPermissionHookEvents, permissionObserverSettings} from './lib.mjs';
 import {saveTranscripts, tokenValues, summarizeSavedProbeAttempts} from './transcripts.mjs';
@@ -343,50 +342,6 @@ function checkInitialTests(root, template, tasks) {
 
 // 試行のclaudeを独立したprocess groupで動かす。時間切れはSIGTERM、猶予の後にSIGKILLをgroupへ送る。
 // stdout・stderrは、作業領域と$HOMEのpathを伏せてから書く。
-// The child cannot write answers itself. Only this parent reads from the operator's terminal.
-function handleHumanPermissions(child, observations) {
-  let queue = Promise.resolve(), active = null, closed = false;
-  const cancelled = new Set();
-  const reply = (id, decision) => {
-    if (child.connected) child.send({type:'permission-answer', id, decision}, error => { if (error) observations.interrupt(id); });
-    else observations.interrupt(id);
-  };
-  child.on('message', message => {
-    if (message?.type === 'permission-start') { observations.start(); return; }
-    if (message?.type === 'permission-finish') { observations.finish(message.requests); return; }
-    if (message?.type === 'permission-missing') { observations.request(message.id); observations.interrupt(message.id); return; }
-    if (message?.type === 'permission-cancel') {
-      cancelled.add(message.id); observations.interrupt(message.id);
-      if (active?.id === message.id) active.controller.abort();
-      return;
-    }
-    if (message?.type !== 'permission-request' || !observations.request(message.id)) return;
-    queue = queue.then(async () => {
-      const {id} = message;
-      if (closed || cancelled.has(id)) { observations.interrupt(id); return; }
-      const text = permissionPromptText(message);
-      if (!text) { observations.interrupt(id); reply(id, 'deny'); return; }
-      const controller = new AbortController();
-      const terminal = createInterface({input:process.stdin, output:process.stderr, terminal:true});
-      terminal.once('close', () => controller.abort());
-      active = {id, controller};
-      const start = Date.now();
-      try {
-        observations.displayed(id);
-        const answer = await terminal.question(text, {signal:controller.signal});
-        if (!['allow','deny',''].includes(answer) || closed || cancelled.has(id)) { observations.interrupt(id); reply(id, 'deny'); return; }
-        const decision = answer === 'allow' ? 'allow' : 'deny';
-        observations.answer(id, decision, Date.now() - start);
-        reply(id, decision);
-      } catch {
-        observations.interrupt(id);
-        if (!closed && !cancelled.has(id)) reply(id, 'deny');
-      } finally { terminal.close(); active = null; }
-    }).catch(() => { observations.interrupt(message.id); reply(message.id, 'deny'); });
-  });
-  return () => { closed = true; active?.controller.abort(); };
-}
-
 function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionObserverFile) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
@@ -426,7 +381,10 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionOb
     };
     child.on('error', e => { startFailed = true; me.push(`claudeを起動できない: ${e.code ?? e.message}\n`); done(); });
     // 本体が終わったら、stdoutを握ったまま残る孫プロセスも止める（closeを待ち続けない）。
-    child.on('exit', code => { exitCode = code; killGroup(child.pid, 'SIGKILL'); });
+    let exited = false, streamsClosed = 0;
+    const doneAfterIpc = () => { if (human && exited && streamsClosed === 2) done(); };
+    if (human) for (const stream of [child.stdout,child.stderr]) stream.once('close', () => { streamsClosed++; doneAfterIpc(); });
+    child.on('exit', code => { exitCode = code; exited = true; killGroup(child.pid, 'SIGKILL'); doneAfterIpc(); });
     child.on('close', () => done());
   });
 }

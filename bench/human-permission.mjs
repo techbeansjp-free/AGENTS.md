@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {hashTree} from './lib.mjs';
+import {randomUUID} from 'node:crypto';
+import {createInterface} from 'node:readline/promises';
 
 export const HUMAN_SDK_VERSION = '0.3.348';
 // npm public release, excluding optional platform binaries by using an external package prefix.
@@ -70,6 +72,99 @@ export class HumanPermissionObservations {
     const complete = this.#started && this.#finished && !this.#invalid && !this.#pending.size &&
       this.#displayed === this.#seen.size && this.#answered === this.#displayed && exitCode === 0 && !timedOut && !startFailed;
     return {count: complete ? this.#displayed : null, displayed: this.#displayed, answered: this.#answered,
-      allowed: this.#allowed, denied: this.#denied, incomplete: !complete, waitMs: this.#waitMs};
+      allowed: this.#allowed, denied: this.#denied, incomplete: !complete, waitMs: complete ? this.#waitMs : null};
   }
+}
+
+// The child cannot write answers itself. Only this parent reads from the operator's terminal.
+export function handleHumanPermissions(child, observations) {
+  let queue = Promise.resolve(), active = null, closed = false;
+  const cancelled = new Set();
+  const close = () => { closed = true; active?.controller.abort(); };
+  child.once('disconnect', close);
+  const reply = (id, decision) => {
+    if (child.connected) child.send({type:'permission-answer', id, decision}, error => { if (error) observations.interrupt(id); });
+    else observations.interrupt(id);
+  };
+  child.on('message', message => {
+    if (message?.type === 'permission-start') { observations.start(); return; }
+    if (message?.type === 'permission-finish') { observations.finish(message.requests); return; }
+    if (message?.type === 'permission-missing') { observations.request(message.id); observations.interrupt(message.id); return; }
+    if (message?.type === 'permission-cancel') {
+      cancelled.add(message.id); observations.interrupt(message.id);
+      if (active?.id === message.id) active.controller.abort();
+      return;
+    }
+    if (message?.type !== 'permission-request' || !observations.request(message.id)) return;
+    queue = queue.then(async () => {
+      const {id} = message;
+      if (closed || !child.connected || cancelled.has(id)) { observations.interrupt(id); return; }
+      const text = permissionPromptText(message);
+      if (!text) { observations.interrupt(id); reply(id, 'deny'); return; }
+      const controller = new AbortController();
+      const terminal = createInterface({input:process.stdin, output:process.stderr, terminal:true});
+      terminal.once('close', () => controller.abort());
+      active = {id, controller};
+      const start = Date.now();
+      try {
+        observations.displayed(id);
+        const answer = await terminal.question(text, {signal:controller.signal});
+        if (!['allow','deny',''].includes(answer) || closed || cancelled.has(id)) { observations.interrupt(id); reply(id, 'deny'); return; }
+        const decision = answer === 'allow' ? 'allow' : 'deny';
+        observations.answer(id, decision, Date.now() - start);
+        reply(id, decision);
+      } catch {
+        observations.interrupt(id);
+        if (!closed && !cancelled.has(id)) reply(id, 'deny');
+      } finally { terminal.close(); active = null; }
+    }).catch(() => { observations.interrupt(message.id); reply(message.id, 'deny'); });
+  });
+  return close;
+}
+
+
+// The SDK invokes this bridge only for its unresolved permission requests.
+export function createSdkPermissionBridge() {
+  if (typeof process.send !== 'function' || !process.connected) throw new Error('human permission host unavailable');
+  const pending = new Map(), toolIds = new Set();
+  let requests = 0;
+  function send(message) {
+    if (!process.connected) throw new Error('human permission host disconnected');
+    process.send(message);
+  }
+  process.on('message', message => {
+    if (message?.type !== 'permission-answer' || !pending.has(message.id)) return;
+    pending.get(message.id)(['allow','deny'].includes(message.decision) ? message.decision : null);
+  });
+  process.on('disconnect', () => {
+    for (const answer of pending.values()) answer(null);
+  });
+  const deny = {behavior: 'deny', message: 'Permission was not granted by the operator.'};
+  async function canUseTool(toolName, input, context) {
+    const id = randomUUID();
+    requests++;
+    if (!process.connected || !isId(context?.toolUseID) || toolIds.has(context.toolUseID) || !(context.signal instanceof AbortSignal) || context.signal.aborted || context.autoModeUnchecked || context.mcpServer || ['AskUserQuestion', 'ExitPlanMode'].includes(toolName)) {
+      if (process.connected) send({type:'permission-missing', id});
+      return deny;
+    }
+    toolIds.add(context.toolUseID);
+    const decision = await new Promise(resolve => {
+      const finish = value => {
+        if (!pending.delete(id)) return;
+        context.signal?.removeEventListener('abort', abort);
+        resolve(value);
+      };
+      const abort = () => { if (process.connected) send({type:'permission-cancel', id}); finish(null); };
+      pending.set(id, finish);
+      context.signal?.addEventListener('abort', abort, {once:true});
+      const details = Object.fromEntries(['title','displayName','description','decisionReason','blockedPath','agentID'].filter(key=>typeof context[key] === 'string').map(key=>[key,context[key]]));
+      send({type:'permission-request', id, tool:toolName, input, context:details});
+    });
+    // No permission rule is saved or replaced. Only a once-only, matching human reply is used.
+    return decision === 'allow' && process.connected && !context.signal.aborted ? {behavior:'allow', updatedInput:input} : deny;
+  }
+  return {canUseTool, start:()=>send({type:'permission-start'}), finish:()=>{
+    if (pending.size) throw new Error('human permission request still pending');
+    send({type:'permission-finish', requests});
+  }};
 }
