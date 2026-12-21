@@ -1860,6 +1860,66 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  }
 });
 
+// #2399: a question another branch left on a commit now in the merge target does not stop a PR that merged that target,
+// although the PR's review chain began at an older merge base (the --review-status path); a tip without it keeps the stop.
+test('CLI --review-status: another branch\'s question on a merge target commit does not stop a PR whose chain base is older',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-base-question-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const chainBase=commit('chain base');git('switch','-q','-c','other-pr');commit('other PR');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge other PR','other-pr');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',chainBase);commit('this PR');git('merge','-q','--no-ff','-m','update from main','main');
+ const head=git('rev-parse','HEAD'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:chainBase,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ // The proof branch reviewed main's commit, left a question and was deleted (as 93b5adf on chore/2348-base-suffix-proof).
+ rememberQuestionHead(common,tip,sha256('proof question'),'proof-topic',{count:1,result:'Q1 reach?',committedOnly:true});
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${chainBase}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ shim(tip);
+ const passed=run();assert.equal(passed.status,0,passed.stderr+passed.stdout);
+ assert.equal(status(JSON.parse(passed.stdout),'reviewEvidence'),'pass');
+ for(const baseRefOid of [chainBase,MAIN]){
+  shim(baseRefOid);const refused=run();assert.equal(refused.status,2,refused.stderr+refused.stdout);
+  const r=JSON.parse(refused.stdout);assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),/review questions and its mapping is unknown/);
+ }
+ // The questions this PR's records select (questionRecordsInRange) read the same tip: a detached review and one under
+ // this PR's own name, both of main's commit, pass with the tip and stop with the chain base.
+ rememberQuestionHead(common,tip,sha256('detached question'),null,{count:1,result:'Q1 detached?',committedOnly:true});
+ rememberQuestionHead(common,tip,sha256('own question'),'feature',{count:1,result:'Q1 own?',committedOnly:true});
+ shim(tip);const selected=run();assert.equal(selected.status,0,selected.stderr+selected.stdout);
+ shim(chainBase);assert.equal(run().status,2);
+ // A question of another name on this PR's own commit keeps stopping it even with the tip (criterion 2).
+ rememberQuestionHead(common,head,sha256('in-range question'),'side-topic',{count:1,result:'Q1 here?',committedOnly:true});
+ shim(tip);const kept=run();assert.equal(kept.status,2,kept.stderr+kept.stdout);
+ assert.match(detail(JSON.parse(kept.stdout),'reviewEvidence'),/review questions and its mapping is unknown/);
+});
+
+// #2399 review M1: the merge-check run without --review-status (openFindings) reads the same tip for the questions this
+// PR's records select: a detached review and one under this PR's own name, both of main's commit, do not stop it.
+test('openFindings: questions of a merge target commit do not stop a PR whose merge base is older than the tip',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-open-base-question-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const chainBase=commit('chain base');git('switch','-q','-c','other-pr');commit('other PR');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge other PR','other-pr');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',chainBase);commit('this PR');git('merge','-q','--no-ff','-m','update from main','main');
+ const head=git('rev-parse','HEAD'),common=path.join(root,'.git');
+ rememberQuestionHead(common,tip,sha256('detached question'),null,{count:1,result:'Q1 detached?',committedOnly:true});
+ rememberQuestionHead(common,tip,sha256('own question'),'feature',{count:1,result:'Q1 own?',committedOnly:true});
+ const check=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.headRefName='feature';w.pr.baseRefOid=baseRefOid;
+  w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
+  return mergeCheck({repo:REPO,pr:7,head,base:'main',light:true},{runner:runner(w),sleep:()=>{},localWorktree:root});};
+ const passed=check(tip);assert.equal(status(passed,'openFindings'),'pass',detail(passed,'openFindings'));
+ // Without a tip containing them, both stop it (the detached one as an unestablished relationship, as before).
+ for(const baseRefOid of [chainBase,MAIN]){const r=check(baseRefOid);assert.notEqual(status(r,'openFindings'),'pass',detail(r,'openFindings'));assert.match(detail(r,'openFindings'),/recorded review questions|branch relationship cannot be established/);}
+ // A question of this PR's own commit keeps stopping it even with the tip (criterion 2).
+ rememberQuestionHead(common,head,sha256('in-range question'),'feature',{count:1,result:'Q1 here?',committedOnly:true});
+ assert.match(detail(check(tip),'openFindings'),/recorded review questions/);
+});
+
 // #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
 // same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
 test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
