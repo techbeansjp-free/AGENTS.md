@@ -789,7 +789,7 @@ test('questions: only ordinary prose can declare a disposition, source, decision
   const disposition=checked('asc-question r0-Q1 対象内\n\n'+wrap('asc-question r0-Q2 未確認 探した場所: src/a.mjs')+'\n\n'+sources.join('\n'),explicit);
   assert.equal(disposition.result.passed,false);assert.match(disposition.found.detail,/no record of r0-Q2/);
   const source=checked(BOTH+'\n'+sources[0]+'\n\n'+wrap(sources[1]),explicit);
-  assert.equal(source.result.passed,false);assert.match(source.found.detail,/needs "asc-question-source r0-Q2/);
+  assert.equal(source.result.passed,false);assert.match(source.found.detail,/line \d+ "asc-question-source r0-Q2 [0-9a-f]+" is not read as a record because it is not read as plain text \(it is inside a link, image or other markup\)/);
   const ownerSource=checked(body,decision+'\n\n'+wrap(sources[1]));assert.equal(ownerSource.result.passed,false);assert.match(ownerSource.found.detail,/without a decision/);
   const hiddenQuestion=reviewChain([{result:'## ASC questions\n\n'+wrap('Q1 reach')+'\n\nASC-REVIEW high=0 medium=0 low=0 question=1'}]);
   assert.match(detail(questions('',hiddenQuestion).result,'reviewEvidence'),/must list Q1 through Q1/);
@@ -843,6 +843,24 @@ test('questions: the PR body must record every question id of the reviews as 対
  const legacy=world();legacy.pr.body=BOTH;
  const bypass=run(legacy);assert.equal(bypass.passed,false);assert.match(detail(bypass,'questions'),/--reviewed has no review record to match them with: pass every host-session review in order with --review-status/);
  assert.equal(run(world()).items.some(i=>i.name==='questions'),false);
+});
+test('questions: a record line that the body hides as HTML is named with the cause and is still not counted (#2401)',()=>{
+ const both=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}),records='asc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n';
+ const quote=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ // #2390: an unknown tag with attribute-like words, or a <placeholder> alone on its line, opens an element never closed.
+ for(const lead of ['<placeholder>','- <placeholder>','"- <previousId> [source <previous status SHA-256>]: resolved"']){
+  const hidden=questions(`Relates to #1\n\n${lead}\n\n${records}`,both);
+  assert.equal(hidden.result.passed,false,lead);
+  assert.match(hidden.found.detail,new RegExp(`line 5 "asc-question r0-Q1 対象内" is not read as a record because it is read as HTML: line 3 \\(${quote(lead.trim())}\\) opens an HTML tag or comment that is not closed before it; line 6 "asc-question r0-Q2 対象内" is not read`),lead);
+  // The hidden lines are reasons only: they do not count as records, and the guidance names the backticks.
+  assert.match(hidden.found.detail,/no record of r0-Q1, r0-Q2\..*put any <…> in the body in backticks/,lead);
+  assert.equal(questions(`Relates to #1\n\n\`${lead}\`\n\n${records}`,both).result.passed,true,lead);
+ }
+ // A placeholder pasted into the record line itself hides that line only.
+ const own=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所: <where you looked>\n',both);
+ assert.match(own.found.detail,/line 2 "asc-question r0-Q2 未確認 探した場所: <where you looked>" is not read as a record because it is read as HTML \(the line has an HTML tag\); line 4 "asc-question-source r0-Q1 .*no record of r0-Q2\./);
+ // A record inside fenced code is an example, not a hidden record: only "no record" is reported.
+ assert.doesNotMatch(questions('```\nasc-question r0-Q1 対象内\n```\nasc-question r0-Q2 対象内\n',both).found.detail,/is not read as a record/);
 });
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
  // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.

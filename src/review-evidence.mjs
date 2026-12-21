@@ -269,7 +269,7 @@ export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64
 const HASHED_QUESTION_ID=/^(r\d{1,2}(?:\.\d{1,3})?)-([a-f0-9]{40}|[a-f0-9]{64})-Q(\d{1,4})$/;
 export function questionAliases(entries){let n=0;return entries.map(entry=>HASHED_QUESTION_ID.test(entry.id)?`C${++n}`:null);}
 export const QUESTIONS_HEADING='## ASC questions';
-export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。';
+export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。本文の<…>はbacktickで囲む（囲まないとHTMLとして読まれ、後ろの記録が読まれない）。';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
 export const partialDiff=diff=>Boolean(diff)&&Array.isArray(diff.coveredPathList)&&Number.isSafeInteger(diff.changedPaths)&&diff.coveredPathList.length<diff.changedPaths;
 /**
@@ -429,8 +429,9 @@ function questionHeadingStarts(markdown){
  }
  return headings;
 }
-/** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ. */
-function questionLines(text){
+/** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ.
+ * When `why` is a Map, it receives the reason each line that starts with a question record mark is not read (#2401). */
+function questionLines(text,why=null){
  if(typeof text!=='string')return [];
  const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts,itemAt}=markdown;
  const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']),lists=coveredLines(markdown,['listOrdered','listUnordered']);
@@ -444,10 +445,12 @@ function questionLines(text){
  });
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
  const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
- const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0;
+ const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0,opener=-1;
+ const fenced=why&&coveredLines(markdown,['codeFenced']),quoted=why&&coveredLines(markdown,['blockQuote']);
+ const hide=(index,reason)=>{if(why&&RECORD_MARK.test(lines[index]))why.set(index,{line:index+1,text:lines[index],reason});};
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
-  if(containers[index])continue;
+  if(containers[index]){if(why&&!fenced[index])hide(index,quoted[index]?'it is in a block quote':'it is read as an indented code block');continue;}
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
   const entryKind=entryStarts.get(index),item=itemAt[index];
   const heading=excluded||htmlFlow[index]||(lists[index]&&entryKind!=='item')?0:headings[index];
@@ -456,11 +459,13 @@ function questionLines(text){
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
+  if(!hiddenAtStart&&insideHtml(state))opener=index;
   // Question items have a structural boundary independent of the prose eligibility used for decision records.
   const entryStart=!hiddenAtStart&&!htmlFlow[index]&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
   const itemContent=item>=0&&!hiddenAtStart&&!htmlFlow[index]&&(ordinary.has(index)||entryKind==='item'&&line.replace(FIRST_RECORD_CHARACTER,'').trim().length>0);
   const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(item>=0||!lists[index]&&(entryKind||heading||!/^\s/.test(line)));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
+   hide(index,hiddenAtStart?`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`:htmlFlow[index]?'it is read as an HTML block':inline[index]?'it is read as inline code':'it is read as HTML (the line has an HTML tag)');
    if(heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord,item,itemContent});
    continue;
   }
@@ -472,11 +477,17 @@ function questionLines(text){
    else if(!unmatched)unmatched=run[0].length;
   }
   const record=!inUnmatched&&visible[index];
+  if(!record)hide(index,inUnmatched?'it follows an unclosed backtick (`) on an earlier line':'it is not read as plain text (it is inside a link, image or other markup)');
   if(record||heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record,entryStart,entryKind,questionRecord,item,itemContent});
  }
  return accepted;
 }
 export function questionRecordLines(text){return questionLines(text).filter(item=>item.record).map(item=>item.line);}
+// The raw start of a PR-body record (asc-question / asc-question-source); the decision line belongs to PR comments.
+const RECORD_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?asc-question(?:-source)?(?![\w-])/;
+/** Lines outside fenced code that look like question records but are not read as records, with the reason.
+ * They stay unread (a record hidden from the rendered body must not count); merge-check names them instead (#2401). */
+export function hiddenQuestionRecords(text){const why=new Map();questionLines(text,why);return [...why.values()];}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
