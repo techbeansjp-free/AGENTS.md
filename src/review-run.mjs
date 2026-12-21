@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,retryOnConcurrentChange,mergeRetainedSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
+import {noteConcurrentChange,MAX_RECHECKS,MERGE_RESOLUTION_KIND,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,retryOnConcurrentChange,mergeRetainedSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -222,13 +222,16 @@ export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context='
  // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it. Its key is not the one of the
  // whole inventory, and names what decides relevance (context): one judgement may read the same record both ways
  // (merge-check reads every worktree of the PR branch whole, and each reads the others for what they owe).
- const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
+ const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);if(tornStatus(run))noteConcurrentChange();return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
  const identity=list=>JSON.stringify(list.map(({name,run})=>[name,run.state,run.statusHashes??null,(run.completedParts??[]).map(entry=>entry.statusSha256),run.problem??null]));
  const kept=judged();
  for(const {own} of kept)mergeRetainedSnapshots(snapshots,own);
  retainReviewInventory(snapshots,`review runs (relevant to ${context}):${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
  return kept.map(({run})=>run);
 }
+// #2389 (review 003 M1): a status.json an older ASC rewrites in place can be read empty or cut off mid-write. It counts as a
+// change, so the whole judgement is read again (retryOnConcurrentChange); one that stays so past the bound still stops as broken.
+const tornStatus=run=>run.state==='broken'&&/Review status .* is not JSON/.test(run.problem??'');
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
 export function judgeRun(dir,snapshots=new Map()){
  const outputDir=path.join(dir,'review'),run={dir,outputDir,status:null,state:'empty',problem:null};

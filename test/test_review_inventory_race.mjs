@@ -123,3 +123,34 @@ test('#2389: retryOnConcurrentChange repeats only after a change it saw, returns
  const answer=retryOnConcurrentChange(()=>{attempts++;const map=snapshots();if(attempts<3)value+='x';try{verifyRetainedSplitSnapshots(map);return {passed:true};}catch{return {passed:false};}},{failed:r=>!r.passed});
  assert.equal(answer.passed,true);assert.equal(attempts,3);assert.deepEqual(waits,concurrentRetry.delays.slice(0,2));
 });
+
+/** The status.json of the other worktree's run is read cut off (a review of an older ASC rewriting it in place) `times` times. */
+function tornOtherStatus(t,otherState,times){
+ const read=fs.readdirSync,status=path.join(otherState,'001','review','status.json'),whole=fs.readFileSync(status);let torn=0;
+ t.mock.method(fs,'readdirSync',(dir,...rest)=>{
+  if(String(dir)===otherState)fs.writeFileSync(status,torn++<times?whole.subarray(0,Math.floor(whole.length/2)):whole);
+  return read(dir,...rest);
+ });
+ return ()=>torn;
+}
+
+test('#2389 review 003 M1: given the status.json of another branch read cut off mid-write, when openChain judges this branch, then the whole judgement is read again and answers',async t=>{
+ const {f,otherState}=await twoWorktrees(t),waits=countWaits(t);tornOtherStatus(t,otherState,1);
+ const open=openChain(f.repo,{required:true});
+ assert.equal(open?.medium,1,'what feature owes is found once the record is whole');
+ assert(waits.length>=1&&waits.length<concurrentRetry.delays.length+1,'read again within the bound');
+});
+
+test('#2389 review 003 M1: given the status.json of another worktree that stays cut off, when the bound of reads is reached, then it still stops as a broken record',async t=>{
+ const {f,otherState}=await twoWorktrees(t),waits=countWaits(t);tornOtherStatus(t,otherState,Infinity);
+ assert.throws(()=>openChain(f.repo,{required:true}),/not JSON|cannot be trusted|broken/i);
+ assert.deepEqual(waits,concurrentRetry.delays,'each bounded wait once, then the stop');
+});
+
+test('#2389 review 003 M1: host-session publishes status.json whole (never written in place), so a reader never sees it empty or cut off',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const write=fs.writeFileSync,inPlace=[];
+ t.mock.method(fs,'writeFileSync',(file,...rest)=>{if(path.basename(String(file))==='status.json')inPlace.push(new Error().stack.split('\n').slice(2,5).join(' '));return write(file,...rest);});
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ assert.deepEqual(inPlace,[]);
+});

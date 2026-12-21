@@ -1296,7 +1296,7 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
  withAuthorizationRemediation(state);
- fs.writeFileSync(file,finalStatusText(state),{mode:0o600});
+ publishFile(file,finalStatusText(state));
  if(state.status==='completed'&&!state.split&&state.review)removeCompletedReviewPredecessors(state.outputDir);
 }
 function assertReviewBranch(target,branch){
@@ -1324,11 +1324,20 @@ async function carriedFindings(target,previous,branch,base=null,legacyClaims=[])
  const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
+/** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
+ * It is published whole (a temporary file in the same directory, then rename), so a reader never sees it empty or cut off.
+ * result.txt, which status.json names by its hash, is rewritten the same way. */
+function publishFile(file,text){
+ const tmp=`${file}.${process.pid}.tmp`;
+ try{fs.writeFileSync(tmp,text,{mode:0o600});fs.renameSync(tmp,file);}
+ finally{fs.rmSync(tmp,{force:true});}
+}
+const publishStatus=(file,state)=>publishFile(file,JSON.stringify(state,null,2)+'\n');
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
  if(state.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.outputDir!==outputDir)throw Error('Only a prepared claude-subagent output directory can be completed');
- const save=()=>fs.writeFileSync(statusFile,JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ const save=()=>publishStatus(statusFile,state);
  state.status='running';state.agentId=agentId;
  try{save();
  try{
@@ -1351,7 +1360,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   // ASC's re-check line only on a completed run: a failed one cannot be continued with --previous-review.
   const resultText=withRemediationNote(response,state);
-  if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText,state.diff);}
+  if(resultText!==response){publishFile(resultFile,resultText);completeReviewRecord(state.review,resultText,state.diff);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();writeFinalReviewStatus(statusFile,state);
@@ -1768,7 +1777,7 @@ export async function runHostSession(options){
  if(modelChoice)state.modelChoice=modelChoice;
  // #2313: the model route 2's Agent call is told to use (preparedNextStep), recorded so the model gate knows ASC chose it.
  if(subagent)state.agentModel=CLAUDE_REVIEW_DEFAULT_MODEL;
- const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ const save=()=>publishStatus(path.join(outputDir,'status.json'),state);
  save();let rpc;
  // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after
  // status.json was written and maybe after the launch: startedError marks it for the CLI.
@@ -1863,7 +1872,7 @@ export async function runHostSession(options){
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent){
    const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
-   if(resultText!==response)fs.writeFileSync(resultFile,resultText,{mode:0o600});
+   if(resultText!==response)publishFile(resultFile,resultText);
    completeReviewRecord(state.review,resultText,state.diff);
   }
   state.status=subagent?'prepared':'completed';
