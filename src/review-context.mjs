@@ -32,7 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {projectContext} from './project-context.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {ascInstallScope} from './project-assets.mjs';
 import {fenceOf} from './review-evidence.mjs';
 
@@ -199,7 +199,7 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
  const git=(cwd,args,codes=[0])=>{
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
   Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
-  const r=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',maxBuffer:32*1024*1024,timeout:left()});
+  const r=readGitOnce(cwd,args,{isolated:true,context:true},()=>spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',maxBuffer:32*1024*1024,timeout:left()}));
   if(r.error?.code==='ETIMEDOUT'||r.signal)throw new OutOfTime();
   if(r.error||!codes.includes(r.status))throw Error('Git command failed');
   left();return r.stdout;

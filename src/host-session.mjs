@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitReadPass} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -107,7 +107,7 @@ export function sessionOptions(args){
  * repository can run when the working tree is diffed.
  */
 function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000,encoding='utf8'}={}){
- const result=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding,timeout,maxBuffer});
+ const result=readGitOnce(cwd,args,{isolated:true,encoding,maxBuffer},()=>spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding,timeout,maxBuffer}));
  if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
  if(result.error||!codes.includes(result.status))throw Error('Git command failed');
  return result.stdout;
@@ -164,7 +164,9 @@ export function reviewDiff({segment,split,...options}){
  if(split)record.split=split;
  return {text,record};
 }
-function reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
+// #2421: one diff is one Git read pass, so the untracked list it names and then diffs is read once.
+const reviewDiffWhole=options=>oneGitReadPass(()=>reviewDiffWholeNow(options));
+function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
  // Every command runs at the repository top level, so tracked, untracked and --diff-path names share one root even
  // when the target is a subdirectory. Only diff output counts toward the limit; names and object IDs use a fixed buffer.
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
@@ -268,7 +270,10 @@ function gitQuoted(name){
  * most maxBytes less some headroom (neighbouring paths stay together), and a path whose own diff is over that cut into
  * segments. Returns {scope: {paths, sha256}, parts: [{paths, segment?}]}; every part is checked against the limit.
  */
-export function planReviewParts({targetDirectory,targetHead,base,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,maxParts=REVIEW_SPLIT_MAX_PARTS}){
+/** #2421: one plan reads the change once (one Git read pass): the whole diff and the diff of each file share the same
+ * top level, merge base and changed path set instead of asking Git again for each file. */
+export function planReviewParts(options){return oneGitReadPass(()=>planReviewPartsNow(options));}
+function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,maxParts=REVIEW_SPLIT_MAX_PARTS}){
  const total=maxBytes*maxParts;
  let whole;try{whole=reviewDiffWhole({targetDirectory,targetHead,base,paths,maxBytes:total});}
  catch(error){if(error.hostSessionDiagnostic)throw Object.assign(Error(`Review diff is over ${total} bytes (${maxParts} parts of ${maxBytes} bytes): too large for one review. Split the change into smaller pull requests`),{hostSessionDiagnostic:error.hostSessionDiagnostic});throw error;}

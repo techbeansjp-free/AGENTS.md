@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput} from '../src/source-limits.mjs';
+import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass} from '../src/source-limits.mjs';
 import {Controller} from '../src/controller.mjs';import {assertWorkLocation} from '../src/migration.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createVerificationGit} from '../src/verification-git.mjs';
 
 test('failure reason tells a timeout, a buffer overflow, a spawn error, a signal and an exit status apart',()=>{
@@ -143,4 +143,59 @@ test('a Git path keeps trailing spaces and loses only its line ending (#1731)',(
  assert.equal(gitPathOutput(Buffer.from('C:/repo/.git\r\n')),process.platform==='win32'?'C:/repo/.git':'C:/repo/.git\r');
  assert.equal(gitPathOutput('/srv/meta'),'/srv/meta');
  assert.equal(gitPathOutput('/srv/meta\n\n'),'/srv/meta\n','only one line ending is removed');
+});
+
+// #2421: where a checkout's Git files are is asked once while the same .git stays at the same place; a failure, a moved
+// worktree and a new repository at the old path are asked again.
+test('#2421: a repository path answer is reused only for the same checkout, and a failure is asked again',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const counted=cwd=>{const calls=[];return {calls,ask:args=>readGitOnce(cwd,args,{test:1},()=>{calls.push(args.join(' '));return spawnSync('git',args,{cwd,encoding:'utf8'});})};};
+ const main=counted(repo);
+ const top=main.ask(['rev-parse','--show-toplevel']).stdout;
+ assert.equal(main.ask(['rev-parse','--show-toplevel']).stdout,top);
+ assert.deepEqual(main.calls,['rev-parse --show-toplevel'],'the second question is answered from the first');
+ const raw=readGitOnce(repo,['rev-parse','--show-toplevel'],{buffer:true},()=>assert.fail('asked again'));
+ assert(Buffer.isBuffer(raw.stdout));assert.equal(raw.stdout.toString(),top,'another caller gets the same answer, as a Buffer when it reads one');
+ assert.equal(main.ask(['rev-parse','--show-prefix']).stdout,'\n');assert.equal(main.ask(['rev-parse','--show-prefix']).stdout,'\n');
+ assert.equal(main.calls.filter(c=>c==='rev-parse --show-prefix').length,1,'the empty prefix of the top level is an answer too');
+ main.ask(['rev-parse','--verify','HEAD']);main.ask(['rev-parse','--verify','HEAD']);
+ assert.equal(main.calls.filter(c=>c==='rev-parse --verify HEAD').length,2,'HEAD is read again every time');
+ const plain=path.join(root,'plain');fs.mkdirSync(plain);
+ const outside=counted(plain);
+ assert.notEqual(outside.ask(['rev-parse','--show-toplevel']).status,0);assert.notEqual(outside.ask(['rev-parse','--show-toplevel']).status,0);
+ assert.equal(outside.calls.length,2,'a failed answer is not kept');
+ const wt=path.join(root,'wt');git('worktree','add','-q','-b','side',wt);
+ const linked=counted(wt),first=linked.ask(['rev-parse','--absolute-git-dir']).stdout;
+ linked.ask(['rev-parse','--absolute-git-dir']);assert.equal(linked.calls.length,1);
+ git('worktree','move',wt,path.join(root,'moved'));
+ fs.mkdirSync(wt);execFileSync('git',['init','-q'],{cwd:wt});
+ const now=linked.ask(['rev-parse','--absolute-git-dir']).stdout;
+ assert.equal(linked.calls.length,2,'a new repository at the path of a moved worktree is asked again');
+ assert.notEqual(now,first);
+ assert.equal(fs.realpathSync(gitPathOutput(now)),fs.realpathSync(path.join(wt,'.git')));
+});
+
+test('#2421: inside one Git read pass a read is done once; other options and an unrun read are read again',()=>{
+ let n=0;const read=(options={},result={status:0,stdout:'x'})=>readGitOnce('/srv',['status','--porcelain'],options,()=>(n++,result));
+ read();read();assert.equal(n,2,'outside a pass every read runs');
+ n=0;oneGitReadPass(()=>{read();read();read({other:1});oneGitReadPass(()=>read());});
+ assert.equal(n,2,'a nested pass joins the outer one; other options are another read');
+ n=0;const failed={error:Object.assign(Error('spawnSync git ETIMEDOUT'),{code:'ETIMEDOUT'})};
+ oneGitReadPass(()=>{read({},failed);read({},failed);});assert.equal(n,2,'a read that did not run is not kept');
+ assert.throws(()=>oneGitReadPass(async()=>read()),/synchronous/);
+ n=0;read();assert.equal(n,1,'the pass ended even when it threw');
+});
+
+test('#2421: a question only full commit ids decide is asked once per repository, only with replace objects off',{skip:process.platform==='win32'},t=>{
+ const {repo,git}=repository(t);
+ const a=git('rev-parse','HEAD');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const b=git('rev-parse','HEAD');
+ let n=0;const ask=(args,options)=>readGitOnce(repo,args,options,()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ for(const args of [['merge-base',a,b],['--no-replace-objects','merge-base','--is-ancestor',b,a],['diff','--name-only','--no-renames','-z',a,b,'--']]){
+  n=0;const first=ask(args,{isolated:args[0]!=='--no-replace-objects'});const again=ask(args,{isolated:args[0]!=='--no-replace-objects'});
+  assert.equal(n,1,args.join(' '));assert.equal(again.stdout,first.stdout);assert.equal(again.status,first.status);
+ }
+ assert.equal(ask(['--no-replace-objects','merge-base','--is-ancestor',b,a],{}).status,1,'not an ancestor, kept as such');
+ n=0;ask(['merge-base',a,b],{});ask(['merge-base',a,b],{});assert.equal(n,2,'replace objects may apply: asked each time');
+ n=0;ask(['merge-base','main',b],{isolated:true});ask(['merge-base','main',b],{isolated:true});assert.equal(n,2,'a branch name is asked each time');
+ n=0;ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});assert.equal(n,2,'the working tree is read each time');
 });

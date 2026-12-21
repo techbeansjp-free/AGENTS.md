@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DOCS} from './authz-line.mjs';
+import {readGitOnce} from './source-limits.mjs';
 import {IMPLEMENTATION,TEST_PATH,defaultPackageRoot,sectionText,skillFile} from './guidance-section.mjs';
 
 /**
@@ -54,7 +55,7 @@ export function methodRecordOf(files){
 // The target's own repository: GIT_DIR, GIT_WORK_TREE and the like in the environment would point Git elsewhere
 // (host-session drops them for the same reason).
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_')));
-const git=(cwd,args)=>{const p=spawnSync('git',args,{cwd,maxBuffer:64*1024*1024,env:gitEnv()});if(p.error||p.status!==0)throw Error(`git ${args[0]} failed`);return p.stdout.toString('utf8');};
+const git=(cwd,args)=>{const p=readGitOnce(cwd,args,{buffer:true},()=>spawnSync('git',args,{cwd,maxBuffer:64*1024*1024,env:gitEnv()}));if(p.error||p.status!==0)throw Error(`git ${args[0]} failed`);return p.stdout.toString('utf8');};
 /** The record of merge-base(base, HEAD)..HEAD of the worktree (committed changes only), or null when it cannot be read. */
 export function methodRecord(worktree,base){
  try{
