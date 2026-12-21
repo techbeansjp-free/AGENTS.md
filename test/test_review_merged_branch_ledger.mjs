@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {mergedPrBranchOf} from '../src/merge-check.mjs';
 import {prReviewBranches,recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
@@ -19,7 +20,7 @@ function fixture(t){
  const findings=(branch,targetHead,extra={})=>{const key=(++serial).toString(16).padStart(64,'0');
   return recordReview({commonDir:common,branch,review:{dir:`/reviews/${key}`,targetHead,files:[`/reviews/${key}/status.json`],statusSha256:[key],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true,...extra}});};
  const question=(branch,head,extra={committedOnly:true})=>rememberQuestionHead(common,head,(++serial).toString(16).padStart(64,'0'),branch,{count:1,result:'Q1 reach',...extra});
- const map=(head,base,baseTip)=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip});
+ const map=(head,base,baseTip,mergedPrBranch)=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip,mergedPrBranch});
  const unknown=what=>error=>error.code==='ASC_CHAIN_UNREADABLE'&&error.message.includes(what)&&error.message.includes('mapping is unknown');
  // main: base ← (merge of merged-topic) = tip; the PR branch started at base, before merged-topic was merged.
  const base=commit('base');
@@ -86,4 +87,48 @@ test('#2398: review questions of a deleted branch use the current tip, not the o
  // A question on this PR's own commit stays relevant.
  f.question('gone-topic',f.head);
  assert.throws(()=>f.map(head,f.base,f.tip),f.unknown('review questions'));
+});
+
+// #2419: a merged PR's branch whose local branch is gone left a record of uncommitted content; with the merge confirmed
+// on GitHub it no longer stops an unrelated PR, but it still does when the merge is unconfirmed or the record is in range.
+test('#2419 table: a record of uncommitted content of a merged PR branch is judged with the confirmed merge',t=>{
+ const f=fixture(t);
+ f.findings('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
+ const named=error=>f.unknown('open findings')(error)&&error.message.includes('(merged-topic)');
+ assert.throws(()=>f.map(f.head,f.base,f.tip),named,'no merge confirmation: stops and names the branch');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>false),named,'a PR not merged: stops');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),named,'the PR state cannot be read: stops');
+ assert.throws(()=>f.map(f.head,f.base,f.base,()=>true),named,'the reviewed HEAD is not in the merge target: stops');
+ const asked=[];
+ assert.deepEqual(f.map(f.head,f.base,f.tip,name=>{asked.push(name);return true;}).branches,['published-topic']);
+ assert.deepEqual(asked,['merged-topic']);
+});
+
+test('#2419: a confirmed merged PR does not excuse uncommitted records in this PR range',t=>{
+ const f=fixture(t);
+ f.git('switch','-q','-c','side-topic',f.head);const inRange=f.commit('reviewed under another name');
+ f.git('switch','-q','published-topic');f.git('merge','-q','--ff-only','side-topic');const head=f.commit('later PR commit');
+ f.findings('side-topic',inRange,{committedOnly:false});f.git('branch','-q','-D','side-topic');
+ assert.throws(()=>f.map(head,f.base,f.tip,()=>true),error=>f.unknown('open findings')(error)&&error.message.includes('(side-topic)'));
+});
+
+test('#2419: review questions of uncommitted content of a merged PR branch use the confirmed merge',t=>{
+ const f=fixture(t);
+ f.question('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
+ f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
+ assert.deepEqual(f.map(head,f.base,f.tip,()=>true).branches,['published-topic']);
+});
+
+test('#2419: mergedPrBranchOf reads only merged PRs of the same head branch and repository',()=>{
+ const calls=[];
+ const reply=pulls=>args=>{calls.push(args);return pulls;};
+ const merged={merged_at:'2026-12-19T00:00:00Z',head:{ref:'topic',repo:{full_name:'O/R'}}};
+ assert.equal(mergedPrBranchOf(reply([merged]),'o/r','o/r')('topic'),true);
+ assert.deepEqual(calls[0],['api','repos/o/r/pulls?state=closed&per_page=100&head=o%3Atopic']);
+ assert.equal(mergedPrBranchOf(reply([{...merged,merged_at:null}]),'o/r','o/r')('topic'),false,'closed without merge');
+ assert.equal(mergedPrBranchOf(reply([{...merged,head:{ref:'other',repo:{full_name:'o/r'}}}]),'o/r','o/r')('topic'),false,'another branch');
+ assert.equal(mergedPrBranchOf(reply([{...merged,head:{ref:'topic',repo:{full_name:'fork/r'}}}]),'o/r','o/r')('topic'),false,'a fork of the same name');
+ assert.equal(mergedPrBranchOf(reply([]),'o/r','o/r')('topic'),false);
+ assert.throws(()=>mergedPrBranchOf(reply({message:'x'}),'o/r','o/r')('topic'),/cannot be read/);
 });

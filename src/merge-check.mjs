@@ -271,7 +271,7 @@ function openRecordContext(targets,statuses,notes,options){
  const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
  verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
 }
-function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,snapshots=new Map()}={}){
+function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map()}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
  if(location===null)return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
  target=location;
@@ -299,7 +299,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
-  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,snapshots}):null;
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,mergedPrBranch,snapshots}):null;
   const mapped=mapping?.branches??[];
   if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
@@ -311,7 +311,19 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
 const failRecord=message=>{throw Error(message);};
 /** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
 const branchName=value=>validBranchName(value)?value:null;
-function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,baseTip=null){
+/** #2419: whether GitHub shows a merged PR of the branch name from headRepo into repo; a read failure throws (fail closed).
+ * Names confirmed merged are added to `confirmed`, so the settlement after a pass uses the same answer without reading again. */
+export function mergedPrBranchOf(gh,repo,headRepo,confirmed=new Set()){
+ const owner=String(headRepo).split('/')[0];
+ return name=>{
+  const pulls=gh(['api',`repos/${repo}/pulls?state=closed&per_page=100&head=${encodeURIComponent(`${owner}:${name}`)}`]);
+  if(!Array.isArray(pulls))throw Error(`the PRs of ${name} cannot be read`);
+  const merged=pulls.some(pr=>typeof pr?.merged_at==='string'&&pr.merged_at!==''&&pr.head?.ref===name&&String(pr.head?.repo?.full_name??'').toLowerCase()===String(headRepo).toLowerCase());
+  if(merged)confirmed.add(name);
+  return merged;
+ };
+}
+function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,baseTip=null,mergedPrBranch=null){
  const failed=detail=>item('openFindings','fail',detail);
  if(!prBranch)return failed(UNKNOWN_BRANCH);
  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
@@ -330,7 +342,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
  const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
  retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
- let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,snapshots});}catch(error){return failed(error.message);}
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,mergedPrBranch,snapshots});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
  if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
@@ -360,7 +372,7 @@ function recordGitDir(outputDir){
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Set()){
  const chain=verifyEvidenceChain(entries,{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
@@ -373,7 +385,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  let open,openContext;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{
-  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,snapshots}];
+  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots}];
   if(readOpen===openRecord){openContext=openRecordContext(...args);open=openContext.open;}
   else open=readOpen(...args);
  }
@@ -844,7 +856,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
- const counter={calls:0},gh=readOnlyGh(runner,counter),items=[];
+ const counter={calls:0},gh=readOnlyGh(runner,counter),items=[],mergedPrBranches=new Set();
  let prData;
  try{
   prData=readPr(gh,repo,pr);
@@ -877,14 +889,14 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
-   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip);
+   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
   }));
   let questionCheck=null;
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -935,6 +947,6 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort()}:{}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }
