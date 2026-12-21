@@ -1549,6 +1549,31 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
 });
+test('#2400: a re-check answers a carried question by its alias or a shortened id; the chain and the record keep the original id',async t=>{
+ const f=recheckFixture(t);
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`;
+ const next=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(next.result.status,'completed',next.result.error);
+ f.commit('marker.txt','FIXED Q1\n');
+ // The form PR #2385's review 006 wrote, and the alias the request now shows.
+ for(const written of ['r0-…-Q1','C1']){
+  const checked=await f.review(`- ${written}: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[id]});
+  assert.equal(checked.result.status,'completed',`${written}: ${checked.result.error}`);
+  assert(checked.sent.includes(`C1 (${id}): question occurrence 1`),checked.sent);
+  assert.deepEqual(checked.status.review.inScopeQuestions,[{id,statusSha256:source,question:1,alias:'C1'}]);
+  const chain=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(chain.ok,true,chain.reason);
+  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,[true]]],written);
+ }
+ // A status recorded before #2400 (no alias) that failed on a shortened answer stays valid failure evidence.
+ const failed=await f.review('- r0-Q9: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[next.outputDir],inScopeQuestions:[id]});
+ assert.equal(failed.result.failure?.cause,'review-question-evidence',failed.result.error);
+ const text='- r0-…-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',statusFile=path.join(failed.outputDir,'status.json');
+ const status=JSON.parse(fs.readFileSync(statusFile,'utf8'));status.review.resultSha256=evidenceSha256(text);status.review.inScopeQuestions=status.review.inScopeQuestions.map(({id,statusSha256,question})=>({id,statusSha256,question}));
+ fs.writeFileSync(path.join(failed.outputDir,'result.txt'),text);fs.writeFileSync(statusFile,JSON.stringify(status,null,2)+'\n');
+ const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
+ assert.equal(verifiedQuestionFailure({...entry,status:{...entry.status,status:'completed',failure:undefined}}),false);
+});
 test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{
  const f=recheckFixture(t);
  for(const none of ['（なし）','(none)','特になし','- なし','- 「なし」。','なし（質問はありません）']){
