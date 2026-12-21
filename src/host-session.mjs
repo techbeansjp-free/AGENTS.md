@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -615,6 +615,29 @@ export function codexReviewReadablePaths({gitCommonDir}){
 export function claudeRenameArguments({sessionId,name,model}){
  return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--output-format','json','--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
 }
+/**
+ * #2412: the one resume that asks the same Reviewer session for the answer lines its result left out
+ * (fillMissingAnswers). The review's own restrictions are kept; it may not read files again (one turn, no tools needed).
+ */
+export function claudeQuestionFillArguments({model,sessionId,instruction,name}){
+ return ['-p','--resume',sessionId,'--model',model,'--output-format','json','--restricted','--permission-mode','dontAsk','--tools','Read,Glob,Grep','--strict-mcp-config','--settings','{"disableAllHooks":true}','--max-turns','1','--append-system-prompt',instruction,'-n',name];
+}
+const QUESTION_FILL_TIMEOUT=300000;
+/**
+ * #2412: a result whose only question problem is a missing answer line for a reached question is not thrown away: the
+ * same session is asked once for those lines only (ask), and fillQuestionAnswers adds them, refusing any reply that
+ * would change the verdict or the findings. status.json records the attempt (review.questionFill). Refused or failed,
+ * result.txt stays as the Reviewer wrote it, and the review fails as before (review-question-evidence).
+ */
+async function fillMissingAnswers(state,outputDir,ask){
+ const file=path.join(outputDir,'result.txt'),result=fs.readFileSync(file,'utf8'),missing=missingQuestionAnswers(result,state.review);
+ if(!missing.length)return;
+ let reply=null,error=null;
+ try{reply=await ask(questionFillPrompt(missing));}catch(caught){error=caught.message;}
+ const filled=typeof reply==='string'?fillQuestionAnswers(result,state.review,reply):null;
+ state.review.questionFill={questions:missing.map(entry=>entry.id),resultSha256Before:sha256(result),reply:typeof reply==='string'?{sha256:sha256(reply),text:reply.slice(0,2000)}:null,accepted:Boolean(filled),...(filled?{lines:filled.lines}:{}),...(error?{error:error.slice(0,500)}:{})};
+ if(filled)fs.writeFileSync(file,filled.text,{mode:0o600});
+}
 export function claudeRenameInput(name){return `/rename 済: ${name}`;}
 
 /** What the rename result says: whether Claude Code ran it as a local command and how many model turns it took. */
@@ -981,8 +1004,9 @@ function withAuthorizationRemediation(state){
 // The first review and re-check 1 (#2268: v0.5.408 had no steps after a re-check); after re-check 2 the loop stops. Each
 // round records in its own output directory (--review), so ids that repeat across rounds do not clash.
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
- // #2268 criterion 1: a check of base merge resolutions (#2306) is round 0 but neither a first review nor a re-check.
- if(!review||review.kind===MERGE_RESOLUTION_KIND||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
+ // #2268 criterion 1: a check of base merge resolutions (#2306) or a re-check of later commits (#2411) is round 0 but
+ // neither a first review nor a re-check of findings.
+ if(!review||startsPhase(review.kind)||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
   const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
   if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
@@ -1010,24 +1034,26 @@ function reviewRunDirectory(target,outputDir){
 /** Reasons-only probe records belong to the exact original review (each part has its own catalogue). */
 export function probeNotApplicableGuidance(status,cli=ascCli()){
  const review=status.review,verdict=review?.verdict;
- if(!verdict||!verdict.high&&!verdict.medium||review.round||review.kind===MERGE_RESOLUTION_KIND)return '';
+ if(!verdict||!verdict.high&&!verdict.medium||review.round||startsPhase(review.kind))return '';
  let top;try{top=worktreeTop(status.targetDirectory);}catch{top='<worktreeのroot>';}
  const sources=Array.isArray(status.parts)?status.parts.filter(part=>part.verdict?.high+part.verdict?.medium>0).map(part=>path.join(status.outputDir,part.dir)):[status.outputDir];
  const commands=sources.map(source=>`「node ${shellArg(cli)} probe pre ${shellArg(top)} --review ${shellArg(source)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>」`);
  return commands.length?`直さない同じ種類の箇所は、理由を${commands.join(' または ')}で記録する（${Array.isArray(status.parts)?'該当する指摘の発行元を指定する。':''}再確認の依頼に入る）。`:'';
 }
+// #2411: a commit after a review without High or Medium is re-checked by its diff alone, not by a new first review.
+const DELTA_NOTE='この後にcommitを足した場合は（baseのclean mergeを除く）、同じ--previous-review <この出力先>で、足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。';
 const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
  // #2306: a check of base merge resolutions is round 0 like a first review, but with Low only it ends like a last
- // re-check (a fix after it is refused), and its limited paths are not a split review.
- const mergeCheck=review?.kind===MERGE_RESOLUTION_KIND;
- const lowOnly=Boolean(review)&&!mergeCheck&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ // re-check, and its limited paths are not a split review. #2411: so is a re-check of later commits.
+ const mergeCheck=review?.kind===MERGE_RESOLUTION_KIND,phaseStart=startsPhase(review?.kind);
+ const lowOnly=Boolean(review)&&!phaseStart&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  // #2179 (path B): a re-check that ends with Low only had no line, and 2 of 10 parents fixed a Low after it and committed
  // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
- const lastLow=Boolean(review)&&(review.round>=1||mergeCheck)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ const lastLow=Boolean(review)&&(review.round>=1||phaseStart)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
  if(!review||!verdict)return null;
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
@@ -1044,7 +1070,7 @@ export function remediationNote(state,cli=ascCli()){
  // merge-check matches (review.md「質問の処置」); questions alone get the line too, since merge-check stops on them.
  // Without questions the line is as before. #2179 independent review M1: a reached one goes to the re-check by its id.
  const own=state.split?.root??state.outputDir;
- const split=!state.split&&!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ const split=!state.split&&!phaseStart&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
@@ -1055,7 +1081,7 @@ export function remediationNote(state,cli=ascCli()){
  const head=`${REMEDIATION_NOTE_MARK}${designEscalationLine(design)?`${designEscalationLine(design)} `:''}${inheritedNote}${question}${lastLow&&hasQuestions&&review.round>=MAX_RECHECKS?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。${review.round<MAX_RECHECKS?'質問の是正が必要にならない限り、残ったLowはこのPRで直さずPRへ記録する。以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。再確認なしにcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。':'残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、merge-checkが止める。再確認はもう起動できない。'}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
+ if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':review.kind===DELTA_KIND?'後のcommitの差分の再確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。${review.round<MAX_RECHECKS?'質問の是正が必要にならない限り、残ったLowはこのPRで直さずPRへ記録する。以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。':'残ったLowはこのPRで直さずPRへ記録する。'}${DELTA_NOTE}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  // #2315: a part of a review host-session split names the whole review (its output directory, which --previous-review
  // takes as all its parts), so the command needs no other directory; probe takes one review's catalogue, so a split
@@ -1626,7 +1652,7 @@ export async function runHostSession(options){
   const prior=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots}),{snapshots});
   const chain=verifyEvidenceChain(prior,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
   if(!chain.ok||!sameReviewRepository(gitCommonDir,prior)||!reviewChainAncestry(gitCommonDir,chain))throw Error('The complete preceding review chain cannot be established in this Git repository. Nothing was launched');
-  previous.questionPhase=chain.groups.findLast(group=>group.kind===MERGE_RESOLUTION_KIND)?.targetHead??null;
+  previous.questionPhase=chain.groups.findLast(group=>startsPhase(group.kind))?.targetHead??null;
  }
  if(previous?.items.some(item=>!relatedReviewBranches(targetDirectory,[branch],snapshots).includes(item.status.branch)))
   throw Error('A re-check must continue on the branch named by the previous review so its findings remain available to later worktrees. Nothing was launched');
@@ -1697,7 +1723,7 @@ export async function runHostSession(options){
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous,detachedBranches??[]):[];
  const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions));
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1721,7 +1747,7 @@ export async function runHostSession(options){
  // HEAD (a canDelete whose changed line names nothing), so the rules reach the Reviewer, and are recorded for the
  // remediation rules after the review. A part of a split review (--diff-path) reads its own paths only.
  const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
- const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1816,6 +1842,16 @@ export async function runHostSession(options){
    if(result.code!==0)throw Error(`Claude exited ${result.code}`+(result.signal?` (signal ${result.signal})`:'')+(ending?` (${claudeEnding(response)})`:''));
    const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
+   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
+   if(review&&!ephemeral)await fillMissingAnswers(state,outputDir,async prompt=>{
+    let out='';
+    const run=await command(executable,claudeQuestionFillArguments({model,sessionId:state.sessionId,instruction:targetInstruction,name:state.name}),{cwd,input:prompt,timeout:Math.min(timeout,QUESTION_FILL_TIMEOUT),env:reviewEnv,out:b=>{out+=b;},err:()=>{}});
+    fs.writeFileSync(path.join(outputDir,'question-fill.jsonl'),out,{flag:'wx',mode:0o600});
+    if(run.error||run.code!==0)throw Error(run.error??`Claude exited ${run.code}`);
+    let reply=null;try{reply=JSON.parse(out);}catch{/* not a result */}
+    const unfinished=claudeUnfinishedReason(reply,state.sessionId);if(unfinished)throw Error(unfinished);
+    return reply.result;
+   });
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
    if(!ephemeral){
