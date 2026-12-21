@@ -1809,6 +1809,31 @@ test('CLI: a deleted branch\'s findings in the merge target tip do not stop an u
  }
 });
 
+// #2398 review M1: the --review-status path (openRecordContext) and the settlement after a pass read the same tip.
+test('CLI --review-status: a deleted branch\'s findings in the merge target tip neither stop the PR nor its settlement',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-merged-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base');git('switch','-q','-c','merged-topic');const merged=commit('merged work');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',baseSha);const head=commit('this PR'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
+ git('branch','-q','-D','merged-topic');
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ shim(tip);
+ const passed=run();assert.equal(passed.status,0,passed.stderr+passed.stdout);
+ assert.equal(status(JSON.parse(passed.stdout),'reviewEvidence'),'pass');
+ for(const baseRefOid of [baseSha,MAIN]){
+  shim(baseRefOid);const refused=run();assert.equal(refused.status,2,refused.stderr+refused.stdout);
+  const r=JSON.parse(refused.stdout);assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),/open findings and its mapping is unknown/);
+ }
+});
+
 // #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
 // same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
 test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
