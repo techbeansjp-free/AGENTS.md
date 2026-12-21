@@ -16,7 +16,7 @@ const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--
 const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
 
 /** A repository with a base `main` and a feature commit, a fake Claude Code whose answer is `review.txt`, and the deps. */
-function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand}={}){
+function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand,conventions}={}){
  const root=tempDir('asc-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
  git(repo,'init','-q','-b','main');git(repo,'config','user.email','t@example.com');git(repo,'config','user.name','t');git(repo,'config','commit.gpgsign','false');
@@ -24,7 +24,10 @@ function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',test
  // A test outside the repository that counts its runs and fails while `fail` exists (the project's declared test).
  const counter=path.join(root,'test-runs'),testScript=path.join(root,'project-test.mjs');
  fs.writeFileSync(testScript,`import fs from 'node:fs';fs.appendFileSync(${JSON.stringify(counter)},'x');const fail=fs.existsSync(${JSON.stringify(path.join(root,'fail'))});console.log(fail?'✖ add keeps strings (1ms)':'✔ add keeps strings (1ms)');console.log('ℹ tests 1');console.log('ℹ pass '+(fail?0:1));console.log('ℹ fail '+(fail?1:0));process.exit(fail?1:0);\n`);
- if(testCommand){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:[process.execPath,testScript]}));}
+ // #2413 (conventions): the declared test of a rule every test file follows (no mkdtemp under test/), counting its runs.
+ const conventionCounter=path.join(root,'convention-runs'),conventionScript=path.join(root,'convention-test.mjs');
+ fs.writeFileSync(conventionScript,`import fs from 'node:fs';import path from 'node:path';fs.appendFileSync(${JSON.stringify(conventionCounter)},'x');const walk=d=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]):[];const bad=walk('test').filter(f=>/mkdtemp/.test(fs.readFileSync(f,'utf8')));console.log(bad.length?'✖ tests create temporary directories only through tempDir':'✔ tests create temporary directories only through tempDir');console.log('ℹ tests 1');process.exit(bad.length?1:0);\n`);
+ if(testCommand||conventions){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),conventions==='unreadable'?'{"testConventionCommand": ["node"],}':JSON.stringify({...(testCommand?{testCommand:[process.execPath,testScript]}:{}),...(conventions?{testConventionCommand:conventions===true?[process.execPath,conventionScript]:conventions}:{})}));}
  git(repo,'add','.');git(repo,'commit','-qm','base');
  git(repo,'checkout','-qb','feature');
  const commit=(f,content,message='change')=>{fs.mkdirSync(path.dirname(path.join(repo,f)),{recursive:true});fs.writeFileSync(path.join(repo,f),content);git(repo,'add','.');git(repo,'commit','-qm',message);return git(repo,'rev-parse','HEAD');};
@@ -48,7 +51,8 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  const given=`${JSON.stringify(process.execPath)} ${JSON.stringify(testScript)}`;
  const run=(args,extra={})=>runReviewRun([repo,'--base','main',...args,...(testCommand||args.some(a=>a==='--test-command'||a==='--no-test')?[]:['--test-command',given])],{...deps,...extra});
  const testRuns=()=>fs.existsSync(counter)?fs.readFileSync(counter,'utf8').length:0,failTests=on=>on?fs.writeFileSync(path.join(root,'fail'),''):fs.rmSync(path.join(root,'fail'),{force:true});
- return {root,repo,commit,review:text=>fs.writeFileSync(review,text),launches,requestFile,deps,run,testRuns,failTests,given};
+ const conventionRuns=()=>fs.existsSync(conventionCounter)?fs.readFileSync(conventionCounter,'utf8').length:0;
+ return {root,repo,commit,review:text=>fs.writeFileSync(review,text),launches,requestFile,deps,run,testRuns,failTests,given,conventionRuns};
 }
 const catalogue=items=>'```asc-findings\n'+JSON.stringify(items)+'\n```';
 const INITIAL=['Checked the calculation path. SENTINEL-REVIEWER-PROSE explains what was confirmed.','','## ASC findings','- M1 add ignores strings','- L1 naming',catalogue([
