@@ -1787,6 +1787,28 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  fs.rmSync(flag,{force:true});const changed=execute(args,configFile,'mapping');assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag));assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
 });
 
+// #2398: findings left by a branch that was merged and deleted do not stop an unrelated PR when the PR's merge target
+// tip (baseRefOid) contains their reviewed HEAD; a tip that does not contain it, or that Git lacks, keeps the stop.
+test('CLI: a deleted branch\'s findings in the merge target tip do not stop an unrelated PR',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head,baseSha}=localFixture(t);
+ const git=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const tree=git('rev-parse',`${baseSha}^{tree}`);
+ const merged=git('commit-tree',tree,'-p',baseSha,'-m','merged work'),tip=git('commit-tree',tree,'-p',baseSha,'-p',merged,'-m','merge');
+ const shim=world=>fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(world)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const run=()=>JSON.parse(spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--light','--local-check',result.evidence],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root}).stdout);
+ recordReview({commonDir:path.join(root,'.git'),branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
+ shim({...w,pr:{...w.pr,baseRefOid:tip}});
+ assert.equal(status(run(),'openFindings'),'pass','the deleted branch\'s reviewed HEAD is in the merge target tip');
+ for(const baseRefOid of [baseSha,MAIN]){
+  shim({...w,pr:{...w.pr,baseRefOid}});
+  const r=run();assert.equal(status(r,'openFindings'),'fail');assert.match(detail(r,'openFindings'),/open findings and its mapping is unknown/);
+ }
+});
+
 // #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
 // same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
 test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
