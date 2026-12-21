@@ -1,1 +1,1 @@
-{"enabled": false}
+{"enabled": false, "testConventionCommand": ["node", "--test", "test/test_temp_dir.mjs"]}

@@ -212,6 +212,8 @@ test('riskCheck: a deploy workflow at the base is normal',()=>withRepo(r=>{enabl
 
 test('riskCheck: mode change, symlink, deletion and binary are normal',()=>{
  withRepo(r=>{enable()(r);r.put('src/a.sh','a\n');},r=>{fs.chmodSync(path.join(r.dir,'src/a.sh'),0o755);r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/a\.sh: file mode change/),o.reasons.join(';'));});
+ // #2413 review N1: a rename before a mode change keeps the raw records aligned (Git detects renames by default).
+ withRepo(r=>{enable()(r);r.put('a.md','a fairly long document body so that the rename is detected as similar\n');r.put('z.sh','z\n');},r=>{r.git('mv','a.md','b.md');fs.chmodSync(path.join(r.dir,'z.sh'),0o755);r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/z\.sh: file mode change/),o.reasons.join(';'));});
  withRepo(r=>{enable()(r);r.put('src/real.mjs','a\n');},r=>{fs.symlinkSync('real.mjs',path.join(r.dir,'src/link.mjs'));r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/link\.mjs: symlink/),o.reasons.join(';'));});
  withRepo(r=>{enable()(r);r.put('src/a.mjs','a\n');},r=>{fs.unlinkSync(path.join(r.dir,'src/a.mjs'));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\/a\.mjs: status removed/));});
  withRepo(enable(),r=>{fs.writeFileSync(path.join(r.dir,'src.bin'),Buffer.from([0,1,2,0,255]));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\.bin: binary file/));});
