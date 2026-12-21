@@ -2680,7 +2680,7 @@ test('#2306: the check of base merge resolutions runs after a closed chain and a
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,closed.outputDir,check.outputDir]));
  assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,m2);
  // #2411: after the check left nothing, a merge of another branch is not a base merge: its diff gets a re-check of the
- // later commits (as any other commit would).
+ // later commits, like every other commit.
  git(f.primary,'branch','other',first.status.targetHead);
  const other=path.join(f.root,'other wt');git(f.primary,'worktree','add',other,'other');fs.writeFileSync(path.join(other,'other.txt'),'OTHER BRANCH\n');git(other,'add','other.txt');git(other,'commit','-m','other');
  git(f.target,'merge','--no-edit','other');
