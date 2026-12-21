@@ -12,6 +12,8 @@ import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, 
 import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
 import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests, compactPermissionHookEvents} from '../bench/lib.mjs';
+import {HumanPermissionObservations, permissionPromptText, inspectHumanSdk} from '../bench/human-permission.mjs';
+import {conditionKey, humanPermissionStats} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -1851,4 +1853,75 @@ process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","i
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
+});
+
+
+test('#2333: actual human confirmations count only matched displayed and answered requests', () => {
+  const observed = new HumanPermissionObservations();
+  observed.start();
+  assert.equal(observed.request('a'), true);
+  observed.displayed('a'); observed.answer('a', 'allow', 20);
+  assert.equal(observed.request('b'), true);
+  observed.displayed('b'); observed.answer('b', 'deny', 30);
+  observed.finish(2);
+  assert.deepEqual(observed.snapshot({exitCode:0}), {count:2,displayed:2,answered:2,allowed:1,denied:1,incomplete:false,waitMs:50});
+  assert.equal(observed.snapshot({exitCode:0,timedOut:true}).count, null);
+  const zero = new HumanPermissionObservations(); zero.start(); zero.finish(0);
+  assert.equal(zero.snapshot({exitCode:0}).count, 0);
+});
+
+test('#2333: stale, missing, duplicate and interrupted permission observations are not complete', () => {
+  for (const alter of [
+    o => o.request('a'),
+    o => o.displayed('a'),
+    o => o.answer('other','allow'),
+    o => o.answer('a','unexpected'),
+    o => o.interrupt('a'),
+    o => o.finish(0),
+  ]) {
+    const o = new HumanPermissionObservations(); o.start(); o.request('a'); o.displayed('a');
+    alter(o); o.answer('a','deny'); o.finish(1);
+    assert.equal(o.snapshot({exitCode:0}).count, null);
+  }
+  const o = new HumanPermissionObservations(); o.start(); o.request('a'); o.answer('a','allow'); o.finish(1);
+  assert.equal(o.snapshot({exitCode:0}).count,null, 'a reply before display does not establish a human answer');
+});
+
+test('#2333: permission prompt cannot conceal omitted input or emit terminal control characters', () => {
+  assert.equal(permissionPromptText({id:null,tool:'Bash',input:{command:'pwd'}}),null);
+  assert.equal(permissionPromptText({id:'a',tool:'Bash',input:{command:'x'.repeat(16001)}}),null);
+  const shown = permissionPromptText({id:'a',tool:'Bash',input:{command:'pwd\u001b[2J\u202E'}});
+  assert.ok(shown.includes('pwd'));
+  assert.ok(!shown.includes('\u001b') && !shown.includes('\u202E'));
+  assert.ok(shown.includes('\\u001b') && shown.includes('\\u202e'));
+});
+
+test('#2333: parent counts and full counts remain distinct and SDK identity is a comparison condition', () => {
+  const s=humanPermissionStats([{humanPermission:{count:2,totalCount:2,waitMs:10}}, {humanPermission:{count:4,totalCount:null,waitMs:20}}, {humanPermission:null}]);
+  assert.deepEqual(s.parent,{n:2,median:3,min:2,max:4,unmeasured:1});
+  assert.deepEqual(s.total,{n:1,median:2,min:2,max:2,unmeasured:2});
+  assert.equal(conditionKey({}).humanPermissionHost,false);
+  const host={mode:'sdk-human-terminal',sdkVersion:'0.3.348',sdkSha256:'abc'};
+  assert.equal(conditionKey({humanPermissionHost:host}).humanPermissionSdkSha256,'abc');
+});
+
+test('#2333: opt-in permission host refuses unattended or out-of-scope bench invocation before a model starts', () => {
+  const bench=fileURLToPath(new URL('../bench/run.mjs',import.meta.url));
+  const args=['standard','--runs','2','--parallel','1','--no-asc','--isolated-config','--permission-mode','acceptEdits','--human-permission-sdk','/not-an-sdk'];
+  const unattended=spawnSync(process.execPath,[bench,...args,'--tasks','T6'],{encoding:'utf8',timeout:5000});
+  assert.notEqual(unattended.status,0);
+  assert.match(unattended.stderr,/本人が回答できる対話端末/);
+  const wrongTask=spawnSync(process.execPath,[bench,...args,'--tasks','T1'],{encoding:'utf8',timeout:5000});
+  assert.notEqual(wrongTask.status,0);
+  assert.match(wrongTask.stderr,/T6のstandard/);
+});
+
+
+test('#2333: a claimed SDK version alone does not identify the official permission host package', () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sdk-fixture-'));
+  try {
+    fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@anthropic-ai/claude-agent-sdk',version:'0.3.348',main:'sdk.mjs'}));
+    fs.writeFileSync(path.join(dir,'sdk.mjs'),'// inert fixture');
+    assert.throws(()=>inspectHumanSdk(dir),/固定した公式配布物と一致しません/);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
