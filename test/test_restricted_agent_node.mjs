@@ -113,12 +113,10 @@ test('profile keeps provider credentials out of tool environment and rejects ali
 });
 test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async()=>{
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
- // #2425: the pipes are held far longer than the bound, and the bound is far above the time of the run on a loaded machine
- // (1.5 s against a 2 s hold was load-dependent).
- const code=`const {spawn}=require('node:child_process');spawn(process.execPath,['-e','setTimeout(()=>{},120000)'],{detached:true,stdio:'inherit'}).unref();setTimeout(()=>{},120000);`;
+ const code=`const {spawn}=require('node:child_process');spawn(process.execPath,['-e','setTimeout(()=>{},2000)'],{detached:true,stdio:'inherit'}).unref();setTimeout(()=>{},2000);`;
  const started=performance.now();
  await assert.rejects(runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout:100}),/deadline/);
- assert(performance.now()-started<60000,'Host wait must not await inherited pipe close');
+ assert(performance.now()-started<1500,'Host wait must not await inherited pipe close');
 });
 test('split npm native runtime is narrowly included and cannot contain candidate state',t=>{
  const root=tempDir('asc-split-provider-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
