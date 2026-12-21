@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1052,7 +1052,8 @@ export function remediationNote(state,cli=ascCli()){
  const mergeCheck=review?.kind===MERGE_RESOLUTION_KIND,phaseStart=startsPhase(review?.kind);
  const lowOnly=Boolean(review)&&!phaseStart&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  // #2179 (path B): a re-check that ends with Low only had no line, and 2 of 10 parents fixed a Low after it and committed
- // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
+ // without review. review.md (5): record them in the PR; no remediation re-check follows it (review-evidence), and a
+ // commit after it gets a re-check of its diff alone (#2411, DELTA_KIND), so the line gives no command.
  const lastLow=Boolean(review)&&(review.round>=1||phaseStart)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
  if(!review||!verdict)return null;
@@ -1074,7 +1075,7 @@ export function remediationNote(state,cli=ascCli()){
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
- const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('');
+ const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('')+(inherited.length&&review.kind==='initial'&&!mergeCheck?'この初回のレビューが引き継いだ質問に「resolved」と答え、High・Mediumが0なら、その質問は対象内でも再確認なしに確認済みと数える（#2416。merge-checkが答えを照合する）。':'');
  // Keep the question records required by merge-check, but the design decision takes precedence over launching another review.
  if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}${hasQuestions?` ${inheritedNote}${question}承認された設計が決まるまでは、質問の到達の確認と記録を進め、是正と再確認の起動は待つ。`:''}`;
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
@@ -1088,7 +1089,8 @@ export function remediationNote(state,cli=ascCli()){
  // review gets no probe steps.
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
- // Questions of the second re-check: no re-check can follow (previousReviews); after re-check 1 one reached gets the last.
+ // Questions of the second re-check: no re-check of them can follow (previousReviews; later commits still get a re-check
+ // of their diff); after re-check 1 one reached gets the last.
  if(!found&&review.round>=MAX_RECHECKS)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
  if(state.branch===null)return `${head}レビュー時に作業ブランチが確定していないため、判断者へ報告する。作業ブランチをチェックアウトし、許可を得て変更全体の新しい初回レビューを行う（未解決の指摘を引き継ぐ）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
@@ -1732,7 +1734,7 @@ export async function runHostSession(options){
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous,detachedBranches??[]):[];
- const carriedText=(carried?carriedSection(carried):'')+(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):'');
+ const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions));
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).

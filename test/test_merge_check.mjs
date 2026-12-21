@@ -1090,6 +1090,29 @@ test('questions: every part of a split re-check must have been asked',()=>{
  assert.equal(questions(body,build(true)).result.passed,true);
  assert.equal(questions(body,build(false)).result.passed,false);
 });
+// #2416 (the shape of PR #2409): after --restart the new first review carries a question an earlier chain settled, and only a
+// clean merge of the base follows it. The first review's answer confirms the question; without one, or unresolved, it stops.
+test('#2416: a first review that answered a carried question resolved lets 対象内 pass with only a base merge after it',()=>{
+ const source=sha256('earlier chain question'),id=`r0-${source}-Q1`,body=`Relates to #1\n\n- asc-question ${id} 対象内\n`;
+ const restart=answer=>{const [entry]=reviewChain([{head:REVIEWED,result:`${answer}ASC-REVIEW high=0 medium=0 low=0 question=0\n`}]);
+  entry.status.review.carriedQuestions=[{source,count:1,result:'## ASC questions\nQ1 does another caller reach this?\nASC-REVIEW high=0 medium=1 low=0 question=1\n',raisedAt:'2026-12-01T00:00:00Z'}];
+  const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);return [{...entry,statusSha256:sha256(bytes)}];};
+ const baseMerge=w=>{
+  w.commitInfo[HEAD]={parents:[{sha:REVIEWED},{sha:MAIN}],commit:{tree:{sha:'th'}}};w.commitInfo[REVIEWED]={commit:{tree:{sha:'tr'}}};
+  Object.assign(w.compare,{[`${MAIN}...main`]:'identical',
+   [`${MAIN}...${REVIEWED}`]:{status:'diverged',files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]},
+   [`${REVIEWED}...${MAIN}`]:{status:'diverged',files:[{filename:'README.md',sha:'3',status:'modified'}]},
+   [`${MAIN}...${HEAD}`]:{status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]}});
+ };
+ const passed=questions(body,restart('- C1: resolved\n'),baseMerge);
+ assert.equal(passed.found.status,'pass',passed.found.detail);
+ assert.equal(passed.result.items.find(i=>i.name==='reviewedHead').status,'pass',JSON.stringify(passed.result.items.find(i=>i.name==='reviewedHead')));
+ for(const answer of ['','- C1: unresolved (a:1, still reached)\n']){
+  const stopped=questions(body,restart(answer),baseMerge);
+  assert.equal(stopped.result.passed,false,answer);assert.equal(stopped.found.status,'fail',answer);
+  assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`),answer);
+ }
+});
 test('questions: a clean verdict alone does not confirm a question that was never answered',()=>{
  const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
  assert.equal(result.result.passed,false);
