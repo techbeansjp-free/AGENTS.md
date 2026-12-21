@@ -1956,8 +1956,9 @@ function runHumanPermissionFixture(scenario, replies) {
       for (const [id,answer] of Object.entries(replies)) {
         const marker=output.indexOf(`fixture-${id}.txt`);
         if (sent.has(id) || marker < 0 || output.indexOf('[deny]',marker)<0) continue;
-        sent.add(id);child.stdin.write(`${answer}\n`);
+        sent.add(id);child.stdin.write(answer==='\u0003'?answer:`${answer}\n`);
       }
+      if (output.includes('FIXTURE_SUMMARY') && !child.stdin.writableEnded) child.stdin.end();
     };
     child.stdout.on('data',read);child.stderr.on('data',read);
     child.on('error',error=>{clearTimeout(timer);reject(error);});
@@ -1970,7 +1971,7 @@ function runHumanPermissionFixture(scenario, replies) {
         assert.ok(summaryText,output);
         const summary=JSON.parse(summaryText);
         assert.equal(sent.size,Object.keys(replies).length);
-        resolve({decisions,summary});
+        resolve({decisions,summary,interrupted:output.includes('FIXTURE_INTERRUPTED')});
       } catch(error) {reject(error);}
     });
   });
@@ -1995,4 +1996,12 @@ test('#2333: the fixture permission callback refuses cancellation and disconnect
   const disconnected=await runHumanPermissionFixture('disconnect',{});
   assert.equal(disconnected.decisions[0].behavior,'deny');
   assert.equal(disconnected.summary.count,null);
+});
+
+
+test('#2333: Ctrl-C in a terminal permission prompt invokes trial interruption', {timeout:20000}, async () => {
+  const interrupted=await runHumanPermissionFixture('sigint',{sigint:'\u0003'});
+  assert.equal(interrupted.interrupted,true);
+  assert.equal(interrupted.decisions[0].behavior,'deny');
+  assert.equal(interrupted.summary.count,null);
 });

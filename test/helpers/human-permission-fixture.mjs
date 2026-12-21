@@ -5,7 +5,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {createSdkPermissionBridge, handleHumanPermissions, HumanPermissionObservations} from '../../bench/human-permission.mjs';
 
 const [role, scenario] = process.argv.slice(2);
-const fixtures = new Set(['normal','invalid','abort','disconnect']);
+const fixtures = new Set(['normal','invalid','abort','disconnect','sigint']);
 if (!fixtures.has(scenario)) throw new Error('invalid fixture');
 if (role === 'child') {
   const bridge=createSdkPermissionBridge();
@@ -23,12 +23,13 @@ if (role === 'child') {
   if (scenario === 'invalid') await request('invalid');
   if (scenario === 'abort') { await request('cancelled',true); await request('after-cancel'); }
   if (scenario === 'disconnect') await request('disconnected');
+  if (scenario === 'sigint') await request('sigint');
   console.log(`FIXTURE_DECISIONS ${JSON.stringify(results)}`);
   if (process.connected) { bridge.finish(); process.disconnect(); }
 } else if (role === 'parent') {
   const child=fork(fileURLToPath(import.meta.url),['child',scenario],{stdio:['ignore','pipe','pipe','ipc']});
   const observations=new HumanPermissionObservations();
-  const close=handleHumanPermissions(child,observations);
+  const close=handleHumanPermissions(child,observations,()=>{ console.log('FIXTURE_INTERRUPTED'); if(child.connected) child.disconnect(); });
   child.stdout.pipe(process.stdout,{end:false});
   child.stderr.pipe(process.stderr,{end:false});
   child.on('message',message=>{

@@ -358,7 +358,7 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env, permissionOb
     const child = human
       ? spawn(process.execPath, [path.join(BENCH, 'human-permission-child.mjs'), JSON.stringify(hostOptions)], {cwd:repo, stdio:['ignore','pipe','pipe','ipc'], env, detached:true})
       : spawn(state.claude, args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env, detached: true});
-    const closeHuman = human ? handleHumanPermissions(child,human) : null;
+    const closeHuman = human ? handleHumanPermissions(child,human,()=>onSignal('SIGINT')) : null;
     if (child.pid) state.children.add(child.pid);
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', c => mo.push(c));

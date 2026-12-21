@@ -194,7 +194,10 @@ const child = fork(
   },
 );
 const obs = new HumanPermissionObservations();
-const close = handleHumanPermissions(child, obs);
+const close = handleHumanPermissions(child, obs, () => {
+  cancelled = true;
+  stopChild();
+});
 let cancelled = false;
 function stopChild() {
   try {

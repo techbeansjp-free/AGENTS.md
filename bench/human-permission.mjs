@@ -77,7 +77,7 @@ export class HumanPermissionObservations {
 }
 
 // The child cannot write answers itself. Only this parent reads from the operator's terminal.
-export function handleHumanPermissions(child, observations) {
+export function handleHumanPermissions(child, observations, onInterrupt) {
   let queue = Promise.resolve(), active = null, closed = false;
   const cancelled = new Set();
   const close = () => { closed = true; active?.controller.abort(); };
@@ -104,6 +104,12 @@ export function handleHumanPermissions(child, observations) {
       const controller = new AbortController();
       const terminal = createInterface({input:process.stdin, output:process.stderr, terminal:true});
       terminal.once('close', () => controller.abort());
+      terminal.once('SIGINT', () => {
+        observations.interrupt(id);
+        close();
+        terminal.close();
+        onInterrupt();
+      });
       active = {id, controller};
       const start = Date.now();
       try {
