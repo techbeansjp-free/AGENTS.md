@@ -1090,14 +1090,18 @@ export function testPlan(args){
  * (an argv, as testCommand), the tests of the rules every test file follows. It is added to the plan when the change
  * (merge-base(base, HEAD) to the tested tree, the same before and after the commit) touches the test area; a diff that
  * cannot be read counts as touching it. Read at the base only, as testCommand: the change cannot declare or drop it for
- * itself. A declaration that is not such an argv stops. Returns {argv}, {} or {stop}.
+ * itself. When the change touches the test area, a declaration that is not such an argv, or a light-path.json that cannot
+ * be read (a declaration that cannot be seen is not "none"; review r0-Q1), stops. Returns {argv}, {} or {stop}.
  */
 function conventionPlan({worktree,base,tree}){
  const c=localConfig(worktree,base);
- if(!c||c.invalid||c.testConventionCommand===undefined)return {};
- if(!hasTestCommand({testCommand:c.testConventionCommand}))return {stop:'ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestConventionCommandが、空でない文字列の配列（argv）でない。testしていない。commitしていない。Reviewerを起動していない。宣言を直してbaseに入れるか、宣言を消す。'};
+ if(!c||(!c.invalid&&c.testConventionCommand===undefined))return {};
  let touched=true;try{touched=changesTests(worktree,base,tree);}catch{/* unreadable: run the conventions */}
- return touched?{argv:c.testConventionCommand}:{};
+ if(!touched)return {};
+ const fix='testしていない。commitしていない。Reviewerを起動していない。baseの宣言を直すか、宣言を消す。';
+ if(c.invalid)return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonを読めない（JSONのobjectでない等）ので、試験fileを変えた変更に要る規約の試験（testConventionCommand）の宣言を確かめられない。${fix}`};
+ if(!hasTestCommand({testCommand:c.testConventionCommand}))return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestConventionCommandが、空でない文字列の配列（argv）でない。${fix}`};
+ return {argv:c.testConventionCommand};
 }
 function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const declaredAt=ref=>{const c=localConfig(worktree,ref);return hasTestCommand(c)?c.testCommand:null;};

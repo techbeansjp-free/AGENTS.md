@@ -161,7 +161,7 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref,...only]).split('\0');
+ const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--raw','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -224,10 +224,11 @@ function localDeployWorkflows(wt,base){
 
 /** #2413: whether the change from merge-base(base, HEAD) to `ref` (a commit, or the tree review-run --pre-commit tests)
  * adds, changes or removes a file of the test area (a test file, its helpers and fixtures: the files light path never
- * takes). review-run --pre-commit then runs the base's declared testConventionCommand. A diff that cannot be read throws. */
+ * takes; a rename counts both of its paths). review-run --pre-commit then runs the base's declared testConventionCommand.
+ * A diff that cannot be read throws. */
 export function changesTests(worktree,base,ref){
  const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();
- return mustIsolated(top,['diff','--no-ext-diff','--name-only','-z',mergeBaseOf(top,base),ref]).split('\0').some(p=>p&&(isTest(p)||isTestArea(p)));
+ return mustIsolated(top,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(top,base),ref]).split('\0').some(p=>p&&(isTest(p)||isTestArea(p)));
 }
 
 const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
