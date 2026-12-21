@@ -365,12 +365,12 @@ function scanRecordHtml(fragment,state,block){
    }
    if(remaining[end-1]!=='>'||state.pending.quote)break;
    remaining=remaining.slice(end);
-   const {name,closing,last}=state.pending;state.pending=null;
+   const {name,closing,last,line}=state.pending;state.pending=null;
    const foreign=name==='svg'||name==='math'||state.html.includes('svg')||state.html.includes('math');
-   if(closing){const index=state.html.lastIndexOf(name);if(index>=0)state.html.length=index;}
+   if(closing){const index=state.html.lastIndexOf(name);if(index>=0)state.html.length=state.opened.length=index;}
    else if(foreign&&last==='/')continue;
-   else if(HTML_RAW.has(name))state.hidden=new RegExp(`</${name}\\s*>`,'i');
-   else if(!HTML_VOID.has(name))state.html.push(name);
+   else if(HTML_RAW.has(name)){state.hidden=new RegExp(`</${name}\\s*>`,'i');state.hiddenAt=line;}
+   else if(!HTML_VOID.has(name)){state.html.push(name);state.opened.push(line);}
    continue;
   }
   const token=HTML_TOKEN.exec(remaining);
@@ -380,10 +380,10 @@ function scanRecordHtml(fragment,state,block){
   remaining=remaining.slice(token.index+literal.length);
   if(name){
    if(!startsBlock&&!HTML_ELEMENTS.has(name)&&!HTML_VOID.has(name)&&!HTML_RAW.has(name)&&!name.includes('-')&&!state.html.includes(name)&&!/^\s+[\w:-]+/.test(remaining))continue;
-   excluded=true;state.pending={name,closing:literal.startsWith('</'),quote:null};continue;
+   excluded=true;state.pending={name,closing:literal.startsWith('</'),quote:null,line:state.line};continue;
   }
   excluded=true;
-  state.hidden=literal==='<!--'?/-->/i:literal.toLowerCase()==='<![cdata['?/\]\]>/:literal.startsWith('<!')?/>/:/\?>/;
+  state.hiddenAt=state.line;state.hidden=literal==='<!--'?/-->/i:literal.toLowerCase()==='<![cdata['?/\]\]>/:literal.startsWith('<!')?/>/:/\?>/;
  }
  return excluded;
 }
@@ -447,12 +447,16 @@ function questionLines(text,why=null){
  });
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
  const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
- const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0,opener=-1;
+ // opened/hiddenAt/pending.line: the body line that opened each element, comment or tag still open (#2401 diagnosis).
+ const state={html:[],opened:[],hidden:null,hiddenAt:-1,pending:null,line:-1},accepted=[];let unmatched=0;
  const hide=(index,reason)=>{if(why&&RECORD_MARK.test(lines[index]))why.set(index,{line:index+1,text:lines[index],reason});};
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
   if(containers[index])continue;
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
+  // The earliest construct still open at the line start is what hides it.
+  const opener=hiddenAtStart?Math.min(...[state.opened[0],state.pending?.line,state.hidden?state.hiddenAt:undefined].filter(Number.isInteger)):-1;
+  state.line=index;
   const entryKind=entryStarts.get(index),item=itemAt[index];
   const heading=excluded||htmlFlow[index]||(lists[index]&&entryKind!=='item')?0:headings[index];
   // A second comment on an HTML flow line can continue through ordinary parser text. Only an already active
@@ -460,13 +464,14 @@ function questionLines(text,why=null){
   const htmlFragments=html.get(index)??[];
   const fragments=(state.hidden||state.pending)&&!htmlFragments.length?literal.get(index)??[]:htmlFragments;
   for(const token of fragments)if(scanRecordHtml(token.line,state,token.type==='htmlFlow'))excluded=true;
-  if(!hiddenAtStart&&insideHtml(state))opener=index;
   // Question items have a structural boundary independent of the prose eligibility used for decision records.
   const entryStart=!hiddenAtStart&&!htmlFlow[index]&&(entryKind==='item'||(entryKind==='paragraph'&&ordinary.has(index)));
   const itemContent=item>=0&&!hiddenAtStart&&!htmlFlow[index]&&(ordinary.has(index)||entryKind==='item'&&line.replace(FIRST_RECORD_CHARACTER,'').trim().length>0);
   const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(item>=0||!lists[index]&&(entryKind||heading||!/^\s/.test(line)));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
-   if(hiddenAtStart)hide(index,`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`);
+   // A line inside inline code is a visible example, as code blocks are (CodeRabbit on #2404).
+   if(inline[index]);
+   else if(hiddenAtStart)hide(index,`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`);
    else if(htmlFlow[index])hide(index,'it is read as an HTML block');
    else if(excluded||insideHtml(state))hide(index,'it is read as HTML (the line has an HTML tag)');
    if(heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord,item,itemContent});
@@ -488,7 +493,7 @@ function questionLines(text,why=null){
 export function questionRecordLines(text){return questionLines(text).filter(item=>item.record).map(item=>item.line);}
 // The raw start of a PR-body record (asc-question / asc-question-source); the decision line belongs to PR comments.
 const RECORD_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?asc-question(?:-source)?(?![\w-])/;
-/** Lines outside fenced code that look like question records but are not read as records, with the reason.
+/** Lines outside code and block quotes that look like question records but are not read as records, with the reason.
  * They stay unread (a record hidden from the rendered body must not count); merge-check names them instead (#2401). */
 export function hiddenQuestionRecords(text){const why=new Map();questionLines(text,why);return [...why.values()];}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
