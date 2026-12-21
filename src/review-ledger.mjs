@@ -608,14 +608,20 @@ function questionInBase(worktree,target,head,base,committedOnly=true){
 export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snapshots){
  return branch===null?[...relatedReviewBranches(worktree,detachedBranches,snapshots),null]:relatedReviewBranches(worktree,[branch],snapshots);
 }
-/** Questions issued at any relevant PR commit remain subject to the gate, even after another review. */
-export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,snapshots}={}){
+/** Questions issued at any relevant PR commit remain subject to the gate, even after another review.
+ * (#2399) baseTip is the current tip of the PR's merge target, which may be newer than the chain's merge base `base`
+ * after the PR merged its target. A question whose record states it reviewed committed content only and whose HEAD that
+ * tip contains is about the merged target, not this change. A legacy record, one without the committed scope, or a tip
+ * Git does not have establishes nothing, and the question stays. */
+export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots}={}){
  const standalone=!snapshots;snapshots??=new Map();
  const {legacy,records}=questionLedger(commonDirOf(worktree),expectedInventory,snapshots);
  const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
+ const inTip=record=>validHead(baseTip)&&questionInBase(worktree,record.head,head,baseTip,record.committedOnly===true);
  const selected=legacy.filter(target=>inside(target)).map(head=>({head,source:null}));
  for(const record of records){
   if(emptyQuestionRecord(record))continue;
+  if(inTip(record))continue;
   const owner=record.claimedBranch??record.branch;
   if(owner!==null&&branches.includes(owner)){
    // A named branch retains its questions across rebases, except reviews already contained by the base.
