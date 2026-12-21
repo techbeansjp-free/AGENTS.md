@@ -2,6 +2,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {runToKillPoint,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -220,12 +221,12 @@ test('#2301 M11: real split interruption after authentic invalid question status
  const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Interrupted reach\n## ASC findings\nM1 Interrupted debt\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
  for(const name of ['f','g','h','i'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,110));
  const slow=path.join(f.root,'slow'),source=fs.readFileSync(path.join(f.root,'claude.mjs'),'utf8').replace(JSON.stringify(path.join(f.root,'calls.jsonl')),JSON.stringify(path.join(f.root,'interrupted-calls.jsonl')));
- writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+15000;while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
+ writeNodeExecutable(slow,source.replace("process.stdin.on('end',()=>{","process.stdin.on('end',async()=>{").replace(" fs.appendFileSync(",` if(!input.includes('export const a0=')){const first=${JSON.stringify(path.join(stateOf(f),'001','review','part-01','status.json'))},deadline=Date.now()+${WAIT_BOUND_MS};while(true){try{if(JSON.parse(fs.readFileSync(first,'utf8')).failure?.cause==='review-question-evidence')break;}catch{}if(Date.now()>deadline)throw Error('first split part was not saved');await new Promise(resolve=>setTimeout(resolve,30));}}\n fs.appendFileSync(`),0o700);
  const script=path.join(f.root,'interrupt.mjs'),reviewRun=new URL('../src/review-run.mjs',import.meta.url).href,hostSession=new URL('../src/host-session.mjs',import.meta.url).href;
  fs.writeFileSync(script,`import fs from 'node:fs';import path from 'node:path';import {runReviewRun} from ${JSON.stringify(reviewRun)};import {runHostSession} from ${JSON.stringify(hostSession)};
  const mkdir=fs.mkdirSync;fs.mkdirSync=function(file,...args){if(typeof file==='string'&&file.endsWith(path.sep+'part-05'))process.kill(process.pid,'SIGKILL');return mkdir.call(fs,file,...args);};
  await runReviewRun(${JSON.stringify([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given])},{host:'claude',cli:'/pkg/bin/asc-v05.mjs',sessionTexts:()=>({texts:null,reason:'test'}),runHostSession:options=>runHostSession({...options,executable:${JSON.stringify(slow)},diffMaxBytes:12000})});`);
- const killed=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000});assert.equal(killed.signal,'SIGKILL',killed.stderr);
+ runToKillPoint(script);
  const root=path.join(stateOf(f),'001','review');assert(!fs.existsSync(path.join(root,'split.json')));
  const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.completedParts.some(entry=>entry.status.status==='failed'&&entry.status.failure?.cause==='review-question-evidence'&&entry.status.review.verdict?.medium===1));assert(openChain(f.repo)?.medium>0);
  const count=f.launches().length;f.review(CLEAN);const recovered=await f.run(['--request-file',f.requestFile]);assert.equal(recovered.exitCode,0,recovered.stdout);
