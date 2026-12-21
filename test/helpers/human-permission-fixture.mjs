@@ -1,6 +1,7 @@
 // Synthetic IPC/terminal fixture. No real SDK, model, shell or requested tool is executed.
 import {fork} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {setTimeout,clearTimeout} from 'node:timers';
 import {createSdkPermissionBridge, handleHumanPermissions, HumanPermissionObservations} from '../../bench/human-permission.mjs';
 
 const [role, scenario] = process.argv.slice(2);
@@ -11,7 +12,7 @@ if (role === 'child') {
   bridge.start();
   const results=[];
   const request = async (id, abort = false) => {
-    const controller=new AbortController();
+    const controller=new globalThis.AbortController();
     const timer=abort ? setTimeout(()=>controller.abort(),1500) : null;
     const input={file_path:`fixture-${id}.txt`};
     const result=await bridge.canUseTool('Read',input,{toolUseID:id,signal:controller.signal});

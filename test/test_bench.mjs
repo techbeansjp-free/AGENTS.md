@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {setTimeout,clearTimeout} from 'node:timers';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
