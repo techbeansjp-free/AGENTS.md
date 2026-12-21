@@ -211,6 +211,11 @@ test('#2412: only a result whose sole question problem is a missing answer line 
  for(const text of [`- C1: resolved\n- r1-Q2: resolved\n${verdict}\n`,`- C1: resolved\n- C1: resolved\n${verdict}\n`,`- C1: unresolved\n${verdict}\n`,`## ASC questions\nQ1 a\n${verdict}\n`,`- C1: unresolved (a.mjs:1, why)\n${verdict}\n`,'- M1 x: resolved\n'])
   assert.deepEqual(missingQuestionAnswers(text,review),[],text);
  assert.deepEqual(missingQuestionAnswers(none,{...review,inScopeQuestions:undefined}),[]);
+ // #2412 review 001 M1: with two hashed questions (C1, C2), a missing C1 beside a broken or doubtful C2 is no missing line only.
+ const two=[{id,statusSha256:'a'.repeat(64),question:1,alias:'C1'},{id:`r0-${'d'.repeat(64)}-Q2`,statusSha256:'b'.repeat(64),question:2,alias:'C2'}],both={...review,inScopeQuestions:two};
+ for(const c2 of ['- C2: unresolved','- C2: unresolved (a.mjs:1, why)','- C2: resolved\n- C2: resolved'])assert.deepEqual(missingQuestionAnswers(`${c2}\n${verdict}\n`,both),[],c2);
+ assert.deepEqual(missingQuestionAnswers(`- C2: resolved\n${verdict}\n`,both).map(entry=>entry.alias),['C1']);
+ assert.deepEqual(missingQuestionAnswers(`- C1: resolved\n${verdict}\n`,both).map(entry=>entry.alias),['C2']);
  const prompt=questionFillPrompt(missingQuestionAnswers(none,review));
  assert(prompt.includes(`C1 (${id}), r1-Q2`)&&prompt.includes('"- C1: resolved", "- r1-Q2: resolved"'),prompt);
  // Accepted: the alias or the id, in any order, with a fence around it; the lines go under the findings heading, as the request names them.

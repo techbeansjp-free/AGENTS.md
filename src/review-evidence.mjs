@@ -850,9 +850,20 @@ export function missingQuestionAnswers(result,review){
  const {replies,ambiguous}=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked});
  if(ambiguous.length)return [];
  const missing=asked.filter(entry=>!replies.get(entry.id)?.length);
- // Any other problem (a repeated or malformed answer, unresolved without High or Medium) is not a missing line.
- const others={...review,verdict,inScopeQuestions:asked.filter(entry=>!missing.includes(entry))};
- return missing.length&&(!others.inScopeQuestions.length||!questionResponseProblem(result,others))?missing:[];
+ // Any other problem (a repeated or malformed answer, unresolved without High or Medium) is not a missing line: the result
+ // with a resolved line for each missing question must have none, judged with every asked question (their aliases are by
+ // position, so a shorter list would misread them: #2412 review 001 M1).
+ return missing.length&&withAnswerLines(result,review,missing.map(entry=>`- ${entry.alias??entry.id}: resolved`))?missing:[];
+}
+/** The result with these answer lines after the last findings heading or before the verdict line, where it then has no question problem and the same verdict; else null. */
+function withAnswerLines(result,review,added){
+ const text=String(result).split('\n'),verdict=JSON.stringify(parseVerdict(result));
+ const heading=text.findLastIndex(line=>/^ {0,3}##[ \t]+ASC findings[ \t]*$/i.test(line.replace(/[*_`]/g,'')));
+ for(const index of [...(heading>=0?[heading+1]:[]),...remediationNoteSlots(text)]){
+  const candidate=[...text.slice(0,index),...added,...text.slice(index)].join('\n');
+  if(JSON.stringify(parseVerdict(candidate))===verdict&&!reviewQuestionProblem(candidate,{...review,verdict:null}))return candidate;
+ }
+ return null;
 }
 /** #2412: what the same Reviewer session is asked for the missing answer lines only. */
 export function questionFillPrompt(missing){
@@ -876,13 +887,8 @@ export function fillQuestionAnswers(result,review,reply){
   taken.add(entry.id);added.push(`- ${entry.alias??entry.id}: resolved`);
  }
  if(taken.size!==missing.length)return null;
- const text=String(result).split('\n'),verdict=JSON.stringify(parseVerdict(result));
- const heading=text.findLastIndex(line=>/^ {0,3}##[ \t]+ASC findings[ \t]*$/i.test(line.replace(/[*_`]/g,'')));
- for(const index of [...(heading>=0?[heading+1]:[]),...remediationNoteSlots(text)]){
-  const candidate=[...text.slice(0,index),...added,...text.slice(index)].join('\n');
-  if(JSON.stringify(parseVerdict(candidate))===verdict&&!reviewQuestionProblem(candidate,{...review,verdict:null}))return {text:candidate,lines:added};
- }
- return null;
+ const text=withAnswerLines(result,review,added);
+ return text===null?null:{text,lines:added};
 }
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
  * (openChain in review-run.mjs): the earlier results as data, each judged again at this HEAD. */
