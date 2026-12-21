@@ -1569,7 +1569,7 @@ test('#2400: a re-check answers a carried question by its alias or a shortened i
  const failed=await f.review('- r0-Q9: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[next.outputDir],inScopeQuestions:[id]});
  assert.equal(failed.result.failure?.cause,'review-question-evidence',failed.result.error);
  const text='- r0-…-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',statusFile=path.join(failed.outputDir,'status.json');
- const status=JSON.parse(fs.readFileSync(statusFile,'utf8'));status.review.resultSha256=evidenceSha256(text);status.review.inScopeQuestions=status.review.inScopeQuestions.map(({alias,...entry})=>entry);
+ const status=JSON.parse(fs.readFileSync(statusFile,'utf8'));status.review.resultSha256=evidenceSha256(text);status.review.inScopeQuestions=status.review.inScopeQuestions.map(({id,statusSha256,question})=>({id,statusSha256,question}));
  fs.writeFileSync(path.join(failed.outputDir,'result.txt'),text);fs.writeFileSync(statusFile,JSON.stringify(status,null,2)+'\n');
  const [entry]=loadReviewStatus([failed.outputDir]);assert.equal(verifiedQuestionFailure(entry),true);
  assert.equal(verifiedQuestionFailure({...entry,status:{...entry.status,status:'completed',failure:undefined}}),false);

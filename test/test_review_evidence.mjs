@@ -248,7 +248,7 @@ test('#2400: a carried question is answered by the alias the request shows or by
  assert.match(questionResponseProblem('- C1: unresolved (src/foo.mjs:12, still wrong)\n- C2: resolved'+rest,review),/reports no High or Medium/);
  assert.equal(questionResponseProblem('- C1: unresolved (src/foo.mjs:12, still wrong)\n- C2: resolved'+rest,{...review,verdict:{high:0,medium:1,low:0}}),null);
  // A status recorded before #2400 has no alias: it is read as then (neither an alias nor a shortened id is an answer).
- const before={...review,inScopeQuestions:asked.map(({alias,...entry})=>entry)};
+ const before={...review,inScopeQuestions:asked.map(({id,statusSha256,question})=>({id,statusSha256,question}))};
  for(const text of ['- C1: resolved\n- C2: resolved'+rest,`- r0-…1111-Q1: resolved\n- r0-…2222-Q1: resolved`+rest])assert.match(questionResponseProblem(text,before),/exactly one visible answer/,text);
  assert.equal(questionResponseProblem(`- ${ida}: resolved\n- ${idb}: resolved`+rest,before),null);
  // The recorded alias must be the one the request showed (the n-th question with a hash is Cn).
