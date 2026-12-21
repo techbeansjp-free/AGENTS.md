@@ -842,9 +842,11 @@ function ledgerInventory(common,branches=null){
  * whose mapping is unknown is no longer this PR's when every reviewed HEAD it owes is committed content contained by
  * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
  * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
-// #2419: mergedPrBranch(name) is the caller's check (merge-check reads GitHub) that a PR of that branch was merged. With it,
-// a record of uncommitted content (or without committedOnly) whose HEAD is in the merge target's tip no longer stops an
-// unrelated PR after its local branch is gone. A false answer or a throw keeps the stop (fail closed).
+// #2419: mergedPrBranch(name) is the caller's read (merge-check reads GitHub) of the merged PRs of that branch, each
+// {headSha, mergedAt}. A findings record of uncommitted content (or without committedOnly) whose HEAD is in the merge
+// target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
+// in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
+// or a record without its time keeps the stop (fail closed); review questions carry no time and keep the #2398 rule.
 export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
@@ -865,10 +867,16 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return answer.status===0;
  };
  const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
- const prMerged=new Map();
- const mergedPr=name=>{if(typeof mergedPrBranch!=='function')return false;if(!prMerged.has(name)){let merged;try{merged=mergedPrBranch(name)===true;}catch{merged=false;}prMerged.set(name,merged);}return prMerged.get(name);};
+ const prMerged=new Map(),prReadErrors=new Map(),time=value=>typeof value==='string'?Date.parse(value):NaN;
+ const mergedPrs=name=>{
+  if(typeof mergedPrBranch!=='function')return [];
+  if(!prMerged.has(name)){let prs;try{prs=mergedPrBranch(name);}catch(error){prs=[];prReadErrors.set(name,String(error?.message??error).split('\n')[0].slice(0,200));}prMerged.set(name,Array.isArray(prs)?prs.filter(pr=>validHead(pr?.headSha)&&Number.isFinite(time(pr.mergedAt))):[]);}
+  return prMerged.get(name);
+ };
+ const inPrHead=(target,sha)=>target===sha||gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,sha]).status===0;
+ const ofMergedPr=([target,,recordedAt],owners)=>Number.isFinite(time(recordedAt))&&owners.length>0&&owners.every(name=>mergedPrs(name).some(pr=>time(recordedAt)<=time(pr.mergedAt)&&inPrHead(target,pr.headSha)));
  // Git containment first, so a record outside the tip costs no GitHub read.
- const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(([,committedOnly])=>committedOnly===true||(owners.length>0&&owners.every(mergedPr)))&&!owners.some(tipInPr);
+ const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(record=>record[1]===true||ofMergedPr(record,owners))&&!owners.some(tipInPr);
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -883,7 +891,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
   const open=readLedger(worktree,[name],{snapshots});
-  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping`);
+  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -894,8 +902,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  // Only a record that states its committed scope, or whose branch's PR the caller confirmed merged (#2419), can be shown
-  // to be merged; otherwise an older record without it keeps stopping.
+  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
   if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
@@ -939,7 +946,7 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
+   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart,recordedAt:entry.recordedAt}});
   }
  }
  const accepted=new Map(observed);

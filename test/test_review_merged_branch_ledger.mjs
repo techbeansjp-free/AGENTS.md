@@ -90,18 +90,26 @@ test('#2398: review questions of a deleted branch use the current tip, not the o
 });
 
 // #2419: a merged PR's branch whose local branch is gone left a record of uncommitted content; with the merge confirmed
-// on GitHub it no longer stops an unrelated PR, but it still does when the merge is unconfirmed or the record is in range.
-test('#2419 table: a record of uncommitted content of a merged PR branch is judged with the confirmed merge',t=>{
+// on GitHub it no longer stops an unrelated PR, but it still does when the merge is unconfirmed, the record is not that
+// PR's (recorded after it merged, or its HEAD not in the PR head), or the record is in this PR's range.
+const LATER='2999-01-01T00:00:00Z',EARLIER='2000-01-01T00:00:00Z';
+test('#2419 table: a record of uncommitted content of a merged PR branch is judged with the confirmed merged PR',t=>{
  const f=fixture(t);
  f.findings('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
  const named=error=>f.unknown('open findings')(error)&&error.message.includes('(merged-topic)');
+ const pr=(headSha=f.merged,mergedAt=LATER)=>()=>[{headSha,mergedAt}];
  assert.throws(()=>f.map(f.head,f.base,f.tip),named,'no merge confirmation: stops and names the branch');
- assert.throws(()=>f.map(f.head,f.base,f.tip,()=>false),named,'a PR not merged: stops');
- assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),named,'the PR state cannot be read: stops');
- assert.throws(()=>f.map(f.head,f.base,f.base,()=>true),named,'the reviewed HEAD is not in the merge target: stops');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>[]),named,'no merged PR: stops');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>named(error)&&error.message.includes('gh failed'),'the PRs cannot be read: stops and says why');
+ assert.throws(()=>f.map(f.head,f.base,f.base,pr()),named,'the reviewed HEAD is not in the merge target: stops');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.merged,EARLIER)),named,'recorded after the PR merged (the name was reused): stops');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.base)),named,'the merged PR head does not contain the reviewed HEAD: stops');
+ for(const bad of [[{headSha:'x',mergedAt:LATER}],[{headSha:f.merged,mergedAt:'not a time'}],[{headSha:f.merged}],[null],'merged',true])
+  assert.throws(()=>f.map(f.head,f.base,f.tip,()=>bad),named,`an invalid answer ${JSON.stringify(bad)} establishes nothing`);
  const asked=[];
- assert.deepEqual(f.map(f.head,f.base,f.tip,name=>{asked.push(name);return true;}).branches,['published-topic']);
+ assert.deepEqual(f.map(f.head,f.base,f.tip,name=>{asked.push(name);return pr()();}).branches,['published-topic']);
  assert.deepEqual(asked,['merged-topic']);
+ assert.deepEqual(f.map(f.head,f.base,f.tip,pr(f.tip)).branches,['published-topic'],'a PR head that contains the reviewed HEAD');
 });
 
 test('#2419: a confirmed merged PR does not excuse uncommitted records in this PR range',t=>{
@@ -109,32 +117,33 @@ test('#2419: a confirmed merged PR does not excuse uncommitted records in this P
  f.git('switch','-q','-c','side-topic',f.head);const inRange=f.commit('reviewed under another name');
  f.git('switch','-q','published-topic');f.git('merge','-q','--ff-only','side-topic');const head=f.commit('later PR commit');
  f.findings('side-topic',inRange,{committedOnly:false});f.git('branch','-q','-D','side-topic');
- assert.throws(()=>f.map(head,f.base,f.tip,()=>true),error=>f.unknown('open findings')(error)&&error.message.includes('(side-topic)'));
+ assert.throws(()=>f.map(head,f.base,f.tip,()=>[{headSha:inRange,mergedAt:LATER}]),error=>f.unknown('open findings')(error)&&error.message.includes('(side-topic)'));
 });
 
-test('#2419: review questions of uncommitted content of a merged PR branch use the confirmed merge',t=>{
+test('#2419: review questions of uncommitted content carry no time and keep stopping, naming the branch',t=>{
  const f=fixture(t);
  f.question('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
- assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
- assert.deepEqual(f.map(head,f.base,f.tip,()=>true).branches,['published-topic']);
+ for(const merged of [undefined,()=>[{headSha:f.merged,mergedAt:LATER}]])
+  assert.throws(()=>f.map(head,f.base,f.tip,merged),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
 });
 
 test('#2419: mergedPrBranchOf reads only merged PRs of the same head branch and repository',()=>{
  const calls=[];
  const reply=pulls=>args=>{calls.push(args);return pulls;};
- const merged={merged_at:'2026-12-19T00:00:00Z',head:{ref:'topic',repo:{full_name:'O/R'}}};
- assert.equal(mergedPrBranchOf(reply([merged]),'o/r','o/r')('topic'),true);
+ const sha='a'.repeat(40),merged={merged_at:'2026-12-19T00:00:00Z',head:{ref:'topic',sha,repo:{full_name:'O/R'}}};
+ assert.deepEqual(mergedPrBranchOf(reply([merged]),'o/r','o/r')('topic'),[{headSha:sha,mergedAt:'2026-12-19T00:00:00Z'}]);
  assert.deepEqual(calls[0],['api','repos/o/r/pulls?state=closed&per_page=100&head=o%3Atopic']);
- assert.equal(mergedPrBranchOf(reply([{...merged,merged_at:null}]),'o/r','o/r')('topic'),false,'closed without merge');
- assert.equal(mergedPrBranchOf(reply([{...merged,head:{ref:'other',repo:{full_name:'o/r'}}}]),'o/r','o/r')('topic'),false,'another branch');
- assert.equal(mergedPrBranchOf(reply([{...merged,head:{ref:'topic',repo:{full_name:'fork/r'}}}]),'o/r','o/r')('topic'),false,'a fork of the same name');
- assert.equal(mergedPrBranchOf(reply([]),'o/r','o/r')('topic'),false);
+ for(const [pr,why] of [[{...merged,merged_at:null},'closed without merge'],[{...merged,merged_at:''},'empty merge time'],[{...merged,head:{...merged.head,ref:'other'}},'another branch'],
+  [{...merged,head:{...merged.head,repo:{full_name:'fork/r'}}},'a fork of the same name'],[{...merged,head:{...merged.head,repo:null}},'no head repository'],[{...merged,head:{...merged.head,sha:'x'}},'no head SHA']])
+  assert.deepEqual(mergedPrBranchOf(reply([pr]),'o/r','o/r')('topic'),[],why);
+ assert.deepEqual(mergedPrBranchOf(reply([]),'o/r','o/r')('topic'),[]);
  assert.throws(()=>mergedPrBranchOf(reply({message:'x'}),'o/r','o/r')('topic'),/cannot be read/);
+ const confirmed=new Map();mergedPrBranchOf(reply([merged]),'o/r','o/r',confirmed)('topic');
+ assert.deepEqual([...confirmed],[['topic',[{headSha:sha,mergedAt:'2026-12-19T00:00:00Z'}]]]);
  // Missing or invalid identifiers never match (no '' === '' or undefined comparison), and are rejected before any read.
- const noRepo={merged_at:'2026-12-19T00:00:00Z',head:{ref:'topic',repo:null}};
  calls.length=0;
- for(const [headRepo,name] of [['','topic'],[undefined,'topic'],['o/r',''],['o/r',undefined],['o/r',null]])assert.equal(mergedPrBranchOf(reply([noRepo,{...merged,head:{ref:name,repo:{full_name:headRepo}}}]),'o/r',headRepo)(name),false);
+ for(const [headRepo,name] of [['','topic'],[undefined,'topic'],['o/r',''],['o/r',undefined],['o/r',null]])
+  assert.deepEqual(mergedPrBranchOf(reply([{...merged,head:{ref:name,sha,repo:{full_name:headRepo}}}]),'o/r',headRepo)(name),[]);
  assert.equal(calls.length,0,'nothing is read for an invalid identifier');
- assert.equal(mergedPrBranchOf(reply([noRepo,{...merged,merged_at:''}]),'o/r','o/r')('topic'),false,'a PR without its head repository or merge time');
 });

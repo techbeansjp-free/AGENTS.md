@@ -311,17 +311,17 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
 const failRecord=message=>{throw Error(message);};
 /** A branch name as the record is keyed by it: a non-empty string, or null (missing, empty or not a string). */
 const branchName=value=>validBranchName(value)?value:null;
-/** #2419: whether GitHub shows a merged PR of the branch name from headRepo into repo; a read failure throws (fail closed).
- * Names confirmed merged are added to `confirmed`, so the settlement after a pass uses the same answer without reading again. */
-export function mergedPrBranchOf(gh,repo,headRepo,confirmed=new Set()){
+/** #2419: the merged PRs ({headSha, mergedAt}) of the branch name from headRepo into repo; a read failure throws (fail closed).
+ * Each answer is kept in `confirmed` (branch → PRs), so the settlement after a pass uses the same answer without reading again. */
+export function mergedPrBranchOf(gh,repo,headRepo,confirmed=new Map()){
  const owner=String(headRepo).split('/')[0];
  return name=>{
   // Fail closed before comparing: an invalid repository or branch name matches nothing (no '' === '' match).
-  if(!REPO.test(String(repo))||!REPO.test(String(headRepo))||!validBranchName(name))return false;
+  if(!REPO.test(String(repo))||!REPO.test(String(headRepo))||!validBranchName(name))return [];
   const pulls=gh(['api',`repos/${repo}/pulls?state=closed&per_page=100&head=${encodeURIComponent(`${owner}:${name}`)}`]);
   if(!Array.isArray(pulls))throw Error(`the PRs of ${name} cannot be read`);
-  const merged=pulls.some(pr=>typeof pr?.merged_at==='string'&&pr.merged_at!==''&&pr.head?.ref===name&&String(pr.head?.repo?.full_name??'').toLowerCase()===String(headRepo).toLowerCase());
-  if(merged)confirmed.add(name);
+  const merged=pulls.filter(pr=>typeof pr?.merged_at==='string'&&pr.merged_at!==''&&SHA.test(pr.head?.sha??'')&&pr.head?.ref===name&&String(pr.head?.repo?.full_name??'').toLowerCase()===String(headRepo).toLowerCase()).map(pr=>({headSha:pr.head.sha,mergedAt:pr.merged_at}));
+  if(merged.length)confirmed.set(name,merged);
   return merged;
  };
 }
@@ -374,7 +374,7 @@ function recordGitDir(outputDir){
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Set()){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map()){
  const chain=verifyEvidenceChain(entries,{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
@@ -858,7 +858,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
- const counter={calls:0},gh=readOnlyGh(runner,counter),items=[],mergedPrBranches=new Set();
+ const counter={calls:0},gh=readOnlyGh(runner,counter),items=[],mergedPrBranches=new Map();
  let prData;
  try{
   prData=readPr(gh,repo,pr);
@@ -949,6 +949,6 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort()}:{}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

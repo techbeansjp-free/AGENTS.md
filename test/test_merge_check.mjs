@@ -1883,7 +1883,7 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
  const shim=pulls=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=tip;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls=pulls;
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';require('node:fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(2).join(' ')+'\\n');const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
- const mergedPr={number:1,merged_at:'2026-12-19T00:00:00Z',head:{ref:'merged-topic',repo:{full_name:REPO}}};
+ const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
  for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
   for(const pulls of [{},{'o:merged-topic':[{...mergedPr,merged_at:null}]}]){
    shim(pulls);const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
@@ -1892,7 +1892,7 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
   fs.rmSync(log,{force:true});shim({'o:merged-topic':[mergedPr]});
   // --review-status passes as a whole, settlement included; the --light fixture lacks base trees, so only its item is read.
   const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
-  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,['merged-topic']);
+  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,[{branch:'merged-topic',headSha:merged,mergedAt:'2999-01-01T00:00:00Z'}]);
   assert.match(fs.readFileSync(log,'utf8'),/repos\/o\/r\/pulls\?state=closed&per_page=100&head=o%3Amerged-topic/);
  }
 });
