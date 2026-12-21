@@ -392,7 +392,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  const scopeContains=(owed,chainBase,reviewHead)=>{
   try{
    const common=commonDirOf(chain.initial.items[0].status.targetDirectory);
-   return Boolean(reviewRetirementChain(common,entries,null,snapshots))&&reviewScopeContains(common,owed,chainBase,reviewHead,snapshots,baseCoverage);
+   return Boolean(reviewRetirementChain(common,entries,null,snapshots))&&reviewScopeContains(common,owed,chainBase,reviewHead,snapshots,baseCoverage,{attestedBase:mergeBase});
   }catch{return false;}
  };
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});

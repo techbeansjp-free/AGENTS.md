@@ -487,9 +487,31 @@ export function baseReviewCoverageOf(receipt){
  if(receipt.baseReviewSuffix!==undefined&&receipt.baseReviewSuffix?.head!==receipt.mergeBase)return null;
  return {repo:receipt.repo,segments:receipt.baseReviews,...(receipt.baseReviewSuffix!==undefined?{suffix:receipt.baseReviewSuffix}:{})};
 }
+/** #2432: whether chainBase only advanced the base past an earlier scope base, so a full review from chainBase still
+ * reviews every commit of the branch that the earlier chain reviewed (scopeBase..targetHead). Proven from Git history only:
+ * - the base reached chainBase from scopeBase along its first-parent line (a rewritten base, or scopeBase reached only
+ *   through a side parent, does not);
+ * - the earlier reviewed HEAD shares history with chainBase only up to one state of that line (the base it merged), so
+ *   no other history the branch took in is assumed to be in the base;
+ * - no commit on the earlier reviewed HEAD's own first-parent line after scopeBase is in chainBase (branch work that
+ *   reached the base, or a branch commit used as the base).
+ * The graph cannot tell the base from a sibling branch forked at scopeBase, so the caller must attest that chainBase is
+ * the base's actual merge base (merge-check: GitHub's merge base). A shallow or grafted history cannot prove it. */
+function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
+ const git=args=>{const result=gitRun(commonDir,['--no-replace-objects',...args]);return result.status===0?result.stdout.trim():null;};
+ if(scopeBase===chainBase||git(['rev-parse','--is-shallow-repository'])!=='false'||fs.existsSync(path.join(commonDir,'info','grafts')))return false;
+ const line=git(['rev-list','--first-parent',chainBase,`^${scopeBase}`])?.split('\n').filter(Boolean)??[];
+ if(!line.length||!line.every(validHead)||git(['rev-parse','--verify','--end-of-options',`${line.at(-1)}^1`])!==scopeBase)return false;
+ const shared=git(['merge-base','--all',targetHead,chainBase])?.split('\n').filter(Boolean)??[];
+ if(shared.length!==1||shared[0]!==scopeBase&&!line.includes(shared[0]))return false;
+ const own=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`]),kept=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`,`^${chainBase}`]);
+ return own!==null&&/^\d+$/.test(own)&&own===kept;
+}
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
- * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null){
+ * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash.
+ * attestedBase: the base merge base the caller verified outside the evidence (only merge-check); when it is chainBase, a
+ * base advance after the earlier scope base may be stepped over (baseAdvanceOnly). */
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null,{attestedBase=null}={}){
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
@@ -505,6 +527,8 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
    const range=verifiedBaseReviewRange(commonDir,baseCoverage,snapshots);
    baseCovered=range.starts.includes(open.scopeBase)&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
   }
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
+   baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;

@@ -1108,7 +1108,7 @@ hookを起動するHostの環境変数`ASC_HOOK_TRACE`で有効にする。未�
 
 ## 独立レビュー・相談の別セッション
 
-過去の未解決指摘の差分起点より、現在の初回レビューのbaseが進んでいる場合、通常の指摘引継ぎに加えて、間のbase区間を既存の正式なレビュー証拠で照合できます。必要な場合だけ、`merge-check`の通常の`--review-status`へ、`--review-base <過去のmerge-checkが保存したreviewSettlementのSHA-256> <その初回から最後までのstatus.json>...`を追加します。区間が複数なら繰り返します。新しい設定file・認証・依存関係は不要です。標準のレビュー・merge-check・Hook登録の引数は変わりません。
+過去の未解決指摘の差分起点より、現在の初回レビューのbaseが進んでいる場合、`merge-check`はまず、GitHubが示すPRのmerge baseまでの間がbaseのfirst-parentの進行だけで、以前にレビューしたbranchのcommitを含まないことをGitの履歴で照合し、満たせば追加の入力なしで通します（浅いclone・graftsでは照合しません）。満たさない場合は、通常の指摘引継ぎに加えて、間のbase区間を既存の正式なレビュー証拠で照合できます。その場合だけ、`merge-check`の通常の`--review-status`へ、`--review-base <過去のmerge-checkが保存したreviewSettlementのSHA-256> <その初回から最後までのstatus.json>...`を追加します。区間が複数なら繰り返します。新しい設定file・認証・依存関係は不要です。標準のレビュー・merge-check・Hook登録の引数は変わりません。
 
 既存の正式証跡が連続する区間の最後より初回レビューのbaseが進んでいる場合に限り、その残りの区間を完全な独立初回レビュー（必要なら正式な通常の再確認まで）で確認し、`--review-base-suffix <status.json>...` を一度だけ追加できます。元の正式証跡の末尾のSHAから初回レビューのbaseのSHAまで、同じrepositoryの実際のfirst-parent履歴と全テキスト差分を対象にします。バイナリ・submoduleを含む区間は、この経路では照合しません。レビュー専用の名前付きbranchのcleanなworktreeから発行した正式な記録を保存し、最後のHigh・Medium・Questionが0であり、以前の質問が正規の再確認で解消されていることを確認します。各レビューの回は直前のHEADから今回のHEADまでの完全なfirst-parent区間と全差分を照合します。コード差分がない正式な質問再確認は、以前のHigh・Mediumが残っておらず、質問の指定と明示的な解消の証拠がある場合に照合できます。補助branchの関連する未解決指摘・質問の記録も確認します。初回の照合時はそのworktreeが存在し、記録されたbranchとHEADが一致している必要があります。既存の主PRの全差分レビュー、旧指摘の引継ぎ、必須CI、mergeの許可と検査は引き続き必要です。後日の照合でも保存されたstatus、result、diff、分割記録を用いるため、レビュー出力をworktree整理後も保存してください。
 
