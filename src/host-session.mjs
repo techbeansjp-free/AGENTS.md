@@ -1057,7 +1057,8 @@ export function remediationNote(state,cli=ascCli()){
  const mergeCheck=review?.kind===MERGE_RESOLUTION_KIND,phaseStart=startsPhase(review?.kind);
  const lowOnly=Boolean(review)&&!phaseStart&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  // #2179 (path B): a re-check that ends with Low only had no line, and 2 of 10 parents fixed a Low after it and committed
- // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
+ // without review. review.md (5): record them in the PR; no remediation re-check follows it (review-evidence), and a
+ // commit after it gets a re-check of its diff alone (#2411, DELTA_KIND), so the line gives no command.
  const lastLow=Boolean(review)&&(review.round>=1||phaseStart)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
  if(!review||!verdict)return null;
@@ -1093,7 +1094,8 @@ export function remediationNote(state,cli=ascCli()){
  // review gets no probe steps.
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
- // Questions of the second re-check: no re-check can follow (previousReviews); after re-check 1 one reached gets the last.
+ // Questions of the second re-check: no re-check of them can follow (previousReviews; later commits still get a re-check
+ // of their diff); after re-check 1 one reached gets the last.
  if(!found&&review.round>=MAX_RECHECKS)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
  if(state.branch===null)return `${head}レビュー時に作業ブランチが確定していないため、判断者へ報告する。作業ブランチをチェックアウトし、許可を得て変更全体の新しい初回レビューを行う（未解決の指摘を引き継ぐ）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
