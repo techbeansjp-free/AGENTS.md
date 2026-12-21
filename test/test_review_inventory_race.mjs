@@ -12,6 +12,8 @@ import {git,setup,INITIAL,hostReview,stateOf} from './helpers/review-run-fixture
 import {tempDir} from './helpers/temp-dir.mjs';
 
 /** Count the bounded waits instead of sleeping them. */
+/** The bounded waits fixed by #2389 (0.5s, 1.5s, 3s: at most 3 more reads, 5s in all), stated here, not read from the implementation. */
+const DELAYS=[500,1500,3000];
 const countWaits=t=>{const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});return waits;};
 
 /** feature (f.repo) owes a Medium; another worktree on branch `other` holds a completed review of its own. */
@@ -74,13 +76,13 @@ test('#2389: given a review of another branch writing its record in another work
 test('#2389: given the own record of this branch, when it changes once during the judgement, then the whole judgement is read again and answers from the record as it is now',async t=>{
  const {f}=await twoWorktrees(t),waits=countWaits(t),writes=ownRecordWriter(t,stateOf(f),1);
  const open=openChain(f.repo,{required:true});
- assert.equal(writes(),1);assert.deepEqual(waits,concurrentRetry.delays.slice(0,1),'read again once');assert.equal(open?.medium,1);
+ assert.equal(writes(),1);assert.deepEqual(waits,DELAYS.slice(0,1),'read again once');assert.equal(open?.medium,1);
 });
 
 test('#2389: given a record this judgement depends on that keeps changing, when the bound of reads is reached, then it stops as before (never answers from changed captures)',async t=>{
  const {f}=await twoWorktrees(t),waits=countWaits(t);ownRecordWriter(t,stateOf(f),Infinity);
  assert.throws(()=>openChain(f.repo,{required:true}),/review inventory changed during validation/);
- assert.deepEqual(waits,concurrentRetry.delays,'each bounded wait once, then the stop');
+ assert.deepEqual(waits,DELAYS,'each bounded wait once, then the stop');
 });
 
 test('#2389 review M1: given one judgement that reads a worktree both whole (a worktree of the PR branch) and for what another owes, when nothing changes, then it is not read as a change',async t=>{
@@ -112,6 +114,8 @@ test('#2389 review r0-Q1: given a legacy review claimed in this judgement, when 
  assert.equal(open?.medium,1);assert.deepEqual(open.statusSha256,[hash]);assert.equal(legacyReviewClaim(f.repo,hash),'feature');
 });
 
+test('#2389: the bounded waits are the ones fixed by #2389',()=>{assert.deepEqual(concurrentRetry.delays,DELAYS);});
+
 test('#2389: retryOnConcurrentChange repeats only after a change it saw, returns a refusal past the bound, and keeps other errors and answers as they are',t=>{
  const waits=countWaits(t);let calls=0;
  // No change seen: the answer (also a refusal) and an unrelated error are returned at once.
@@ -122,7 +126,7 @@ test('#2389: retryOnConcurrentChange repeats only after a change it saw, returns
  let value='a';const snapshots=()=>{const map=new Map();retainReviewInventory(map,'k',()=>value,value);return map;};
  let attempts=0;
  const answer=retryOnConcurrentChange(()=>{attempts++;const map=snapshots();if(attempts<3)value+='x';try{verifyRetainedSplitSnapshots(map);return {passed:true};}catch{return {passed:false};}},{failed:r=>!r.passed});
- assert.equal(answer.passed,true);assert.equal(attempts,3);assert.deepEqual(waits,concurrentRetry.delays.slice(0,2));
+ assert.equal(answer.passed,true);assert.equal(attempts,3);assert.deepEqual(waits,DELAYS.slice(0,2));
 });
 
 /** The status.json of the other worktree's run is read cut off (a review of an older ASC rewriting it in place) `times` times. */
@@ -139,13 +143,13 @@ test('#2389 review 003 M1: given the status.json of another branch read cut off 
  const {f,otherState}=await twoWorktrees(t),waits=countWaits(t);tornOtherStatus(t,otherState,1);
  const open=openChain(f.repo,{required:true});
  assert.equal(open?.medium,1,'what feature owes is found once the record is whole');
- assert(waits.length>=1&&waits.length<concurrentRetry.delays.length+1,'read again within the bound');
+ assert(waits.length>=1&&waits.length<DELAYS.length+1,'read again within the bound');
 });
 
 test('#2389 review 003 M1: given the status.json of another worktree that stays cut off, when the bound of reads is reached, then it still stops as a broken record',async t=>{
  const {f,otherState}=await twoWorktrees(t),waits=countWaits(t);tornOtherStatus(t,otherState,Infinity);
  assert.throws(()=>openChain(f.repo,{required:true}),/not JSON|cannot be trusted|broken/i);
- assert.deepEqual(waits,concurrentRetry.delays,'each bounded wait once, then the stop');
+ assert.deepEqual(waits,DELAYS,'each bounded wait once, then the stop');
 });
 
 test('#2389 review 003 M1: host-session publishes its records whole (never written in place), so a reader never sees it empty or cut off',async t=>{
@@ -163,9 +167,9 @@ test('#2389 review 004 N1: given a split index or plan read empty (an older ASC 
   for(const other of [SPLIT_INDEX_FILE,SPLIT_PLAN_FILE])fs.rmSync(path.join(dir,other),{force:true});
   const waits=countWaits(t);let reads=0;fs.writeFileSync(path.join(dir,name),'');
   const answer=retryOnConcurrentChange(()=>{if(reads++===1)fs.writeFileSync(path.join(dir,name),'{}\n');return readReviewSplitSnapshot(dir,new Map());});
-  assert(answer,name);assert.equal(reads,2,name);assert.deepEqual(waits,concurrentRetry.delays.slice(0,1),name);
+  assert(answer,name);assert.equal(reads,2,name);assert.deepEqual(waits,DELAYS.slice(0,1),name);
   t.mock.restoreAll();const stays=countWaits(t);fs.writeFileSync(path.join(dir,name),'');
   assert.throws(()=>retryOnConcurrentChange(()=>readReviewSplitSnapshot(dir,new Map())),SyntaxError,name);
-  assert.deepEqual(stays,concurrentRetry.delays,name);t.mock.restoreAll();
+  assert.deepEqual(stays,DELAYS,name);t.mock.restoreAll();
  }
 });
