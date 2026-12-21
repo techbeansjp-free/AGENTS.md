@@ -2,6 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
+import {settlesWithin,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -155,7 +156,8 @@ test('an extremely long current path still leaves the current worktree state and
 test('hook input is read within its time limit even when the Host keeps stdin open',async()=>{
  const {PassThrough}=await import('node:stream');
  const open=new PassThrough();open.write('{"cwd":"/abs"}');
- const started=Date.now();assert.equal(await readHookInput(open,{timeoutMs:200}),'{"cwd":"/abs"}');assert(Date.now()-started<2000);
+ // #2427: the stream never ends, so only the time limit can settle the read; the bound only keeps a regression from hanging
+ assert.equal(await settlesWithin(readHookInput(open,{timeoutMs:200}),'reading a stdin the Host keeps open'),'{"cwd":"/abs"}');
  const big=new PassThrough();const read=readHookInput(big,{timeoutMs:5000,maxBytes:10});big.write('x'.repeat(11));assert.equal(await read,'');
  const closed=new PassThrough();const done=readHookInput(closed,{timeoutMs:5000});closed.end('{"cwd":"/c"}');assert.equal(await done,'{"cwd":"/c"}');
 });
@@ -166,9 +168,11 @@ test('the hook command answers within its deadline while stdin stays open',async
  const child=spawn(process.execPath,[cli,'resume-context','--hook'],{cwd:work,stdio:['pipe','pipe','pipe']});
  child.stdin.write(JSON.stringify({cwd:work,source:'compact'}));
  let out='';child.stdout.on('data',d=>out+=d);
- const started=Date.now();
- const code=await new Promise(resolve=>{const timer=setTimeout(()=>{child.kill();resolve('killed');},12000);child.on('exit',c=>{clearTimeout(timer);resolve(c);});});
- assert.equal(code,0);assert(Date.now()-started<11000);assert.match(out,/docs\/42-sample/);
+ // #2427: stdin stays open until the end of the test, so an answer at all shows that the hook did not wait for it; the
+ // 10 s deadline of the work itself is held with an injected clock (the slow repository test above). The bound only keeps
+ // a regression from hanging the run.
+ const code=await new Promise(resolve=>{const timer=setTimeout(()=>{child.kill();resolve('killed');},WAIT_BOUND_MS);child.on('exit',c=>{clearTimeout(timer);resolve(c);});});
+ assert.equal(code,0,'the hook answers while its stdin stays open');assert.match(out,/docs\/42-sample/);
 });
 
 test('an extremely long branch name is shortened so the text stays within its limit',()=>{
@@ -345,9 +349,11 @@ else process.exit(1);`);
  const nogh=path.join(root,'nogh');fs.mkdirSync(nogh);fs.symlinkSync(execFileSync('sh',['-c','command -v git'],{encoding:'utf8'}).trim(),path.join(nogh,'git'));
  const calls=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
  const hook=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
-  const started=Date.now();
-  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:40000});
-  return {...r,ms:Date.now()-started};
+  const started=Date.now(),before=calls().length;
+  // #2427: the bound only keeps a regression from hanging the run, far above the hook's own 25 s budget
+  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
+  assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
+  return {...r,ms:Date.now()-started,gh:calls().length-before};
  };
  return {root,work,head,hook,calls,nogh,git};
 }
@@ -370,7 +376,9 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
   if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
-  assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
+  // #2427: the check ran to its result (AUTHORIZED, four GitHub reads), not cut; the hook budget itself is held with an
+  // injected clock (test_delegation_check), not by the wall time of a loaded machine
+  assert.equal(r.gh,4,'four GitHub reads, to the result');
  }
  const block=hook('startup').stdout;
  assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
@@ -400,7 +408,8 @@ test('UNKNOWN, gh missing or not logged in fall back to the instruction to run d
    const r=hook(source,options);note(`${name} ${source}`,r);
    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.doesNotMatch(r.stdout,/委任の確認/);
    assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-   assert.ok(r.ms<14000,`${name} ${source}: ${r.ms} ms, under the 15 s check limit (not cut by it)`);
+   // #2427: not cut by the 15 s check limit: the check stops at gh's first answer (counted), not by the wall time
+   assert.equal(r.gh,name==='gh missing'?0:1,`${name} ${source}: GitHub reads`);
   }
  }
  // A malformed record line (no grantor) is DENIED by the check; a scope a machine cannot read is UNKNOWN: the fallback.
@@ -412,7 +421,10 @@ test('a gh that never answers is cut at the hook budget and falls back, well ins
  const {hook}=delegated(t);
  const r=hook('compact',{mode:'slow'});note('slow gh compact',r);
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.match(r.stdout,/現在の作業場所/);
- assert.ok(r.ms>=14000&&r.ms<25000,`${r.ms} ms: cut at the 15 s check limit, inside the 25 s hook budget and the Host's 30 s timeout`);
+ // gh never answers, so only the cut ends the check: an answer with exit 0 after at least the check limit. #2427: the
+ // upper end (the 25 s budget inside the Host's 30 s timeout) is held with an injected clock (test_delegation_check), not
+ // by the wall time of a loaded machine.
+ assert.ok(r.ms>=14000,`${r.ms} ms: cut at the 15 s check limit`);
 });
 
 test('without a marked filing line (or without a record) the hook makes no network call and its output is unchanged',{skip:process.platform==='win32'},t=>{

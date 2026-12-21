@@ -1,5 +1,4 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {performance} from 'node:perf_hooks';
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +8,9 @@ import path from 'node:path';
 import {configuration,assertPreflight,runAgent,sentinelBases,createSentinels} from '../src/restricted-agent.mjs';
 import {MACOS_MIN_CODEX_VERSION} from '../src/codex-runtime.mjs';
 import os from 'node:os';
-import {execFileSync} from 'node:child_process';
+import childProcess,{execFileSync} from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
+import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 test('preflight requires explicit completed denial and unchanged host for every sentinel',()=>{
  const denied={read:'denied',write:'denied'},privateWrite={read:'denied',write:'private-write-completed'};
  const report=targets=>({status:0,stdout:JSON.stringify({completed:true,targets})});
@@ -111,12 +112,48 @@ test('profile keeps provider credentials out of tool environment and rejects ali
  fs.writeFileSync(path.join(workspace,'a'),'data');fs.linkSync(path.join(workspace,'a'),path.join(workspace,'b'));
  assert.throws(()=>configuration({workspace,runtime,executable:binary,writable:true}),/Aliased/);
 });
-test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async()=>{
+test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async t=>{
+ // #2427 (PR #2426 review N1): told by the order of events, not by the elapsed time. systemd ends the unit by itself at
+ // RuntimeMaxSec (the deadline plus 2 s), which also closes the pipes a leftover holds; so a bound on the elapsed time
+ // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host stops the unit itself on the
+ // deadline (`systemctl --user stop`); at that moment the detached leftover that holds the pipes must still run.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
- const code=`const {spawn}=require('node:child_process');spawn(process.execPath,['-e','setTimeout(()=>{},2000)'],{detached:true,stdio:'inherit'}).unref();setTimeout(()=>{},2000);`;
- const started=performance.now();
- await assert.rejects(runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout:100}),/deadline/);
- assert(performance.now()-started<1500,'Host wait must not await inherited pipe close');
+ const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
+ const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];
+ t.after(()=>{for(const pid of holders)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its unit. */ }});
+ // What the leftover holding the pipes is doing when the Host sends the stop. waitForPipes stands for a Host that waits
+ // for the pipes before it stops the unit (the regression): the stop is held until the leftover has ended.
+ const atStop=async(timeout,waitForPipes)=>{
+  const file=path.join(root,`holder-${timeout}-${waitForPipes}`);
+  // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
+  const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
+  const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
+  const seen=[],original=childProcess.spawnSync;
+  childProcess.spawnSync=(command,args,...rest)=>{
+   if(command==='/usr/bin/systemctl'&&args.includes('stop')){
+    const pid=fs.existsSync(file)?Number(fs.readFileSync(file,'utf8')):null;
+    if(pid)holders.push(pid);
+    for(const limit=Date.now()+WAIT_BOUND_MS;waitForPipes&&pid&&running(pid)&&Date.now()<limit;)Atomics.wait(pause,0,0,20);
+    seen.push(pid===null?'not started':running(pid)?'running':'ended');
+   }
+   return original(command,args,...rest);
+  };
+  syncBuiltinESMExports();
+  try{await assert.rejects(runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}),/deadline/);}
+  finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
+  assert.equal(seen.length,1,'the Host stops its unit once');
+  return seen[0];
+ };
+ // A loaded machine may not have started the leftover by a short deadline; a longer one is tried then (not the result).
+ const observe=async waitForPipes=>{
+  let seen;
+  for(const timeout of [100,1000,10000,60000])if((seen=await atStop(timeout,waitForPipes))!=='not started')return seen;
+  assert.fail('the leftover holding the pipes did not start before the longest deadline (not the result under test)');
+ };
+ assert.equal(await observe(false),'running','the Host must stop the unit on its deadline, not wait for the inherited pipes to close');
+ // Negative control: the same observation tells the regression (RuntimeMaxSec ends the leftover before the stop).
+ assert.equal(await observe(true),'ended');
 });
 test('split npm native runtime is narrowly included and cannot contain candidate state',t=>{
  const root=tempDir('asc-split-provider-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -175,10 +212,10 @@ test('Controller termination stops Agent and detached descendants through the tr
   const ready=path.join(root,signal+'.ready'),driver=path.join(root,signal+'.mjs');
   const detached=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready)},JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));setInterval(()=>{},1000);`;
   const program=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(detached)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
-  fs.writeFileSync(driver,`import {runBoundedProcess} from ${JSON.stringify(new URL('../src/restricted-agent.mjs',import.meta.url).href)};await runBoundedProcess(process.execPath,['-e',${JSON.stringify(program)}],{env:{},input:'',timeout:30000});`);
+  fs.writeFileSync(driver,`import {runBoundedProcess} from ${JSON.stringify(new URL('../src/restricted-agent.mjs',import.meta.url).href)};await runBoundedProcess(process.execPath,['-e',${JSON.stringify(program)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
   const parent=spawn(process.execPath,[driver],{stdio:'ignore'});let owned=[];
   try{
-   const limit=Date.now()+5000;while(!fs.existsSync(ready)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));
+   const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(ready)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));
    assert(fs.existsSync(ready),'detached Agent descendant did not start');
    const observed=JSON.parse(fs.readFileSync(ready,'utf8'));
    const group=observed.cgroup.split('\n').find(line=>line.startsWith('0::'))?.slice(3);
@@ -186,7 +223,7 @@ test('Controller termination stops Agent and detached descendants through the tr
    owned=fs.readFileSync(path.join('/sys/fs/cgroup',group,'cgroup.procs'),'utf8').trim().split(/\s+/).map(Number).map(pid=>({pid,...state(pid)}));
    assert(owned.some(p=>p.pid===observed.pid)&&owned.length>=3,'must observe supervisor, provider and detached descendant');
    const exited=once(parent,'exit');assert(parent.kill(signal));await exited;
-   const deadline=Date.now()+3000;const survivors=()=>owned.filter(p=>{const now=state(p.pid);return now?.live&&now.start===p.start;});
+   const deadline=Date.now()+WAIT_BOUND_MS;const survivors=()=>owned.filter(p=>{const now=state(p.pid);return now?.live&&now.start===p.start;});
    while(survivors().length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
    assert.deepEqual(survivors(),[],`owned descendants remain after ${signal}`);
   }finally{parent.kill('SIGKILL');for(const p of owned){const now=state(p.pid);if(now?.live&&now.start===p.start)try{process.kill(p.pid,'SIGKILL');}catch{ /* The child may already have exited; cleanup is best effort. */ }}}

@@ -6,16 +6,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {settlesWithin, WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
 import {premiseRecord, sha256} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
+import {childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
 import {denialText, denialTotals, permissionObserverSettings, observedPermissionRequests, compactPermissionHookEvents} from '../bench/lib.mjs';
 import {HumanPermissionObservations, permissionPromptText, inspectHumanSdk} from '../bench/human-permission.mjs';
 import {conditionKey, humanPermissionStats} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
 
@@ -927,12 +929,16 @@ test('claudeShimSource: signal・本物の無い起動・大きな出力・stdou
     const [rm] = readLedger(missing.ledger);
     assert.deepEqual([rm.meta.error, rm.meta.finished], ['ENOENT', true]);
     assert.equal(summarizeChildren([rm]).unmeasured.cost, 1, '起動できなかったsessionも0にしない');
-    // 本物がstdoutを握る孫を残して終わっても、待ち続けずに終わる。
-    const grand = shim(make('grand', "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}).unref(); process.stdout.write('done\\n');"), 'grand');
-    const t0 = Date.now();
-    const pg = spawnSync(grand.bin, ['-p'], {encoding: 'utf8', timeout: 20000});
-    assert.equal(pg.stdout, 'done\n');
-    assert.ok(Date.now() - t0 < SHIM_DRAIN_MS + 8000, `孫の終わりを待たない: ${Date.now() - t0}ms`);
+    // 本物がstdoutを握る孫を残して終わっても、待ち続けずに終わる。#2427: 孫は試験が止めるまで握り続けるので、shimが返った時に
+    // 孫がまだ動いていること（出来事の順序）で、孫の終わりを待たないことを確かめる。上限は止まった試験を残さないためだけ。
+    const grandPid = path.join(d, 'grand.pid');
+    const grand = shim(make('grand', `const g = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}); require('fs').writeFileSync(${JSON.stringify(grandPid)}, String(g.pid)); g.unref(); process.stdout.write('done\\n');`), 'grand');
+    const pg = spawnSync(grand.bin, ['-p'], {encoding: 'utf8', timeout: WAIT_BOUND_MS, killSignal: 'SIGKILL'}); // shimはSIGTERMを本物へ渡して自分は終わらない
+    try {
+      assert.notEqual(pg.error?.code, 'ETIMEDOUT', `shimが${WAIT_BOUND_MS}msの上限までに終わらない（試験の結果ではない）`);
+      assert.equal(pg.stdout, 'done\n');
+      assert.equal(alive(Number(fs.readFileSync(grandPid, 'utf8'))), true, '孫の終わりを待たない（shimが返った時に孫はまだ動いている）');
+    } finally { try { process.kill(Number(fs.readFileSync(grandPid, 'utf8')), 'SIGKILL'); } catch { /* 起動していないか、止まっている。 */ } }
     assert.equal(readLedger(grand.ledger)[0].meta.finished, true);
     // SIGTERMは本物へ渡し、本物がsignalで終われば、shimも同じsignalで終わる。
     const sig = shim(make('sig', "process.stdout.write('ready\\n'); setTimeout(() => {}, 30000);"), 'sig');
@@ -1026,17 +1032,16 @@ test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても�
     child.stderr.on('data', c => { err += c; });
     const realPid = await new Promise(res => child.stdout.on('data', c => { out += c; if (out.includes('\n')) res(Number(out.trim())); }));
     child.stdin.end('');
-    const closed = new Promise(res => child.on('close', (code, signal) => res({code, signal})));
-    const t0 = Date.now();
+    // #2427: 本物はSIGTERMを無視し、見張りのSIGKILL（shimが止まってから2秒後）まで動く。closeの時に本物がまだ動いていること
+    // （出来事の順序）で、本物の出力を待たずに呼出し元のpipeが閉じることを確かめる。上限は止まった試験を残さないためだけ。
+    const closed = new Promise(res => child.on('close', (code, signal) => res({code, signal, realAlive: alive(realPid)})));
     child.kill('SIGKILL');
-    const timeout = sleep(10000).then(() => 'timeout');
-    assert.deepEqual(await Promise.race([closed, timeout]), {code: null, signal: 'SIGKILL'}, 'shimが止まれば呼出し元のpipeは閉じる');
-    assert.ok(Date.now() - t0 < 5000, `closeを待ち続けない: ${Date.now() - t0}ms`);
-    for (let i = 0; i < 50 && !err.includes('E1'); i++) await sleep(20);
+    assert.deepEqual(await settlesWithin(closed, 'shimを止めた後の呼出し元のpipeのclose'), {code: null, signal: 'SIGKILL', realAlive: true}, 'shimが止まれば、本物の出力を待たずに呼出し元のpipeは閉じる');
+    for (const end = Date.now() + WAIT_BOUND_MS; !err.includes('E1') && Date.now() < end;) await sleep(20);
     assert.equal(err, 'E1', '本物のstderrはshimを通して届く');
     // 見張りが本物を止める（process groupを止めなくても、時間切れで本物が動き続けない）。
     let gone = false;
-    for (let i = 0; i < 250 && !gone; i++) { try { process.kill(realPid, 0); await sleep(20); } catch { gone = true; } }
+    for (const end = Date.now() + WAIT_BOUND_MS; !gone && Date.now() < end;) { try { process.kill(realPid, 0); await sleep(20); } catch { gone = true; } }
     assert.ok(gone, 'shimだけが止められても、本物は見張りが止める');
   } finally {
     if (pgid) { try { process.kill(-pgid, 'SIGKILL'); } catch { /* 既に終了 */ } }

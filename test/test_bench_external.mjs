@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
@@ -340,7 +341,7 @@ const prompt = process.argv[process.argv.indexOf('-p') + 1] ?? '';
 const m = /(${MARK}-[a-z]+)/.exec(prompt);
 const made = path.join(${JSON.stringify(fs.realpathSync(tmp))}, 'asc77-${MARK}-prompt');
 if (m) fs.writeFileSync(made, 'x');
-else for (let i = 0; i < 900 && !fs.existsSync(made); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+else for (const end = Date.now() + ${WAIT_BOUND_MS}; !fs.existsSync(made) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
 console.log('done');
 `, {mode: 0o755});
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],

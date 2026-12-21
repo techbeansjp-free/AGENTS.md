@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {inspectAssets,AssetController} from '../src/verification-assets.mjs';import {hash} from '../src/controller.mjs';
@@ -231,13 +232,14 @@ test('unlimited verification stops when its Controller is killed',{skip:!enabled
  const script=`import {runBoundedVerification} from ${JSON.stringify(new URL('../src/verification-resources.mjs',import.meta.url).href)};runBoundedVerification(['--',process.execPath,'-e',${JSON.stringify("const fs=require('fs');fs.writeFileSync(process.argv[1],JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));setInterval(()=>{},1000)")},${JSON.stringify(marker)}],null);`;
  const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:'ignore'});t.after(()=>child.kill('SIGKILL'));
  const pause=()=>new Promise(r=>setTimeout(r,50));
- for(let i=0;i<200&&!fs.existsSync(marker);i++)await pause();
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+ for(const end=Date.now()+WAIT_BOUND_MS;!fs.existsSync(marker)&&Date.now()<end;)await pause();
  assert(fs.existsSync(marker),'verification did not start');const observed=JSON.parse(fs.readFileSync(marker,'utf8'));
  const unit=path.basename(path.dirname(observed.cgroup.trim().split('::')[1]));
  t.after(()=>{try{execFileSync('systemctl',['--user','stop',unit],{stdio:'ignore'});}catch{/* Already stopped. */}});
  child.kill('SIGKILL');
  const dir=path.join('/sys/fs/cgroup',observed.cgroup.trim().split('::')[1]);
- for(let i=0;i<200&&fs.existsSync(dir);i++)await pause();
+ for(const end=Date.now()+WAIT_BOUND_MS;fs.existsSync(dir)&&Date.now()<end;)await pause();
  assert.equal(fs.existsSync(dir),false,'orphan verification cgroup remains');
 });
 

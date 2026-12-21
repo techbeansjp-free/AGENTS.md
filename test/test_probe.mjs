@@ -17,6 +17,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost,probeNotApplicable} from '../src/probe.mjs';
 import {recheckSection} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 
 const W='/w';
 // Real reporter output (node 20 TAP, jest 29 and vitest 2 --json, pytest 9 --junitxml), with paths replaced by /w.
@@ -464,7 +465,8 @@ test('a runner that ends normally leaves no process of its group behind',{skip:p
 test('f is 1',()=>{const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});c.unref();fs.writeFileSync(${JSON.stringify(pidFile)},String(c.pid));assert.equal(f(),1);});\n`);
  assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out})).findings[0].status,'pre-recorded');
  const pid=Number(fs.readFileSync(pidFile,'utf8'));
- let alive=true;for(let i=0;i<50&&alive;i++){try{process.kill(pid,0);await delay(100);}catch{alive=false;}}
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+ let alive=true;for(const end=Date.now()+WAIT_BOUND_MS;alive&&Date.now()<end;){try{process.kill(pid,0);await delay(100);}catch{alive=false;}}
  assert.equal(alive,false,`process ${pid} started by the test is still alive`);
 });
 
