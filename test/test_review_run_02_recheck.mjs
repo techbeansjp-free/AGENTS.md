@@ -489,6 +489,36 @@ test('A-H4, B-M2: a --test-command whose failure cannot reach its exit status is
  assert.equal(verified.exitCode,0,verified.stdout);assert.equal(h.testRuns(),1);assert.match(h.launches()[1].input,/### 是正の後の検証/);
 });
 
+// #2421 (PR #2409: a commit stopped five times on a test command cut at its 30-minute limit, with no failed test, and the
+// stop read as a failure): a time-out names the file still running and the elapsed time first, and only a test that
+// failed before the cut is named as failed (node:test also prints the interrupted file under "failing tests").
+test('#2421: a test command cut at its time limit is reported as a time-out with the running file, not as a failed test',async t=>{
+ const f=setup(t,{testCommand:true});
+ const head=git(f.repo,'rev-parse','HEAD');
+ const cut=(log)=>(command,args,options)=>{fs.writeSync(options.stdio[1],log);return {error:Object.assign(Error('spawnSync node ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
+ const interrupted=['✔ fast a (1.3ms)','✔ fast s (0.9ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 3','ℹ pass 2','ℹ fail 0','ℹ cancelled 1','','✖ failing tests:','','test at test/test_slow.mjs:1:1','✖ test/test_slow.mjs (1800000.1ms)',''].join('\n');
+ const v=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted)});
+ assert.equal(v.ok,false);
+ assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。/,v.message);
+ assert.doesNotMatch(v.message,/が失敗した/,v.message);
+ // A test that failed before the cut is still named as failed; a runner with no such section names no file.
+ const both=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted.replace('✔ fast s (0.9ms)','✖ broken s (0.9ms)'))});
+ assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: ✖ broken s \(0\.9ms\)。/,both.message);
+ // A shell that is stopped before its node:test runner can report leaves no such section: the last test that ended is shown.
+ const other=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut('✔ fast a (1.6ms)\n✔ fast s (1.7ms)\n')});
+ assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。打ち切りの前に失敗した試験: なし。/,other.message);
+ // --pre-commit stops the chain with the same time-out, before the commit.
+ const {preCommitStep}=await import('../src/review-run.mjs');
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
+ const step=await preCommitStep({worktree:f.repo,base:'main',o:{},recheck:false,bound:null,last:null,run:cut(interrupted),cmd:()=>'review-run',warn:()=>[]});
+ assert.equal(step.stop,true);const stopLine=step.lines.at(-1);
+ assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。commitしていない。Reviewerを起動していない。/,stopLine);
+ assert.doesNotMatch(stopLine,/が失敗した/,stopLine);
+ // Any other error is still a failed test.
+ const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});
+ assert.match(failed.message,/が失敗した（exit 1）/,failed.message);
+});
+
 test('A-M8: a declared command that cannot start is told apart from a failing test',async t=>{
  const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');
  const normal=(w,b)=>({...riskCheck(w,b),path:'normal',authorization:undefined,testLog:undefined,reasons:['x']});

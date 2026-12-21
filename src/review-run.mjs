@@ -1029,7 +1029,7 @@ function execTest({worktree,declared,command,run=spawnSync,platform=process.plat
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
  const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:TEST_TIMEOUT_MS};
- let t;
+ let t;const started=Date.now();
  try{
   t=declared?run(declared[0],declared.slice(1),io):run(command,{...io,shell:true});
   // #2179 (astra A-M8): on Windows `npm` is npm.cmd, which starts only through a shell; the declared words are then run
@@ -1037,12 +1037,34 @@ function execTest({worktree,declared,command,run=spawnSync,platform=process.plat
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
  let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
- return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared)};
+ return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared),elapsedMs:Date.now()-started};
 }
+/**
+ * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
+ * files node:test reports as running when it was stopped (the lines under "Interrupted while running:", the location
+ * dropped), at most 5. A runner that prints no such section gives none.
+ */
+export function interruptedTests(log){
+ const lines=String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim());
+ const at=lines.indexOf('Interrupted while running:');if(at<0)return [];
+ const names=[];
+ for(const line of lines.slice(at+1)){if(!line)continue;const m=/^⚠\s+(.+?)(?:\s+\([^()]*\))?$/.exec(line);if(!m)break;names.push(m[1]);}
+ return [...new Set(names)].slice(0,5).map(n=>oneLine(n,150));
+}
+const minutesSeconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
+/** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
+const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:✔|✖|ok\b|not ok\b|PASS\b|FAIL\b)/.test(l)).at(-1)??null;
 /** The line of a test that could not start or failed (`then`: what the parent does next), or null when it passed. */
 function testFailure(x,then){
  const {t}=x;
  if(t.error&&['ENOENT','EINVAL','EACCES'].includes(t.error.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を起動できない（${oneLine(t.error.message,120)}）。testの失敗ではない。Reviewerを起動していない。命令が見つかるようにして（依存の導入・PATH）同じ命令を実行する。log: ${x.logFile}`;
+ // #2421: a test cut at the limit is no failed test: the time-out, the files still running and the elapsed time come first,
+ // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
+ if(t.error?.code==='ETIMEDOUT'){
+  const running=interruptedTests(x.log),cut=new Set(running);
+  const failed=failedTests(x.log).filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&![...cut].some(n=>l.replace(/^✖\s+/,'').startsWith(`${n} (`)));
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?running.join(' / '):`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。Reviewerを起動していない。時間のかかる試験fileを速くするか、--test-commandで対象を絞って同じ命令を実行する。log: ${x.logFile}`;
+ }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
 }
