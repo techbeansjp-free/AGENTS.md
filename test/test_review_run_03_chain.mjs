@@ -1042,3 +1042,45 @@ test('same-HEAD submission refuses a changed but valid split index and accepts i
  assert.equal(denied.exitCode,2,denied.stdout);assert.match(denied.stdout,/合格記録の判定または証跡の一致/);assert(!denied.stderr.includes('merge-check'));
  fs.writeFileSync(file,original);const stable=await f.run([]);assert.equal(stable.exitCode,0,stable.stdout);assert.match(stable.stderr,/許可されたDraft PR提出/);assert.equal(f.launches().length,launches);
 });
+
+// #2413 (PR #2409: a new test called mkdtemp directly, passed the test chosen before the commit, and failed first in CI
+// on test/test_temp_dir.mjs): the base declares testConventionCommand, the test of a rule every test file follows, and
+// --pre-commit runs it when the change touches the test area, on the first review and on a re-check alike.
+const direct=`import fs from 'node:fs';import os from 'node:os';export const dir=fs.${'mkdtemp'}Sync(os.tmpdir()+'/x-');\n`;
+test('#2413: a change that adds a test breaking the declared convention stops before the commit; fixed, it is committed and its test is not run again',async t=>{
+ const f=setup(t,{testCommand:true,conventions:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const head=git(f.repo,'rev-parse','HEAD');fs.mkdirSync(path.join(f.repo,'test'));fs.writeFileSync(path.join(f.repo,'test/new.test.mjs'),direct);
+ const failed=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
+ assert.equal(failed.exitCode,2,failed.stdout);assert.deepEqual(failed.ran,['review-run --pre-commit']);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
+ assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ tests create temporary directories only through tempDir。試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。/);
+ assert.equal(f.conventionRuns(),1);assert.equal(f.testRuns(),0,'the convention test runs first');assert.equal(f.launches().length,0);
+ fs.writeFileSync(path.join(f.repo,'test/new.test.mjs'),"export const dir='made by tempDir';\n");
+ const passed=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
+ assert.equal(passed.exitCode,0,passed.stdout);assert.notEqual(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,1);
+ assert.match(passed.stdout,/commitの前の規約のtest（試験fileを変えたので実行） 成功/);
+ assert.equal(f.conventionRuns(),2);assert.equal(f.testRuns(),1,'the pre-commit run is taken after the commit (the plan is the same)');
+});
+test('#2413: the convention test is not run for a change outside the test area, nor without a declaration; a declaration that is not an argv stops',async t=>{
+ const f=setup(t,{testCommand:true,conventions:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ const code=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
+ assert.equal(code.exitCode,0,code.stdout);assert.equal(f.conventionRuns(),0);assert.equal(f.testRuns(),1);assert.doesNotMatch(code.stdout,/規約のtest/);
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ fs.mkdirSync(path.join(g.repo,'test'));fs.writeFileSync(path.join(g.repo,'test/new.test.mjs'),direct);
+ const undeclared=await runChain(chainFor(g,{args:` --base main --request-file ${shellArg(g.requestFile)}`}),g.deps);
+ assert.equal(undeclared.exitCode,0,undeclared.stdout);assert.equal(g.conventionRuns(),0,'no declaration: as before');assert.equal(g.testRuns(),1);
+ const h=setup(t,{testCommand:true,conventions:'node --test'});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);
+ const head=git(h.repo,'rev-parse','HEAD');fs.mkdirSync(path.join(h.repo,'test'));fs.writeFileSync(path.join(h.repo,'test/new.test.mjs'),'export const n=1;\n');
+ const bad=await runChain(chainFor(h,{args:` --base main --request-file ${shellArg(h.requestFile)}`}),h.deps);
+ assert.equal(bad.exitCode,2,bad.stdout);assert.equal(git(h.repo,'rev-parse','HEAD'),head);assert.match(bad.stdout,/testConventionCommandが、空でない文字列の配列（argv）でない/);assert.equal(h.testRuns(),0);
+});
+test('#2413: on a re-check, a remediation that adds a test breaking the convention stops before its commit',async t=>{
+ const f=setup(t,{testCommand:true,conventions:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ const first=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
+ assert.equal(first.exitCode,0,first.stdout);assert.equal(f.launches().length,1);assert.equal(f.conventionRuns(),0);
+ const head=git(f.repo,'rev-parse','HEAD');fs.mkdirSync(path.join(f.repo,'test'));fs.writeFileSync(path.join(f.repo,'test/new.test.mjs'),direct);
+ const again=await runChain(first.stdout.split('\n').at(-1),f.deps);
+ assert.equal(again.exitCode,2,again.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');assert.equal(f.conventionRuns(),1);
+ assert.match(again.stdout,/落ちたtest: ✖ tests create temporary directories only through tempDir/);assert.equal(f.launches().length,1,'no re-check launched');
+});

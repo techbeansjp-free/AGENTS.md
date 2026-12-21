@@ -222,6 +222,14 @@ function localDeployWorkflows(wt,base){
  return [...bad,...deployWorkflows(entries).map(w=>`${w}: runs on push and deploys or releases (deploy on merge)`)];
 }
 
+/** #2413: whether the change from merge-base(base, HEAD) to `ref` (a commit, or the tree review-run --pre-commit tests)
+ * adds, changes or removes a file of the test area (a test file, its helpers and fixtures: the files light path never
+ * takes). review-run --pre-commit then runs the base's declared testConventionCommand. A diff that cannot be read throws. */
+export function changesTests(worktree,base,ref){
+ const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();
+ return mustIsolated(top,['diff','--no-ext-diff','--name-only','-z',mergeBaseOf(top,base),ref]).split('\0').some(p=>p&&(isTest(p)||isTestArea(p)));
+}
+
 const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.

@@ -30,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
@@ -1078,7 +1078,28 @@ export function worktreeTree(worktree){
  * re-check the one host-session's gate runs at the new HEAD, else the base's or the chain's), read from that tree.
  * Returns {plan} (null: no test to run before the commit, a light docs-only change or --no-test) or {stop: line}.
  */
-export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
+export function testPlan(args){
+ const p=mainTestPlan(args);
+ if(p.stop||!p.plan)return p;
+ const c=conventionPlan(args);
+ return c.stop?c:c.argv?{plan:{...p.plan,conventions:c.argv}}:p;
+}
+/**
+ * #2413 (PR #2409: a new test that broke a rule every test file follows, test/test_temp_dir.mjs, passed the test the
+ * parent chose before the commit and failed first in CI): the base's light-path.json may declare testConventionCommand
+ * (an argv, as testCommand), the tests of the rules every test file follows. It is added to the plan when the change
+ * (merge-base(base, HEAD) to the tested tree, the same before and after the commit) touches the test area; a diff that
+ * cannot be read counts as touching it. Read at the base only, as testCommand: the change cannot declare or drop it for
+ * itself. A declaration that is not such an argv stops. Returns {argv}, {} or {stop}.
+ */
+function conventionPlan({worktree,base,tree}){
+ const c=localConfig(worktree,base);
+ if(!c||c.invalid||c.testConventionCommand===undefined)return {};
+ if(!hasTestCommand({testCommand:c.testConventionCommand}))return {stop:'ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestConventionCommandが、空でない文字列の配列（argv）でない。testしていない。commitしていない。Reviewerを起動していない。宣言を直してbaseに入れるか、宣言を消す。'};
+ let touched=true;try{touched=changesTests(worktree,base,tree);}catch{/* unreadable: run the conventions */}
+ return touched?{argv:c.testConventionCommand}:{};
+}
+function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const declaredAt=ref=>{const c=localConfig(worktree,ref);return hasTestCommand(c)?c.testCommand:null;};
  if(recheck){
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
@@ -1175,6 +1196,14 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  const plan=p.plan;
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
  {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
+ if(plan.conventions){
+  const refused=testCommandStop(plan.conventions,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+  const cx=execTest({worktree,declared:plan.conventions,run});
+  const failed=testFailure(cx,'試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。直して同じ命令を実行する');
+  if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+  lines.push(testPassed(cx,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前の規約のtest（試験fileを変えたので実行） '));
+ }
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
