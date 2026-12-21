@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,MERGE_RESOLUTION_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -307,10 +307,10 @@ function cleanReviewScope(commonDir,open,snapshots){
    const chain=reviewRetirementChain(commonDir,prefix,null,snapshots);
    if(!chain||chain.initial.items[0].status.diff?.mergeBase!==open.scopeBase)return false;
    const review=terminal[0].status.review,next=reviewTransitions({kind:chain.last.kind,round:chain.last.round,open:chain.counts.high+chain.counts.medium});
-   const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
+   const transition=transitionOf(next,review.kind);
    return !transition.refused&&transition.kind===review.kind&&transition.round===review.round;
   }
-  if(!['remediation',MERGE_RESOLUTION_KIND].includes(first.review.kind))return false;
+  if(!['remediation',MERGE_RESOLUTION_KIND,DELTA_KIND].includes(first.review.kind))return false;
   const links=first.review.previous;
   if(!Array.isArray(links)||!links.length||new Set(links.map(link=>link.statusSha256)).size!==links.length)return false;
   const sourceBranches=validBranchName(branch)?relatedReviewBranches(commonDir,[branch],snapshots):[DETACHED_LEDGER];
@@ -1025,7 +1025,7 @@ function claimEvidence(common,record,snapshots=new Map()){
  if(!incomplete){if(!verifyEvidenceChain(all,{allowOpenLast:true,snapshots}).ok)return null;}
  else if(prefixChain){
   const next=reviewTransitions({kind:prefixChain.last.kind,round:prefixChain.last.round,open:prefixChain.counts.high+prefixChain.counts.medium}),review=terminal[0].status.review;
-  const transition=review.kind===MERGE_RESOLUTION_KIND?next.mergeResolution:next.recheck;
+  const transition=transitionOf(next,review.kind);
   if(transition.refused||transition.kind!==review.kind||transition.round!==review.round)return null;
  }
  verifyRetainedSplitSnapshots(snapshots);return terminal;

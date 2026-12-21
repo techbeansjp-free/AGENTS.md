@@ -6,24 +6,26 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,carriedQuestionTexts,questionResponseProblem,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
-test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions follows any review that left none',()=>{
- const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0};
+test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none',()=>{
+ const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0},D={kind:DELTA_KIND,round:0},O={refused:'open'};
  const rows=[
-  // kind, round, open -> recheck, mergeResolution
-  ['initial',0,0,R('initial',0),M],                       // a fixed Low gets one re-check; a base merge gets its check
-  ['initial',0,1,R('initial',0),{refused:'open'}],         // open findings are not passed over by a base merge
-  ['remediation',1,0,{refused:'closed'},M],                // a closed chain: no re-check, the check of a base merge only
-  ['remediation',1,1,R('remediation',1),{refused:'open'}],
-  ['remediation',2,0,{refused:'closed'},M],                // after two re-checks too
-  ['remediation',2,1,{refused:'limit'},{refused:'open'}],  // the loop stops at MAX_RECHECKS
-  [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M],        // a check that left none: the next base merge only
-  [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),{refused:'open'}], // its findings are fixed like a first review's
+  // kind, round, open -> recheck, mergeResolution, delta (#2411: the commits after a review that left none)
+  ['initial',0,0,R('initial',0),M,D],                 // a fixed Low gets one re-check; a base merge gets its check
+  ['initial',0,1,R('initial',0),O,O],                 // open findings are not passed over by a base merge or a later commit
+  ['remediation',1,0,{refused:'closed'},M,D],         // a closed chain: no re-check of findings; later commits get their diff checked
+  ['remediation',1,1,R('remediation',1),O,O],
+  ['remediation',2,0,{refused:'closed'},M,D],         // after two re-checks too
+  ['remediation',2,1,{refused:'limit'},O,O],          // the loop stops at MAX_RECHECKS, also for later commits
+  [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M,D], // a check that left none
+  [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),O,O], // its findings are fixed like a first review's
+  [DELTA_KIND,0,0,{refused:'closed'},M,D],            // a re-check of later commits that left none
+  [DELTA_KIND,0,1,R(DELTA_KIND,0),O,O],               // its findings are fixed like a first review's, at most twice
  ];
- for(const [kind,round,open,recheck,mergeResolution] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution},`${kind} ${round} open=${open}`);
+ for(const [kind,round,open,recheck,mergeResolution,delta] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution,delta},`${kind} ${round} open=${open}`);
 });
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
@@ -401,7 +403,8 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  const legacy=status(ok);assert.deepEqual(legacy.review.verdict,{high:0,medium:1,low:0});
  assert.equal(previousReviews([write('legacy',legacy,ok)]).round,1);
  const onlyQuestions='## ASC questions\nQ1 a\nQ2 b\nQ3 c\nASC-REVIEW high=0 medium=0 low=0 question=3\n';
- assert.throws(()=>previousReviews([write('re-asked',status(onlyQuestions,{kind:'remediation',round:1}),onlyQuestions)]),/left no High or Medium finding/);
+ // #2411: the commits after it get a re-check of their diff alone (kind delta, round 0), not a re-check of findings.
+ assert.deepEqual((({round,delta})=>[round,delta])(previousReviews([write('re-asked',status(onlyQuestions,{kind:'remediation',round:1}),onlyQuestions)])),[0,true]);
  // The question count is part of the verdict that must match result.txt.
  assert.throws(()=>previousReviews([write('edited-question',status(asked,{verdict:{high:0,medium:1,low:0,question:0}}),asked)]),/does not match the last line/);
  // Questions listed under the heading but left out of the verdict line would escape their records: refused.
@@ -423,11 +426,12 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q3']}),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r1-Q1']}),/not a question of the previous reviews/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q1','r0-Q1']}),/given more than once/);
- // A re-check without High or Medium: no further re-check, unless a question was found reached (it is a Medium).
+ // A re-check without High or Medium: no further re-check of findings, unless a question was found reached (it is a
+ // Medium); #2411: without one, the commits after it get a re-check of their diff alone.
  const second='- M1 c: resolved\n## ASC questions\nQ1 d\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
  const link={outputDir:initial.dir,statusSha256:initial.sha,targetHead:'a'.repeat(40)};
  const recheck=write('recheck1',status(second,{kind:'remediation',round:1,previous:[link]}),second);
- assert.throws(()=>previousReviews([recheck.dir]),/left no High or Medium finding.*--in-scope-question <id>/);
+ assert.equal(previousReviews([recheck.dir]).delta,true);
  const back=previousReviews([recheck.dir],{inScopeIds:['r0-Q2','r1-Q1']});
  assert.equal(back.round,2);assert.deepEqual(back.inScope.map(q=>[q.id,q.statusSha256,q.question]),[['r0-Q2',initial.sha,2],['r1-Q1',recheck.sha,1]]);
  assert.deepEqual(back.earlier.map(item=>item.outputDir),[initial.dir],'the earlier review travels with its result');
