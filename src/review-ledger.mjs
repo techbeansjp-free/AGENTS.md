@@ -843,10 +843,10 @@ function ledgerInventory(common,branches=null){
  * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
  * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
 // #2419: mergedPrBranch(name) is the caller's read (merge-check reads GitHub) of the merged PRs of that branch, each
-// {headSha, mergedAt}. A findings record of uncommitted content (or without committedOnly) whose HEAD is in the merge
+// {headSha, mergedAt}. A record (findings or question) of uncommitted content (or without committedOnly) whose HEAD is in the merge
 // target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
 // in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
-// or a record without its time keeps the stop (fail closed); review questions carry no time and keep the #2398 rule.
+// or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
 export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
@@ -902,8 +902,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
-  if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
+  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
+  // merged; an older record without either keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);

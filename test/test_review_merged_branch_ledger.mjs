@@ -120,12 +120,13 @@ test('#2419: a confirmed merged PR does not excuse uncommitted records in this P
  assert.throws(()=>f.map(head,f.base,f.tip,()=>[{headSha:inRange,mergedAt:LATER}]),error=>f.unknown('open findings')(error)&&error.message.includes('(side-topic)'));
 });
 
-test('#2419: review questions of uncommitted content carry no time and keep stopping, naming the branch',t=>{
+test('#2419: review questions of uncommitted content of a merged PR branch use the confirmed merged PR and their time',t=>{
  const f=fixture(t);
  f.question('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
- for(const merged of [undefined,()=>[{headSha:f.merged,mergedAt:LATER}]])
+ for(const merged of [undefined,()=>[],()=>[{headSha:f.merged,mergedAt:EARLIER}],()=>[{headSha:f.base,mergedAt:LATER}]])
   assert.throws(()=>f.map(head,f.base,f.tip,merged),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
+ assert.deepEqual(f.map(head,f.base,f.tip,()=>[{headSha:f.merged,mergedAt:LATER}]).branches,['published-topic']);
 });
 
 test('#2419: mergedPrBranchOf reads only merged PRs of the same head branch and repository',()=>{
