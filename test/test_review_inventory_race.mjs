@@ -5,11 +5,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {openChain,reviewStateDir} from '../src/review-run.mjs';
 import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {git,setup,INITIAL,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
 
 /** Count the bounded waits instead of sleeping them. */
 const countWaits=t=>{const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});return waits;};
@@ -158,7 +158,7 @@ test('#2389 review 003 M1: host-session publishes its records whole (never writt
 });
 
 test('#2389 review 004 N1: given a split index or plan read empty (an older ASC writing it), when it is read, then it counts as a change and the read is repeated within the bound; one that stays empty still stops',t=>{
- const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-split-torn-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const dir=tempDir('asc-split-torn-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  for(const name of [SPLIT_INDEX_FILE,SPLIT_PLAN_FILE]){
   for(const other of [SPLIT_INDEX_FILE,SPLIT_PLAN_FILE])fs.rmSync(path.join(dir,other),{force:true});
   const waits=countWaits(t);let reads=0;fs.writeFileSync(path.join(dir,name),'');
