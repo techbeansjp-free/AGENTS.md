@@ -82,6 +82,35 @@ test('#2389: given a record this judgement depends on that keeps changing, when 
  assert.deepEqual(waits,concurrentRetry.delays,'each bounded wait once, then the stop');
 });
 
+test('#2389 review M1: given one judgement that reads a worktree both whole (a worktree of the PR branch) and for what another owes, when nothing changes, then it is not read as a change',async t=>{
+ const {f,other}=await twoWorktrees(t),waits=countWaits(t),snapshots=new Map();
+ // merge-check reads every worktree mapped to the PR branch whole (openChain non-legacy) in one judgement: here f.repo,
+ // which reads `other` for what it owes, and then `other` itself.
+ assert.equal(openChain(f.repo,{required:true,branches:['feature'],snapshots})?.medium,1);
+ openChain(other,{required:true,branches:['feature'],snapshots});
+ verifyRetainedSplitSnapshots(snapshots);assert.deepEqual(waits,[]);
+});
+
+test('#2389 review r0-Q1: given a legacy review claimed in this judgement, when a change makes the whole judgement read again after the claim was published, then the second reading takes the published claim and answers',async t=>{
+ const {ledgerBranchDir,legacyReviewClaim}=await import('../src/review-ledger.mjs'),{sha256}=await import('../src/review-evidence.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ // An old review without a recorded branch, and no ledger: it is owed only through an explicit claim.
+ const file=path.join(first,'status.json'),status=JSON.parse(fs.readFileSync(file,'utf8'));
+ delete status.reviewLedger;delete status.branch;const original=JSON.stringify(status)+'\n';fs.writeFileSync(file,original);
+ const common=path.dirname(stateOf(f)),ledger=ledgerBranchDir(common,'feature');
+ fs.rmSync(ledger,{recursive:true});fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
+ const hash=sha256(original),waits=countWaits(t),state=stateOf(f),list=fs.readdirSync;let made=false;
+ // The ledger is read after the claim is published: a run directory added then changes the record the judgement holds.
+ t.mock.method(fs,'readdirSync',(dir,...rest)=>{
+  if(!made&&String(dir).startsWith(path.join(common,'asc-review-open'))&&legacyReviewClaim(f.repo,hash)==='feature'){made=true;fs.mkdirSync(path.join(state,'002'));}
+  return list(dir,...rest);
+ });
+ const open=openChain(f.repo,{required:true,legacyClaims:[hash]});
+ assert(made,'the change came after the claim was published');assert.equal(waits.length,1,'read again once');
+ assert.equal(open?.medium,1);assert.deepEqual(open.statusSha256,[hash]);assert.equal(legacyReviewClaim(f.repo,hash),'feature');
+});
+
 test('#2389: retryOnConcurrentChange repeats only after a change it saw, returns a refusal past the bound, and keeps other errors and answers as they are',t=>{
  const waits=countWaits(t);let calls=0;
  // No change seen: the answer (also a refusal) and an unrelated error are returned at once.

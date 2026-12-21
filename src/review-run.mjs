@@ -205,7 +205,7 @@ const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
 const RUN_NAME=/^\d{3,9}$/;
-export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null}={}){
+export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context=''}={}){
  const namesOf=()=>{
   try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
   catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
@@ -219,12 +219,14 @@ export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null}={}){
  // captures and only the relevant ones join the judgement, so a review of another branch writing its record meanwhile
  // (a new run directory, its status.json rewritten) does not stop it. A run with no record yet (empty) owes nothing.
  // The inventory kept is the relevant runs' identity: a run that becomes relevant before the judgement is returned
- // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it.
+ // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it. Its key is not the one of the
+ // whole inventory, and names what decides relevance (context): one judgement may read the same record both ways
+ // (merge-check reads every worktree of the PR branch whole, and each reads the others for what they owe).
  const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
  const identity=list=>JSON.stringify(list.map(({name,run})=>[name,run.state,run.statusHashes??null,(run.completedParts??[]).map(entry=>entry.statusSha256),run.problem??null]));
  const kept=judged();
  for(const {own} of kept)mergeRetainedSnapshots(snapshots,own);
- retainReviewInventory(snapshots,`review runs:${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
+ retainReviewInventory(snapshots,`review runs (relevant to ${context}):${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
  return kept.map(({run})=>run);
 }
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
@@ -516,7 +518,7 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
  // #2389: another worktree's record (legacyOnly) is read only for the runs this judgement depends on (reviewRuns).
- const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own)}:undefined);
+ const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base])}:undefined);
  const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
