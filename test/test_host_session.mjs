@@ -1593,6 +1593,7 @@ test('#2416: a first review answers a carried question; only resolved without Hi
   const run=await f.review(text,{diffBase:f.branch});
   assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
   assert(run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions once under ## ASC findings'),run.sent);
+  assert(run.sent.includes(`source ${source}\n\`\`\`text\n## ASC questions\nQ1 check reach`)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
   const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
   assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,want]],text);
  }
