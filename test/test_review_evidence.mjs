@@ -619,6 +619,8 @@ test('#2428: a zero count (0 件。) as the only line of the questions section m
  // A zero count beside a real question does not hide it.
  const mixed='## ASC questions\n- Q1 Reach\n- 0 件\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
  assert.equal(questionOccurrences(mixed),1);assert.equal(questionCountProblem(mixed,one),null);
+ // A number before a no-question word is still removed as before (r0-Q1): only a zero count keeps its digit.
+ for(const line of ['1 なし','2 None','1. なし','3 （なし）'])assert.equal(questionOccurrences(text(line)),0,line);
  // The rule before #2378 still reads 0 件。 as a question, so a failure recorded then remains readable evidence.
  assert.match(questionCountProblem(text('0 件。'),zero,{legacy:true}),/without a Q<n> label/);
 });
