@@ -430,7 +430,9 @@ function questionHeadingStarts(markdown){
  return headings;
 }
 /** CommonMark handles block/quote/list and inline code boundaries; record and heading eligibility differ.
- * When `why` is a Map, it receives the reason each line that starts with a question record mark is not read (#2401). */
+ * When `why` is a Map, it receives the reason each line that starts with a question record mark is not read (#2401).
+ * Code (fenced, indented, inline) and block quotes are visible examples, so they are not reported; only lines that
+ * HTML hides from the rendered body, or that visible markup or an unclosed backtick keeps from being read, are. */
 function questionLines(text,why=null){
  if(typeof text!=='string')return [];
  const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts,itemAt}=markdown;
@@ -446,11 +448,10 @@ function questionLines(text,why=null){
  const html=tokenFragments(markdown,['htmlFlow','htmlText']),literal=tokenFragments(markdown,['data']);
  const ordinary=tokenFragments(markdown,['data'],markdown.prose),visible=proseRecordStarts(markdown);
  const state={html:[],hidden:null,pending:null},accepted=[];let unmatched=0,opener=-1;
- const fenced=why&&coveredLines(markdown,['codeFenced']),quoted=why&&coveredLines(markdown,['blockQuote']);
  const hide=(index,reason)=>{if(why&&RECORD_MARK.test(lines[index]))why.set(index,{line:index+1,text:lines[index],reason});};
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
-  if(containers[index]){if(why&&!fenced[index])hide(index,quoted[index]?'it is in a block quote':'it is read as an indented code block');continue;}
+  if(containers[index])continue;
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
   const entryKind=entryStarts.get(index),item=itemAt[index];
   const heading=excluded||htmlFlow[index]||(lists[index]&&entryKind!=='item')?0:headings[index];
@@ -465,7 +466,9 @@ function questionLines(text,why=null){
   const itemContent=item>=0&&!hiddenAtStart&&!htmlFlow[index]&&(ordinary.has(index)||entryKind==='item'&&line.replace(FIRST_RECORD_CHARACTER,'').trim().length>0);
   const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(item>=0||!lists[index]&&(entryKind||heading||!/^\s/.test(line)));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
-   hide(index,hiddenAtStart?`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`:htmlFlow[index]?'it is read as an HTML block':inline[index]?'it is read as inline code':'it is read as HTML (the line has an HTML tag)');
+   if(hiddenAtStart)hide(index,`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`);
+   else if(htmlFlow[index])hide(index,'it is read as an HTML block');
+   else if(excluded||insideHtml(state))hide(index,'it is read as HTML (the line has an HTML tag)');
    if(heading||entryStart||questionRecord||itemContent)accepted.push({line,index,heading,record:false,entryStart,entryKind,questionRecord,item,itemContent});
    continue;
   }

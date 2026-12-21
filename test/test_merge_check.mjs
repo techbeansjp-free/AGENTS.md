@@ -859,8 +859,16 @@ test('questions: a record line that the body hides as HTML is named with the cau
  // A placeholder pasted into the record line itself hides that line only.
  const own=questions('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所: <where you looked>\n',both);
  assert.match(own.found.detail,/line 2 "asc-question r0-Q2 未確認 探した場所: <where you looked>" is not read as a record because it is read as HTML \(the line has an HTML tag\); line 4 "asc-question-source r0-Q1 .*no record of r0-Q2\./);
- // A record inside fenced code is an example, not a hidden record: only "no record" is reported.
- assert.doesNotMatch(questions('```\nasc-question r0-Q1 対象内\n```\nasc-question r0-Q2 対象内\n',both).found.detail,/is not read as a record/);
+ // An HTML block that closes its tag still hides the rest of the block; an unclosed backtick keeps the line unread.
+ assert.match(questions('<div></div>\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it is read as an HTML block; no record of r0-Q1\./);
+ assert.match(questions('a ` b\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it follows an unclosed backtick \(`\) on an earlier line; no record of r0-Q1\./);
+ // Code (fenced, indented, inline) and block quotes are visible examples: beside complete records they pass, and
+ // alone they are only "no record", as before.
+ for(const example of ['```\nasc-question r0-Q1 対象内\n```','    asc-question r0-Q1 対象内','> asc-question r0-Q1 対象内','``x\nasc-question r0-Q1 対象内\n``']){
+  assert.equal(questions(`${records}\n${example}\n`,both).result.passed,true,example);
+  const alone=questions(`${example}\n\nasc-question r0-Q2 対象内\n`,both).found.detail;
+  assert.match(alone,/no record of r0-Q1\./,example);assert.doesNotMatch(alone,/is not read as a record/,example);
+ }
 });
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
  // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.
