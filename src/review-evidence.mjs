@@ -46,7 +46,8 @@ export const MAX_RECHECKS=2;
  * limit on re-checks stops a loop of fixes, and a base merge is not a fix. It follows any review that left no High or
  * Medium (also a closed chain or the second re-check), only when nothing but base merges follows that review's HEAD, and
  * it starts its own part of the chain at round 0: a High or Medium it reports is fixed and re-checked as after a first
- * review (at most MAX_RECHECKS), and after it left none, only another check of base merges can follow.
+ * review (at most MAX_RECHECKS), and after it left none, another check of base merges or a re-check of the commits
+ * after it (DELTA_KIND, #2411) can follow.
  */
 export const MERGE_RESOLUTION_KIND='merge-resolution';
 /**
