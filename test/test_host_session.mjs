@@ -2647,7 +2647,7 @@ test('remediationNote partition: round × verdict × authorization diff × route
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 // Path B end to end: a real re-check ending with Low only gets the line before the verdict, route 1 stdout points to it,
-// and the re-check after it is refused, as the line says.
+// and a commit after it gets a re-check of its diff alone (#2411), as the line says.
 test('claude: a re-check ending with Low only carries the record-only line; a later commit gets a re-check of its diff',async t=>{
  const f=recheckFixture(t);
  f.commit('a.txt','A\n');
@@ -2799,7 +2799,7 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  assert(noteOfResult(previous.outputDir).includes('判断者へ報告'),noteOfResult(previous.outputDir));
  g.commit('marker.txt','FIX 3\n');
  await assert.rejects(g.review('x',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
- // Low only: recorded, no command (a fix after it would be refused).
+ // Low only: recorded, no command (a fix after it gets a re-check of its diff alone, #2411).
  const l=recheckFixture(t);
  l.commit('shared.txt','PR VERSION\n','pr change');
  const lFirst=await l.review(CLEAN,{diffBase:l.branch});
@@ -2807,7 +2807,8 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  const low=await l.review('L1 wording\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[lFirst.outputDir]});
  const lowNote=noteOfResult(low.outputDir);
  assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('足したcommitの差分だけを再確認する')&&!lowNote.includes('node '),lowNote);
- // #2310: no command to run (a re-check after it is refused), but the way a hand-resolved base merge is still checked.
+ // #2310: no command to run (a commit after it gets a re-check of its diff, #2411), but the way a hand-resolved base merge
+ // is still checked.
  assert(lowNote.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる'),lowNote);
 });
 // #2306 (astra M1): both sides made the same change to a path. The launch and merge-check share one judgement

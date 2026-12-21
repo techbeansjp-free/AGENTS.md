@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {shellArg} from '../src/guidance-section.mjs';
-import {runHostSession} from '../src/host-session.mjs';
+import {runHostSession,remediationNote} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,verifyEvidenceChain,designEscalationOf,previousReviews,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import * as reviewRunModule from '../src/review-run.mjs';
@@ -310,7 +310,7 @@ test('#2348 convergence: legacy and invalid marker keep the ordinary re-check pa
 });
 
 test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
- const status=round=>({review:{round,verdict:{high:0,medium:0,low:1,question:1}}});
+ const status=round=>({review:{kind:round?'remediation':'initial',round,verdict:{high:0,medium:0,low:1,question:1}}});
  for(const round of [0,1]){
   const note=reviewRunModule.nextStep(status(round));
   assert.match(note,/質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し/);
@@ -321,6 +321,30 @@ test('question guidance combines safe Low fixes only with needed remediation and
  assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
  const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
  assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+});
+
+// #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
+// review-run's next step agrees with host-session's line in result.txt (Low recorded, no fix or command, a later commit
+// re-checked by its diff). Only a first review keeps the optional Low fix with its re-check.
+test('#2422: the next step after Low only follows the kind of the review, as host-session\'s line does',()=>{
+ const resultText='## ASC findings\n- L1 wording\nASC-REVIEW high=0 medium=0 low=1\n';
+ const status=(kind,round,question=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:1,question}}});
+ for(const [kind,round] of [['delta',0],['merge-resolution',0],['remediation',1],['remediation',2]]){
+  const cell=`${kind} ${round}`,step=reviewRunModule.nextStep(status(kind,round));
+  const note=remediationNote({review:status(kind,round).review,resultText,outputDir:'/out'});
+  for(const text of [step,note]){
+   assert.match(text,/直さず/,cell);assert.match(text,/足したcommitの差分だけを再確認する/,cell);
+   assert.match(text,/認可の過剰な許可の指摘だけは[^。]*判断者へ報告する/,cell);
+   assert.doesNotMatch(text,/直した場合は|再確認は必須|node /,cell);
+  }
+  // With a question, the Low follow the same condition: no fix with a required re-check.
+  const asked=reviewRunModule.nextStep(status(kind,round,1));
+  assert.match(asked,/認可の過剰な許可の指摘は判断者へ報告する/,cell);assert.doesNotMatch(asked,/直した場合は|重要度の表記によらず直す/,cell);
+ }
+ const first=reviewRunModule.nextStep(status('initial',0));
+ assert.match(first,/直した場合は、編集と同じBashの末尾で/);assert.match(first,/再確認は必須/);assert.doesNotMatch(first,/足したcommitの差分だけ/);
+ const firstAsked=reviewRunModule.nextStep(status('initial',0,1));
+ assert.match(firstAsked,/重要度の表記によらず直す/);assert.match(firstAsked,/直した場合は/);
 });
 
 test('an explicit reached question can be confirmed on the same HEAD without an artificial commit',async t=>{
