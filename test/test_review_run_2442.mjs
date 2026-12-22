@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {sessionOptions} from '../src/host-session.mjs';
-import {runReviewRun,chainBinding,approvedRestart} from '../src/review-run.mjs';
+import {runReviewRun,chainBinding,approvedRestart,restartRequestText} from '../src/review-run.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {git,setup,INITIAL,CLEAN,stateOf,splitChain,shellWords,recorded,START,ADDED,hostReview} from './helpers/review-run-fixtures.mjs';
 
@@ -46,13 +46,18 @@ async function guided(f,line,{outputDir}={}){
 test('#2442: the allowed new first review the guidance names is the next run of the record, and review-run continues it with a base merge check and a later commit\'s re-check',async t=>{
  // The request is taken from the session's record (the chain is bound to its start), as in the parent's real use.
  const s=recorded(t),{f,line}=await capped(t,{captured:{session:s.session,origin:()=>s.origin}});
- // The guidance names the request of the review in force (the capped re-check's), which holds the request and the
- // prompts that review read (CodeRabbit on e9b5a58e5); a prompt after it is added once by the next re-check (r0-Q2).
+ // The guidance names a request review-run wrote from the review in force (the capped re-check's): the request and the
+ // prompts that review read, without its older HEADs (CodeRabbit on e9b5a58e5, review 008 Q1); a prompt after it is
+ // added once by the next re-check (r0-Q2).
  const LATER='新しい初回の前に利用者が足した、十分に長い追記の発話（重複しないこと）。';
  fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u9',timestamp:new Date(9000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
- assert(line.includes(`--prompt-file ${path.join(stateOf(f),'003','request.md')}`)||line.includes(`--prompt-file '${path.join(stateOf(f),'003','request.md')}'`),'the request of the review in force');
+ const written=path.join(stateOf(f),'restart-004.md');
+ assert(line.includes(`--prompt-file ${written}`)||line.includes(`--prompt-file '${written}'`),'the request review-run wrote for run 004');
+ const request=fs.readFileSync(written,'utf8');
+ assert(request.includes(START)&&request.includes(ADDED),'the original request and the prompts the chain read');
+ assert.doesNotMatch(request,/## 対象|## 実行した検証|是正の後の検証/,'nothing of an older HEAD');
  const {state,outputDir}=await guided(f,line);
- assert.equal(state.promptFile,fs.realpathSync(path.join(stateOf(f),'003','request.md')));
+ assert.equal(state.promptFile,fs.realpathSync(written));
  // The same words said again after the new first review are a new instruction: they go in (CodeRabbit on 686238ae5).
  fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u10',timestamp:new Date(Date.now()+1000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
  assert.equal(outputDir,path.join(stateOf(f),'004','review'),'the next run of the worktree\'s review-run record');
@@ -144,9 +149,10 @@ test('#2442 (CodeRabbit on 23d58a2f2): a guided host-session claims its whole ru
 });
 
 test('#2442 r0-Q1: a chain without a binding is not re-checked as verified without a test command, and takes the user\'s later prompts',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,`原文\n${ADDED}\n`);f.review(CLEAN);
- const EXTRA='作業の開始の後に利用者が足した、依頼fileに無い長めの追記の発話。';
- const s=recorded(t,{extra:[{type:'user',uuid:'u4',timestamp:new Date(4000).toISOString(),origin:{kind:'human'},message:{content:EXTRA}}]});Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
+ const EXTRA='作業の開始の後に利用者が足した、依頼fileに無い長めの追記の発話。',YES='はい、進めて',OK='OKです';
+ const f=setup(t);fs.writeFileSync(f.requestFile,`原文\n${ADDED}\n${YES}\n前の件はOKですと答えた。\n`);f.review(CLEAN);
+ const said=(uuid,ms,content)=>({type:'user',uuid,timestamp:new Date(ms).toISOString(),origin:{kind:'human'},message:{content}});
+ const s=recorded(t,{extra:[said('u4',4000,EXTRA),said('u5',4100,YES),said('u6',4200,OK)]});Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  // CodeRabbit on 686238ae5: the commit before the re-check waits for a test too.
@@ -168,6 +174,9 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  const START_AT=f.launches().at(-1).input;
  assert(START_AT.includes(EXTRA),'the user\'s prompt after the start that the request file lacks is in the re-check request');
  assert.equal(START_AT.split(ADDED).length-1,1,'one the request file held before that first review is not added again (r0-Q2)');
+ // A short prompt is held only as a whole line of the request (review 008 M1, CodeRabbit on e9b5a58e5).
+ assert.equal(START_AT.split(YES).length-1,1,'a short prompt the request holds as a line: not again');
+ assert.equal(START_AT.split(OK).length-1,2,'a short prompt only inside another line of the request: added');
  // CodeRabbit on e9b5a58e5: the test command a re-check adopted verifies the next calls, which name no test.
  f.commit('lib/more.mjs','export const more=1;\n','more');
  const before=f.testRuns(),next=await plain(f);
@@ -179,4 +188,28 @@ test('#2442 (CodeRabbit on 686238ae5): the printed name of the new first review 
  const words=shellWords(splitChain(line.slice(line.indexOf('node ')))[0]),name=words[words.indexOf('--name')+1];
  assert(name.length<=200,String(name.length));assert(name.endsWith(' 新しい初回 独立レビュー'));
  assert.match(line,/--output-dir \/s\/001\/review /);
+});
+
+test('#2442 (review 008 Q1): the request of a restart keeps the original and the users\' prompts, not an older HEAD\'s sections, and is the same taken again',()=>{
+ const text=['# 依頼','原文','','## 対象','worktree: /w','base: main','HEAD: abc','','## 実行した検証','- ok','','',
+  '## 再確認1の前の親の記載（データ。Reviewerが判定する）','### 初回のレビューの後の利用者の発話（x）','','追記A','','---','','追記B','### 是正の後の検証（y）','- ok','','',
+  '## 再確認2の前の親の記載（データ。Reviewerが判定する）','### 指摘への反論・不確実な点（z）','- M1: 成立しない','### 初回のレビューの後の利用者の発話（x）','','追記C',''].join('\n');
+ const once=restartRequestText(text);
+ assert.equal(once,'# 依頼\n原文\n\n### 初回のレビューの後の利用者の発話（x）\n\n追記A\n\n---\n\n追記B\n\n### 初回のレビューの後の利用者の発話（x）\n\n追記C\n');
+ assert.equal(restartRequestText(once),once);
+ assert.equal(restartRequestText('自分で書いた依頼\n'),'自分で書いた依頼\n');
+});
+
+test('#2442 (review 008 M1): a chain without a binding that a re-check verified by an accepted --no-test goes on without flags until the project has tests',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ const first=await runReviewRun([f.repo,'--base','main','--no-test','検証の無いproject'],f.deps);
+ assert.equal(first.exitCode,0,first.stdout);
+ f.commit('lib/more.mjs','export const more=1;\n','more');
+ const next=await plain(f);
+ assert.equal(next.exitCode,0,next.stdout);
+ f.commit('test/calc.test.mjs','import test from "node:test";test("x",()=>{});\n','tests');
+ const tested=await plain(f);
+ assert.equal(tested.exitCode,2,tested.stdout);assert.match(tested.stdout,/検証なしで始まったが、今のHEADにはtestがある/);
 });

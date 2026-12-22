@@ -382,7 +382,7 @@ export function approvedRestart({cli,worktree,stateDir,history,base,stem,prompt=
  const out=path.join(stateDir,runName(history),'review');
  // host-session takes a name of at most 200 characters: a long stem is cut before the suffix (CodeRabbit on 686238ae5).
  const cut=[...stem];while(cut.length&&cut.join('').length+RESTART_SUFFIX.length>200)cut.pop();
- return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?'依頼fileは、今の鎖の最後のレビューの依頼（元要求とその後の利用者の発話を含む）をそのまま使う':'依頼fileには元要求の原文と対象を書く'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?'依頼fileは、review-runが今の鎖の依頼から書いたもの（元要求とその後の利用者の発話。前のHEADの対象・検証は除いた）を使う':'依頼fileには元要求の原文と対象を書く'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
  * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
@@ -411,6 +411,20 @@ export function chainBinding(runs,start){
   at=previous.length?runs.slice(0,at).findLastIndex(candidate=>within(candidate,previous)):-1;
  }
  return own;
+}
+/**
+ * #2442 (independent review 008 Q1): the request of a new first review the decision owner allowed, from the request of
+ * the review in force: the original request and the user's prompts the chain took in (the sections review-run added
+ * to its re-checks), without what belonged to an older HEAD (its target, its risk-check reasons, the verifications and
+ * notes of each round). Taken again from such a request, it is the same (a restart of a restart).
+ */
+export function restartRequestText(text){
+ const cuts=[text.indexOf('\n## 対象\nworktree: '),text.search(/\n\n## 再確認\d+の前の親の記載/)].filter(i=>i>=0);
+ const at=cuts.length?Math.min(...cuts):text.length,original=text.slice(0,at).replace(/\s+$/,'');
+ const heads='### 初回のレビューの後の利用者の発話|### 別の作業場所を作った後';
+ const end=`(?=\\n### 是正の後の検証|\\n### 指摘への反論|\\n### 設計の警告|\\n\\n## 再確認\\d+の前の親の記載|\\n(?:${heads})|$)`;
+ const sections=[...text.slice(at).matchAll(new RegExp(`\\n((?:${heads})[^\\n]*)\\n([\\s\\S]*?)${end}`,'g'))].map(m=>`${m[1]}\n${m[2].replace(/\s+$/,'')}\n`);
+ return `${original}\n${sections.length?`\n${sections.join('\n')}`:''}`;
 }
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
@@ -1716,7 +1730,20 @@ export async function runReviewRun(args,deps={}){
  // #2442: the command of a new first review the decision owner allowed, in the next run of this record.
  // The base of the whole work: the chain's (which review-run accepted, also earlier than worktree-create's), else
  // worktree-create's; a --base a stop refused only without either (CodeRabbit on 23d58a2f2 and 686238ae5).
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:(file=>typeof file==='string'&&fs.existsSync(file)?file:null)(owedRun(runs)?.status.promptFile),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ // #2442 (independent review 008 Q1): the request file of the new first review is written here, beside the record
+ // (restart-<NNN>.md, with the point of the conversation it holds in restart-<NNN>.json): the request of the review in
+ // force without what belonged to its older HEADs. Not written (a request to write by hand) when that request is gone.
+ const restartPrompt=()=>{
+  const owed=owedRun(runs),file=owed?.status?.promptFile;if(typeof file!=='string'||!fs.existsSync(file))return null;
+  try{
+   const name=runName(history),out=path.join(stateDir,`restart-${name}.md`),at=readJson(path.join(owed.dir,SEEN_FILE))?.at;
+   fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+   fs.writeFileSync(out,restartRequestText(fs.readFileSync(file,'utf8')),{mode:0o600});
+   fs.writeFileSync(path.join(stateDir,`restart-${name}.json`),JSON.stringify({at:Number.isFinite(at)?at:null})+'\n',{mode:0o600});
+   return out;
+  }catch{return null;}
+ };
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
@@ -1975,11 +2002,11 @@ export async function runReviewRun(args,deps={}){
   // then), and nothing after it is (a prompt repeated later is a new instruction). Without an identified start nothing
   // can be placed: said, not dropped.
   const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&!bound.adopted&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
-  // A first review asked with the request of an inherited review (the file the guidance names) holds what that review
-  // held: the next prompts are the ones after it (its request-seen record), as when that chain went on directly.
+  // A first review asked with the request file the guidance wrote for its run (restart-<NNN>.md) holds what the review
+  // in force had read: the next prompts are the ones after that point (restart-<NNN>.json), as when that chain went on.
   const sameFile=(a,b)=>{try{return fs.realpathSync(a)===fs.realpathSync(b);}catch{return false;}};
-  const source=hostFirst?(inherited?.runs??[]).findLast(run=>typeof run.status?.promptFile==='string'&&sameFile(run.status.promptFile,firstRun?.status?.promptFile)):null;
-  const sourceAt=source?readJson(path.join(source.dir,SEEN_FILE))?.at:undefined;
+  const restartFile=hostFirst&&firstRun?path.join(stateDir,`restart-${path.basename(firstRun.dir)}.md`):null;
+  const sourceAt=restartFile&&sameFile(restartFile,firstRun.status?.promptFile)?readJson(restartFile.replace(/\.md$/,'.json'))?.at:undefined;
   since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:Number.isFinite(sourceAt)?sourceAt:hostFirst&&identified.ok?-Infinity:Infinity;
   if(hostFirst&&!Number.isFinite(seen)&&!Number.isFinite(sourceAt)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
   // A long prompt is held when the request holds its text; a short one ("はい、進めて") only as a whole line, so a short
