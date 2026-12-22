@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
@@ -532,7 +534,7 @@ for (const e of [{type: 'assistant', message: {content: [{type: 'tool_use', id: 
   {type: 'result', is_error: false, subtype: 'success', total_cost_usd: 0.1, duration_api_ms: 1000, num_turns: 1, result: 'done', modelUsage: {'claude-sonnet-x': {inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40}}}]) console.log(JSON.stringify(e));
 `;
 
-test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録し、改名を二重に数えず、レビューの後のcommitを未完了とする', {timeout: 400000}, () => {
+test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録し、改名を二重に数えず、レビューの後のcommitを未完了とする', {timeout: TEST_BOUND_MS}, () => {
   const d = tempDir('bench-procedure-run-');
   const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
   fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
@@ -541,7 +543,7 @@ test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録�
   delete env.NODE_TEST_CONTEXT;
   let r = null;
   try {
-    r = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'bench', 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--out', out], {env, encoding: 'utf8', timeout: 300000});
+    r = spawnBounded(process.execPath, [path.join(import.meta.dirname, '..', 'bench', 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.ok(fs.existsSync(out), `${r.error?.code ?? ''} ${r.stderr}`);
     const res = JSON.parse(fs.readFileSync(out, 'utf8'));
     for (const t of res.trials) {
@@ -556,8 +558,7 @@ test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録�
     assert.match(r.stdout, /手順の完了（#2179/);
   } finally {
     // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
-    const root = /作業領域: (.+)\n/.exec(r?.stderr ?? '')?.[1];
-    if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true});
+    removeWorkRoot(runWorkRootOf(r, {env}));
     fs.rmSync(d, {recursive: true, force: true});
   }
 });

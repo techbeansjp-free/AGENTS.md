@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
 import {stopDecision,stopCheck,runDelegationStopHook} from '../src/delegation-stop.mjs';
 import {forgetGiven} from '../src/edit-context.mjs';
@@ -137,7 +138,7 @@ else process.exit(1);`);
  // The hook is on here whatever the developer's own ASC_DELEGATION_STOP is; the switch cases set it per run.
  const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1'};
  // #2380: the hook keeps its once-per-session marks under the OS temp directory; each run has its own unless given.
- const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,TMPDIR:subDir(root),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
+ const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnBounded('/bin/sh',['-c',command],{input,encoding:'utf8',env:{...env,TMPDIR:subDir(root),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
  return {root,work,plain,command,head,run,nodeRuns};
 }
 const measured=[];

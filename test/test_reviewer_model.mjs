@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {sessionOptions,runHostSession,claudeModelRank,reviewModelChoice,preparedNextStep} from '../src/host-session.mjs';
 
 delete process.env.CODEX_SANDBOX;
@@ -47,7 +48,7 @@ function fixture(t,host){
  });`;
  writeNodeExecutable(executable,`import fs from 'node:fs';\n${host==='codex'?codex:claude}`,0o700);
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the change.');
- const options={host,cwd:repo,name:'2260 model',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:60000,diffBase:base};
+ const options={host,cwd:repo,name:'2260 model',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:CHILD_BOUND_MS,diffBase:base}; // #2438: only the bound for a stuck fake Host; the Host reports reaching it as 'Host command timeout'
  const calls=()=>fs.readFileSync(record,'utf8').trim().split('\n').map(line=>JSON.parse(line));
  return {root,repo,base,options,calls};
 }
