@@ -420,10 +420,10 @@ export function chainBinding(runs,start){
  */
 export function restartRequestText(text){
  const cuts=[text.indexOf('\n## 対象\nworktree: '),text.search(/\n\n## 再確認\d+の前の親の記載/)].filter(i=>i>=0);
- const at=cuts.length?Math.min(...cuts):text.length,original=text.slice(0,at).replace(/\s+$/,'');
+ const at=cuts.length?Math.min(...cuts):text.length,original=text.slice(0,at).trimEnd();
  const heads='### 初回のレビューの後の利用者の発話|### 別の作業場所を作った後';
  const end=`(?=\\n### 是正の後の検証|\\n### 指摘への反論|\\n### 設計の警告|\\n\\n## 再確認\\d+の前の親の記載|\\n(?:${heads})|$)`;
- const sections=[...text.slice(at).matchAll(new RegExp(`\\n((?:${heads})[^\\n]*)\\n([\\s\\S]*?)${end}`,'g'))].map(m=>`${m[1]}\n${m[2].replace(/\s+$/,'')}\n`);
+ const sections=[...text.slice(at).matchAll(new RegExp(`\\n((?:${heads})[^\\n]*)\\n([\\s\\S]*?)${end}`,'g'))].map(m=>`${m[1]}\n${m[2].trimEnd()}\n`);
  return `${original}\n${sections.length?`\n${sections.join('\n')}`:''}`;
 }
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
