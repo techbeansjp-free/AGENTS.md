@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {performance} from 'node:perf_hooks';
 import {setTimeout} from 'node:timers';
 import {parseReview,reviewSchema,unitCheckReviewSchema} from '../src/review-result.mjs';
@@ -234,7 +235,8 @@ test('fresh execution after Controller kill preserves candidate boundaries and n
 const stop=()=>{fs.writeFileSync(${JSON.stringify(marker)},'ready');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);};
 await runWorkflow(${JSON.stringify(f.request)},{submit:false,provider:{intent:()=>${JSON.stringify(f.request.contract.intent)}},onEvent:e=>{if(e.type==='run-started')fs.writeFileSync(${JSON.stringify(runRoot)},e.root);if(e.type==='work-selected'&&e.work==='verify'&&${JSON.stringify(phase)}==='committed')stop();},agent:async({workspace})=>{fs.writeFileSync(path.join(workspace,'code.txt'),'after\\n');if(${JSON.stringify(phase)}==='editing')stop();return {context:'interrupted-worker',usage:[]};}});`);
   const child=spawn(process.execPath,[driver],{stdio:'ignore'});
-  try{const limit=Date.now()+5000;while(!fs.existsSync(marker)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));assert(fs.existsSync(marker),'interruption boundary not reached');const exited=once(child,'exit');child.kill('SIGKILL');await exited;}finally{child.kill('SIGKILL');}
+  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+  try{const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(marker)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));assert(fs.existsSync(marker),'interruption boundary not reached');const exited=once(child,'exit');child.kill('SIGKILL');await exited;}finally{child.kill('SIGKILL');}
   const candidate=f.git('rev-parse','HEAD');assert.equal(f.git('status','--porcelain'),'');assert.equal(candidate===f.request.base,phase==='editing');
   const oldRoot=fs.readFileSync(runRoot,'utf8');t.after(()=>fs.rmSync(oldRoot,{recursive:true,force:true}));assert.equal(fs.existsSync(path.join(oldRoot,'result.json')),false);
   let writes=0,reviews=0;const result=await runWorkflow(f.request,{provider:f.provider,agent:async({workspace,writable})=>{if(writable){writes++;fs.writeFileSync(path.join(workspace,'code.txt'),'after\n');}else reviews++;return {context:'fresh-'+(writable?'worker':'reviewer'),usage:[],answer:JSON.stringify({verdict:'pass',findings:[]})};}});

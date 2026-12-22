@@ -1,5 +1,6 @@
 import {deliveredNotice} from './helpers/delivered-notice.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {cpuTime} from './helpers/load-bounds.mjs';
 /**
  * #2179: the authorization rules (implementation.md 認可を変えるとき) come with the first edit of code whose own text (the
  * edit tool's input) names authorization by a narrow set of words, or whose path does (also at `start --path`); once per
@@ -38,9 +39,9 @@ test('the narrow words: can-compounds, .can( and the authorization words hit; wo
  // A line over AUTHZ_LINE_MAX is not read, and the patterns stay fast on the worst lines (review L4).
  assert.equal(authzEditWord('x'.repeat(AUTHZ_LINE_MAX)+' canEdit()'),null);
  assert.equal(authzEditWord('x'.repeat(AUTHZ_LINE_MAX-12)+' canEdit()'),'canEdit');
- const t0=Date.now();
- for(const text of ['a-'.repeat(32768),('a-'.repeat(1999)+'\n').repeat(16),('/*'.repeat(1999)+'\n').repeat(16),('role={'.repeat(666)+'\n').repeat(16)])authzEditWord(text);
- assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+ // #2427: the CPU time of this process, not the wall clock a loaded machine stretches (the bound is as before)
+ const ms=cpuTime(()=>{for(const text of ['a-'.repeat(32768),('a-'.repeat(1999)+'\n').repeat(16),('/*'.repeat(1999)+'\n').repeat(16),('role={'.repeat(666)+'\n').repeat(16)])authzEditWord(text);});
+ assert(ms<2000,`${ms} ms of CPU`);
 });
 
 test('the authorization path: narrow words in a code path (tests too), access.<ext> and access-control; not documents, data-access or other code',()=>{

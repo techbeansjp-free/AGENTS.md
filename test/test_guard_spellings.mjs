@@ -288,15 +288,13 @@ test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook
 });
 
 test('#2295: the text tests before lexing are linear in the length of the command',()=>{
- // A run of `gh ` took 17 s for 120 KB with /\bgh\b[\s\S]*\bmerge\b/ (and about 10 s with the PR and step hints). The
- // bound is loose: linear work takes a few hundred milliseconds for all of these.
- const long='gh '.repeat(80000);
- const started=Date.now();
- assert.equal(mergeDecision(call(long),{env:{}}),null);
- assert.equal(mergeDecision(call(long+"'"),{env:{}}),null);
- assert.equal(submitGuidance(call(long),{env:{}}),'');
- assert.equal(grantGuidance(call(long),{env:{}}),'');
- assert.equal(stepGuidance(call(long),{env:{}}),'');
- assert.equal(deleteDecision(call('rm '.repeat(80000)+"'"),options),null);
- assert.ok(Date.now()-started<5000,`${Math.round(Date.now()-started)} ms`);
+ // A run of `gh ` took 17 s for 120 KB with /\bgh\b[\s\S]*\bmerge\b/ (and about 10 s with the PR and step hints).
+ // #2427: told by the ratio of the CPU times of 16,000 and 64,000 words (assertLinear), not by a bound in milliseconds.
+ const gh=n=>'gh '.repeat(n);
+ for(const [label,make,read,want] of [['merge',gh,c=>mergeDecision(call(c),{env:{}}),null],['merge, open quote',n=>gh(n)+"'",c=>mergeDecision(call(c),{env:{}}),null],
+  ['submit',gh,c=>submitGuidance(call(c),{env:{}}),''],['grant',gh,c=>grantGuidance(call(c),{env:{}}),''],['step',gh,c=>stepGuidance(call(c),{env:{}}),''],
+  ['delete',n=>'rm '.repeat(n)+"'",c=>deleteDecision(call(c),options),null]]){
+  assert.equal(read(make(80000)),want,label);
+  assertLinear(c=>assert.equal(read(c),want,label),make,label);
+ }
 });

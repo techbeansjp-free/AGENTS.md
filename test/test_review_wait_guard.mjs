@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {reviewWaitDecision,requestCandidates,toolDecision,preToolUse as rawPreToolUse,DECISIONS} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {cpuTime} from './helpers/load-bounds.mjs';
 
 function prepared(t,status={status:'prepared',request:'self'},write=true,sub=''){
  const dir=path.join(tempDir('asc-review-wait-'),sub);fs.mkdirSync(dir,{recursive:true});t.after(()=>fs.rmSync(sub?path.dirname(dir):dir,{recursive:true,force:true}));
@@ -40,10 +41,12 @@ test('one refusal names both fixes when the reviewer is neither in the foregroun
   assert(d.reason.includes('run_in_background: false')&&d.reason.includes('host-session claude-subagent')&&d.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う'),JSON.stringify(input.tool_input));
  }
  // The bounded preparation check also runs for a background launch.
- const t0=Date.now();
- assert.equal(decide(agent('(/'.repeat(30000)+'/request.md')).decision,'deny');
- assert.equal(decide(agent(' /a/request.md'.repeat(4000),{run_in_background:true})).decision,'deny');
- assert(Date.now()-t0<2000,`took ${Date.now()-t0} ms`);
+ // #2427: the CPU time of this process, not the wall clock a loaded machine stretches (the bound is as before)
+ const ms=cpuTime(()=>{
+  assert.equal(decide(agent('(/'.repeat(30000)+'/request.md')).decision,'deny');
+  assert.equal(decide(agent(' /a/request.md'.repeat(4000),{run_in_background:true})).decision,'deny');
+ });
+ assert(ms<2000,`took ${ms} ms of CPU`);
  const req=prepared(t),onlyBg=decide(agent(`Read ${req}`));
  assert(onlyBg.reason.includes('同じ依頼文のまま')&&!onlyBg.reason.includes('host-session claude-subagent'));
  const onlyPrep=decide(agent('x',{run_in_background:false}));
@@ -81,20 +84,23 @@ test('a prepared request.md passes in the forms a parent writes it (review M1: s
 
 test('bounded work on a large or adversarial prompt (review L2): no decision past the limits, and fast',t=>{
  const req=prepared(t),fg={run_in_background:false};
- const started=Date.now();
- assert.equal(decide(agent('(/'.repeat(500000)+'/request.md',fg)).decision,'deny');
- assert.equal(decide(agent(' /a/request.md'.repeat(50000),fg)).decision,'deny');
- assert(Date.now()-started<2000,`took ${Date.now()-started} ms`);
+ // #2427: the CPU time of this process, not the wall clock a loaded machine stretches (the bound is as before)
+ const ms=cpuTime(()=>{
+  assert.equal(decide(agent('(/'.repeat(500000)+'/request.md',fg)).decision,'deny');
+  assert.equal(decide(agent(' /a/request.md'.repeat(50000),fg)).decision,'deny');
+ });
+ assert(ms<2000,`took ${ms} ms of CPU`);
  assert.equal(decide(agent('x'.repeat(70000)+req,fg)).decision,'deny','past the first 64 KiB');
  const dirStatus=path.dirname(prepared(t,undefined,false));
  fs.mkdirSync(path.join(dirStatus,'status.json'));
  assert.equal(decide(agent(`Read ${path.join(dirStatus,'request.md')}`,fg)).decision,'deny','status.json is a directory');
  // Within 64 KiB: the limits themselves are reached, and stay fast.
- const t0=Date.now();
- assert.equal(decide(agent('(/'.repeat(30000)+'/request.md',fg)).decision,'deny');
- assert.equal(decide(agent('/request.mdx '.repeat(5000),fg)).decision,'deny');
- assert.equal(decide(agent(' /a b/c d/e f/g h/i j/k l/m n/o p/q r/request.md'.repeat(1500),fg)).decision,'deny');
- assert(Date.now()-t0<2000,`took ${Date.now()-t0} ms`);
+ const within=cpuTime(()=>{
+  assert.equal(decide(agent('(/'.repeat(30000)+'/request.md',fg)).decision,'deny');
+  assert.equal(decide(agent('/request.mdx '.repeat(5000),fg)).decision,'deny');
+  assert.equal(decide(agent(' /a b/c d/e f/g h/i j/k l/m n/o p/q r/request.md'.repeat(1500),fg)).decision,'deny');
+ });
+ assert(within<2000,`took ${within} ms of CPU`);
 });
 
 test('the path a parent writes last passes after many earlier mentions; links and separators (re-review N1, N3, N4)',t=>{

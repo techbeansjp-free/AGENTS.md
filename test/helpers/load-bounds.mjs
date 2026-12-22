@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';
+import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'node:timers';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';
 
 // #2425: a test that stops a real child process at a point of its own (it sends itself SIGKILL there) waited for it with
 // spawnSync's timeout of 30 seconds. On a loaded machine (load 50 to 70) the child did not reach that point in time, was
@@ -29,4 +29,21 @@ export function countGit(dir){
  fs.mkdirSync(bin);fs.writeFileSync(log,'');fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\necho >> ${shellArg(log)}\nexec ${shellArg(real)} "$@"\n`,{mode:0o755});
  process.env.PATH=`${bin}${path.delimiter}${PATH}`;
  return {calls:()=>fs.readFileSync(log,'utf8').length,restore:()=>{process.env.PATH=PATH;}};
+}
+
+/** #2427: the value of `promise`, or a failure that names `what` once `bound` ms pass without it settling. For a test
+ * whose point is that something does not wait for an event that never comes (a pipe a leftover holds, a stream that
+ * stays open, a child that sleeps far past the bound): settling at all is the result, and the bound only keeps a
+ * regression from hanging the run. The timer is cleared on settling, so a passing test does not idle for the bound. */
+export async function settlesWithin(promise,what,bound=WAIT_BOUND_MS){
+ let timer;
+ const late=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(`${what}: not settled within the ${bound} ms bound`)),bound);});
+ try{return await Promise.race([promise,late]);}finally{clearTimeout(timer);}
+}
+
+/** #2427: the CPU time in ms this process spends in fn(). For a bound on bounded work (a cut, a cap on lines): unlike
+ * the wall clock, it is not stretched by the other processes of a loaded machine. */
+export function cpuTime(fn){
+ const started=process.cpuUsage();fn();const used=process.cpuUsage(started);
+ return (used.user+used.system)/1000;
 }

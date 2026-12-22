@@ -1,5 +1,4 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {performance} from 'node:perf_hooks';
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +8,9 @@ import path from 'node:path';
 import {configuration,assertPreflight,runAgent,sentinelBases,createSentinels} from '../src/restricted-agent.mjs';
 import {MACOS_MIN_CODEX_VERSION} from '../src/codex-runtime.mjs';
 import os from 'node:os';
-import {execFileSync} from 'node:child_process';
+import childProcess,{execFileSync} from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
+import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 test('preflight requires explicit completed denial and unchanged host for every sentinel',()=>{
  const denied={read:'denied',write:'denied'},privateWrite={read:'denied',write:'private-write-completed'};
  const report=targets=>({status:0,stdout:JSON.stringify({completed:true,targets})});
@@ -111,12 +112,92 @@ test('profile keeps provider credentials out of tool environment and rejects ali
  fs.writeFileSync(path.join(workspace,'a'),'data');fs.linkSync(path.join(workspace,'a'),path.join(workspace,'b'));
  assert.throws(()=>configuration({workspace,runtime,executable:binary,writable:true}),/Aliased/);
 });
-test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async()=>{
+// #2427 (PR #2433 review): what one try of the test below observed, from the order of the Host's settling and of the
+// close and the EOF of its `systemd-run`, and the state of the leftover when the Host closed its request pipe. Settled
+// first: that state. The close first: a Host that waited for it. An output pipe ended first with the leftover running: a
+// Host that waited for the EOF after the close (the leftover holds the pipes until RuntimeMaxSec). With the leftover
+// already ended it is the overdue timer again (the unit ended at RuntimeMaxSec first): that state, so tried again.
+function settleObservation(order,state){
+ if(order[0]==='settled'||order[0]!=='close'&&state!=='running')return state;
+ return `settled after the ${order[0]}`;
+}
+test('the order of the settling and the pipe events tells a Host that waits for the close or the EOF',()=>{
+ // Pure, so it runs on every platform; the Linux test below feeds it the real events.
+ assert.equal(settleObservation(['settled','close'],'running'),'running');
+ assert.equal(settleObservation(['settled','close'],'ended'),'ended');
+ assert.equal(settleObservation(['close','settled'],'running'),'settled after the close');
+ assert.equal(settleObservation(['close','settled'],'ended'),'settled after the close');
+ for(const pipe of ['stdout end','stderr end']){
+  assert.equal(settleObservation([pipe,'settled','close'],'running'),`settled after the ${pipe}`);
+  assert.equal(settleObservation([pipe,'settled','close'],'ended'),'ended','the overdue timer: tried again');
+ }
+});
+test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async t=>{
+ // #2427 (PR #2426 review N1): told by the order of events, not by the elapsed time. systemd ends the unit by itself at
+ // RuntimeMaxSec (the deadline plus 2 s), which also closes the pipes a leftover holds; so a bound on the elapsed time
+ // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host settles on its deadline: its
+ // first act then is to close the request pipe of its `systemd-run` (which also ends the unit). At that moment the
+ // detached leftover that holds the output pipes must still run. The one margin left is the Host's own: its deadline
+ // timer has the 2 s before RuntimeMaxSec to fire. When this process is that late, the unit ends first: the Host then
+ // fails otherwise than on its deadline, or (the overdue timer before the close) settles on it with the leftover already
+ // ended. Neither is the result, so the run is tried again; a Host that really waits for the pipes gives 'ended' on every
+ // try and fails at the bound.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
- const code=`const {spawn}=require('node:child_process');spawn(process.execPath,['-e','setTimeout(()=>{},2000)'],{detached:true,stdio:'inherit'}).unref();setTimeout(()=>{},2000);`;
- const started=performance.now();
- await assert.rejects(runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout:100}),/deadline/);
- assert(performance.now()-started<1500,'Host wait must not await inherited pipe close');
+ const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
+ const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];let attempt=0;
+ t.after(()=>{for(const pid of holders)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its unit. */ }});
+ // What the leftover holding the pipes is doing when the Host settles. waitForPipes stands for a Host that waits for the
+ // pipes before it settles (the regression): the settling is held until the leftover has ended (by RuntimeMaxSec).
+ const atSettle=async(timeout,waitForPipes)=>{
+  const file=path.join(root,`holder-${++attempt}`);
+  // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
+  const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
+  const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
+  // order: whether the Host settled (rejected) before its `systemd-run` closed or its output pipes ended. It settles
+  // synchronously on its deadline and destroys the pipes (no 'end' then), and the close comes later; a Host that waits for
+  // the close, or for the EOF of stdout or stderr, before it settles has that event first.
+  const seen=[],order=[],original=childProcess.spawn;
+  childProcess.spawn=(command,...rest)=>{
+   const p=original(command,...rest);
+   if(command==='/usr/bin/systemd-run'){
+    p.once('close',()=>order.push('close'));
+    p.stdout.once('end',()=>order.push('stdout end'));p.stderr.once('end',()=>order.push('stderr end'));
+    const destroy=p.stdin.destroy.bind(p.stdin);
+    p.stdin.destroy=(...a)=>{
+     if(!seen.length){
+      const pid=fs.existsSync(file)?Number(fs.readFileSync(file,'utf8')):null;
+      if(pid)holders.push(pid);
+      for(const limit=Date.now()+WAIT_BOUND_MS;waitForPipes&&pid&&running(pid)&&Date.now()<limit;)Atomics.wait(pause,0,0,20);
+      seen.push(pid===null?'not started':running(pid)?'running':'ended');
+     }
+     return destroy(...a);
+    };
+   }
+   return p;
+  };
+  syncBuiltinESMExports();
+  // Before its unit is started the Host may also fail at once (a slow `systemctl --user show` on a loaded machine
+  // passes a short deadline): nothing is settled on the pipe then, and that is not the result either.
+  let error;
+  try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}).catch(e=>{order.push('settled');throw e;});}catch(e){error=e;}
+  finally{childProcess.spawn=original;syncBuiltinESMExports();}
+  if(!seen.length)return 'not started';
+  if(!/deadline/.test(String(error?.message)))return `not settled on its deadline (${String(error?.message)})`;
+  return settleObservation(order,seen[0]);
+ };
+ // A loaded machine may not have started the leftover by a short deadline, or may have run the Host's timer late; a
+ // longer deadline is tried then, up to the bound for a hang. Every try failing so is a loaded machine or a regression.
+ const observe=async waitForPipes=>{
+  for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
+   const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
+   if(seen==='running'||seen.startsWith('settled after the ')||waitForPipes&&seen==='ended')return seen;
+   assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline or waits for the inherited pipes`);
+  }
+ };
+ assert.equal(await observe(false),'running','the Host must settle on its deadline, not wait for the inherited pipes to close');
+ // Negative control: the same observation tells the regression (RuntimeMaxSec ends the leftover before the Host settles).
+ assert.equal(await observe(true),'ended');
 });
 test('split npm native runtime is narrowly included and cannot contain candidate state',t=>{
  const root=tempDir('asc-split-provider-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -175,10 +256,10 @@ test('Controller termination stops Agent and detached descendants through the tr
   const ready=path.join(root,signal+'.ready'),driver=path.join(root,signal+'.mjs');
   const detached=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready)},JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));setInterval(()=>{},1000);`;
   const program=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(detached)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
-  fs.writeFileSync(driver,`import {runBoundedProcess} from ${JSON.stringify(new URL('../src/restricted-agent.mjs',import.meta.url).href)};await runBoundedProcess(process.execPath,['-e',${JSON.stringify(program)}],{env:{},input:'',timeout:30000});`);
+  fs.writeFileSync(driver,`import {runBoundedProcess} from ${JSON.stringify(new URL('../src/restricted-agent.mjs',import.meta.url).href)};await runBoundedProcess(process.execPath,['-e',${JSON.stringify(program)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
   const parent=spawn(process.execPath,[driver],{stdio:'ignore'});let owned=[];
   try{
-   const limit=Date.now()+5000;while(!fs.existsSync(ready)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));
+   const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(ready)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));
    assert(fs.existsSync(ready),'detached Agent descendant did not start');
    const observed=JSON.parse(fs.readFileSync(ready,'utf8'));
    const group=observed.cgroup.split('\n').find(line=>line.startsWith('0::'))?.slice(3);
@@ -186,7 +267,7 @@ test('Controller termination stops Agent and detached descendants through the tr
    owned=fs.readFileSync(path.join('/sys/fs/cgroup',group,'cgroup.procs'),'utf8').trim().split(/\s+/).map(Number).map(pid=>({pid,...state(pid)}));
    assert(owned.some(p=>p.pid===observed.pid)&&owned.length>=3,'must observe supervisor, provider and detached descendant');
    const exited=once(parent,'exit');assert(parent.kill(signal));await exited;
-   const deadline=Date.now()+3000;const survivors=()=>owned.filter(p=>{const now=state(p.pid);return now?.live&&now.start===p.start;});
+   const deadline=Date.now()+WAIT_BOUND_MS;const survivors=()=>owned.filter(p=>{const now=state(p.pid);return now?.live&&now.start===p.start;});
    while(survivors().length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
    assert.deepEqual(survivors(),[],`owned descendants remain after ${signal}`);
   }finally{parent.kill('SIGKILL');for(const p of owned){const now=state(p.pid);if(now?.live&&now.start===p.start)try{process.kill(p.pid,'SIGKILL');}catch{ /* The child may already have exited; cleanup is best effort. */ }}}
