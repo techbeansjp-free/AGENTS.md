@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, workRootOf as workRoot} from './helpers/bench-work-root.mjs';
 import {spawnBounded, WAIT_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
@@ -12,9 +12,7 @@ import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 // #2438: 止まった実行のための上限（CHILD_BOUND_MS）でだけ止め、時間切れを合否と別の文言で示す（spawnBounded）。
 const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}}, {stopped: removeStoppedWorkRoot});
-// 試行の後に残る作業領域（traceと記録を残すため、benchは消さない）を、testの後に消す。
-const workRoot = stderr => /作業領域: (.+)/.exec(stderr)?.[1]?.trim() ?? null;
-const removeWorkRoot = root => { if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true}); };
+// 試行の後に残る作業領域（traceと記録を残すため、benchは消さない）は、testの後にremoveWorkRoot（helpers/bench-work-root.mjs）で消す。
 
 // 合成の課題：bench/fixtureに重ねる初期コード（answerが0を返す）と、42を求める受入test。目印の文字列が結果に出ないことを確かめる。
 const CASE_MARK = 'synthetic-case-mark-5e1b';
