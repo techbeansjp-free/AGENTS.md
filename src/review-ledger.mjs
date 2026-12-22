@@ -512,7 +512,8 @@ function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
  * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash.
  * attestedBase: the PR's merge base that merge-check verified from GitHub, given directly by merge-check or read from its
- * receipt (host-session settlement, resolvedMarker); local-only callers pass none. When it is chainBase, a
+ * receipt (host-session settlement, resolvedMarker). review-run's submission guidance passes its own local merge base only
+ * to name merge-check in the guidance; that settles nothing. When it is chainBase, a
  * base advance after the earlier scope base may be stepped over (baseAdvanceOnly). */
 export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null,{attestedBase=null}={}){
  const standalone=!snapshots;snapshots??=new Map();
