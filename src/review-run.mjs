@@ -372,7 +372,7 @@ const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外
  * #2442: the host-session command of a new first review the decision owner allowed, written to the next run of this
  * worktree's review-run record (<git-dir>/asc-review/<NNN>/review). review-run reads a chain only from that record, so
  * the re-checks, the re-check of later commits and the check of base merge resolutions after that review go on with
- * review-run (and its chain keeps the request and the test of the chain it carried: chainBindingDir). A record written
+ * review-run (and its chain keeps the request and the test of the chain it carried: chainBinding). A record written
  * elsewhere is not searched for: one of another work, or one made to look like a review, would become the chain.
  */
 function approvedRestart({cli,worktree,stateDir,history,base,stem}){
@@ -380,22 +380,32 @@ function approvedRestart({cli,worktree,stateDir,history,base,stem}){
  return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。依頼fileには元要求の原文と対象を書く: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${stem} 新しい初回 独立レビュー`)} --prompt-file ${shellArg(RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
- * #2442: the directory whose binding (the request and the test the chain is bound to) a chain starting at runs[start]
- * keeps: its own first run; for a first review host-session wrote into the record (no binding or request of review-run
- * there) that carried what an earlier chain of the record left open (review.carried, matched by the status hashes of a
- * usable run, never by a path), the binding of that chain: the same work goes on with its request and its test. A review
- * may carry more than this record holds (another worktree of the branch, an output directory elsewhere: review.md), so
- * the newest usable run of the record whose every status hash is carried is the one (r0-Q1). A chain left without a
- * binding is verified by what the call is given (the re-check stops without --test-command or --no-test).
+ * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
+ * `dir` holds the binding: its own first run; for a first review host-session wrote into the record (no binding or
+ * request of review-run there) that carried what an earlier chain of the record left open, that chain's (the same work
+ * goes on with its request and its test). The review carried is the newest usable run of the record whose every status
+ * hash is in review.carried (a review may carry more than this record holds: another worktree of the branch, an output
+ * directory elsewhere; r0-Q1), and its chain is followed back by the status hashes of its review.previous links to its
+ * first review, never by a path or by the order of the record, which interleaves other branches (CodeRabbit on
+ * 23d58a2f2). `runs` are the runs of the inherited chains, oldest first: a test command a re-check of them adopted goes
+ * on too. A chain left without a binding is verified by what the call is given (the re-check stops without
+ * --test-command or --no-test).
  */
-export function chainBindingDir(runs,start){
+export function chainBinding(runs,start){
  const first=start<0?null:runs[start];if(!first)return null;
- if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return first.dir;
+ const own={dir:first.dir,runs:[]};
+ if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return own;
  const carried=first.status?.review?.carried?.statusSha256;
- if(!Array.isArray(carried)||!carried.length)return first.dir;
- const owed=runs.slice(0,start).findLastIndex(run=>usable(run)&&run.statusHashes?.length&&run.statusHashes.every(hash=>carried.includes(hash)));
- const origin=owed<0?-1:runs.slice(0,owed+1).findLastIndex(run=>usable(run)&&run.status.review.kind==='initial');
- return origin<0?first.dir:chainBindingDir(runs,origin);
+ if(!Array.isArray(carried)||!carried.length)return own;
+ const within=(run,hashes)=>usable(run)&&run.statusHashes?.length>0&&run.statusHashes.every(hash=>hashes.includes(hash));
+ const chain=[];
+ for(let at=runs.slice(0,start).findLastIndex(run=>within(run,carried));at>=0;){
+  const run=runs[at];chain.unshift(run);
+  if(run.status.review.kind==='initial'){const up=chainBinding(runs,at);return {dir:up.dir,runs:[...up.runs,...chain]};}
+  const previous=(run.status.review.previous??[]).map(link=>link?.statusSha256).filter(hash=>typeof hash==='string');
+  at=previous.length?runs.slice(0,at).findLastIndex(candidate=>within(candidate,previous)):-1;
+ }
+ return own;
 }
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
@@ -1694,7 +1704,8 @@ export async function runReviewRun(args,deps={}){
  catch(error){if(error?.unreadableHistory)throw error.unreadableHistory;stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
  // #2442: the command of a new first review the decision owner allowed, in the next run of this record.
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:o.base??owedRun(runs)?.status.review.base??originBase??REVIEW_RUN_DEFAULT_BASE,
+ // The base of the whole work (worktree-create's, else the chain's), not a --base a stop refused (CodeRabbit on 23d58a2f2).
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:originBase??owedRun(runs)?.status.review.base??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
@@ -1768,7 +1779,8 @@ export async function runReviewRun(args,deps={}){
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  // #2442: read in the whole record (history): the chain a new first review carried may be settled by it (activeReviewRuns).
- const chainDir=recheck?chainBindingDir(history,history.indexOf(runs[Math.max(0,chainStart)])):null;
+ const inherited=recheck?chainBinding(history,history.indexOf(runs[Math.max(0,chainStart)])):null;
+ const chainDir=inherited?.dir??null;
  // #2179 (astra H6): a chain is the review of one request. Its first run keeps what it was bound to (the Issue, the digest
  // of the request file, the digest of the start taken from the session); a later call that names another Issue or
  // another file is another work in the same worktree and is not re-checked against the old request.
@@ -1776,7 +1788,7 @@ export async function runReviewRun(args,deps={}){
  // (CodeRabbit 5th on cddaf73c3) A chain begun without a command (--no-test) whose re-check took one (--test-command) runs
  // that command before each later re-check: it is kept in that run's record (VERIFIED_FILE test), not in the binding of
  // the first request, which stays as it was.
- if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=runs.slice(Math.max(0,chainStart)).filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
+ if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
  // #2179 (astra A-H2, A-M2, B-H3): a chain this command started (its request.md is there) has its binding: what it was
  // asked against and how it was verified. Unreadable, the re-check would lose both in silence: it stops instead.
  if(recheck&&!bound&&chainDir&&fs.existsSync(path.join(chainDir,'request.md'))){
@@ -1940,7 +1952,11 @@ export async function runReviewRun(args,deps={}){
   // (CodeRabbit on #2313) The re-check extends the request of `last` (its promptFile), so it adds the prompts after the
   // last one that request holds (kept beside it in that run directory), not after the first review's: each once.
   const seen=readJson(path.join(last.dir,SEEN_FILE))?.at;
-  since=Number.isFinite(seen)?seen:Number.isFinite(bound?.at)?bound.at:Infinity;
+  // #2442 (CodeRabbit on 23d58a2f2): a chain without a binding (a first review host-session wrote into the record) has
+  // no point the request was read to: every prompt of this work after its start is a candidate, and the ones its
+  // request file holds in full are left out below. Without an identified start nothing can be placed: said, not dropped.
+  since=Number.isFinite(seen)?seen:Number.isFinite(bound?.at)?bound.at:!bound&&identified.ok?-Infinity:Infinity;
+  if(!bound&&!Number.isFinite(seen)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
   // #2442 (r0-Q2): a prompt the request already holds in full is not added again (a new first review host-session ran
   // keeps no request-seen record, and its request file may hold what the user said before it). Nothing else is dropped.
   let held='';try{held=flat(fs.readFileSync(promptFile,'utf8'));}catch{/* unreadable: stopped above */}
@@ -2201,6 +2217,8 @@ export async function runReviewRun(args,deps={}){
  let state;
  try{
   const options=sessionOptions(hsArgs);
+  // #2442: this call made the run directory (newRunDir); a guided host-session claims its own (claimRunDirectory).
+  options.runDirOwned=true;
   options.refuseCarriedInitial=true;
   options.allowedRetryHashes=[...new Set([...retryHashes,...(initialRetry?.hashes??[])])];
   options.retryBranch=initialRetry?.branch??retryBranch;

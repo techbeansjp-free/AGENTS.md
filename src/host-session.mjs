@@ -1623,6 +1623,22 @@ async function detachedOutsideRecord(targetDirectory,outputDir,part){
  if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
  throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${shellArg(targetDirectory)} switch <branch> (or git -C ${shellArg(targetDirectory)} checkout <branch>); or run it through review-run, which writes inside the record`);
 }
+/**
+ * #2442 (CodeRabbit on 23d58a2f2): a run of the worktree's review-run record (<git-dir>/asc-review/<NNN>/review) written
+ * by a caller other than review-run (the new first review its guidance names) claims the whole run: its run directory
+ * <NNN> is made here and must be new, so a review-run that took the same number meanwhile (its request, verification
+ * and seen records) is never mixed with this review. review-run made the run directory itself (runDirOwned); a part of
+ * a split review is under its own output directory.
+ */
+async function claimRunDirectory(targetDirectory,outputDir,options){
+ if(options.runDirOwned||options.splitPart||outputDir===undefined)return;
+ const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);if(!stateDir)return;
+ const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
+ if(parts.length!==2||!/^\d{3,9}$/.test(parts[0])||parts[1]!=='review')return;
+ fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+ try{fs.mkdirSync(path.join(stateDir,parts[0]),{mode:0o700});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw Error(`The run directory ${path.join(stateDir,parts[0])} of the worktree's review-run record already exists (another review took that number). Nothing was launched. Run review-run again: its guidance names the next number`,{cause:error});}
+}
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
  // #2315: one part of a review host-session split (runSplitReview): its paths (or segment) and record are given.
@@ -1785,6 +1801,7 @@ export async function runHostSession(options){
  if(options.expectClean){const now=worktreeState(targetDirectory);if(now.tracked+now.untracked>0||now.tracked!==worktree.tracked||now.untracked!==worktree.untracked||(diff&&makeDiff()?.record.sha256!==diff.record.sha256))throw unclean(now,'just before the launch (changed since the diff was taken)');}
  if(review)assertReviewBranch(targetDirectory,branch);
  assertInitialRetry(options,targetDirectory,diffBase);
+ await claimRunDirectory(targetDirectory,options.outputDir,options);
  const parent=path.dirname(path.resolve(options.outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(options.outputDir,error);}
@@ -2022,6 +2039,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  let outputDir=options.outputDir??path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review');
  assertReviewBranch(targetDirectory,branch);
  assertInitialRetry(options,targetDirectory,diffBase);
+ await claimRunDirectory(targetDirectory,outputDir,options);
  const parent=path.dirname(path.resolve(outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(outputDir,error);}

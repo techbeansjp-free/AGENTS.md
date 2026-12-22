@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {sessionOptions} from '../src/host-session.mjs';
-import {runReviewRun,chainBindingDir} from '../src/review-run.mjs';
+import {runReviewRun,chainBinding} from '../src/review-run.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {git,setup,INITIAL,CLEAN,stateOf,splitChain,shellWords,recorded,START,hostReview} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,CLEAN,stateOf,splitChain,shellWords,recorded,START,ADDED,hostReview} from './helpers/review-run-fixtures.mjs';
 
 const OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 // review-run as the printed commands call it: no --test-command (the chain's own test is run again).
@@ -83,6 +83,10 @@ test('#2442: the allowed new first review the guidance names is the next run of 
 
 test('#2442: a new first review written outside the record, or for another branch, is not taken as the chain',async t=>{
  const {f,line}=await capped(t);
+ // CodeRabbit on 23d58a2f2: a --base the stop refused (a commit of this work) is not the base of the new first review.
+ const rebased=await runReviewRun([f.repo,'--base','HEAD~1'],f.deps);
+ assert.equal(rebased.exitCode,2,rebased.stdout);
+ assert.match(rebased.stdout,/--diff-base main --output-dir/,'the whole work from the chain\'s base');
  // Outside the record (the place the earlier guidance left to the parent): review-run does not search for it.
  const outside=path.join(path.dirname(stateOf(f)),'asc-review-hs','initial2');
  await guided(f,line,{outputDir:outside});
@@ -102,26 +106,41 @@ test('#2442: a new first review written outside the record, or for another branc
  assert.match(other.stdout,/--output-dir '?[^ ]*\/005\/review'? /,'the next run after the other branch\'s');
 });
 
-// r0-Q1: which chain's binding a first review host-session wrote into the record goes on with, read from the record's
-// files and the carried status hashes only.
-test('#2442 r0-Q1: a first review in the record takes the binding of the chain whose every status hash it carried, also among hashes from elsewhere',t=>{
+// r0-Q1 and CodeRabbit on 23d58a2f2: which chain's binding a first review host-session wrote into the record goes on
+// with, read from the record's files, the carried status hashes and the previous links only (the record interleaves
+// branches).
+test('#2442 r0-Q1: a first review in the record takes the binding of the chain whose every status hash it carried, followed back by its links',t=>{
  const root=tempDir('asc-2442-binding-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const run=(name,{kind='initial',hashes,carried,bound=false})=>{const dir=path.join(root,name);fs.mkdirSync(dir,{recursive:true});if(bound)fs.writeFileSync(path.join(dir,'binding.json'),'{}');
-  return {dir,state:'ok',statusHashes:hashes,status:{review:{kind,...(carried?{carried:{statusSha256:carried}}:{})}}};};
  const h=c=>c.repeat(64);
- const runs=[run('001',{hashes:[h('a')],bound:true}),run('002',{kind:'remediation',hashes:[h('b'),h('c')]}),run('003',{hashes:[h('d')],carried:[h('x'),h('c'),h('b')]})];
- assert.equal(chainBindingDir(runs,2),runs[0].dir,'carried this record\'s 002 among a hash from elsewhere: the chain of 001');
- runs[2].status.review.carried.statusSha256=[h('x'),h('b')];
- assert.equal(chainBindingDir(runs,2),runs[2].dir,'a part of a run carried is not that run');
- runs[2].status.review.carried.statusSha256=[];
- assert.equal(chainBindingDir(runs,2),runs[2].dir,'nothing carried: its own (no binding)');
- runs[1].state='broken';runs[2].status.review.carried.statusSha256=[h('b'),h('c')];
- assert.equal(chainBindingDir(runs,2),runs[2].dir,'an unusable run binds nothing');
- assert.equal(chainBindingDir(runs,-1),null);
+ const run=(name,{kind='initial',hashes,carried,previous,bound=false})=>{const dir=path.join(root,name);fs.mkdirSync(dir,{recursive:true});if(bound)fs.writeFileSync(path.join(dir,'binding.json'),'{}');
+  return {dir,state:'ok',statusHashes:hashes,status:{review:{kind,...(previous?{previous:previous.map(statusSha256=>({statusSha256}))}:{}),...(carried?{carried:{statusSha256:carried}}:{})}}};};
+ // 001 the first review of branch A, 002 of branch B, 003 A's re-check of 001, 004 A's new first review carrying 003.
+ const runs=[run('001',{hashes:[h('a')],bound:true}),run('002',{hashes:[h('e')],bound:true}),run('003',{kind:'remediation',hashes:[h('b'),h('c')],previous:[h('a')]}),run('004',{hashes:[h('d')],carried:[h('x'),h('c'),h('b')]})];
+ const of=at=>{const b=chainBinding(runs,at);return b&&{dir:path.basename(b.dir),runs:b.runs.map(r=>path.basename(r.dir))};};
+ assert.deepEqual(of(3),{dir:'001',runs:['001','003']},'carried among a hash from elsewhere; the chain of 003 by its link, not the newer 002 of another branch');
+ runs[3].status.review.carried.statusSha256=[h('x'),h('b')];
+ assert.deepEqual(of(3),{dir:'004',runs:[]},'a part of a run carried is not that run');
+ runs[3].status.review.carried.statusSha256=[];
+ assert.deepEqual(of(3),{dir:'004',runs:[]},'nothing carried: its own (no binding)');
+ runs[3].status.review.carried.statusSha256=[h('b'),h('c')];runs[2].status.review.previous=[{statusSha256:h('z')}];
+ assert.deepEqual(of(3),{dir:'004',runs:[]},'a link that names no run of the record binds nothing');
+ runs[2].status.review.previous=[{statusSha256:h('a')}];runs[2].state='broken';
+ assert.deepEqual(of(3),{dir:'004',runs:[]},'an unusable run binds nothing');
+ assert.equal(chainBinding(runs,-1),null);
 });
 
-test('#2442 r0-Q1: a chain without a binding is not re-checked as verified without a test command',async t=>{
+test('#2442 (CodeRabbit on 23d58a2f2): a guided host-session claims its whole run of the record and never writes into a run another review took',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ fs.mkdirSync(path.join(stateOf(f),'001'),{recursive:true});
+ await assert.rejects(hostReview(f,f.repo,path.join(stateOf(f),'001','review')),/already exists \(another review took that number\)/);
+ assert.equal(f.launches().length,0,'nothing launched');
+ assert.equal(fs.existsSync(path.join(stateOf(f),'001','review')),false);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'002','review'))).status,'completed','a new number is claimed');
+});
+
+test('#2442 r0-Q1: a chain without a binding is not re-checked as verified without a test command, and takes the user\'s later prompts',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const s=recorded(t);Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  const launched=f.launches().length,stop=await plain(f);
@@ -129,4 +148,6 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  assert.match(stop.stdout,/--test-command '<testの命令>'/);
  const tested=f.testRuns(),went=await f.run([]);
  assert.equal(went.exitCode,0,went.stdout);assert.equal(f.testRuns(),tested+1,'the given command verifies the re-check');
+ // CodeRabbit on 23d58a2f2: with no point the request was read to, the prompts of this work its request file lacks go in.
+ assert(f.launches().at(-1).input.includes(ADDED),'the user\'s prompt after the start is in the re-check request');
 });
