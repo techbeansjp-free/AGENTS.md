@@ -1,6 +1,6 @@
 // #2438: the bounds for a stuck run say so apart from the result under test, and pass every other outcome on unchanged.
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {spawnBounded,execFileBounded,beforeBound,notAtBound,CHILD_BOUND_MS,WAIT_BOUND_MS,TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {spawnBounded,execFileBounded,beforeBound,syncBeforeBound,notAtBound,CHILD_BOUND_MS,WAIT_BOUND_MS,TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 const sleeper=['-e','setInterval(()=>{},1000)'];
 
 test('the bounds are ordered: a wait inside a child, the child, then the test',()=>{
@@ -30,4 +30,12 @@ test('beforeBound: only the product deadline (by code or message) becomes ASC_TE
  assert.equal(await beforeBound(Promise.resolve(42),'ASC_HOST_TRANSPORT_TIMEOUT','a call'),42);
  assert.equal(notAtBound(other),true);
  await assert.rejects(assert.rejects(beforeBound(Promise.reject(deadline),'ASC_HOST_TRANSPORT_TIMEOUT','a call'),notAtBound),/ran into the bound/);
+});
+
+test('syncBeforeBound: an error thrown once the bound passed is named a timeout; an earlier one is thrown as it is',()=>{
+ const transport=()=>{throw Error('Host verification transport failed');};
+ const late=()=>{const end=Date.now()+50;while(Date.now()<end);transport();};
+ assert.throws(()=>syncBeforeBound(late,20,'a call'),e=>e.code==='ASC_TEST_BOUND'&&/ran into the 20 ms bound for a stuck run .*transport failed/.test(e.message));
+ assert.throws(()=>syncBeforeBound(transport,CHILD_BOUND_MS,'a call'),e=>e.code===undefined&&e.message==='Host verification transport failed');
+ assert.equal(syncBeforeBound(()=>7,CHILD_BOUND_MS,'a call'),7);
 });

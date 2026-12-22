@@ -9,7 +9,7 @@ import {Controller} from '../src/controller.mjs';
 import {hostExecution} from '../src/host-execution.mjs';
 import {runWorkflow} from '../src/workflow.mjs';
 import {withStdinFile} from '../src/source-limits.mjs';
-import {beforeBound,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {beforeBound,syncBeforeBound,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 // #2438: a Host call expected to answer by itself gets the bound for a stuck run as its deadline (not 3 s or 30 s a
 // loaded machine can pass); its deadline error then fails as a timeout, apart from the result under test.
 const agent=f=>beforeBound(hostExecution(f.c,f.configuration).agent({timeout:CHILD_BOUND_MS}),'ASC_HOST_TRANSPORT_TIMEOUT','the Host agent call');
@@ -238,8 +238,9 @@ test('synchronous Host verification reads its request from a regular file, never
 const q=JSON.parse(fs.readFileSync(0,'utf8'));fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({kind,operation:q.operation}));
 process.stdout.write(JSON.stringify({schema:q.schema,id:q.id,operation:q.operation,result:{exit:0,stdout:'ok',stderr:''}}));`);
  const host=hostExecution(c,{protocol:'asc-host-execution/v1',command:[process.execPath,script]});
- // #2438: only the bound for a stuck run; the synchronous Host reports reaching it as a transport failure.
- const result=host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:CHILD_BOUND_MS});
+ // #2438: only the bound for a stuck run; the synchronous Host reports reaching it as a transport failure, which
+ // syncBeforeBound names as a timeout.
+ const result=syncBeforeBound(()=>host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:CHILD_BOUND_MS}),CHILD_BOUND_MS,'the synchronous Host verification');
  assert.equal(result.status,0);assert.equal(result.stdout.toString(),'ok');
  assert.deepEqual(JSON.parse(fs.readFileSync(log,'utf8')),{kind:'file',operation:'verify'});
 });

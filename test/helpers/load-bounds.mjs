@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'node:timers';import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';
+import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'node:timers';import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';import {performance} from 'node:perf_hooks';
 
 // #2425: a test that stops a real child process at a point of its own (it sends itself SIGKILL there) waited for it with
 // spawnSync's timeout of 30 seconds. On a loaded machine (load 50 to 70) the child did not reach that point in time, was
@@ -41,6 +41,18 @@ export async function beforeBound(promise,isDeadline,what){
  try{return await promise;}catch(error){
   const deadline=typeof isDeadline==='string'?error?.code===isDeadline:isDeadline.test(String(error?.message));
   if(deadline)throw Object.assign(Error(`${what}: ran into the bound for a stuck run given as its deadline (a timeout, not the result under test): ${error.message}`,{cause:error}),{code:'ASC_TEST_BOUND'});
+  throw error;
+ }
+}
+
+/** #2438: for a synchronous product call given `bound` as its deadline, whose deadline error does not say so (a
+ * synchronous Host reports it as a transport failure): the value of fn(), except that an error thrown once `bound` ms
+ * have passed becomes an error with code ASC_TEST_BOUND that says it is a timeout. Only the bound's own deadline can end
+ * the call that late, so the time labels the failure and never decides the result under test. */
+export function syncBeforeBound(fn,bound,what){
+ const started=performance.now();
+ try{return fn();}catch(error){
+  if(performance.now()-started>=bound)throw Object.assign(Error(`${what}: ran into the ${bound} ms bound for a stuck run given as its deadline (a timeout, not the result under test): ${error?.message}`,{cause:error}),{code:'ASC_TEST_BOUND'});
   throw error;
  }
 }
