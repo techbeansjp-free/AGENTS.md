@@ -66,6 +66,7 @@
   "src/base-merge.mjs",
   "src/review-context.mjs",
   "src/review-run.mjs",
+  "src/test-process-group.mjs",
   "src/review-ledger.mjs",
   "src/snapshot.mjs",
   "src/source-limits.mjs",
