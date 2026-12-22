@@ -16,7 +16,8 @@ test('synchronous work in another controller cannot starve network preflight',{s
  // explicitly a test double: this test checks scheduling, not OS isolation.
  const probing=worker(t,`import {networkPreflight} from ${JSON.stringify(netModule)};import {runBoundedProcess} from ${JSON.stringify(processModule)};const start=performance.now();const evidence=await networkPreflight({executable:'negative-test-double',sandbox:[],env:{},run:(binary,args,options)=>binary==='negative-test-double'?Promise.resolve({stdout:JSON.stringify({completed:true,network:'denied'})}):runBoundedProcess(binary,args,options)});parentPort.postMessage({type:'result',result:{elapsed:performance.now()-start,evidence}});`);
  const release=new SharedArrayBuffer(4);let holding;const held=new Promise(r=>{holding=r;});
- const busy=runControllerThread(blocked,{release},event=>{if(event==='holding')holding();});await held;
+ // A controller that fails before 'holding' settles busy (rejects), not held: race them so the failure shows at once.
+ const busy=runControllerThread(blocked,{release},event=>{if(event==='holding')holding();});await Promise.race([held,busy]);
  let probe;const hold=new Int32Array(release);
  try{probe=await runControllerThread(probing,{},()=>{});}finally{Atomics.store(hold,0,1);Atomics.notify(hold,0);}
  assert.equal(probe.evidence.positiveConnections,1);

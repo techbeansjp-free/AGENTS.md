@@ -6,6 +6,7 @@ import {settlesWithin,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {HOOK_CHECK_LIMIT} from '../src/delegation-check.mjs';
+import {switchedOff} from '../src/external-change-guard.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function repository(t){
@@ -337,7 +338,8 @@ function delegated(t,record=DELEGATED){
  const head=git(seed,'rev-parse','HEAD'),bin=path.join(root,'bin');fs.mkdirSync(bin);
  // FAKE_GH: ok (protected by a ruleset), unprotected, slow (never answers), auth (not logged in). Each call is logged.
  const log=path.join(root,'gh.log');
- fs.writeFileSync(path.join(bin,'gh.mjs'),`import fs from 'node:fs';const a=process.argv.at(-1),mode=process.env.FAKE_GH;fs.appendFileSync(${JSON.stringify(log)},a+'\\n');
+ // #2427: it also logs its end with its exit code ('gh-end N'); a gh the check killed at its limit has no end line.
+ fs.writeFileSync(path.join(bin,'gh.mjs'),`import fs from 'node:fs';const a=process.argv.at(-1),mode=process.env.FAKE_GH;fs.appendFileSync(${JSON.stringify(log)},a+'\\n');process.on('exit',code=>fs.appendFileSync(${JSON.stringify(log)},'gh-end '+code+'\\n'));
 if(mode==='slow')setInterval(()=>{},1000);
 else if(mode==='auth'){console.error('To get started with GitHub CLI, please run:  gh auth login');process.exit(4);}
 else if(a==='repos/example-org/sample')console.log(JSON.stringify({default_branch:'main'}));
@@ -354,7 +356,9 @@ else process.exit(1);`);
  // It also logs its end: a git the hook killed at one of its own time limits (the shell dies on SIGTERM) has no end line.
  for(const dir of [bin,nogh])fs.writeFileSync(path.join(dir,'git'),`#!/bin/sh\necho "git $*" >> '${log}'\n'${realGit}' "$@"\nstatus=$?\necho "git-end" >> '${log}'\nexit $status\n`,{mode:0o755});
  const events=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
- const calls=()=>events().filter(line=>!/^git[ -]/.test(line));
+ const calls=()=>events().filter(line=>!/^(?:git[ -]|gh-end )/.test(line));
+ // Whether the hook runs delegation-check: the record has a marked filing line and the check is not switched off.
+ const checked=extra=>record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
  // Runs kept as the result, and the GitHub reads of runs thrown away as cut (they made any number of reads).
  let kept=0,discardedGh=0;
  const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
@@ -363,13 +367,19 @@ else process.exit(1);`);
   const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
   assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
   const seen=events().slice(first),ms=Date.now()-started,ran=what=>seen.some(line=>line.startsWith('git ')&&line.includes(what));
-  return {...r,ms,gh:calls().length-before,events:seen.filter(line=>line!=='git-end'),
-   // Signs that the hook cut its own reads (not the elapsed time alone): a git it killed (no end line); its input cut (no
-   // read of this clone); its 10 s read deadline (the record reads come last and did not run); or the check's limits,
-   // which act only after HOOK_CHECK_LIMIT, without a verdict (AUTHORIZED or DENIED means the check ran to its result).
-   cut:seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line==='git-end').length||!ran(work)
-    ||!ran('cat-file -t')||(record!==null&&!ran('cat-file blob'))
-    ||(ms>=HOOK_CHECK_LIMIT&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout))};
+  return {...r,ms,gh:calls().length-before,events:seen.filter(line=>line!=='git-end'&&!line.startsWith('gh-end ')),
+   // Signs that the hook cut its own reads (not the elapsed time alone): a git or gh it killed (no end line); its input
+   // cut (no read of this clone); its 10 s read deadline (the record reads come last and did not run). The check's limits
+   // also skip a call when no time is left, or the whole check under a second left, which kills nothing. That acts only on
+   // a check the hook runs (a marked filing line, not switched off: else nothing is cut, however long the run took), only
+   // at HOOK_CHECK_LIMIT or later, and leaves no verdict (AUTHORIZED or DENIED: the check ran to its result). Nor is it the
+   // end when the last gh ended with a failure: the check stops there by itself (gh not logged in). Only a run with no
+   // verdict and no such stop (gh missing, an UNKNOWN record) stays told by the time; it is the same fallback either way.
+   cut:seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line==='git-end').length
+    ||seen.filter(line=>!/^(?:git[ -]|gh-end )/.test(line)).length!==seen.filter(line=>line.startsWith('gh-end ')).length
+    ||!ran(work)||!ran('cat-file -t')||(record!==null&&!ran('cat-file blob'))
+    ||(checked(extra)&&ms>=HOOK_CHECK_LIMIT&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout)
+     &&!/^gh-end [1-9]/.test(seen.findLast(line=>line.startsWith('gh-end '))??''))};
  };
  // #2427: the hook cuts its own reads by the wall clock (its input at 2 s, each git at 5 s, all reads at 10 s, the check
  // at 15 s); a run cut on a loaded machine is not the result under test, so it is run again. A run with no sign of a cut
@@ -455,8 +465,9 @@ test('a gh that never answers is cut at the hook budget and falls back, well ins
  const r=hook('compact',{mode:'slow'},{cut:true});note('slow gh compact',r);
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.match(r.stdout,/現在の作業場所/);
  // gh never answers, so only the cut ends the check: an answer with exit 0 after at least the check limit. #2427: the
- // upper end (the 25 s budget inside the Host's 30 s timeout) is held with an injected clock (test_delegation_check), not
- // by the wall time of a loaded machine.
+ // upper end (the 25 s budget inside the Host's 30 s timeout) is held with an injected clock, and gh being given and cut
+ // at what is left of the check deadline with a gh that never answers (both in test_delegation_check), not by the wall
+ // time of a loaded machine.
  assert.ok(r.ms>=14000,`${r.ms} ms: cut at the 15 s check limit`);
 });
 

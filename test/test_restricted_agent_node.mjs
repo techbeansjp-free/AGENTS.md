@@ -112,6 +112,26 @@ test('profile keeps provider credentials out of tool environment and rejects ali
  fs.writeFileSync(path.join(workspace,'a'),'data');fs.linkSync(path.join(workspace,'a'),path.join(workspace,'b'));
  assert.throws(()=>configuration({workspace,runtime,executable:binary,writable:true}),/Aliased/);
 });
+// #2427 (PR #2433 review): what one try of the test below observed, from the order of the Host's settling and of the
+// close and the EOF of its `systemd-run`, and the state of the leftover when the Host closed its request pipe. Settled
+// first: that state. The close first: a Host that waited for it. An output pipe ended first with the leftover running: a
+// Host that waited for the EOF after the close (the leftover holds the pipes until RuntimeMaxSec). With the leftover
+// already ended it is the overdue timer again (the unit ended at RuntimeMaxSec first): that state, so tried again.
+function settleObservation(order,state){
+ if(order[0]==='settled'||order[0]!=='close'&&state!=='running')return state;
+ return `settled after the ${order[0]}`;
+}
+test('the order of the settling and the pipe events tells a Host that waits for the close or the EOF',()=>{
+ // Pure, so it runs on every platform; the Linux test below feeds it the real events.
+ assert.equal(settleObservation(['settled','close'],'running'),'running');
+ assert.equal(settleObservation(['settled','close'],'ended'),'ended');
+ assert.equal(settleObservation(['close','settled'],'running'),'settled after the close');
+ assert.equal(settleObservation(['close','settled'],'ended'),'settled after the close');
+ for(const pipe of ['stdout end','stderr end']){
+  assert.equal(settleObservation([pipe,'settled','close'],'running'),`settled after the ${pipe}`);
+  assert.equal(settleObservation([pipe,'settled','close'],'ended'),'ended','the overdue timer: tried again');
+ }
+});
 test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async t=>{
  // #2427 (PR #2426 review N1): told by the order of events, not by the elapsed time. systemd ends the unit by itself at
  // RuntimeMaxSec (the deadline plus 2 s), which also closes the pipes a leftover holds; so a bound on the elapsed time
@@ -134,13 +154,15 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
   const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
   const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
-  // order: whether the Host settled (rejected) before its `systemd-run` closed. It settles synchronously on its deadline
-  // and the close comes later; a Host that waits for the output pipes to close before it settles has the close first.
+  // order: whether the Host settled (rejected) before its `systemd-run` closed or its output pipes ended. It settles
+  // synchronously on its deadline and destroys the pipes (no 'end' then), and the close comes later; a Host that waits for
+  // the close, or for the EOF of stdout or stderr, before it settles has that event first.
   const seen=[],order=[],original=childProcess.spawn;
   childProcess.spawn=(command,...rest)=>{
    const p=original(command,...rest);
    if(command==='/usr/bin/systemd-run'){
     p.once('close',()=>order.push('close'));
+    p.stdout.once('end',()=>order.push('stdout end'));p.stderr.once('end',()=>order.push('stderr end'));
     const destroy=p.stdin.destroy.bind(p.stdin);
     p.stdin.destroy=(...a)=>{
      if(!seen.length){
@@ -162,14 +184,14 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   finally{childProcess.spawn=original;syncBuiltinESMExports();}
   if(!seen.length)return 'not started';
   if(!/deadline/.test(String(error?.message)))return `not settled on its deadline (${String(error?.message)})`;
-  return order[0]==='settled'?seen[0]:'settled after the close';
+  return settleObservation(order,seen[0]);
  };
  // A loaded machine may not have started the leftover by a short deadline, or may have run the Host's timer late; a
  // longer deadline is tried then, up to the bound for a hang. Every try failing so is a loaded machine or a regression.
  const observe=async waitForPipes=>{
   for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
    const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
-   if(['running','settled after the close',...(waitForPipes?['ended']:[])].includes(seen))return seen;
+   if(seen==='running'||seen.startsWith('settled after the ')||waitForPipes&&seen==='ended')return seen;
    assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline or waits for the inherited pipes`);
   }
  };
