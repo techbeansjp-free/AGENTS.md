@@ -361,7 +361,13 @@ test('#2437: a pass larger than the hook reads is not written, and a slower chec
  assert.equal(fs.readFileSync(file,'utf8'),later);assert.equal(decide(root,MERGE),null);
  // A lock left by a check that died is taken over after it goes stale; a live one is waited for.
  const lock=`${file}.lock`;fs.mkdirSync(lock);const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);
- assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200}).written,true);assert.equal(fs.existsSync(lock),false);
+ // (CodeRabbit) Every removal of a lock (a release, a take-over) holds the short `.reclaim` lock from its judgement to
+ // the rename: while another holds it, the stale lock is neither taken over nor replaced, and the writer writes nothing.
+ fs.mkdirSync(`${lock}.reclaim`);
+ const blocked=writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200});
+ assert.equal(blocked.written,false);assert.match(blocked.reason,/\.reclaim is left by a merge-check/);assert.equal(fs.statSync(lock).mtimeMs,old.getTime());
+ fs.rmSync(`${lock}.reclaim`,{recursive:true});
+ assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200}).written,true);assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
  // A failure judges the pass in the file under its lock: the pass now there, read after the failure, stays.
  const failure=failedRead(T0-9000,T0-1500);
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+300,read:failure}),[]);assert.equal(decide(root,MERGE,{now:T0+400}),null);

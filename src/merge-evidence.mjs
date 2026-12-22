@@ -129,35 +129,42 @@ function failures(dir){
  return out;
 }
 const LOCK_WAIT_MS=5000,LOCK_STALE_MS=30000;
-const grave=lock=>`${lock}.${randomBytes(6).toString('hex')}.gone`;
-/** Takes a lock left longer than LOCK_STALE_MS out of the way. The rename is atomic, so one process takes it; the one
- * that did checks it took the directory it judged stale (same inode), and puts back a lock made meanwhile (#2441 CodeRabbit). */
-function reclaimStale(lock){
- let st;try{st=fs.statSync(lock);}catch{return;}
- if(Date.now()-st.mtimeMs<=LOCK_STALE_MS)return;
- const away=grave(lock);
- try{fs.renameSync(lock,away);}catch{return;} // another process took it
- let moved;try{moved=fs.statSync(away);}catch{return;}
- if(moved.ino===st.ino&&moved.dev===st.dev){fs.rmSync(away,{recursive:true,force:true});return;}
- // A lock made after the judgement: put back (a lock holds its owner file, so this does not replace another).
- try{fs.renameSync(away,lock);}catch{/* a newer lock is in place: leave this one aside, its owner releases nothing */}
+const pause=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
+/** Removes the lock when decide(its stat, its owner's token) says so, under a second, short lock (`.reclaim`) that every
+ * removal takes: a release and a reclaim of a stale lock never run at once, and between the judgement and the removal the
+ * lock cannot change (a new one is made only where none is), so no process removes a lock another has just taken
+ * (#2441 CodeRabbit). The short lock is held for a stat and a rename only; one left by a process that died in that
+ * moment is reported with its path, not taken over. */
+function removeLock(lock,decide){
+ const guard=`${lock}.reclaim`,until=Date.now()+LOCK_WAIT_MS;
+ for(;;){
+  try{fs.mkdirSync(guard,{mode:0o700});break;}catch(error){
+   if(error.code!=='EEXIST')throw error;
+   if(Date.now()>until)throw Error(`${guard} is left by a merge-check that stopped while removing a lock: remove it if no merge-check is running`,{cause:error});
+   pause(5);
+  }
+ }
+ try{
+  let st;try{st=fs.statSync(lock);}catch{return false;}
+  let owner=null;try{owner=fs.readFileSync(path.join(lock,'owner'),'utf8');}catch{/* being made, or left without one */}
+  if(!decide(st,owner))return false;
+  const away=`${lock}.${randomBytes(6).toString('hex')}.gone`;fs.renameSync(lock,away);fs.rmSync(away,{recursive:true,force:true});return true;
+ }finally{fs.rmSync(guard,{recursive:true,force:true});}
 }
 /** Runs fn holding the lock of an evidence file (a directory, made by mkdir, which is atomic, holding its owner's
- * token). Throws when it is not had in time. Only the owner releases it. */
+ * token). A lock older than LOCK_STALE_MS (its holder died) is taken over. Throws when it is not had in time. Only the
+ * owner releases it. */
 function withLock(file,fn){
  const lock=`${file}.lock`,token=randomBytes(12).toString('hex'),until=Date.now()+LOCK_WAIT_MS;
  for(;;){
   let error;
   try{fs.mkdirSync(lock,{mode:0o700});fs.writeFileSync(path.join(lock,'owner'),token,{flag:'wx',mode:0o600});break;}catch(caught){error=caught;}
   if(error.code!=='EEXIST'&&error.code!=='ENOENT')throw error;
-  reclaimStale(lock);
+  removeLock(lock,st=>Date.now()-st.mtimeMs>LOCK_STALE_MS);
   if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);
+  pause(20);
  }
- try{return fn();}finally{
-  let mine=false;try{mine=fs.readFileSync(path.join(lock,'owner'),'utf8')===token;}catch{/* gone */}
-  if(mine){const away=grave(lock);try{fs.renameSync(lock,away);fs.rmSync(away,{recursive:true,force:true});}catch{/* gone */}}
- }
+ try{return fn();}finally{try{removeLock(lock,(st,owner)=>owner===token);}catch{/* left: taken over once stale */}}
 }
 /** The evidence in file, or null when there is none whole. */
 function evidenceAt(file){
