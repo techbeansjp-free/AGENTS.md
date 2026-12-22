@@ -240,9 +240,12 @@ export function splitRetryIdentity(entries,plan){
  if(status&&entries.some(({status})=>status.review?.kind!=='initial'||status.review.round!==0||status.review.previous?.length!==0))return null;
  return status?{head:status.targetHead,base:status.diff?.mergeBase,branch:status.branch,clean:entries.every(({status})=>status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0)}:plan?{head:plan.targetHead,base:plan.mergeBase,branch:plan.branch,clean:true}:null;
 }
+// The name of a split review without its part suffix (" 組N/M"): the suffix found from its fixed first character, then
+// the white space before it removed once (a pattern starting with \s* would read the run again from each position).
+const splitBaseName=name=>{const text=String(name??''),suffix=/組\d+\/\d+$/u.exec(text);return suffix?text.slice(0,suffix.index).trimEnd():text;};
 /** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
 function splitStatus(first,index,outputDir,verdict){
- return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/(?<!\s)\s*組\d+\/\d+$/u,''),diff:first.diff,
+ return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:splitBaseName(first.name),diff:first.diff,
   review:{...first.review,verdict,remediationNoteSha256:index.review?.remediationNoteSha256??null},authorizationRemediation:index.authorizationRemediation??null};
 }
 export const sha256Of=text=>createHash('sha256').update(text).digest('hex');
