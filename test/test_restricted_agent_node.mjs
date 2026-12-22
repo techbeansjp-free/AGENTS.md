@@ -118,8 +118,10 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
  // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host settles on its deadline: its
  // first act then is to close the request pipe of its `systemd-run` (which also ends the unit). At that moment the
  // detached leftover that holds the output pipes must still run. The one margin left is the Host's own: its deadline
- // timer has the 2 s before RuntimeMaxSec to fire; when this process is that late, the unit ends first and the Host fails
- // otherwise than on its deadline, which is not the result either, so that run is tried again.
+ // timer has the 2 s before RuntimeMaxSec to fire. When this process is that late, the unit ends first: the Host then
+ // fails otherwise than on its deadline, or (the overdue timer before the close) settles on it with the leftover already
+ // ended. Neither is the result, so the run is tried again; a Host that really waits for the pipes gives 'ended' on every
+ // try and fails at the bound.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
  const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
@@ -167,8 +169,8 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
  const observe=async waitForPipes=>{
   for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
    const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
-   if(['running','ended','settled after the close'].includes(seen))return seen;
-   assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline`);
+   if(['running','settled after the close',...(waitForPipes?['ended']:[])].includes(seen))return seen;
+   assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline or waits for the inherited pipes`);
   }
  };
  assert.equal(await observe(false),'running','the Host must settle on its deadline, not wait for the inherited pipes to close');
