@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
 import {runHostSession} from '../src/host-session.mjs';
-import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,expandReviewDirs,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {git,setup,splitSetup,INITIAL,CLEAN,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -170,8 +170,10 @@ test('#2389 review 004 N1: given a split index or plan read empty (an older ASC 
   const answer=retryOnConcurrentChange(()=>{if(reads++===1)fs.writeFileSync(path.join(dir,name),'{}\n');return readReviewSplitSnapshot(dir,new Map());});
   assert(answer,name);assert.equal(reads,2,name);assert.deepEqual(waits,DELAYS.slice(0,1),name);
   t.mock.restoreAll();const stays=countWaits(t);fs.writeFileSync(path.join(dir,name),'');
-  assert.throws(()=>retryOnConcurrentChange(()=>readReviewSplitSnapshot(dir,new Map())),SyntaxError,name);
+  // #2410: one a writer that stopped left empty is named with the way to remove it.
+  assert.throws(()=>retryOnConcurrentChange(()=>readReviewSplitSnapshot(dir,new Map())),error=>error instanceof SyntaxError&&error.message.includes(`remove ${path.join(dir,name)}`),name);
   assert.deepEqual(stays,DELAYS,name);t.mock.restoreAll();
+  if(name===SPLIT_INDEX_FILE)assert.throws(()=>expandReviewDirs([dir]),error=>error.message.includes(`remove ${path.join(dir,name)}`));
  }
 });
 
@@ -185,12 +187,14 @@ test('#2410 (1): given an output directory that does not allow hard links, when 
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n');assert.deepEqual(fs.readdirSync(dir),['result.txt'],'no temporary file is left');
  assert.throws(()=>publishRecord(file,'second\n',{exclusive:true}),error=>error.code==='EEXIST');
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n','an existing record is not replaced');assert.deepEqual(fs.readdirSync(dir),['result.txt']);
- // #2410 review M2: a record left by a writer whose write failed is removed by it, and nothing else blocks the next writer
- // (a reservation an earlier version of this change left is not read).
+ // #2410 review M2: a publish that fails removes its own empty record, and nothing else blocks the next writer (a
+ // reservation an earlier version of this change left is not read). A reader meanwhile sees it empty, never cut off.
  const other=path.join(dir,'split.json');fs.writeFileSync(`${other}.tmp`,'partly');
- const write=fs.writeFileSync;t.mock.method(fs,'writeFileSync',(target,...rest)=>{if(typeof target==='number'){write(target,'{');throw Object.assign(Error('ENOSPC: no space left on device, write (test)'),{code:'ENOSPC'});}return write(target,...rest);});
- assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='ENOSPC');assert(!fs.existsSync(other));
- fs.writeFileSync.mock.restore();publishRecord(other,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
+ const rename=fs.renameSync,seen=[];t.mock.method(fs,'renameSync',(from,to)=>{if(to===other){seen.push(fs.readFileSync(other,'utf8'));if(seen.length===1)throw Object.assign(Error('EIO: i/o error, rename (test)'),{code:'EIO'});}return rename(from,to);});
+ assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='EIO');
+ assert.deepEqual(fs.readdirSync(dir).sort(),['result.txt','split.json.tmp'],'neither the empty record nor the temporary file is left');
+ publishRecord(other,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(other,'utf8'),'{}\n');assert.deepEqual(seen,['','']);
+ fs.renameSync.mock.restore();
  // A rewritten record (status.json) replaces the earlier one whole.
  const status=path.join(dir,'status.json');publishRecord(status,'{"a":1}\n');publishRecord(status,'{"a":2}\n');
  assert.equal(fs.readFileSync(status,'utf8'),'{"a":2}\n');
@@ -289,9 +293,7 @@ test('#2410 (3): given a legacy review claim read cut off (an older ASC writing 
  assert.equal(open?.medium,1);assert.deepEqual(open.statusSha256,[hash]);assert.deepEqual(waits,DELAYS.slice(0,1));
  t.mock.restoreAll();const stays=countWaits(t);fs.writeFileSync(claim,whole.subarray(0,10));
  assert.throws(()=>openChain(f.repo,{required:true,legacyClaims:[hash]}));assert.deepEqual(stays,DELAYS);
- // A claim a writer that stopped left cut off (an older ASC, or this one where hard links are refused) is recovered by
- // removing it: the claim is published again and the judgement answers.
- // A claim a writer that stopped left cut off is named when it is claimed again, so it can be removed.
+ // A claim a writer that stopped left cut off is named when it is claimed again; removing it publishes the claim again.
  const {prepareLegacyReviewClaim}=await import('../src/review-ledger.mjs');t.mock.restoreAll();countWaits(t);
  assert.throws(()=>prepareLegacyReviewClaim(f.repo,JSON.parse(whole)),error=>error.message.includes(claim));
  fs.rmSync(claim);assert.equal(openChain(f.repo,{required:true,legacyClaims:[hash]})?.medium,1);assert.deepEqual(fs.readFileSync(claim),whole);

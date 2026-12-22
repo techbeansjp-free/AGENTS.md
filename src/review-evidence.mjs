@@ -96,7 +96,8 @@ const PART_DIR=/^part-\d{2,3}$/;
 export function expandReviewDirs(dirs){
  return dirs.flatMap(dir=>{
   if(fs.existsSync(path.join(dir,'status.json'))||!fs.existsSync(path.join(dir,SPLIT_INDEX_FILE)))return [dir];
-  let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw unparsedRecord(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
+  const file=path.join(dir,SPLIT_INDEX_FILE),bytes=fs.readFileSync(file);
+  let index;try{index=JSON.parse(bytes.toString('utf8'));}catch{throw unparsedRecord(`${file} is not JSON${stoppedWriterHint(file,bytes)}`);}
   return splitDirectories(dir,index);
  });
 }
@@ -1425,12 +1426,14 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
  * directory, then put into place, so a reader never sees it empty or cut off. A rewritten record is renamed into place.
  * `exclusive` is a record that must be new (as flag 'wx'): an existing one fails with EEXIST and is left as it is.
  * - It is linked into place, which never replaces a record, also one an older ASC writes in place (#2410 review Q1).
- * - #2410: where the directory does not allow hard links, the record is created in place with 'wx' (as an older ASC
- *   does): creating it is what excludes another writer, of this ASC or an older one, so an existing record is never
- *   replaced (#2410 review CodeRabbit: a reservation renamed into place replaced one an older ASC created meanwhile).
- *   A reader can read it while it is written: a JSON record (split.json, split-plan.json, a claim) then counts as a change
- *   (unparsedRecord); result.txt and the diff are taken against the status.json published after them. A failed write
- *   removes its own record, and no reservation is left that blocks the next writer (#2410 review M2).
+ * - #2410: where the directory does not allow hard links, the record is first created empty at its path with 'wx' (as
+ *   an older ASC creates it), then the whole temporary file is renamed over that empty record of its own. Creating it is
+ *   what excludes another writer, of this ASC or an older one, so an existing record is never replaced (#2410 review
+ *   CodeRabbit: a reservation renamed into place replaced one an older ASC created meanwhile). A reader sees it empty or
+ *   whole, never cut off: empty counts as a change (unparsedRecord), and an empty record a writer that stopped left is
+ *   named with the way to remove it (stoppedWriterHint). A failed publish removes its own empty record (#2410 review M2).
+ *   Without hard links Node has no placing that both refuses to replace and is never seen empty; empty is the one
+ *   state between, and only there.
  */
 export const publishingFile=file=>`${file}.${process.pid}.tmp`;
 export function publishRecord(file,text,{exclusive=false}={}){
@@ -1439,14 +1442,12 @@ export function publishRecord(file,text,{exclusive=false}={}){
   fs.writeFileSync(tmp,text,{mode:0o600});
   if(!exclusive){fs.renameSync(tmp,file);placed=true;return;}
   try{fs.linkSync(tmp,file);return;}catch(error){if(error.code==='EEXIST')throw error;}
+  fs.closeSync(fs.openSync(file,'wx',0o600));
+  try{fs.renameSync(tmp,file);placed=true;}finally{if(!placed)fs.rmSync(file,{force:true});}
  }finally{if(!placed)fs.rmSync(tmp,{force:true});}
- createInPlace(file,text);
 }
-function createInPlace(file,text){
- const fd=fs.openSync(file,'wx',0o600);let written=false;
- try{fs.writeFileSync(fd,text);written=true;}
- finally{fs.closeSync(fd);if(!written)fs.rmSync(file,{force:true});}
-}
+/** #2410: an empty record that stays so is one a writer that stopped left (publishRecord); a reader that stops names it. */
+export const stoppedWriterHint=(file,bytes)=>bytes.length?'':`. If it stays empty, a writer that stopped left it: make sure no ASC command of this repository is running, remove ${file}, and run the command again`;
 
 /**
  * #2389: a record a judgement depends on that changes while it is being judged (another worktree's review publishing its
@@ -1462,7 +1463,7 @@ function changedDuringValidation(message){concurrentChanges++;return Error(messa
 /** #2389 (reviews 003 M1, 004 N1): a record that is not JSON may be one an older ASC is writing in place (read empty or cut
  * off). It counts as a change where its bytes are read, so the whole judgement is read again; past the bound it stops as before. */
 function unparsedRecord(message){concurrentChanges++;return Error(message);}
-function parseRecord(bytes){try{return JSON.parse(bytes.toString('utf8'));}catch(error){concurrentChanges++;throw error;}}
+function parseRecord(bytes,file){try{return JSON.parse(bytes.toString('utf8'));}catch(error){concurrentChanges++;throw new SyntaxError(`${file} is not JSON (${error.message})${stoppedWriterHint(file,bytes)}`,{cause:error});}}
 /** `failed(result)`: a returned answer that is a refusal (merge-check's failed item, review-run's withheld submission). */
 export function retryOnConcurrentChange(attempt,{failed=()=>false}={}){
  for(let index=0;;index++){
@@ -1500,7 +1501,7 @@ function splitPlanSnapshot(root){
  if(!stat)return null;
  if(!stat.isFile()||stat.size>4*1024*1024)throw Error(`${file}: invalid persisted split plan file`);
  const bytes=fs.readFileSync(file);
- return {bytes,record:parseRecord(bytes)};
+ return {bytes,record:parseRecord(bytes,file)};
 }
 function verifySplitPlanUnchanged(root,snapshot){
  const current=splitPlanSnapshot(root);
@@ -1511,7 +1512,7 @@ function splitIndexSnapshot(root){
  if(location===null)return null;
  if(!fs.lstatSync(file).isFile())throw Error(`${file}: the retained split index is not a regular file`);
  const bytes=fs.readFileSync(location);
- return {bytes,index:parseRecord(bytes)};
+ return {bytes,index:parseRecord(bytes,file)};
 }
 function verifySplitIndexUnchanged(root,snapshot){
  const current=splitIndexSnapshot(root);

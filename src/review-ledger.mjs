@@ -1074,7 +1074,7 @@ export function publishLegacyReviewClaim({common,worktree,record,review}){
  recordReview({commonDir:common,branch,review});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  // #2410: never put over an existing claim (publishRecord); where hard links work it is published whole.
+  // #2410: never put over an existing claim (publishRecord); seen empty or whole, never cut off.
   try{publishRecord(file,JSON.stringify(record)+'\n',{exclusive:true});}
   catch(error){if(error.code!=='EEXIST'||legacyReviewClaim(worktree,hash)!==branch)throw error;}
  }
