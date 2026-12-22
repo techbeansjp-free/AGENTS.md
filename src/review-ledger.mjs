@@ -945,10 +945,19 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   }
   // (CodeRabbit) `cherry-pick -m <parent> M` copies the change of a merge M against that parent, which no single commit
   // carries and `--no-merges` leaves out. Each side's merges are compared with the other side's commits (a merge of the
-  // branch copied into this PR, or one of this PR copied onto the branch). The change a merge brings from the merge
-  // target (its other parents are in the target) is the target's, like a copy in the target (review M1). A merge whose
-  // change is empty yields no patch-id.
+  // branch copied into this PR, or one of this PR copied onto the branch). The change a clean merge brings from the merge
+  // target (its other parents are in the target, and its tree is the one Git's merge makes) is the target's, like a copy in
+  // the target (review M1); a conflict resolution or another change of the merge's own is compared. A merge whose change
+  // is empty yields no patch-id.
   const inTargets=sha=>{let unknown=false;for(const target of targets){const answer=contains(sha,target);if(answer)return true;if(answer===null)unknown=true;}return unknown?null:false;};
+  const cleanMerge=(merge,parents)=>{
+   if(parents.length!==2)return false;
+   const merged=gitRun(worktree,['--no-replace-objects','merge-tree','--write-tree','--no-messages',...parents]);
+   if(merged.status===1)return false;
+   const tree=gitRun(worktree,['--no-replace-objects','rev-parse','--verify','--end-of-options',`${merge}^{tree}`]);
+   if(merged.status!==0||tree.status!==0)return null;
+   return merged.stdout.split('\n')[0].trim()===tree.stdout.trim();
+  };
   const mergeChanges=(from,into)=>{
    const list=gitRun(worktree,['--no-replace-objects','rev-list','--merges','--parents',from,'--not',into,...targets]);
    if(list.status!==0)return null;
@@ -957,7 +966,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
     for(const parent of parents){
      const others=parents.filter(sha=>sha!==parent).map(inTargets);
      if(others.includes(null))return null;
-     if(others.every(Boolean))continue;
+     if(others.every(Boolean)){const clean=cleanMerge(merge,parents);if(clean===null)return null;if(clean)continue;}
      const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
      if(diff.status!==0||diff.error)return null;
      if(diff.stdout)patches+=`commit ${merge}\n${diff.stdout}`;

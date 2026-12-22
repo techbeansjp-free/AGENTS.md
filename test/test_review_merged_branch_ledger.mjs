@@ -305,7 +305,7 @@ test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping t
   assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'),`findings: ${why}`);
   clearFindings(f);
   f.question('wip-topic',reviewed);
-  if(reviewed===merge)assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),`questions: ${why}`);
+  assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),`questions: ${why}`);
  }
  // The other way: the branch copied a merge of this PR, and its review is of that copy.
  clearAll(f);
@@ -314,7 +314,18 @@ test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping t
  f.git('switch','-q','wip-topic');f.git('cherry-pick','-m','1',prMerge);const copy=now();f.git('switch','-q','published-topic');
  f.findings('wip-topic',copy);
  assert.throws(()=>f.map(prMerge,f.base,f.tip),f.named('equivalent change'),'findings: a merge of this PR copied onto the branch');
- // (review M1) The change a merge takes in from the merge target is the target's, on either side.
+ // (CodeRabbit) A merge that takes in the target but resolves a conflict carries its own change: a copy of it stops.
+ clearAll(f);
+ at(f.tip);const conflicting=f.change('conflict.txt','target');
+ f.git('switch','-q','wip-topic');f.change('conflict.txt','wip');
+ assert.notEqual(spawnSync('git',['-C',f.repo,...ISOLATED_GIT_ARGS,'merge','-q','--no-ff','-m','resolve',conflicting],{encoding:'utf8',env:isolatedGitEnv()}).status,0,'the merge conflicts');
+ fs.writeFileSync(path.join(f.repo,'conflict.txt'),'resolved\n');f.git('add','conflict.txt');f.git('commit','-q','--no-edit');const resolved=now();
+ at(f.head);fs.writeFileSync(path.join(f.repo,'conflict.txt'),'wip\n');fs.writeFileSync(path.join(f.repo,'pr-other.txt'),'other\n');f.git('add','conflict.txt','pr-other.txt');f.git('commit','-q','-m','pr adds both');
+ f.git('cherry-pick','-m','1',resolved);const resolvedCopy=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',resolved);
+ assert.throws(()=>f.map(resolvedCopy,f.base,conflicting),f.named('equivalent change'),'a copy of the conflict resolution of a merge of the target');
+ f.git('branch','-q','-f','wip-topic',copy);
+ // (review M1) The change a clean merge takes in from the merge target is the target's, on either side.
  clearAll(f);
  at(f.tip);const mainChange=f.change('main-change.txt');
  f.git('switch','-q','wip-topic');f.git('merge','-q','--no-ff','-m','update the branch from main',mainChange);const branchUpdate=now();
