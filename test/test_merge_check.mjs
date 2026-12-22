@@ -65,6 +65,8 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  // #2419: closed PRs of a head branch (query head=<owner>:<branch>), answered only when the world defines them.
+  if(route===`repos/${REPO}/pulls`&&w.pulls)return ok(w.pulls[decodeURIComponent(/(?:^|&)head=([^&]*)/.exec(query)?.[1]??'')]??[]);
   // Git trees of the light world: sha `T<H|B>x<hex dir>` lists the files of that rev (head, or the base minus added files) one level down.
   if((m=/^repos\/o\/r\/git\/trees\/T([HB])x([0-9a-f]*)$/.exec(route))){
    const rev=m[1]==='H'?'head':'base',dir=Buffer.from(m[2],'hex').toString(),seen=new Map();
@@ -1989,6 +1991,38 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  for(const baseRefOid of [baseSha,MAIN]){
   shim(baseRefOid);const refused=run();assert.equal(refused.status,2,refused.stderr+refused.stdout);
   const r=JSON.parse(refused.stdout);assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),/open findings and its mapping is unknown/);
+ }
+});
+
+// #2419: a merged PR's branch (local branch gone) left findings on uncommitted content: with the PR merge confirmed on
+// GitHub neither merge-check path nor the settlement stops on it; unconfirmed, both stop and name the branch.
+test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither path once GitHub confirms the merge',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-merged-pr-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base');git('switch','-q','-c','merged-topic');const merged=commit('merged work');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',baseSha);const head=commit('this PR'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:false}});
+ git('branch','-q','-D','merged-topic');
+ const log=path.join(root,'gh.log');
+ const shim=pulls=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=tip;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls=pulls;
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';require('node:fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(2).join(' ')+'\\n');const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
+ for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
+  for(const pulls of [{},{'o:merged-topic':[{...mergedPr,merged_at:null}]}]){
+   shim(pulls);const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
+   const r=JSON.parse(refused.stdout);assert.equal(status(r,name),'fail');assert.match(detail(r,name),/\(merged-topic\) has open findings and its mapping is unknown/);
+  }
+  fs.rmSync(log,{force:true});shim({'o:merged-topic':[mergedPr]});
+  // --review-status passes as a whole, settlement included; the --light fixture lacks base trees, so only its item is read.
+  const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,[{branch:'merged-topic',headSha:merged,mergedAt:'2999-01-01T00:00:00Z'}]);
+  assert.match(fs.readFileSync(log,'utf8'),/repos\/o\/r\/pulls\?state=closed&per_page=100&head=o%3Amerged-topic/);
  }
 });
 
