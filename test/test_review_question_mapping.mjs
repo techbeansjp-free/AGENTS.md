@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {prReviewBranches,questionRecordsInRange,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
@@ -99,12 +100,13 @@ test('a process interrupted at question publication leaves no partial record and
  const marker=path.join(f.repo,'publication-ready'),common=path.join(f.repo,'.git'),module=new URL('../src/review-ledger.mjs',import.meta.url).href;
  const script=`import fs from 'node:fs';import {rememberQuestionHead} from ${JSON.stringify(module)};
 const [common,head,marker]=process.argv.slice(1);
-fs.linkSync=()=>{fs.writeFileSync(marker,'ready');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,30000);throw Error('publication was not interrupted');};
+fs.linkSync=()=>{fs.writeFileSync(marker,'ready');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,${WAIT_BOUND_MS});throw Error('publication was not interrupted');};
 rememberQuestionHead(common,head,'b'.repeat(64),'local-topic',{count:1,result:'Q1 reach',committedOnly:true});`;
  const child=spawn(process.execPath,['--input-type=module','-e',script,common,head,marker],{stdio:'ignore'});
  const stopped=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>resolve({code,signal}));});
  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await stopped;});
- const deadline=Date.now()+10000;while(!fs.existsSync(marker)&&child.exitCode===null&&Date.now()<deadline)await delay(10);
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+ const deadline=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(marker)&&child.exitCode===null&&Date.now()<deadline)await delay(10);
  assert(fs.existsSync(marker),'the independent writer reached the actual publication boundary');
  // This reader runs in a different process from the blocked writer and sees only the already published question.
  assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']).map(record=>record.source),['a'.repeat(64)]);

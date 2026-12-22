@@ -15,6 +15,7 @@ import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -319,7 +320,8 @@ test('both concurrent gate decisions refuse when only one notice claim succeeds'
    const state=actual.state(rule);
    if(first){first=false;initial=state;
     fs.writeFileSync(path.join(dir,id),'ready');
-    const deadline=Date.now()+5000;
+    // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+    const deadline=Date.now()+${WAIT_BOUND_MS};
     while(!fs.existsSync(path.join(dir,peer))){
      if(Date.now()>deadline)throw new Error('synthetic claim partner did not arrive');
      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);

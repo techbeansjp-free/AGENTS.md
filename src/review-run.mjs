@@ -507,6 +507,15 @@ export function reviewQuestionsAtHead(worktree,head,base,snapshots){
  const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return records;
 }
+/** #2410: the light path's judgement (what the branch still owes, and its questions), with its own captures: a record it
+ * depends on that changed while it was read repeats the whole judgement with new captures (bounded), also where the
+ * answer turned more cautious (owed, questions). The captures of the answer go on to recordLight. */
+export function lightJudgement(worktree,{stateDir,head,base}){
+ return retryOnConcurrentChange(()=>{
+  const snapshots=new Map(),open=openChain(worktree,{stateDir,required:true,head,base,snapshots});
+  return {open,questions:reviewQuestionsAtHead(worktree,head,base,snapshots),snapshots};
+ },{failed:({open,questions})=>Boolean(open)||questions.length>0});
+}
 // (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
 // a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
 // #2389: a caller that owns no captures gets the whole judgement repeated (new captures) when a record it depends on
@@ -1563,7 +1572,9 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
 }
 // The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
 // with one open goes to the decision maker, not to a PR (independent review L2).
-const reviewChain=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+// #2410: a record of the chain that changed while it was read repeats the check (bounded).
+const reviewChainOnce=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+const reviewChain=run=>retryOnConcurrentChange(()=>reviewChainOnce(run),{failed:evidence=>!evidence.ok});
 const noOpenFindings=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
 // Even locally answered questions need the PR disposition and owner decisions checked by merge-check.
 const submittable=(status,evidence)=>noOpenFindings(status)&&evidence?.ok===true&&evidence.questions.length===0;
@@ -1601,10 +1612,17 @@ export async function runReviewRun(args,deps={}){
    `ASC review-run: 利用者がReviewerにClaude Codeを選んでいる場合だけ、--host claudeを付ける: ${cmd('host')}`);
   return done(2);
  }
- const historySnapshots=new Map(),history=reviewRuns(stateDir,historySnapshots);
- let runs;
- try{runs=activeReviewRuns(worktree,stateDir,history,o.base??originBase??REVIEW_RUN_DEFAULT_BASE,historySnapshots);}
- catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ // #2410: the history and the runs in force are one judgement with its own captures: a record it depends on that changed
+ // while it was read repeats it with new captures (bounded), also where a changed record left a run untrusted.
+ // A history that cannot be read (the state directory cannot be listed) throws out of the call as before; only the
+ // runs in force that cannot be decided are said and stop (exit 2).
+ let history,runs;
+ try{({history,runs}=retryOnConcurrentChange(()=>{
+  const snapshots=new Map();let all;
+  try{all=reviewRuns(stateDir,snapshots);}catch(error){throw {unreadableHistory:error};}
+  return {history:all,runs:activeReviewRuns(worktree,stateDir,all,o.base??originBase??REVIEW_RUN_DEFAULT_BASE,snapshots)};
+ },{failed:({runs:active})=>untrustedRuns(active).length>0}));}
+ catch(error){if(error?.unreadableHistory)throw error.unreadableHistory;stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
@@ -1762,11 +1780,20 @@ export async function runReviewRun(args,deps={}){
    const indexMatches=!run.parts||run.indexHash===sha256Of(readReviewSplitSnapshot(run.outputDir,snapshots).index.bytes);
    if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes)||!indexMatches)return {problem:'合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。'};
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead,snapshots);
-   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
+   // #2432 (r0-Q1): a new first review the decision owner allowed after a base merge starts at the PR's merge base, past
+   // the earlier scope base by a base advance only merge-check can attest from GitHub. When the chain starts at this
+   // worktree's merge base and the Git history shows that advance, the guidance names merge-check; it settles nothing
+   // (the earlier record stays open until merge-check passes and its receipt settles it).
+   const chainBase=evidence.initial.items[0]?.status.diff?.mergeBase,pendingBase=chainBase&&chainBase===r.mergeBase?(record,from,initialHead)=>reviewScopeContains(commonDir,record,from,initialHead,snapshots,null,{attestedBase:chainBase}):null;
+   let baseNote=null;
+   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
+    if(!pendingBase||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains:pendingBase}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
+    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
+   }
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
    if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
-   const lines=completedLines(run.status,{cmd,run,...options,questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
+   const lines=completedLines(run.status,{cmd,run,...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
    verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
   }catch(error){return {problem:error.message};}
  };
@@ -1792,8 +1819,8 @@ export async function runReviewRun(args,deps={}){
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
-  let open,questions;const snapshots=new Map();
-  try{open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase,snapshots});questions=reviewQuestionsAtHead(worktree,r.head,r.mergeBase,snapshots);}
+  let open,questions,snapshots;
+  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
@@ -2123,12 +2150,17 @@ export async function runReviewRun(args,deps={}){
   if(!limit)stdout.push(retryLine(cmd));
   return done(1);
  }
- const judged=state.status==='completed'?judgeRun(runDir):null;
- let chainProblem=null,evidence=null;
- if(judged&&state.review?.verdict){
-  if(judged.state!=='ok')chainProblem=judged.problem??judged.state;
-  else try{evidence=reviewChain(judged);if(!evidence.ok)chainProblem=evidence.reason;}catch(error){chainProblem=error.message;}
- }
+ // #2410: the run just reviewed and its chain are read as one judgement; a record it depends on that changed while it was
+ // read repeats the reading (bounded), never the test or the Reviewer.
+ const {judged,chainProblem,evidence}=retryOnConcurrentChange(()=>{
+  const judged=state.status==='completed'?judgeRun(runDir):null;
+  let chainProblem=null,evidence=null;
+  if(judged&&state.review?.verdict){
+   if(judged.state!=='ok')chainProblem=judged.problem??judged.state;
+   else try{evidence=reviewChainOnce(judged);if(!evidence.ok)chainProblem=evidence.reason;}catch(error){chainProblem=error.message;}
+  }
+  return {judged,chainProblem,evidence};
+ },{failed:result=>Boolean(result.chainProblem)});
  if(state.status!=='completed'||chainProblem){
   // What stopped the launch, for the Stop hook (a missing login or version is not a review the parent skipped).
   try{fs.writeFileSync(path.join(stateDir,FAILED_FILE),JSON.stringify({head:r.head,cause:state.failure?.cause??null})+'\n',{mode:0o600});}catch{/* not recorded */}

@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -226,7 +226,7 @@ function retainedLink(link,commonDir,branches,association,snapshots){
 /** An explicitly claimed branchless source keeps its recorded owner if an original predecessor later disappears. */
 function retainedClaimOwner(commonDir,entry,branch,snapshots){
  try{
-  const claim=JSON.parse(readReviewEvidenceFile(claimFile(commonDir,entry.statusSha256),snapshots).toString('utf8')),index=claim.statusSha256.indexOf(entry.statusSha256);
+  const claim=readLegacyClaim(commonDir,entry.statusSha256,snapshots),index=claim.statusSha256.indexOf(entry.statusSha256);
   const gitDir=entry.status.gitDir??gitPathOutput(gitRun(entry.status.targetDirectory,['rev-parse','--absolute-git-dir']).stdout);
   return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&resolveReviewLocation(claim.files[index])===entry.file&&resolveReviewLocation(claim.targetDirectory)===resolveReviewLocation(entry.status.targetDirectory)&&typeof gitDir==='string'&&resolveReviewLocation(claim.gitDir)===resolveReviewLocation(gitDir);
  }catch{return false;}
@@ -489,9 +489,33 @@ export function baseReviewCoverageOf(receipt){
  if(receipt.baseReviewSuffix!==undefined&&receipt.baseReviewSuffix?.head!==receipt.mergeBase)return null;
  return {repo:receipt.repo,segments:receipt.baseReviews,...(receipt.baseReviewSuffix!==undefined?{suffix:receipt.baseReviewSuffix}:{})};
 }
+/** #2432: whether chainBase only advanced the base past an earlier scope base, so a full review from chainBase still
+ * reviews every commit of the branch that the earlier chain reviewed (scopeBase..targetHead). Proven from Git history only:
+ * - the base reached chainBase from scopeBase along its first-parent line (a rewritten base, or scopeBase reached only
+ *   through a side parent, does not);
+ * - the earlier reviewed HEAD shares history with chainBase only up to one state of that line (the base it merged), so
+ *   no other history the branch took in is assumed to be in the base;
+ * - no commit on the earlier reviewed HEAD's own first-parent line after scopeBase is in chainBase (branch work that
+ *   reached the base, or a branch commit used as the base).
+ * The graph cannot tell the base from a sibling branch forked at scopeBase, so the caller must attest that chainBase is
+ * the base's actual merge base (merge-check: GitHub's merge base). A shallow or grafted history cannot prove it. */
+function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
+ const git=args=>{const result=gitRun(commonDir,['--no-replace-objects',...args]);return result.status===0?result.stdout.trim():null;};
+ if(scopeBase===chainBase||git(['rev-parse','--is-shallow-repository'])!=='false'||fs.existsSync(path.join(commonDir,'info','grafts')))return false;
+ const line=git(['rev-list','--first-parent',chainBase,`^${scopeBase}`])?.split('\n').filter(Boolean)??[];
+ if(!line.length||!line.every(validHead)||git(['rev-parse','--verify','--end-of-options',`${line.at(-1)}^1`])!==scopeBase)return false;
+ const shared=git(['merge-base','--all',targetHead,chainBase])?.split('\n').filter(Boolean)??[];
+ if(shared.length!==1||shared[0]!==scopeBase&&!line.includes(shared[0]))return false;
+ const own=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`]),kept=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`,`^${chainBase}`]);
+ return own!==null&&/^\d+$/.test(own)&&own===kept;
+}
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
- * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null){
+ * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash.
+ * attestedBase: the PR's merge base that merge-check verified from GitHub, given directly by merge-check or read from its
+ * receipt (host-session settlement, resolvedMarker). review-run's submission guidance passes its own local merge base only
+ * to name merge-check in the guidance; that settles nothing. When it is chainBase, a
+ * base advance after the earlier scope base may be stepped over (baseAdvanceOnly). */
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null,{attestedBase=null}={}){
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
@@ -507,6 +531,8 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
    const range=verifiedBaseReviewRange(commonDir,baseCoverage,snapshots);
    baseCovered=range.starts.includes(open.scopeBase)&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
   }
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
+   baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
@@ -702,8 +728,10 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
        const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
        const coverage=baseReviewCoverageOf(receipt);
-       if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
-       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+       // #2432: a receipt without base proof still attests the PR's actual merge base (merge-check read it from GitHub),
+       // so a first-parent base advance is proved from Git history; a receipt whose base proof is inconsistent is not used.
+       if(!receipt||receipt.baseReviews&&!coverage||receipt.repo!==receipt.headRepo||coverage&&receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage,{attestedBase:receipt.mergeBase}))return false;
       }
      }
      if(source.scopeBase==null&&!direct){
@@ -844,7 +872,12 @@ function ledgerInventory(common,branches=null){
  * whose mapping is unknown is no longer this PR's when every reviewed HEAD it owes is committed content contained by
  * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
  * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map()}={}){
+// #2419: mergedPrBranch(name) is the caller's read (merge-check reads GitHub) of the merged PRs of that branch, each
+// {headSha, mergedAt}. A record (findings or question) of uncommitted content (or without committedOnly) whose HEAD is in the merge
+// target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
+// in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
+// or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
@@ -864,7 +897,16 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return answer.status===0;
  };
  const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
- const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target,committedOnly])=>inTip(target,committedOnly))&&!owners.some(tipInPr);
+ const prMerged=new Map(),prReadErrors=new Map(),time=value=>typeof value==='string'?Date.parse(value):NaN;
+ const mergedPrs=name=>{
+  if(typeof mergedPrBranch!=='function')return [];
+  if(!prMerged.has(name)){let prs;try{prs=mergedPrBranch(name);}catch(error){prs=[];prReadErrors.set(name,String(error?.message??error).split('\n')[0].slice(0,200));}prMerged.set(name,Array.isArray(prs)?prs.filter(pr=>validHead(pr?.headSha)&&Number.isFinite(time(pr.mergedAt))):[]);}
+  return prMerged.get(name);
+ };
+ const inPrHead=(target,sha)=>target===sha||gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,sha]).status===0;
+ const ofMergedPr=([target,,recordedAt],owners)=>Number.isFinite(time(recordedAt))&&owners.length>0&&owners.every(name=>mergedPrs(name).some(pr=>time(recordedAt)<=time(pr.mergedAt)&&inPrHead(target,pr.headSha)));
+ // Git containment first, so a record outside the tip costs no GitHub read.
+ const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(record=>record[1]===true||ofMergedPr(record,owners))&&!owners.some(tipInPr);
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -879,7 +921,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
   const open=readLedger(worktree,[name],{snapshots});
-  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly]),[name]))throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -890,13 +932,14 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
-  if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
+  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
+  // merged; an older record without either keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  }
  if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
@@ -935,7 +978,7 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
+   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart,recordedAt:entry.recordedAt}});
   }
  }
  const accepted=new Map(observed);
@@ -981,6 +1024,13 @@ export function matchesPrReviewBranch(status,branches){
 }
 
 const claimFile=(common,hash)=>path.join(common,LEDGER_DIR,'legacy-claims',`${hash}.json`);
+/** #2410: a claim that is not JSON may be one an older ASC is writing in place (flag 'wx' on the final path): it counts as
+ * a change (as unparsedRecord in review-evidence), so the whole judgement is read again within the bound; a claim that
+ * stays unreadable still fails (the caller's null or false) past it. A missing claim is no change. */
+function readLegacyClaim(common,hash,snapshots){
+ const bytes=readReviewEvidenceFile(claimFile(common,hash),snapshots);
+ try{return JSON.parse(bytes.toString('utf8'));}catch(error){noteConcurrentChange();throw error;}
+}
 const sameHashSet=(left,right)=>left.length===right.length&&new Set(left).size===left.length&&new Set(right).size===right.length&&left.every(hash=>right.includes(hash));
 /** Every older link must be a complete, authentic review group in the same physical repository/worktree. A
  * partially completed terminal split cannot be evidence for a completed review, but its valid parts owe findings. */
@@ -1040,7 +1090,7 @@ export function prepareLegacyReviewClaim(worktree,{branch,files,statusSha256,tar
  let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
  if(!entries||currentBranch(worktree)!==branch||!reviewAncestor(common,targetHead,gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout)))throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');
  for(const hash of statusSha256){
-  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE','This legacy review already has another or unreadable branch claim');
+  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE',`This legacy review already has another or unreadable branch claim (${file}). A claim a writer that stopped left cut off is not JSON: make sure no ASC command of this repository is running, remove it, and run the command again`);
  }
  const high=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.high,0),medium=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.medium,0);
  if(!high&&!medium)throw stop('ASC_CHAIN_UNREADABLE','The legacy review has no open findings to claim');
@@ -1052,7 +1102,8 @@ export function publishLegacyReviewClaim({common,worktree,record,review}){
  recordReview({commonDir:common,branch,review});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  try{fs.writeFileSync(file,JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});}
+  // #2410: never put over an existing claim (publishRecord); seen empty or whole, never cut off.
+  try{publishRecord(file,JSON.stringify(record)+'\n',{exclusive:true});}
   catch(error){if(error.code!=='EEXIST'||legacyReviewClaim(worktree,hash)!==branch)throw error;}
  }
  return branch;
@@ -1063,7 +1114,7 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
   if(!wanted.length)return null;
   for(const hash of wanted){
    if(typeof hash!=='string'||!HEX.test(hash))return null;
-   const record=JSON.parse(readReviewEvidenceFile(claimFile(common,hash),accepted).toString('utf8'));
+   const record=readLegacyClaim(common,hash,accepted);
    if(!record.statusSha256.includes(hash)||!claimEvidence(common,record,accepted)||owner!==null&&record.branch!==owner)return null;
    owner=record.branch;
   }

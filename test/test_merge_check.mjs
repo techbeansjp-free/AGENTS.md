@@ -65,6 +65,8 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  // #2419: closed PRs of a head branch (query head=<owner>:<branch>), answered only when the world defines them.
+  if(route===`repos/${REPO}/pulls`&&w.pulls)return ok(w.pulls[decodeURIComponent(/(?:^|&)head=([^&]*)/.exec(query)?.[1]??'')]??[]);
   // Git trees of the light world: sha `T<H|B>x<hex dir>` lists the files of that rev (head, or the base minus added files) one level down.
   if((m=/^repos\/o\/r\/git\/trees\/T([HB])x([0-9a-f]*)$/.exec(route))){
    const rev=m[1]==='H'?'head':'base',dir=Buffer.from(m[2],'hex').toString(),seen=new Map();
@@ -1674,6 +1676,63 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  }
 });
 
+// #2432: a new first review the decision owner allowed, after the PR branch took a base merge in, starts at the PR's
+// actual merge base. merge-check attests that base from GitHub, so it may step over the base's own progress since the
+// earlier chain's scope base, but not over a base that took the branch's work in.
+test('#2432: merge-check accepts a carried earlier chain across a base advance, and refuses branch work in the base',t=>{
+ const repo=tempDir('asc-mc-base-advance-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);const tree=git('write-tree');return git('commit-tree',tree,...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);
+ const work=change('work.txt',scope),oldHead=change('old.txt',work);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ const leaked=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',advanced,'-p',work,'-m','base took branch work');
+ git('reset','-q','--hard',oldHead);fs.writeFileSync(path.join(repo,'side.txt'),'side.txt');git('add','side.txt');const merged=git('write-tree');
+ const head=git('commit-tree',merged,'-p',oldHead,'-p',advanced,'-m','merge base'),leakedHead=git('commit-tree',merged,'-p',oldHead,'-p',leaked,'-m','merge base');
+ const common=path.join(repo,'.git'),oldDir=path.join(repo,'old-review');fs.mkdirSync(oldDir);git('reset','-q','--hard',head);
+ const [original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,medium:1}]);
+ const oldStatus=path.join(oldDir,'status.json');fs.writeFileSync(oldStatus,JSON.stringify(original.status));fs.writeFileSync(path.join(oldDir,'result.txt'),original.result);
+ const owed=sha256(fs.readFileSync(oldStatus)),old={dir:oldDir,files:[oldStatus],statusSha256:[owed],high:0,medium:1,branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ const checked=(start,reviewed)=>{
+  const entries=reviewChain([{head:reviewed,branch:'feature',target:repo,gitCommonDir:common,mergeBase:start,paths:['old.txt','work.txt'],covered:['old.txt','work.txt']}]);
+  entries[0].status.review.carried={statusSha256:[owed],high:0,medium:1};
+  const w=world();w.pr.headRefOid=reviewed;w.pr.baseRefOid=start;w.commits=[{sha:reviewed,commit:{message:'feat: x'}}];w.compare[`main...${reviewed}`]={status:'ahead',files:[],merge_base_commit:{sha:start}};
+  const result=mergeCheck({repo:REPO,pr:7,head:reviewed,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{},readOpen:()=>({...old,entries:[old]})});
+  return result.items.find(item=>item.name==='reviewEvidence');
+ };
+ const advance=checked(advanced,head);assert.equal(advance.status,'pass',advance.detail);
+ const leak=checked(leaked,leakedHead);assert.equal(leak.status,'fail',leak.detail);assert.match(leak.detail,/recorded merge base/);
+});
+
+// #2432 review M1: the receipt of that pass attests the merge base, so settlement retires the earlier open record, and a
+// later read keeps it retired only while the receipt is there.
+test('#2432: settlement after a base-advance pass retires the earlier record only with the merge-check receipt',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const repo=tempDir('asc-mc-base-advance-settle-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);return git('commit-tree',git('write-tree'),...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);const oldHead=change('work.txt',scope);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ git('reset','-q','--hard',oldHead);fs.writeFileSync(path.join(repo,'side.txt'),'side.txt');git('add','side.txt');
+ const head=git('commit-tree',git('write-tree'),'-p',oldHead,'-p',advanced,'-m','merge base');git('reset','-q','--hard',head);
+ const common=path.join(repo,'.git'),[original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']}]);
+ const old={dir:path.dirname(original.file),files:[original.file],statusSha256:[original.statusSha256],high:0,medium:1,results:[original.result],branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:old});
+ const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:advanced,changedPaths:1,covered:['work.txt']}]);
+ current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const w=evidenceWorld();Object.assign(w.pr,{headRefOid:head,headRefName:'feature',baseRefOid:advanced});w.commits=[{sha:head,commit:{message:'feat: x'}}];w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:advanced}};
+ const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(w),sleep:()=>{}});
+ assert.equal(status(result,'reviewEvidence'),'pass',detail(result,'reviewEvidence'));
+ assert.equal(readLedger(repo,['feature']).length,1,'checking alone never settles the earlier record');
+ result.mergeEvidence=writeEvidence(result,{cwd:repo,reviewStatus:current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ settleVerifiedReview(result,current);assert.equal(readLedger(repo,['feature']).length,0,'the attested receipt retires the earlier record');
+ const receipt=path.join(common,'asc-merge-check','review-settlements',result.mergeEvidence.reviewSettlement+'.json');
+ fs.renameSync(receipt,receipt+'.missing');assert.equal(readLedger(repo,['feature']).length,1,'without the receipt the earlier record is open again');
+ fs.renameSync(receipt+'.missing',receipt);assert.equal(readLedger(repo,['feature']).length,0);
+});
+
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
 // (a first review on a detached HEAD); the open record it returns refuses, and none passes.
 test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{
@@ -1995,6 +2054,38 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  }
 });
 
+// #2419: a merged PR's branch (local branch gone) left findings on uncommitted content: with the PR merge confirmed on
+// GitHub neither merge-check path nor the settlement stops on it; unconfirmed, both stop and name the branch.
+test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither path once GitHub confirms the merge',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-merged-pr-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base');git('switch','-q','-c','merged-topic');const merged=commit('merged work');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',baseSha);const head=commit('this PR'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:false}});
+ git('branch','-q','-D','merged-topic');
+ const log=path.join(root,'gh.log');
+ const shim=pulls=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=tip;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls=pulls;
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';require('node:fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(2).join(' ')+'\\n');const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
+ for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
+  for(const pulls of [{},{'o:merged-topic':[{...mergedPr,merged_at:null}]}]){
+   shim(pulls);const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
+   const r=JSON.parse(refused.stdout);assert.equal(status(r,name),'fail');assert.match(detail(r,name),/\(merged-topic\) has open findings and its mapping is unknown/);
+  }
+  fs.rmSync(log,{force:true});shim({'o:merged-topic':[mergedPr]});
+  // --review-status passes as a whole, settlement included; the --light fixture lacks base trees, so only its item is read.
+  const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,[{branch:'merged-topic',headSha:merged,mergedAt:'2999-01-01T00:00:00Z'}]);
+  assert.match(fs.readFileSync(log,'utf8'),/repos\/o\/r\/pulls\?state=closed&per_page=100&head=o%3Amerged-topic/);
+ }
+});
+
 // #2399: a question another branch left on a commit now in the merge target does not stop a PR that merged that target,
 // although the PR's review chain began at an older merge base (the --review-status path); a tip without it keeps the stop.
 test('CLI --review-status: another branch\'s question on a merge target commit does not stop a PR whose chain base is older',{skip:process.platform==='win32'},t=>{
@@ -2310,7 +2401,8 @@ async function reviewedBaseSuffixFixture(t,{binary=false,gitlink=false,split=fal
 
 test('reviewed base suffix verifies one exact gap and survives removal of its dedicated worktree',async t=>{
  const {settleVerifiedReview}=await import('../src/host-session.mjs'),f=await reviewedBaseSuffixFixture(t);
- assert.equal(f.check(null).passed,false,'the formal prefix alone does not cover the gap');
+ // #2432: the gap is a first-parent advance of the base without the branch's work, so Git history alone now covers it.
+ assert.equal(f.check(null).passed,true,'the formal prefix plus a first-parent base advance covers the gap');
  const result=f.check();assert.equal(result.passed,true,JSON.stringify(result));
  assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviewSuffix.head,f.head);
  assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
@@ -2480,7 +2572,10 @@ test('reviewed base suffix never substitutes a text review for binary or gitlink
 
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
  for(const recheck of [false,true]){
-  const f=reviewedBaseFixture(t,{recheck});assert.equal(f.run().passed,false,'known base mismatch still fails without proof');
+  // #2432: a first-parent base advance is proved from Git history, so the proof is no longer required for this shape.
+  const f=reviewedBaseFixture(t,{recheck}),unproved=f.run();assert.equal(unproved.passed,true,JSON.stringify(unproved));
+  assert.equal(unproved.items.find(item=>item.name==='reviewEvidence').baseReviews,undefined,'no proof is reported when none was given');
+  assert.equal(readLedger(f.repo,['feature']).length,1,'the unattested ledger readers still keep the earlier open record');
   const result=f.run(f.baseReviews);assert.equal(result.passed,true,JSON.stringify(result));
   assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviews.length,1);
   assert.equal(readLedger(f.repo,['feature'])[0].high,0);assert.equal(readLedger(f.repo,['feature'])[0].medium,1,'checking never deletes or settles old debt');
@@ -2547,7 +2642,10 @@ test('reviewed base coverage requires each old scope boundary across two formal 
  const setCarried=hashes=>{current[0].status.review.carried={statusSha256:hashes,high:0,medium:hashes.length};const text=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,text);current[0].statusSha256=sha256(text);};
  const hashes=f.owedReviews.flatMap(entry=>entry.statusSha256);setCarried(hashes);
  const options={head,reviewStatus:current};
- for(const segments of [f.baseReviews,[second],[second,...f.baseReviews]])assert.equal(f.run(segments,options).passed,false,'missing or reversed intervals leave the scope unproved');
+ // #2432: every old scope base here is on the base's first-parent line, so Git history proves the scope even when the
+ // supplied intervals miss or reverse it; a proof that does not chain is still refused.
+ for(const segments of [f.baseReviews,[second]])assert.equal(f.run(segments,options).passed,true,'Git history proves the first-parent base advance');
+ assert.equal(f.run([second,...f.baseReviews],options).passed,false,'reversed intervals are not continuous');
  const segments=[...f.baseReviews,second];assert.equal(f.run(segments,options).passed,true,'different and repeated exact old boundaries each reach the current base');
  setCarried(hashes.slice(1));assert.equal(f.run(segments,options).passed,false,'every old source hash is required');setCarried(hashes);
  const [interior]=reviewChain([{head:f.head,mergeBase:f.baseHead,branch:'feature',target:f.repo,gitDir:f.common,gitCommonDir:f.common,changedPaths:1,covered:['work.txt'],medium:1}]);

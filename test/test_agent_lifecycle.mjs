@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';
 import {spawn} from 'node:child_process';import {once} from 'node:events';import {setTimeout} from 'node:timers/promises';
@@ -23,14 +24,15 @@ test('Controller SIGTERM and SIGKILL stop detached service descendants',{skip:!l
   const ready=path.join(root,signal+'.json'),driver=path.join(root,signal+'.mjs');
   const grandchild=`require('fs').writeFileSync(${JSON.stringify(ready)},JSON.stringify({pid:process.pid,parent:process.ppid}));setInterval(()=>{},1000);`;
   const provider=`require('child_process').spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
-  fs.writeFileSync(driver,`import {runServiceProcess} from ${JSON.stringify(new URL('../src/agent-lifecycle.mjs',import.meta.url).href)};await runServiceProcess(process.execPath,['-e',${JSON.stringify(provider)}],{env:{},input:'',timeout:30000});`);
+  fs.writeFileSync(driver,`import {runServiceProcess} from ${JSON.stringify(new URL('../src/agent-lifecycle.mjs',import.meta.url).href)};await runServiceProcess(process.execPath,['-e',${JSON.stringify(provider)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
   const controller=spawn(process.execPath,[driver],{stdio:'ignore'});
   try{
-   const deadline=Date.now()+5000;while(!fs.existsSync(ready)&&Date.now()<deadline)await setTimeout(10);
+   // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+   const deadline=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(ready)&&Date.now()<deadline)await setTimeout(10);
    assert(fs.existsSync(ready),'service grandchild must actually start');
    const ids=Object.values(JSON.parse(fs.readFileSync(ready))),owned=ids.map(pid=>({pid,...state(pid)}));assert(owned.every(p=>p.live));
    const exit=once(controller,'exit');controller.kill(signal);await exit;
-   const end=Date.now()+4000,survivors=()=>owned.filter(p=>{const current=state(p.pid);return current?.live&&current.start===p.start;});
+   const end=Date.now()+WAIT_BOUND_MS,survivors=()=>owned.filter(p=>{const current=state(p.pid);return current?.live&&current.start===p.start;});
    while(survivors().length&&Date.now()<end)await setTimeout(20);
    assert.deepEqual(survivors(),[],'detached provider descendants survived Controller death');
   }finally{controller.kill('SIGKILL');}

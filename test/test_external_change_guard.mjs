@@ -13,6 +13,7 @@ import {spawnSync} from 'node:child_process';
 import {checkExternal,externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
+import {cpuTime,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
 
 const CWD='/r/repo';
@@ -215,13 +216,14 @@ test('#2253: read the command of npm exec and pnpm dlx, and the verb, after opti
   assert.equal(decide(c),null,c);
 });
 
-// The decision of each command in a child process that is killed after limitMs: [decision or null, ms] per command.
-function decideTimed(commands,limitMs){
+// The decision of each command in a child process: [decision or null, ms of CPU] per command. #2427: the CPU time of the
+// child, not the wall clock a loaded machine stretches; the child is stopped only at the bound for a hang (CHILD_BOUND_MS).
+function decideTimed(commands){
  const src=new URL('../src/external-change-guard.mjs',import.meta.url).href;
  // The commands go through stdin: one argument is limited to 128 KiB on Linux (E2BIG), whatever the total.
- const code=`import {readFileSync} from 'node:fs';import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of JSON.parse(readFileSync(0,'utf8'))){const t=Date.now();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});out.push([r?.decision??null,Date.now()-t]);}console.log(JSON.stringify(out));`;
- const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:limitMs,input:JSON.stringify(commands)});
- assert.equal(r.error,undefined,`not decided within ${limitMs}ms`);
+ const code=`import {readFileSync} from 'node:fs';import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of JSON.parse(readFileSync(0,'utf8'))){const t=process.cpuUsage();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});const u=process.cpuUsage(t);out.push([r?.decision??null,(u.user+u.system)/1000]);}console.log(JSON.stringify(out));`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:CHILD_BOUND_MS,input:JSON.stringify(commands)});
+ assert.equal(r.error,undefined,`not decided within the ${CHILD_BOUND_MS} ms bound for a hang`);
  assert.equal(r.status,0,r.stderr);
  return JSON.parse(r.stdout);
 }
@@ -235,9 +237,9 @@ test('#2253 (review M1): many readings of npm exec are decided in bounded time, 
   ['npm',...Array(300).fill(unit)].join(' ')+' eslint push',
   // all the readings are read: nothing listed
   ['npm',...Array(15).fill(unit)].join(' ')+' eslint push'];
- const got=decideTimed(cases,8000);
+ const got=decideTimed(cases);
  assert.deepEqual(got.map(([d])=>d),['ask','ask','ask',null]);
- for(const [,ms] of got)assert.ok(ms<2000,`${ms}ms`);
+ for(const [,ms] of got)assert.ok(ms<2000,`${ms} ms of CPU`);
 });
 
 test('#2253 (review M2): the string of npx -c and --call (also bunx, pnpx) is read like npm exec -c',()=>{
@@ -280,9 +282,9 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
  // One child process per command: all of them in one argument list would pass the system's limit.
  for(const c of cases){
   // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
-  const [[d,ms]]=decideTimed([c],10000);
+  const [[d,ms]]=decideTimed([c]);
   assert.equal(d,'ask',c.slice(0,40));
-  assert.ok(ms<5000,`${ms}ms: ${c.slice(0,40)}`);
+  assert.ok(ms<5000,`${ms} ms of CPU: ${c.slice(0,40)}`);
  }
 });
 
@@ -521,9 +523,10 @@ test('#2186 (CodeRabbit, same kind): a listed command name split by quotes or ba
 
 test('#2186 (CodeRabbit 1): the call key of npm config set is read in time linear in the word (a run of spaces)',()=>{
  // The old regex (^\s* and [^=]*) took about 1 s for 32000 spaces and grows with the square; 200000 would take about 40 s.
- const c=`npm config set call='echo release' '${' '.repeat(200000)}x'`,t=Date.now();
- assert.equal(decide(c),null);
- assert.ok(Date.now()-t<5000,`${Date.now()-t} ms`);
+ // #2427: told by the ratio of the CPU times of 16,000 and 64,000 spaces (assertLinear), not by a bound in milliseconds.
+ const c=n=>`npm config set call='echo release' '${' '.repeat(n)}x'`;
+ assert.equal(decide(c(200000)),null);
+ assertLinear(command=>assert.equal(decide(command),null),c,'spaces in the key of npm config set');
  // keys with spaces, case and a scope still set call
  for(const c of ["npm config set ' call '='terraform apply'","npm config set CALL 'terraform apply'","npm config set '@s:call' 'terraform apply'",
   "npm config set ' @s:call ' 'terraform apply'"])
@@ -558,11 +561,11 @@ test('#2186 (review M2): a long word read by many readings is paid for by its ch
  for(const c of [`npm config ${'--x set '.repeat(700)}call ${big}; npm config set call 'terraform apply'`,
   `npx ${"--x 'a;b' ".repeat(700)}${big}; export npm_config_call='terraform apply'; npx`,
   `npm exec ${'--x eval '.repeat(700)}${big}`,`npm exec --x -- ${"--x 'a;b' ".repeat(700)}${big}`]){
-  const b={left:1e6},t=Date.now();
-  assert.equal(typeof checkExternal(c,{cwd:CWD},0,b),'string',c.slice(0,40));
+  // #2427: the CPU time of this process, not the wall clock a loaded machine stretches (the bound is as before)
+  const b={left:1e6},ms=cpuTime(()=>assert.equal(typeof checkExternal(c,{cwd:CWD},0,b),'string',c.slice(0,40)));
   assert.ok(b.left<0,'cut');
   assert.ok(b.text>-3*c.length,`${b.text}`);
-  assert.ok(Date.now()-t<5000,`${Date.now()-t} ms`);
+  assert.ok(ms<5000,`${ms} ms of CPU`);
   assert.equal(decide(c)?.decision,'ask');
  }
  // the same value kept by many readings is one value, read once
@@ -705,11 +708,12 @@ test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments a
   }finally{Object.assign(fs,{realpathSync,lstatSync});}
   assert.ok(lookups<300,`${f}: ${lookups} lookups`);
  }
- // a loose bound on the time for about 60000 (each assignment and each chdir copied the list before it)
- const n=60000,dirs=chain(n),started=Date.now();
- assert.equal(decide(Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='terraform apply' npx`,wt)?.decision,'ask');
- assert.equal(decide(`export npm_config_call='git reset --hard'; env -C ${sq(other)} ${dirs} npx x`,wt)?.decision,'ask');
- assert.ok(Date.now()-started<20000,`${Date.now()-started} ms`);
+ // linear in the number (each assignment and each chdir copied the list before it): #2427, told by the ratio of the CPU
+ // times of 16,000 and 64,000 (assertLinear), not by a bound in milliseconds
+ const assigned=n=>Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='terraform apply' npx`;
+ const moved=n=>`export npm_config_call='git reset --hard'; env -C ${sq(other)} ${chain(n)} npx x`;
+ for(const [make,label] of [[assigned,'many assignments'],[moved,'many chdirs']])
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision,'ask',label),make,label);
 });
 
 test('#2186 (B, review): an npm or npx that is not read as a command still runs a kept call (where, not known)',()=>{
@@ -969,9 +973,11 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
  ];
  for(const c of pass)assert.equal(decide(c,wt),null,c);
  // the texts tested for these words are read in time linear in their length (a run of line breaks or blanks)
- for(const c of [`f() { :; }${'\n'.repeat(200000)}${R}`,`trap '${'\n'.repeat(200000)}x' EXIT; ${R}`,`f() { :; }${'\n \t'.repeat(100000)}${R}`,
-  `${'export '.repeat(50000)}${R}`,`${'2>& '.repeat(50000)}${R}`]){
-  const t=Date.now();decide(c,wt);assert.ok(Date.now()-t<2000,`${c.length} characters`);
+ // (#2427: told by the ratio of the CPU times of 16,000 and 64,000 (assertLinear), not by a bound in milliseconds)
+ for(const [make,label] of [[n=>`f() { :; }${'\n'.repeat(n)}${R}`,'line breaks after a function'],[n=>`trap '${'\n'.repeat(n)}x' EXIT; ${R}`,'line breaks in a trap'],
+  [n=>`f() { :; }${'\n \t'.repeat(n)}${R}`,'blanks after a function'],[n=>`${'export '.repeat(n)}${R}`,'many exports'],[n=>`${'2>& '.repeat(n)}${R}`,'many redirections']]){
+  const want=decide(make(16000),wt)?.decision??null;
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
  // the same result: a line break or a comment after an operator is the operator's (ask and pass)
  for(const [a,b] of [[`cd ${O}; false && cd ${S}; ${R}`,`cd ${O}; false &&\n cd ${S}; ${R}`],[`cd ${O}; ls | cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`],
