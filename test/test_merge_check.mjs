@@ -60,7 +60,8 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
   if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
-  if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
+  // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
+  if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
@@ -119,14 +120,24 @@ test('a ready PR passes every item and only read-only gh calls are made',()=>{
 });
 
 test('#2437: a before-merge check binds what it read of the PR and when, not its verdict',()=>{
- const passed=run(world()),failed=run(world(),{head:MAIN});
+ const passed=run(world()),failed=run(world(),{reviewed:MAIN});
  assert.equal(passed.passed,true);assert.equal(failed.passed,false);
  const {startedAt,finishedAt,content}=passed.read;
  assert(Date.parse(startedAt)<=Date.parse(finishedAt));assert.equal(finishedAt,passed.observedAt);
  assert.equal(content.head,HEAD);assert.equal(content.base,'main');assert.equal(content.baseSha,passed.baseSha);assert.equal(content.repo,REPO);assert.equal(content.pr,7);
- assert(Array.isArray(content.checks)&&content.checks.length,'the required checks read');assert(content.threads.length,'the review threads read');assert.match(content.bodySha256,/^[0-9a-f]{64}$/);
- // The same reads with another expected HEAD fail, and read the same content: the content is the PR, not the verdict.
+ // Lists are bound by count and digest, so the record stays within the hook's 64 KiB (#2441 CodeRabbit).
+ assert(content.checks.count>0&&/^[0-9a-f]{64}$/.test(content.checks.sha256),'the required checks read');assert(content.threads.count>0&&/^[0-9a-f]{64}$/.test(content.threads.sha256),'the review threads read');assert.match(content.bodySha256,/^[0-9a-f]{64}$/);
+ // The same reads judged against another reviewed HEAD fail, and read the same content: the content is the PR, not the verdict.
  assert.deepEqual(failed.read.content,content);
+ // (#2441 CodeRabbit) A check whose expected HEAD is not the PR's reads the checks of another commit: the content names
+ // the PR's HEAD, so it leaves those checks out, and does not equal a read at the PR's HEAD.
+ const elsewhere=world();elsewhere.runsAt={[MAIN]:elsewhere.runs.map(r=>({...r,conclusion:'failure'}))};
+ const other=run(elsewhere,{head:MAIN});assert.equal(other.passed,false);assert.equal(other.read.content.head,HEAD);assert.equal(other.read.content.checks,null);
+ assert.notDeepEqual(other.read.content,content);
+ // 2000 resolved threads (20 pages): the read stays small enough for the pass record the hook reads (64 KiB).
+ const many=world();many.threads=Array.from({length:2000},(_,i)=>({id:`thread-${i}`,isResolved:true}));
+ const large=run(many);assert.equal(large.passed,true,JSON.stringify(large.items));assert.equal(large.read.content.threads.count,2000);
+ assert(Buffer.byteLength(JSON.stringify(large.read))<2048);
  // Another read (a check that failed, then passed on the rerun) is other content.
  const w=world();w.runs[1].conclusion='failure';assert.notDeepEqual(run(w).read.content,content);
  const v=world();v.threads[0].isResolved=false;assert.notDeepEqual(run(v).read.content,content);

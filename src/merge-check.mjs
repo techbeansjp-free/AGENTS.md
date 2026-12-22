@@ -856,14 +856,21 @@ function issuesAfterMerge(gh,repo,number,pr){
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 /** #2437: what a before-merge check read of the PR and its evidence (not its verdicts), from the reads it already made:
- * the merge evidence binds a pass to it, and a failure with the same content removes the pass (src/merge-evidence.mjs). */
-function readContent(repo,pr,prData,items){
+ * the merge evidence binds a pass to it, and a failure with the same content removes the pass (src/merge-evidence.mjs).
+ * Lists of any length (threads, checks, review status) are bound by their digest and count, so the record stays within
+ * the reader's 64 KiB limit (#2441 CodeRabbit). The checks are read at the expected HEAD: when it is not the PR's HEAD,
+ * they are not of the commit the content names, and are left out (null). */
+const sha256=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
+const listBinding=list=>Array.isArray(list)?{count:list.length,sha256:sha256(list)}:null;
+function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
+ const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
+ const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:null);
  return {repo,pr,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
-  mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?createHash('sha256').update(prData.body).digest('hex'):null,comments:prData.comments?.totalCount??null,
-  threads:(prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true]),
-  checks:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:null),
-  reviewStatusSha256:review?.statusSha256??null,reviewed:review?.reviewed??null};
+  mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
+  threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
+  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):{localCheckSha256:sha256(checkList.localCheck??null)},
+  reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
@@ -983,6 +990,6 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status)),observedAt=new Date(Date.now()).toISOString();
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,prData,items)}}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

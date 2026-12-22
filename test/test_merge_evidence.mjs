@@ -330,3 +330,37 @@ test('#2437 review M1: a failed CLI merge-check records what it read, and a pass
  assert.equal(writeEvidence(passed({},{start:end+1,end:end+2}),{cwd:root,now}).written,true);
  assert.equal(decide(root,MERGE,{now:now+1}),null);
 });
+
+// #2441 CodeRabbit: failure records that cannot be listed or read are not "no failure".
+test('#2437: unreadable failure records stop the writer and the hook, and a failure then removes every pass it names',t=>{
+ for(const [name,spoil] of [
+  ['a record that is not a regular file',dir=>fs.mkdirSync(path.join(dir,FAILURE_DIR,'not-a-file.json'),{recursive:true})],
+  ['a failure directory that cannot be listed',dir=>fs.writeFileSync(path.join(dir,FAILURE_DIR),'not a directory')],
+ ]){
+  const {root}=repo(t),dir=path.join(root,'.git',EVIDENCE_DIR);
+  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,true,name);
+  assert.equal(decide(root,MERGE),null,name);
+  spoil(dir);
+  assert.match(decide(root,MERGE)?.reason??'',/失敗の記録（[^）]*failures）を読めず/,name);
+  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,false,name);
+  // A failure read after the pass would leave it; its record cannot be read back, so every pass it names goes.
+  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[evidenceFile(root)],name);
+ }
+});
+
+test('#2437: a pass larger than the hook reads is not written, and a slower check does not replace a later read\'s pass',t=>{
+ const {root}=repo(t),file=evidenceFile(root);
+ const big=writeEvidence(passed({},{content:{note:'x'.repeat(64*1024)}}),{cwd:root,now:T0});
+ assert.equal(big.written,false);assert.match(big.reason,/exceeds the 64 KiB/);assert.equal(fs.existsSync(file),false);
+ // The check that began reading later passed first; the slower one, which read before it, does not replace it.
+ assert.equal(writeEvidence(passed({},{start:T0-2000,end:T0-1000}),{cwd:root,now:T0}).written,true);
+ const later=fs.readFileSync(file,'utf8');
+ assert.match(writeEvidence(passed({},{start:T0-3000,end:T0-500}),{cwd:root,now:T0+100}).reason??'',/began reading later/);
+ assert.equal(fs.readFileSync(file,'utf8'),later);assert.equal(decide(root,MERGE),null);
+ // A lock left by a check that died is taken over after it goes stale; a live one is waited for.
+ const lock=`${file}.lock`;fs.mkdirSync(lock);const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);
+ assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200}).written,true);assert.equal(fs.existsSync(lock),false);
+ // A failure judges the pass in the file under its lock: the pass now there, read after the failure, stays.
+ const failure=failedRead(T0-9000,T0-1500);
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+300,read:failure}),[]);assert.equal(decide(root,MERGE,{now:T0+400}),null);
+});

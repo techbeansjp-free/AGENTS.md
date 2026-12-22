@@ -91,7 +91,11 @@ export function revokeEvidence(args,{cwd=process.cwd()}={}){
  * other content stays, and so does one that began reading after it was recorded. The hook and the writer
  * judge by the failure records, so a pass written after the failure removed the files, or an old pass put back, is not
  * used either; the removal at the failure only tidies. A pass without the binding (an older ASC, a hand-written record)
- * or whose content does not give its digest is not used. */
+ * or whose content does not give its digest is not used. Failure records that cannot be listed or read (other than a
+ * directory not made yet, a record pruned meanwhile, or broken JSON) are not taken as none: the writer writes no pass,
+ * the hook refuses the merge, and a failure whose record cannot be written or read back removes every pass it names, as
+ * before #2437 (#2441 CodeRabbit). A pass is written, and a failure removes one, under the lock of its file, so a failure
+ * removes only the pass it judged and a slower check does not replace the pass of a check that began reading later. */
 export const FAILURE_DIR='failures';
 const FAILURE_SCHEMA='asc-merge-failure/v1';
 const time=value=>typeof value==='string'?Date.parse(value):NaN;
@@ -111,14 +115,41 @@ function bindingProblem(e){
  if(contentDigest(c)!==e.contentSha256||c.repo!==e.repo||c.pr!==e.pr||String(c.head).toLowerCase()!==String(e.head).toLowerCase()||c.base!==e.base||c.baseSha!==e.baseSha)return 'unbound';
  return null;
 }
+/** The failure records. Throws when they cannot be listed or one cannot be read: that is not "no failure". */
 function failures(dir){
- const at=path.join(dir,FAILURE_DIR);let list;try{list=fs.readdirSync(at);}catch{return [];}
+ const at=path.join(dir,FAILURE_DIR);let list;
+ try{list=fs.readdirSync(at);}catch(error){if(error.code==='ENOENT')return [];throw error;}
  const out=[];
  for(const name of list){
   if(!name.endsWith('.json'))continue;
-  try{const m=JSON.parse(readSmall(path.join(at,name)));if(m?.schema===FAILURE_SCHEMA&&Array.isArray(m.prs)&&Array.isArray(m.heads))out.push({name,m});}catch{/* unreadable or broken: no record */}
+  let text;try{text=readSmall(path.join(at,name));}catch(error){if(error.code==='ENOENT')continue;throw error;} // pruned meanwhile
+  let m;try{m=JSON.parse(text);}catch{continue;} // broken: no record
+  if(m?.schema===FAILURE_SCHEMA&&Array.isArray(m.prs)&&Array.isArray(m.heads))out.push({name,m});
  }
  return out;
+}
+const LOCK_WAIT_MS=5000,LOCK_STALE_MS=30000;
+/** Runs fn holding the lock of an evidence file (a directory: mkdir is atomic). Throws when it is not had in time. */
+function withLock(file,fn){
+ const lock=`${file}.lock`,until=Date.now()+LOCK_WAIT_MS;
+ for(;;){
+  try{fs.mkdirSync(lock,{mode:0o700});break;}catch(error){
+   if(error.code!=='EEXIST')throw error;
+   try{if(Date.now()-fs.statSync(lock).mtimeMs>LOCK_STALE_MS)fs.rmSync(lock,{recursive:true,force:true});}catch{/* gone meanwhile */}
+   if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);
+  }
+ }
+ try{return fn();}finally{fs.rmSync(lock,{recursive:true,force:true});}
+}
+/** The evidence in file, or null when there is none whole. */
+function evidenceAt(file){
+ try{const e=JSON.parse(readSmall(file));return e?.schema===EVIDENCE_SCHEMA?e:null;}catch{return null;}
+}
+/** Whether file holds a bound pass whose read began after e's. */
+function newerPass(file,e){
+ const old=evidenceAt(file);
+ return !!old&&!bindingProblem(old)&&time(old.readStartedAt)>time(e.readStartedAt);
 }
 /** The failure record that stops a bound pass, or null. The same content stops only a pass whose read began by the time
  * the failure was recorded: a later check that read it again (after a transient failure of a read outside the content)
@@ -136,7 +167,7 @@ function stoppingFailure(e,found){
  * files. Without a written record every pass they name is removed, as before #2437. */
 export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={}){
  const dir=dirOf(cwd);if(!dir)return [];
- const binding=bindingOf(read),targets=targetsOf(args);
+ const binding=bindingOf(read),targets=targetsOf(args);let found;
  try{
   const at=path.join(dir,FAILURE_DIR);fs.mkdirSync(at,{recursive:true,mode:0o700});
   const m={schema:FAILURE_SCHEMA,...targets,readFinishedAt:binding?.readFinishedAt??new Date(now).toISOString(),contentSha256:binding?.contentSha256??null,recordedAt:new Date(now).toISOString(),
@@ -146,10 +177,18 @@ export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={
   // A record matters only to a pass still live; those read at most EVIDENCE_TTL_MS before passing (bindingProblem). A
   // record whose time cannot be read (not one this writes) goes too, so it does not stop the passes for ever.
   for(const {name,m:old} of failures(dir)){const recorded=time(old.recordedAt);if(!Number.isFinite(recorded)||recorded<now-3*EVIDENCE_TTL_MS)fs.rmSync(path.join(at,name),{force:true});}
+  // The record stops passes only if the writer and the hook can read it back.
+  found=failures(dir);if(!found.some(({name})=>name===path.basename(file)))throw Error('the failure record was not read back');
  }catch{return revokeEvidence(args,{cwd});}
- const found=failures(dir),removed=[];
+ const removed=[];
  for(const {file,e} of entries(dir)){
-  if(names(targets,e)&&(bindingProblem(e)||stoppingFailure(e,found))){try{fs.rmSync(file,{force:true});removed.push(file);}catch{/* left: the hook judges by the failure record */}}
+  if(!names(targets,e))continue;
+  const stopped=pass=>!!pass&&names(targets,pass)&&(!!bindingProblem(pass)||!!stoppingFailure(pass,found));
+  let gone=false;
+  // Judged again under the lock: the file may hold another check's pass by now, which is removed only if it is stopped too.
+  try{gone=withLock(file,()=>{if(!stopped(evidenceAt(file)))return false;fs.rmSync(file,{force:true});return true;});}
+  catch{if(stopped(e)){try{fs.rmSync(file,{force:true});gone=true;}catch{/* left: the hook judges by the failure record */}}}
+  if(gone)removed.push(file);
  }
  return removed;
 }
@@ -217,15 +256,22 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
    passedAt:new Date(now).toISOString(),expiresAt:new Date(now+EVIDENCE_TTL_MS).toISOString(),...binding,
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
   if(bindingProblem(e))return {written:false,reason:'the read of the pass does not match its PR, HEAD and base, or began more than the expiry before it passed'};
-  const stop=stoppingFailure(e,failures(dir));
-  if(stop)return {written:false,reason:`a merge-check of this PR or HEAD failed after or while this one read it (its read ended ${stop.readFinishedAt}), or read the same content`};
-  const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
-  let reviewSettlement=null,settlementError=null;
-  try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
-  if(required&&!reviewSettlement){fs.rmSync(file,{force:true});return {written:false,reason:settlementError??'required review settlement could not be saved and verified'};}
-  fs.writeFileSync(tmp,JSON.stringify(e,null,1)+'\n',{mode:0o600});
-  fs.renameSync(tmp,file);
-  return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement}:{})};
+  // The hook reads at most FILE_LIMIT bytes: a larger pass would be written and never used.
+  const bytes=JSON.stringify(e,null,1)+'\n';
+  if(Buffer.byteLength(bytes)>FILE_LIMIT)return {written:false,reason:`the pass record exceeds the ${FILE_LIMIT/1024} KiB the merge hook reads`};
+  return withLock(file,()=>{
+   const stop=stoppingFailure(e,failures(dir));
+   if(stop)return {written:false,reason:`a merge-check of this PR or HEAD failed after or while this one read it (its read ended ${stop.readFinishedAt}), or read the same content`};
+   // A check that began reading later has passed: its pass, of the later read, is the one used.
+   if(newerPass(file,e))return {written:false,reason:'a merge-check of this PR that began reading later has already recorded its pass'};
+   const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
+   let reviewSettlement=null,settlementError=null;
+   try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
+   if(required&&!reviewSettlement){fs.rmSync(file,{force:true});return {written:false,reason:settlementError??'required review settlement could not be saved and verified'};}
+   fs.writeFileSync(tmp,bytes,{mode:0o600});
+   fs.renameSync(tmp,file);
+   return {written:true,path:file,expiresAt:e.expiresAt,...(reviewSettlement?{reviewSettlement}:{})};
+  });
  }catch(error){return {written:false,reason:error.message};}
 }
 
@@ -274,7 +320,10 @@ export function mergeEvidenceDecision(input,options={}){
   const same=found.filter(({e})=>String(e.head).toLowerCase()===c.sha.toLowerCase());
   const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r));
   const live=bound.filter(({e})=>{const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
-  failed??=dir?failures(dir):[];
+  if(failed===null){
+   try{failed=dir?failures(dir):[];}
+   catch(error){return {decision:'deny',reason:REASON(`merge-checkの失敗の記録（${path.join(dir,FAILURE_DIR)}）を読めず、合格がその後の失敗で失効したかを確かめられない（${error.message}）。読めない記録を直すか消してから、merge-checkを実行し直す`)};}
+  }
   const usable=live.filter(({e})=>!bindingProblem(e)&&!stoppingFailure(e,failed));
   if(usable.length)continue;
   const stop=live.map(({e})=>bindingProblem(e)?null:stoppingFailure(e,failed)).find(Boolean);
