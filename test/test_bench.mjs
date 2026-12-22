@@ -1032,11 +1032,18 @@ test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても�
     child.stderr.on('data', c => { err += c; });
     const realPid = await new Promise(res => child.stdout.on('data', c => { out += c; if (out.includes('\n')) res(Number(out.trim())); }));
     child.stdin.end('');
-    // #2427: 本物はSIGTERMを無視し、見張りのSIGKILL（shimが止まってから2秒後）まで動く。closeの時に本物がまだ動いていること
-    // （出来事の順序）で、本物の出力を待たずに呼出し元のpipeが閉じることを確かめる。上限は止まった試験を残さないためだけ。
-    const closed = new Promise(res => child.on('close', (code, signal) => res({code, signal, realAlive: alive(realPid)})));
-    child.kill('SIGKILL');
-    assert.deepEqual(await settlesWithin(closed, 'shimを止めた後の呼出し元のpipeのclose'), {code: null, signal: 'SIGKILL', realAlive: true}, 'shimが止まれば、本物の出力を待たずに呼出し元のpipeは閉じる');
+    // #2427: closeの時に本物がまだ動いていること（出来事の順序）で、本物の出力を待たずに呼出し元のpipeが閉じることを確かめる。
+    // 見張りはshimが止まると本物を止める（SIGTERMを無視する本物には2秒後にSIGKILL）ので、closeを確かめる間は見張りをSIGSTOPで
+    // 止めておき、負荷で試験のevent loopが遅れても順序が変わらないようにする。上限は止まった試験を残さないためだけ。
+    const guards = spawnSync('pgrep', ['-P', String(child.pid)], {encoding: 'utf8'}).stdout.split('\n').map(Number).filter(pid => pid > 0 && pid !== realPid);
+    assert.equal(guards.length, 1, `shimの子は本物と見張りの2つ: ${guards}`);
+    const [guard] = guards;
+    process.kill(guard, 'SIGSTOP');
+    try {
+      const closed = new Promise(res => child.on('close', (code, signal) => res({code, signal, realAlive: alive(realPid)})));
+      child.kill('SIGKILL');
+      assert.deepEqual(await settlesWithin(closed, 'shimを止めた後の呼出し元のpipeのclose'), {code: null, signal: 'SIGKILL', realAlive: true}, 'shimが止まれば、本物の出力を待たずに呼出し元のpipeは閉じる');
+    } finally { process.kill(guard, 'SIGCONT'); }
     for (const end = Date.now() + WAIT_BOUND_MS; !err.includes('E1') && Date.now() < end;) await sleep(20);
     assert.equal(err, 'E1', '本物のstderrはshimを通して届く');
     // 見張りが本物を止める（process groupを止めなくても、時間切れで本物が動き続けない）。

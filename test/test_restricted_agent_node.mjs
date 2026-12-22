@@ -115,44 +115,56 @@ test('profile keeps provider credentials out of tool environment and rejects ali
 test('deadline settles even when detached child retains output pipes',{skip:process.platform!=='linux'},async t=>{
  // #2427 (PR #2426 review N1): told by the order of events, not by the elapsed time. systemd ends the unit by itself at
  // RuntimeMaxSec (the deadline plus 2 s), which also closes the pipes a leftover holds; so a bound on the elapsed time
- // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host stops the unit itself on the
- // deadline (`systemctl --user stop`); at that moment the detached leftover that holds the pipes must still run.
+ // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host settles on its deadline: its
+ // first act then is to close the request pipe of its `systemd-run` (which also ends the unit). At that moment the
+ // detached leftover that holds the output pipes must still run.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
  const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
  const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];
  t.after(()=>{for(const pid of holders)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its unit. */ }});
- // What the leftover holding the pipes is doing when the Host sends the stop. waitForPipes stands for a Host that waits
- // for the pipes before it stops the unit (the regression): the stop is held until the leftover has ended.
- const atStop=async(timeout,waitForPipes)=>{
+ // What the leftover holding the pipes is doing when the Host settles. waitForPipes stands for a Host that waits for the
+ // pipes before it settles (the regression): the settling is held until the leftover has ended (by RuntimeMaxSec).
+ const atSettle=async(timeout,waitForPipes)=>{
   const file=path.join(root,`holder-${timeout}-${waitForPipes}`);
   // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
   const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
   const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
-  const seen=[],original=childProcess.spawnSync;
-  childProcess.spawnSync=(command,args,...rest)=>{
-   if(command==='/usr/bin/systemctl'&&args.includes('stop')){
-    const pid=fs.existsSync(file)?Number(fs.readFileSync(file,'utf8')):null;
-    if(pid)holders.push(pid);
-    for(const limit=Date.now()+WAIT_BOUND_MS;waitForPipes&&pid&&running(pid)&&Date.now()<limit;)Atomics.wait(pause,0,0,20);
-    seen.push(pid===null?'not started':running(pid)?'running':'ended');
+  const seen=[],original=childProcess.spawn;
+  childProcess.spawn=(command,...rest)=>{
+   const p=original(command,...rest);
+   if(command==='/usr/bin/systemd-run'){
+    const destroy=p.stdin.destroy.bind(p.stdin);
+    p.stdin.destroy=(...a)=>{
+     if(!seen.length){
+      const pid=fs.existsSync(file)?Number(fs.readFileSync(file,'utf8')):null;
+      if(pid)holders.push(pid);
+      for(const limit=Date.now()+WAIT_BOUND_MS;waitForPipes&&pid&&running(pid)&&Date.now()<limit;)Atomics.wait(pause,0,0,20);
+      seen.push(pid===null?'not started':running(pid)?'running':'ended');
+     }
+     return destroy(...a);
+    };
    }
-   return original(command,args,...rest);
+   return p;
   };
   syncBuiltinESMExports();
-  try{await assert.rejects(runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}),/deadline/);}
-  finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
-  assert.equal(seen.length,1,'the Host stops its unit once');
+  // Before its unit is started the Host may also fail at once (a slow `systemctl --user show` on a loaded machine
+  // passes a short deadline): nothing is settled on the pipe then, and that is not the result either.
+  let error;
+  try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout});}catch(e){error=e;}
+  finally{childProcess.spawn=original;syncBuiltinESMExports();}
+  if(!seen.length)return 'not started';
+  assert.match(String(error?.message),/deadline/);
   return seen[0];
  };
  // A loaded machine may not have started the leftover by a short deadline; a longer one is tried then (not the result).
  const observe=async waitForPipes=>{
   let seen;
-  for(const timeout of [100,1000,10000,60000])if((seen=await atStop(timeout,waitForPipes))!=='not started')return seen;
-  assert.fail('the leftover holding the pipes did not start before the longest deadline (not the result under test)');
+  for(const timeout of [100,1000,10000,60000])if((seen=await atSettle(timeout,waitForPipes))!=='not started')return seen;
+  assert.fail('the unit or the leftover holding the pipes did not start before the longest deadline (not the result under test)');
  };
- assert.equal(await observe(false),'running','the Host must stop the unit on its deadline, not wait for the inherited pipes to close');
- // Negative control: the same observation tells the regression (RuntimeMaxSec ends the leftover before the stop).
+ assert.equal(await observe(false),'running','the Host must settle on its deadline, not wait for the inherited pipes to close');
+ // Negative control: the same observation tells the regression (RuntimeMaxSec ends the leftover before the Host settles).
  assert.equal(await observe(true),'ended');
 });
 test('split npm native runtime is narrowly included and cannot contain candidate state',t=>{
