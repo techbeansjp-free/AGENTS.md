@@ -21,6 +21,133 @@ export function gitPathOutput(output){return String(output).replace(process.plat
 /** Git's administrative reference files accept CRLF on every platform. */
 export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'');}
 
+/* #2421: one review-run asked Git the same question thousands of times (2,156 Git children in one test, 290 of them for
+   the same common directory). Three kinds of answer are reused; every other read still runs Git each time, so a check that
+   reads HEAD, the index, a branch or the review records again to see a concurrent change keeps seeing it.
+   1. Where a checkout's Git files are (REPOSITORY_PATH_QUERIES): fixed while the same `.git` stays at the same place. The
+      answer is kept for the process, keyed by the real path of the directory and the identity of the `.git` that Git
+      finds from it (and, for a linked worktree, of the directory its `.git` file names). A moved, removed or recreated
+      worktree has another key and is asked again. The key also holds the identity and change times of the repository's
+      configuration files, since core.worktree moves the top level (CodeRabbit on #2423). A `.git` directory that is not
+      a Git directory (Git looks past it to a parent) keeps nothing. Only a successful answer is kept.
+   2. What only full object ids decide (objectQuery): the merge base of two commits and whether one is an ancestor of
+      the other. Which paths differ between two commits is not kept: configuration (diff.ignoreSubmodules) changes it
+      (CodeRabbit on #2423), so it is reused only inside one read pass. A commit id fixes its whole
+      history, so the answer is kept for the process and the repository (keyed as in 1), only with replace objects off.
+      Names and HEAD are never in such a question; an answer that could not be computed is not kept. A shallow clone or
+      grafts cut that history, and another process may deepen it during a run, so there nothing is kept (cutHistory).
+   3. Anything read twice inside one synchronous read pass (oneGitReadPass): one judgement that reads the same state
+      several times reads it once, as if it had been read at the start of the pass. No pass spans an await, so none spans
+      a Host run, and nothing in a pass writes. A read that failed to run (timeout, buffer) is not kept. */
+const REPOSITORY_PATH_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir'],['rev-parse','--show-toplevel'],['rev-parse','--show-prefix']].map(args=>args.join('\0')));
+const repositoryPaths=new Map();
+const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+function objectQuery(args,options){
+ const own=args[0]==='--no-replace-objects'?args.slice(1):args;
+ if(options?.isolated!==true&&own===args)return false;
+ return own[0]==='merge-base'&&(own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]));
+}
+let readPass=null;
+const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+/** Whether `dir` is a Git directory as Git's discovery takes one (HEAD, and objects and refs here or in its commondir). */
+const gitDirectory=dir=>fs.existsSync(path.join(dir,'HEAD'))&&(fs.existsSync(path.join(dir,'commondir'))||fs.existsSync(path.join(dir,'objects'))&&fs.existsSync(path.join(dir,'refs')));
+/** The identity, change times and size of the configuration files of Git directory `gitDir` (its common config and its
+ * config.worktree), or null when they cannot be read: a changed configuration gives another mark. */
+function configMark(gitDir){
+ let common=gitDir;
+ try{common=path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8')));}catch(error){if(error.code!=='ENOENT')return null;}
+ const marks=[];
+ for(const file of [path.join(common,'config'),path.join(gitDir,'config.worktree')]){
+  try{const stat=fs.statSync(file,{bigint:true});marks.push(`${identity(stat)}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`);}
+  catch(error){if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')return null;marks.push('-');}
+ }
+ return marks.join('|');
+}
+/** The real path of `directory` and the identity of the `.git` Git discovers from it, or null when that is not plain. */
+function checkoutMark(directory){
+ let current;try{current=fs.realpathSync(directory);}catch{return null;}
+ const mark=[current];
+ for(;;){
+  const dotGit=path.join(current,'.git');let stat=null;
+  try{stat=fs.lstatSync(dotGit,{bigint:true});}catch(error){if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')return null;}
+  if(stat?.isDirectory()){
+   // Git looks past a `.git` directory that is no Git directory (empty, say); rather than follow it, keep nothing.
+   if(!gitDirectory(dotGit))return null;
+   const config=configMark(dotGit);if(config===null)return null;
+   mark.push(current,`${identity(stat)}|${config}`);return mark.join('\0');
+  }
+  if(stat?.isFile()){
+   let text,linked,config;try{text=fs.readFileSync(dotGit,'utf8');const gitDir=/^gitdir: (.+?)\r?$/m.exec(text)?.[1];if(!gitDir)return null;linked=fs.statSync(path.resolve(current,gitDir),{bigint:true});config=configMark(path.resolve(current,gitDir));}catch{return null;}
+   if(config===null)return null;
+   mark.push(current,identity(stat),text,`${identity(linked)}|${config}`);return mark.join('\0');
+  }
+  if(stat)return null;
+  // A Git directory itself (bare, or inside .git) is not a checkout.
+  if(fs.existsSync(path.join(current,'HEAD'))&&fs.existsSync(path.join(current,'objects')))return null;
+  const parent=path.dirname(current);if(parent===current)return null;current=parent;
+ }
+}
+/** The checkout of `directory` (checkoutMark), or a Git directory itself with the identity of its object directory. */
+function repositoryMark(directory){
+ const checkout=checkoutMark(directory);if(checkout!==null)return checkout;
+ try{const real=fs.realpathSync(directory);if(!fs.existsSync(path.join(real,'HEAD')))return null;return `${real}\0${identity(fs.statSync(path.join(real,'objects'),{bigint:true}))}`;}catch{return null;}
+}
+/** Whether the repository `mark` names may have its history cut (a shallow file or grafts in its common directory), or
+ * whether that cannot be told. A few file checks, no Git child. */
+function cutHistory(mark){
+ const parts=mark.split('\0');
+ // A checkout mark ends with the `.git` directory's identity, or with a `.git` file's text and its Git directory's.
+ const gitDir=parts.length===3?path.join(parts[1],'.git'):parts.length===5?path.resolve(parts[1],/^gitdir: (.+?)\r?$/m.exec(parts[3])[1]):parts[0];
+ try{
+  const common=fs.existsSync(path.join(gitDir,'commondir'))?path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8'))):gitDir;
+  return fs.existsSync(path.join(common,'shallow'))||fs.existsSync(path.join(common,'info','grafts'))||fs.existsSync(path.join(gitDir,'shallow'));
+ }catch{return true;}
+}
+/** `run()` (a spawnSync of Git with `args` after its global options, in `cwd`) or an answer it gave before (see above).
+ * `options` names everything else that changes the output (encoding, buffer, isolation). */
+export function readGitOnce(cwd,args,options,run){
+ const query=args.join('\0');
+ if(REPOSITORY_PATH_QUERIES.has(query)){
+  // One answer for every caller: the text is kept and given back as the caller reads stdout (text, or a Buffer).
+  const mark=checkoutMark(cwd);
+  if(mark!==null){
+   const key=JSON.stringify([query,mark]),known=repositoryPaths.get(key);
+   if(known!==undefined)return {status:0,signal:null,stdout:options?.buffer?Buffer.from(known):known,stderr:options?.buffer?Buffer.alloc(0):''};
+   const result=run();
+   // An empty answer is kept only for --show-prefix (the top level itself).
+   const text=result.stdout===undefined||result.stdout===null?'':String(result.stdout);
+   if(!result.error&&result.status===0&&(text.trim()||query.endsWith('--show-prefix'))&&checkoutMark(cwd)===mark)repositoryPaths.set(key,text);
+   return result;
+  }
+ }
+ if(objectQuery(args,options)){
+  const mark=repositoryMark(cwd);
+  if(mark!==null&&!cutHistory(mark)){
+   const key=JSON.stringify([query,mark,options]),known=repositoryPaths.get(key);
+   if(known)return known;
+   const result=run();
+   if(!result.error&&(result.status===0||result.status===1&&args.includes('merge-base'))&&repositoryMark(cwd)===mark&&!cutHistory(mark))repositoryPaths.set(key,result);
+   return result;
+  }
+ }
+ if(!readPass)return run();
+ const key=JSON.stringify([path.resolve(cwd),args,options]);
+ if(readPass.has(key))return readPass.get(key);
+ const result=run();
+ if(!result.error)readPass.set(key,result);
+ return result;
+}
+/** Run the synchronous `read` as one read pass (a nested pass joins the outer one). */
+export function oneGitReadPass(read){
+ if(readPass)return read();
+ readPass=new Map();
+ try{
+  const result=read();
+  if(typeof result?.then==='function')throw Error('A Git read pass must be synchronous');
+  return result;
+ }finally{readPass=null;}
+}
+
 /** Name why a Git child failed, so that a timeout under load can be told apart from an error reported by Git. */
 export function gitFailureReason(result,timeoutMilliseconds=LOCAL_GIT_TIMEOUT_MILLISECONDS){
  if(result.error?.code==='ETIMEDOUT')return `timed out after ${timeoutMilliseconds} ms`;
