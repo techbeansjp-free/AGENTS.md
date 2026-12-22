@@ -295,7 +295,8 @@ test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping t
  const f=unpushed(t);
  const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
  at(f.base);f.change('side1.txt');f.change('side2.txt');const side=now();
- f.git('switch','-q','wip-topic');f.git('merge','-q','--no-ff','-m','merge side',side);const merge=now();
+ // (review L1) Each parent's side has two commits, so no single commit carries either copy (-m 1 or -m 2).
+ f.git('switch','-q','wip-topic');f.change('wip-more.txt');f.git('merge','-q','--no-ff','-m','merge side',side);const merge=now();
  const after=f.change('after-merge.txt');
  for(const [why,reviewed,parent] of [['the reviewed HEAD is the merge',merge,1],['the merge is below the reviewed HEAD',after,1],['copied against the other parent',merge,2]]){
   clearAll(f);
