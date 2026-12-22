@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {groupSpawnSync} from './test-process-group.mjs';
 import {createHash} from 'node:crypto';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
@@ -1041,7 +1042,7 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=spawnSync,decide,platform=process.platform}){
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
@@ -1066,8 +1067,12 @@ function givenTestStop(command,worktree,decide){
  if(noopTest(command))return `ASC review-run: --test-command（${oneLine(command,80)}）は何も検証しない命令なので、検証の成功として扱わない。Reviewerを起動していない。projectのtestを実行する命令を渡す（testが無いprojectなら--no-test '<理由>'）。`;
  return testCommandStop(command,worktree,decide);
 }
-/** Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it. */
-function execTest({worktree,declared,command,convention=false,run=spawnSync,platform=process.platform}){
+/**
+ * Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it.
+ * #2430: in a process group of its own (src/test-process-group.mjs), so at the limit the runner itself gets SIGTERM and
+ * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
+ */
+function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
  const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:TEST_TIMEOUT_MS};
