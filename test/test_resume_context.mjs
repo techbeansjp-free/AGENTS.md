@@ -355,9 +355,10 @@ else process.exit(1);`);
  for(const dir of [bin,nogh])fs.writeFileSync(path.join(dir,'git'),`#!/bin/sh\necho "git $*" >> '${log}'\n'${realGit}' "$@"\nstatus=$?\necho "git-end" >> '${log}'\nexit $status\n`,{mode:0o755});
  const events=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
  const calls=()=>events().filter(line=>!/^git[ -]/.test(line));
- let runs=0;
+ // Runs kept as the result, and the GitHub reads of runs thrown away as cut (they made any number of reads).
+ let kept=0,discardedGh=0;
  const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
-  const started=Date.now(),before=calls().length,first=events().length;runs++;
+  const started=Date.now(),before=calls().length,first=events().length;
   // #2427: the bound only keeps a regression from hanging the run, far above the hook's own 25 s budget
   const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
   assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
@@ -373,11 +374,12 @@ else process.exit(1);`);
  const hook=(source,options={},{cut=false}={})=>{
   for(const end=Date.now()+WAIT_BOUND_MS;;){
    const r=once(source,options);
-   if(cut||!r.cut)return r;
-   assert.ok(Date.now()<end,`the hook did not run once without cutting its own reads in ${WAIT_BOUND_MS} ms of tries (a loaded machine; not the result under test)`);
+   if(cut||!r.cut){kept++;return r;}
+   discardedGh+=r.gh;
+   assert.ok(Date.now()<end,`every run of the hook in ${WAIT_BOUND_MS} ms cut its own reads: a loaded machine, or a hook that always runs into its own limits (a regression)`);
   }
  };
- return {root,work,head,hook,calls,nogh,git,runs:()=>runs};
+ return {root,work,head,hook,calls,nogh,git,kept:()=>kept,discardedGh:()=>discardedGh};
 }
 const AUTH=/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github\.com\/example-org\/sample、記録のcommit ([0-9a-f]{40})、照会 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})）。/m;
 const FALLBACK=/^作業中に、そのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を実行する。/m;
@@ -386,7 +388,7 @@ const note=(name,r)=>measured.push(`${name}: ${r.ms} ms, ${Buffer.byteLength(r.s
 test.after(()=>{if(measured.length)console.log(`resume-context hook (wall time, injected bytes):\n${measured.join('\n')}`);});
 
 test('with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear',{skip:process.platform==='win32'},t=>{
- const {work,head,hook,calls,git,runs}=delegated(t);
+ const {work,head,hook,calls,git,kept,discardedGh}=delegated(t);
  for(const source of ['startup','compact','clear']){
   const r=hook(source);note(`AUTHORIZED ${source}`,r);
   assert.equal(r.status,0,r.stderr);
@@ -404,7 +406,7 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
  }
  const block=hook('startup').stdout;
  assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
- assert.equal(calls().length,4*runs(),'four GitHub reads per run');
+ assert.equal(calls().length,4*kept()+discardedGh(),'four GitHub reads per kept run, and none outside the runs');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
 

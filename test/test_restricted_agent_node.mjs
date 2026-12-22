@@ -117,16 +117,18 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
  // RuntimeMaxSec (the deadline plus 2 s), which also closes the pipes a leftover holds; so a bound on the elapsed time
  // wide enough for a loaded machine also passes a Host that waits for the pipes. The Host settles on its deadline: its
  // first act then is to close the request pipe of its `systemd-run` (which also ends the unit). At that moment the
- // detached leftover that holds the output pipes must still run.
+ // detached leftover that holds the output pipes must still run. The one margin left is the Host's own: its deadline
+ // timer has the 2 s before RuntimeMaxSec to fire; when this process is that late, the unit ends first and the Host fails
+ // otherwise than on its deadline, which is not the result either, so that run is tried again.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
  const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
- const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];
+ const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];let attempt=0;
  t.after(()=>{for(const pid of holders)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its unit. */ }});
  // What the leftover holding the pipes is doing when the Host settles. waitForPipes stands for a Host that waits for the
  // pipes before it settles (the regression): the settling is held until the leftover has ended (by RuntimeMaxSec).
  const atSettle=async(timeout,waitForPipes)=>{
-  const file=path.join(root,`holder-${timeout}-${waitForPipes}`);
+  const file=path.join(root,`holder-${++attempt}`);
   // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
   const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
   const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
@@ -154,14 +156,16 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout});}catch(e){error=e;}
   finally{childProcess.spawn=original;syncBuiltinESMExports();}
   if(!seen.length)return 'not started';
-  assert.match(String(error?.message),/deadline/);
-  return seen[0];
+  return /deadline/.test(String(error?.message))?seen[0]:`not settled on its deadline (${String(error?.message)})`;
  };
- // A loaded machine may not have started the leftover by a short deadline; a longer one is tried then (not the result).
+ // A loaded machine may not have started the leftover by a short deadline, or may have run the Host's timer late; a
+ // longer deadline is tried then, up to the bound for a hang. Every try failing so is a loaded machine or a regression.
  const observe=async waitForPipes=>{
-  let seen;
-  for(const timeout of [100,1000,10000,60000])if((seen=await atSettle(timeout,waitForPipes))!=='not started')return seen;
-  assert.fail('the unit or the leftover holding the pipes did not start before the longest deadline (not the result under test)');
+  for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
+   const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
+   if(seen==='running'||seen==='ended')return seen;
+   assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline`);
+  }
  };
  assert.equal(await observe(false),'running','the Host must settle on its deadline, not wait for the inherited pipes to close');
  // Negative control: the same observation tells the regression (RuntimeMaxSec ends the leftover before the Host settles).
