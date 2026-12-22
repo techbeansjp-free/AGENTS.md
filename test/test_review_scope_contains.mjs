@@ -442,3 +442,62 @@ test('ordinary broader scope retirement does not read an unnecessary historical 
  const lstat=fs.lstatSync;let reads=0;fs.lstatSync=(file,...args)=>{if(String(file).includes(path.sep+'review-settlements'+path.sep))reads++;return lstat(file,...args);};
  try{assert.deepEqual(readLedger(f.repo,['feature']),[]);assert.equal(reads,0,'ordinary scope already proves the complete carried review');}finally{fs.lstatSync=lstat;}
 });
+
+// #2432: a new first review the decision owner allowed, after the branch took base merges in, starts at a later merge base.
+// Only an interval proven to be base progress (attested by merge-check) may be stepped over; branch work never leaks.
+test('#2432: an attested base advance after the earlier chain is stepped over, but never branch work or other history',t=>{
+ const f=fixture(t),S=f.oldBase,T=f.oldHead,tree=f.git('rev-parse',`${S}^{tree}`);
+ const make=(message,...parents)=>f.git('commit-tree',tree,...parents.flatMap(parent=>['-p',parent]),'-m',message);
+ // Base commits change content, so the old and new bases are not tree-equivalent (that older rule must not decide here).
+ const blob=spawnSync('git',['-C',f.repo,'hash-object','-w','--stdin'],{input:'base change\n',encoding:'utf8'}).stdout.trim();
+ const baseTree=spawnSync('git',['-C',f.repo,'mktree'],{input:`100644 blob ${blob}\tbase.txt\n`,encoding:'utf8'}).stdout.trim();
+ const based=(message,...parents)=>f.git('commit-tree',baseTree,...parents.flatMap(parent=>['-p',parent]),'-m',message);
+ const sideA=based('base side a',S),m1=based('base merge a',S,sideA),sideB=based('base side b',S),C=based('base merge b',m1,sideB);
+ const old=f.write(T,S,{covered:[]}),source={...f.source(old),committedOnly:true};
+ const contains=(chainBase,initialHead,record=source,attestedBase=chainBase)=>reviewScopeContains(f.common,record,chainBase,initialHead,undefined,null,{attestedBase});
+ // Given the earlier chain at T from S and main advanced S -> m1 -> C by first-parent merges,
+ // when the new initial review starts at C after the branch merged C, then the earlier scope is contained.
+ const merged=make('merge base into branch',T,C);
+ assert.equal(contains(C,merged),true,'branch merges the advanced base after the earlier chain');
+ assert.equal(contains(m1,make('merge older base into branch',T,m1)),true,'an intermediate first-parent base state');
+ // The PR #2423 shape: the earlier chain's own HEAD already merged the base, and the new first review is at that HEAD.
+ const oldMerged=make('merge base before the earlier re-check',T,C),fixedAfter=make('fix after the base merge',oldMerged);
+ const realSource={...f.source(f.write(fixedAfter,S)),targetHead:fixedAfter,committedOnly:true};
+ assert.equal(contains(C,fixedAfter,realSource),true,'the earlier chain merged the base itself; the new initial review is at the same HEAD');
+ // Without merge-check's attestation of the base, the same graph is indistinguishable from a sibling branch.
+ assert.equal(reviewScopeContains(f.common,source,C,merged),false,'no attestation');
+ assert.equal(contains(C,merged,source,m1),false,'attested base differs from the chain base');
+ assert.equal(contains(C,merged,source,'f'.repeat(40)),false,'attested base unknown');
+ // Branch work is never stepped over. Branch commits change content too, so no tree-equivalence decides these.
+ const branchBlob=spawnSync('git',['-C',f.repo,'hash-object','-w','--stdin'],{input:'branch change\n',encoding:'utf8'}).stdout.trim();
+ const branchTree=spawnSync('git',['-C',f.repo,'mktree'],{input:`100644 blob ${branchBlob}\tbranch.txt\n`,encoding:'utf8'}).stdout.trim();
+ const work=(message,...parents)=>f.git('commit-tree',branchTree,...parents.flatMap(parent=>['-p',parent]),'-m',message);
+ const recorded=head=>({...f.source(f.write(head,S)),targetHead:head,committedOnly:true});
+ const branchA=work('branch work after the earlier scope base',T),branchHead=work('branch head',branchA);
+ assert.equal(contains(branchA,work('later',branchHead),recorded(branchHead)),false,'a commit of the branch itself as the new base');
+ const ownMerge=based('branch merges base',branchA,C),afterOwnMerge=work('work after own merge',ownMerge);
+ assert.equal(contains(ownMerge,work('later',afterOwnMerge),recorded(afterOwnMerge)),false,'the branch’s own base-merge commit as the new base');
+ const baseTookBranch=based('base merged a branch commit',m1,branchA);
+ assert.equal(contains(baseTookBranch,work('merge',branchHead,baseTookBranch),recorded(branchHead)),false,'base merged a reviewed branch commit');
+ const fastForward=based('base fast-forwarded onto the branch and advanced',branchA);
+ assert.equal(contains(fastForward,work('merge',branchHead,fastForward),recorded(branchHead)),false,'base fast-forwarded onto a reviewed branch commit');
+ const feature=work('sub-branch work',S),branchWithFeature=work('branch merges sub-branch',T,feature),baseWithFeature=based('base merges the same sub-branch',S,feature);
+ assert.equal(contains(baseWithFeature,work('merge',branchWithFeature,baseWithFeature),recorded(branchWithFeature)),false,'other history shared with the branch only through a side parent');
+ const branchMergedBase=work('branch merges m1',branchA,m1);
+ assert.equal(contains(C,work('merge',branchMergedBase,C),recorded(branchMergedBase)),true,'branch work with an earlier base merge is still contained');
+ // The base history must contain S on its first-parent line.
+ const rewritten=based('rewritten base',f.broadBase),rewrittenTip=based('rewritten merge',rewritten,based('side',f.broadBase));
+ assert.equal(contains(rewrittenTip,make('merge',T,rewrittenTip)),false,'base rewritten (force-push) without S');
+ const secondParentOnly=based('S only via a side parent',rewritten,S);
+ assert.equal(contains(secondParentOnly,make('merge',T,secondParentOnly)),false,'S reachable only through a second parent');
+ assert.equal(contains(C,make('merge',f.other,C)),false,'the new review does not contain the earlier reviewed HEAD');
+ assert.equal(contains(C,merged,{...source,committedOnly:false}),false,'unclean earlier scope');
+ // A shallow or grafted history cannot prove the interval.
+ fs.writeFileSync(path.join(f.common,'shallow'),`${f.broadBase}\n`);
+ assert.equal(contains(C,merged),false,'shallow repository');
+ fs.rmSync(path.join(f.common,'shallow'));
+ fs.mkdirSync(path.join(f.common,'info'),{recursive:true});fs.writeFileSync(path.join(f.common,'info','grafts'),`${sideB}\n`);
+ assert.equal(contains(C,merged),false,'grafted history');
+ fs.rmSync(path.join(f.common,'info','grafts'));
+ assert.equal(contains(C,merged),true,'unchanged after the shallow and graft markers are gone');
+});
