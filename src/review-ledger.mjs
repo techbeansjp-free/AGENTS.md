@@ -882,16 +882,18 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // #2434: a branch whose mapping is unknown owes this PR its open findings only when Git history ties them to the merge:
  // a reviewed commit or a local tip of the branch outside the merge target that shares a commit of this PR (a merge,
  // a fast-forward, or a branch started from this PR), or whose patch an equivalent commit of this PR carries (a
- // cherry-pick or rebase; `git cherry` compares patch-ids). A review of uncommitted content, or history Git cannot
- // compare, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
+ // cherry-pick or rebase; `git rev-list --cherry-mark` compares patch-ids). A review of uncommitted content, or history
+ // Git cannot compare, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
  // the branch and it is not seen (the same holds for review questions, which use the same patch comparison).
  const contains=(sha,tip)=>{const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',sha,tip]).status;return answer===0?true:answer===1?false:null;};
  const UNREADABLE='Git cannot establish that this PR and its merge target do not contain its reviewed commits';
- const equivalentIn=(point,other,limit)=>{
-  const answer=gitRun(worktree,['--no-replace-objects','cherry',other,point,...(limit?[limit]:[])]);
+ // Only the commits outside the merge target are compared, on both sides: a copy that reached this PR through the target
+ // is the target's (review M1), and an old fork point costs no patch-ids of the target's history (review Q1).
+ const equivalentIn=(point,other,targets)=>{
+  const answer=gitRun(worktree,['--no-replace-objects','rev-list','--left-only','--cherry-mark','--no-merges',`${point}...${other}`,'--not',...targets]);
   if(answer.status!==0)return null;
   // An empty commit has the same (empty) patch as every other one: it carries no change of the branch.
-  for(const sha of answer.stdout.split('\n').filter(line=>line.startsWith('- ')).map(line=>line.slice(2).trim())){
+  for(const sha of answer.stdout.split('\n').filter(line=>line.startsWith('=')).map(line=>line.slice(1).trim())){
    const empty=gitRun(worktree,['--no-replace-objects','diff-tree','--quiet','--no-commit-id','-r','--root',sha]).status;
    if(empty===1)return true;
    if(empty!==0)return null;
@@ -915,7 +917,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
     if(common===null)return UNREADABLE;
     if(!common)return 'this PR contains its commits';
    }
-   const equivalent=equivalentIn(point,head,baseTip);
+   const equivalent=equivalentIn(point,head,[baseTip]);
    if(equivalent===null)return UNREADABLE;
    if(equivalent)return 'an equivalent change (cherry-pick or rebase) of its commits is in this PR';
   }
@@ -942,6 +944,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
  const questions=questionLedger(common,null,snapshots);
+ // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
+ const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
  for(const record of questions.records){
   const owners=record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
   if(owners.some(name=>selected.includes(name)))continue;
@@ -951,7 +955,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
   // merged; an older record without either keeps stopping.
   if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
-  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,validHead(base)?base:null)!==false||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
+  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));

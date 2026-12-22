@@ -172,6 +172,9 @@ test('#2434 reproduction: open findings of an unpushed branch outside this PR an
  // Like a merge into the target (#2398), a copy of the reviewed commit in the merge target is the target's, not this PR's.
  f.git('switch','-q','--detach',f.tip);f.git('cherry-pick',f.wip);const copied=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
  assert.deepEqual(f.map(f.head,f.base,copied).branches,['published-topic']);
+ // (review M1) It stays the target's after this PR merges that target: only this PR's own commits are compared.
+ f.git('switch','-q','--detach',f.head);f.git('merge','-q','--no-ff','-m','update from main',copied);const updated=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(updated,f.base,copied).branches,['published-topic']);
  // The branch continues after its review: its later commits are not in this PR either.
  f.git('switch','-q','wip-topic');f.change('wip2.txt');f.git('switch','-q','published-topic');
  assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
@@ -234,6 +237,11 @@ test('#2434: review questions of an unpushed branch whose commit this PR cherry-
  const f=unpushed(t);
  f.question('wip-topic',f.wip);
  assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'an unrelated question does not stop it');
+ // (review M1) A copy this PR took in by merging its target is the target's.
+ f.git('switch','-q','--detach',f.tip);f.git('cherry-pick',f.wip);const copied=f.git('rev-parse','HEAD');
+ f.git('switch','-q','--detach',f.head);f.git('merge','-q','--no-ff','-m','update from main',copied);const updated=f.git('rev-parse','HEAD');
+ f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(updated,f.base,copied).branches,['published-topic']);
  f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');
  assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
 });
