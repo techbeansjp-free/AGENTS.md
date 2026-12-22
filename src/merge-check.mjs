@@ -432,7 +432,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
 }
 
 /**
@@ -472,7 +472,52 @@ function commentLines(body,marker){
  const prefix=`${marker} `;
  return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
 }
-function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,lastReview){
+/**
+ * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
+ * ids with conflicting decisions at the same time, and the lines not taken (with why).
+ */
+function questionDecisions(gh,repo,pr,prData,byId){
+ const decisions=new Map(),conflicts=new Set(),ignored=[];
+ if(prData.comments?.totalCount===0)return {decisions,conflicts,ignored};
+ const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
+ if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
+ const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
+ const commentIds=new Set();
+ for(const c of comments){
+  if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
+  commentIds.add(c.id);
+ }
+ for(const c of comments){
+  const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
+  const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
+  const login=c.user?.login;
+  const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
+  for(const rest of lines){
+   const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
+   if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
+   else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
+    ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
+   else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
+   else if(!byId.has(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
+   else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
+   else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
+    ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
+   else{
+    const previous=decisions.get(match[1]);
+    if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
+    else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+   }
+  }
+ }
+ return {decisions,conflicts,ignored};
+}
+function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastReview,settledQuestions=[]){
+ // #2428 (CodeRabbit on #2431): a settled carried id (no question under the current rule) owes nothing, but a decision the
+ // decision owner already recorded for it stays in force: 対象内 needs a re-check after it, 保留 stays open and reported, and
+ // a conflict stops. 対象外, or no decision, leaves it settled.
+ const held=settledQuestions.length?questionDecisions(gh,repo,pr,prData,new Map(settledQuestions.map(q=>[q.id,q]))):null;
+ const reopened=settledQuestions.filter(q=>held&&(held.conflicts.has(q.id)||['対象内','保留'].includes(held.decisions.get(q.id)?.decision)));
+ const questions=[...given,...reopened],settled=new Set(settledQuestions.filter(q=>!reopened.includes(q)).map(q=>q.id));
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
  const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>", and put any <…> in the body in backticks (review.md「質問の処置」)`;
  // #2401: a record line hidden as HTML etc. is still not counted; name it so the cause is visible.
@@ -480,6 +525,8 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
   const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
   if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
+  // #2428: a record of a carried question that holds none under the current rule is allowed and not required.
+  if(settled.has(id))continue;
   if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
   if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
   records.set(id,{id,disposition:match[2],searched:(match[3]??'').trim()});
@@ -490,44 +537,13 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,questions,paths,l
  if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
  const extra={expected,records:[...records.values()],sources:Object.fromEntries(questions.map(q=>[q.id,q.source]))};
  const sources=markedLines(prData.body,QUESTION_SOURCE_LINE);
- for(const source of sources)if(!byId.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
+ for(const source of sources)if(!byId.has(source.split(/\s+/)[0])&&!settled.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
  if(!problems.length)for(const {id,source} of questions){
   if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
  }
  if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
- const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),conflicts=new Set(),ignored=[];
- if(expected.length&&prData.comments?.totalCount!==0){
-  const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
-  if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
-  const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
-  const commentIds=new Set();
-  for(const c of comments){
-   if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
-   commentIds.add(c.id);
-  }
-  for(const c of comments){
-   const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
-   const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
-   const login=c.user?.login;
-   const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
-   for(const rest of lines){
-    const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
-    if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
-    else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
-     ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
-    else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
-    else if(!expected.includes(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
-    else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
-    else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
-     ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
-    else{
-     const previous=decisions.get(match[1]);
-     if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
-     else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
-    }
-   }
-  }
- }
+ const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認');
+ const {decisions,conflicts,ignored}=expected.length?questionDecisions(gh,repo,pr,prData,byId):{decisions:new Map(),conflicts:new Set(),ignored:[]};
  if(conflicts.size)return item('questions','fail',`Conflicting decisions at the same update time (${[...conflicts].join(', ')}); the decision owner must record a newer unambiguous decision`,{...extra,conflicts:[...conflicts]});
  const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
  // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
@@ -894,11 +910,12 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
   }));
   let questionCheck=null;
+  let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -918,9 +935,11 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
-   if(questions.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd);
+   // #2428: settled carried ids are read too, for a decision the decision owner already recorded for them.
+   if(questions.length||settled.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd,settled);
   }
-  if(!questionCheck&&(markedLines(prData.body,QUESTION_LINE).length||markedLines(prData.body,QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
+  const unsettled=marker=>markedLines(prData.body,marker).filter(line=>!settled.some(q=>q.id===line.split(/\s+/)[0]));
+  if(!questionCheck&&(unsettled(QUESTION_LINE).length||unsettled(QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(questionCheck)items.push(attempt('questions',()=>{

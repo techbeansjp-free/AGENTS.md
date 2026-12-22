@@ -55,6 +55,18 @@ test('H2: detached questions associated with an unmapped relevant local branch a
  assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,1);
 });
 
+test('#2428: a question record of an earlier review whose only question line is 0 件。 does not hold the merge-check questions gate; real ones still do',t=>{
+ const f=fixture(t);f.git('switch','-c','local-topic');
+ const zero=line=>`## ASC questions\n${line}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`;
+ f.record(f.commit('zero count'),'local-topic','a',{result:zero('0 件。')});
+ const head=f.commit('later commit');
+ assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,['local-topic']),[]);
+ // The same zero count with a verdict counting a question, or a question that mentions 0件, stays.
+ f.record(f.commit('mismatch'),'local-topic','b',{result:zero('0 件。').replace('question=0','question=1')});
+ f.record(f.commit('real'),'local-topic','c',{result:zero('0件になる理由は？')});
+ assert.deepEqual(questionRecordsInRange(f.repo,f.commit('tip'),f.base,['local-topic']).map(record=>record.source).sort(),['b'.repeat(64),'c'.repeat(64)]);
+});
+
 test('H2: legacy question markers are scoped to the PR range and must remain regular files',t=>{
  const f=fixture(t),common=path.join(f.repo,'.git');
  rememberQuestionHead(common,f.base);

@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1065,7 +1065,7 @@ export function remediationNote(state,cli=ascCli()){
  // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
  // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
  if(!state.split?.questionIds&&reviewQuestionProblem(state.resultText,{...review,verdict}))return `${REMEDIATION_NOTE_MARK}${QUESTION_RETRY_NOTE}`;
- const inherited=review.carriedQuestions??[],hasQuestions=Boolean(asked||inherited.length);
+ const inherited=carriedQuestionDebt(review),hasQuestions=Boolean(asked||inherited.length);
  if(found===0&&!lowOnly&&!asked&&!lastLow&&!inherited.length)return null;
  // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
  // has a High would say no re-check is needed. Only the joined result of the split review (runSplitReview, index 0)
@@ -1165,6 +1165,13 @@ export function remediationNote(state,cli=ascCli()){
  if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+}
+/** #2428: a zero count as the only answer under the questions heading is stored as None (normalizedNoQuestionResult), with
+ * the original lines and the hash before in review.noQuestionNormalized, so an ASC before #2428 reads the evidence too. */
+function noQuestionCompatible(text,state){
+ const normalized=state.review?normalizedNoQuestionResult(text):null;
+ if(!normalized)return text;
+ state.review.noQuestionNormalized=normalized.record;return normalized.text;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
@@ -1383,7 +1390,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   const roots=subagentRoots(fs.realpathSync(run.cwd),location);
   if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
   // From here the response is the subagent's own; later checks keep it but fail the run.
-  const resultFile=path.join(outputDir,'result.txt'),response=run.response+'\n';
+  const resultFile=path.join(outputDir,'result.txt'),response=noQuestionCompatible(run.response+'\n',state);
   publishFile(resultFile,response,{exclusive:true});
   completeReviewRecord(state.review,response,state.diff);
   reviewAgentCheck({...roots,configDirectory});
@@ -1913,7 +1920,7 @@ export async function runHostSession(options){
   if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent){
-   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
+   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(noQuestionCompatible(response,state),state);
    if(resultText!==response)publishFile(resultFile,resultText);
    completeReviewRecord(state.review,resultText,state.diff);
   }
@@ -2033,7 +2040,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
- const invalidQuestion=states.findIndex(state=>state.failure?.cause==='review-question-evidence'||state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review));
+ const invalidQuestion=states.findIndex(state=>state.failure?.cause==='review-question-evidence'||state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review,{saved:true}));
  const missingVerdict=states.findIndex(state=>state.status==='completed'&&!state.review?.verdict);
  const completed=states.every(state=>state.status==='completed'&&state.diff?.baseCommit===plan.baseCommit&&state.diff?.mergeBase===plan.mergeBase)&&invalidQuestion<0&&missingVerdict<0,sum=key=>verdicts.reduce((total,v)=>total+(v[key]??0),0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),
