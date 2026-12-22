@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,sav
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,retryOnConcurrentChange,mergeRetainedSnapshots,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,identifiedQuestions,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,mergeRetainedSnapshots} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -63,7 +63,8 @@ function additionalBranchFindingsOnce(worktree,previous,branch){
    const isPart=durable?.splitPart??Boolean(record?.diff?.split||PART_DIR.test(path.basename(path.dirname(file))));
    const result=durable?.results?.[0]??entry.results[index];
    const [evidence]=loadReviewStatus([file],{allowIncompleteSplit:true,snapshots});
-   const invalidQuestions=Boolean(questionCountProblem(result,parseVerdict(result)))||invalidQuestionEvidence(evidence);
+   // #2428: a completed review is read by the rule it was saved under, as entryProblem reads it (questionEntries saved).
+   const invalidQuestions=Boolean(questionCountProblem(result,parseVerdict(result),{saved:evidence?.status?.status==='completed'}))||invalidQuestionEvidence(evidence);
    if(!isPart&&!invalidQuestions)continue;
    const trusted=evidence?.statusSha256===hash&&(!entryProblem(evidence)||invalidQuestionEvidence(evidence))&&validDetachedBranches(evidence.status.detachedBranches);
    if(!invalidQuestions&&trusted&&splitReview({outputDir:path.dirname(path.dirname(file)),state:'empty'},snapshots).state==='ok')continue;
@@ -95,7 +96,8 @@ function invalidQuestionEvidence(entry){
   const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=transitionOf(transition,kind);
   const reopened=kind==='remediation'&&next.refused==='closed'&&last.round<MAX_RECHECKS&&asked?.length>0;
   if((!reopened&&(next.refused||next.kind!==kind))||entry.status.review.round!==(reopened?last.round+1:next.round))return false;
-  return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
+  // #2428 (CodeRabbit on #2431): a settled carried id may still be named by --in-scope-question; match it with its source too.
+  return (asked??[]).every(question=>identifiedQuestions(evidence).some(q=>q.id===question.id&&q.source===question.statusSha256));
  }catch{return false;}
 }
 function failedAttemptEntries(run){
@@ -1512,7 +1514,7 @@ export function nextStep(status,questions=[],design=null){
   const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し';
   return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
- if(questions.length||v.question>0||status.review.carriedQuestions?.length){
+ if(questions.length||v.question>0||carriedQuestionDebt(status.review).length){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
   const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
   if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
@@ -1526,9 +1528,9 @@ export function nextStep(status,questions=[],design=null){
 /** Show the questions even when submission must stop. */
 function questionReportLines(status,questions){
  const out=[],v=status.review.verdict;
- if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||status.review.carriedQuestions?.length)))out.push(`未処置の質問${questionDispositionGuidance}`);
+ if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||carriedQuestionDebt(status.review).length)))out.push(`未処置の質問${questionDispositionGuidance}`);
  for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
- if(!questions.length)for(const record of status.review.carriedQuestions??[]){
+ if(!questions.length)for(const record of carriedQuestionDebt(status.review)){
   const texts=carriedQuestionTexts(record),shown=text=>text?`「${text.length>200?text.slice(0,200)+'…':text}」`:'（本文なし。result.txtまたはrequest.mdで確かめる）';
   out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決め、PR本文に処置とasc-question-sourceを記録する。`);
  }

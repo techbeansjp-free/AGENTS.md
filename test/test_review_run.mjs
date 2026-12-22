@@ -14,7 +14,7 @@ import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,verifyEvidenceChain,designEscalationOf,previousReviews,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import * as reviewRunModule from '../src/review-run.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,mentionsIssue,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
-import {CLI,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,fakeGh,startOnly} from './helpers/review-run-fixtures.mjs';
+import {CLI,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly} from './helpers/review-run-fixtures.mjs';
 
 
 test('the counts of a node:test run name the tests, passes and failures (also when none ran)',()=>{
@@ -321,6 +321,12 @@ test('question guidance combines safe Low fixes only with needed remediation and
  assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
  const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
  assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
+ // #2428: a carried record whose only question line is 0 件。 is no question; a real carried one still is.
+ const carrying=records=>({review:{kind:'initial',round:0,verdict:{high:0,medium:0,low:0,question:0},carriedQuestions:records}});
+ const zero={source:'b'.repeat(64),count:1,result:'## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
+ const real={source:'c'.repeat(64),count:1,result:'## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
+ assert.equal(reviewRunModule.nextStep(carrying([zero])),reviewRunModule.nextStep(carrying([])));
+ assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);
 });
 
 // #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
@@ -388,6 +394,72 @@ test('#2301 M11: an automatic split predecessor with an unanswered reached quest
  fs.writeFileSync(file,original);f.review('## ASC findings\n- r0.1-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
  const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,count+1);
  assert.match(good.stdout,/質問 r0.1-Q1: 対象内の再確認済み/);
+});
+// #2428 (CodeRabbit on #2431): a first review that carried a record whose only question line is 0 件。 settles that id, but a
+// re-check may still name it (--in-scope-question). Its missing answer is the same retryable failure as for any asked id;
+// an id outside the chain, or one with another source, stays a broken record.
+test('#2428: a missing answer for a settled carried id is a retryable failure, not a broken record',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs'),{createHash}=await import('node:crypto');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ const first=path.join(f.root,'first');f.review(CLEAN);
+ assert.equal((await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--output-dir',first]))).status,'completed');
+ const zero=createHash('sha256').update('zero count carried').digest('hex'),zid=`r0-${zero}-Q1`,firstStatus=path.join(first,'status.json');
+ const carried=JSON.parse(fs.readFileSync(firstStatus,'utf8'));
+ carried.review.carriedQuestions=[{source:zero,count:1,result:'## ASC questions\n0 件。\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:'2026-12-01T00:00:00Z'}];
+ fs.writeFileSync(firstStatus,JSON.stringify(carried));
+ assert.deepEqual(verifyEvidenceChain(loadReviewStatus([first])).settledQuestions.map(q=>q.id),[zid]);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const output=path.join(stateOf(f),'001','review');
+ await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--in-scope-question',zid,'--output-dir',output]));
+ const file=path.join(output,'status.json'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);
+ assert.equal(last.status,'failed');assert.equal(last.failure?.cause,'review-question-evidence');assert.deepEqual(last.review.inScopeQuestions.map(q=>q.id),[zid]);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed',reviewRuns(stateOf(f))[0].problem);
+ const other=createHash('sha256').update('another source').digest('hex');
+ for(const asked of [[{...last.review.inScopeQuestions[0],statusSha256:other}],[{...last.review.inScopeQuestions[0],id:`r0-${other}-Q1`}]]){
+  fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,inScopeQuestions:asked}}));assert.equal(reviewRuns(stateOf(f))[0].state,'broken',JSON.stringify(asked));
+ }
+ fs.writeFileSync(file,original);
+});
+// #2428 (r0-890cae29-Q1 on #2431): a re-check that an ASC before #2428 completed with "なし（…か？）" (a question under the
+// current rule, accepted by #2378) and left a Medium open is not linked by a later re-check of the same predecessor.
+// additionalBranchFindings reads it by the rule it was saved under: it is a completed review, as one that says None,
+// not a failed question attempt whose findings the later re-check would carry. The record is the one v0.5.494 wrote
+// (checked against the src of 6f1096f7b): the Reviewer's None is replaced by the old form in result.txt, status.json
+// and every ledger copy that names them, so the hashes agree as they did when that version saved it.
+test('#2428: an unlinked re-check an earlier ASC completed with a note asking something is not carried as a failed attempt',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs'),{questionCountProblem,parseVerdict}=await import('../src/review-evidence.mjs'),{createHash}=await import('node:crypto');
+ const sha=text=>createHash('sha256').update(text).digest('hex'),keyOf=hashes=>sha([...hashes].sort().join(' '));
+ const walk=dir=>fs.existsSync(dir)?fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]):[];
+ const recheck=(f,out)=>f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',path.join(f.root,'A'),'--output-dir',out]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
+ const OLD_FORM='なし（再現は不要か？）';
+ const fixture=async(old)=>{
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  assert.equal((await hostReview(f,f.repo,path.join(f.root,'A'))).status,'completed');
+  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+  f.review(INITIAL.replace('ASC-REVIEW','## ASC questions\nNone\n\nASC-REVIEW').replace('low=1','low=1 question=0'));
+  const B=path.join(f.root,'B');assert.equal((await recheck(f,B)).status,'completed');
+  if(old){
+   const resultFile=path.join(B,'result.txt'),statusPath=path.join(B,'status.json'),before=fs.readFileSync(resultFile,'utf8'),hash=sha(fs.readFileSync(statusPath));
+   const after=before.replace('## ASC questions\nNone\n',`## ASC questions\n${OLD_FORM}\n`),status=JSON.parse(fs.readFileSync(statusPath,'utf8'));
+   status.review.resultSha256=sha(after);const text=JSON.stringify(status,null,2)+'\n';fs.writeFileSync(resultFile,after);fs.writeFileSync(statusPath,text);
+   const pairs=[[hash,sha(text)],[keyOf([hash]),keyOf([sha(text)])],[sha(before),sha(after)],[JSON.stringify(before).slice(1,-1),JSON.stringify(after).slice(1,-1)]];
+   const swap=value=>pairs.reduce((out,[from,to])=>out.split(from).join(to),value);
+   for(const file of ['asc-review-open','asc-review-expected'].flatMap(dir=>walk(path.join(f.repo,'.git',dir)))){
+    fs.writeFileSync(file,swap(fs.readFileSync(file,'utf8')));
+    if(swap(path.basename(file))!==path.basename(file))fs.renameSync(file,path.join(path.dirname(file),swap(path.basename(file))));
+   }
+   assert(Boolean(questionCountProblem(after,parseVerdict(after))),'the current rule reads the old form as a question');
+  }
+  return f;
+ };
+ for(const old of [false,true]){
+  const f=await fixture(old),cell=old?OLD_FORM:'None';
+  const entries=loadReviewStatus([path.join(f.root,'A'),path.join(f.root,'B')]);
+  assert.equal(verifyEvidenceChain(entries,{allowOpenLast:true}).ok,true,cell);
+  assert.equal(openChain(f.repo)?.medium,1,`${cell}: B's Medium is owed`);
+  assert.equal(reviewRunModule.additionalBranchFindings(f.repo,loadReviewStatus([path.join(f.root,'A')])),null,`${cell}: B is no failed attempt of A's re-check`);
+  f.review(CLEAN);assert.equal((await recheck(f,path.join(f.root,'C'))).status,'completed',cell);
+  assert.doesNotMatch(f.launches().at(-1).input,CARRY_SECTION,`${cell}: B's Medium is not carried into another re-check of A`);
+ }
 });
 test('#2301 M11: a manual split predecessor requires every actual link before treating a missing answer as retryable',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.commit('lib/extra.mjs','export const extra=1;\n');
