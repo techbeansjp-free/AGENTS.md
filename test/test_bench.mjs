@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot} from './helpers/bench-work-root.mjs';
 import {settlesWithin, spawnBounded, WAIT_BOUND_MS, CHILD_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -1095,7 +1095,7 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
       if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
     }
     // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
-    if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true});
+    removeWorkRoot(root);
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
@@ -1644,7 +1644,7 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     assert.equal(a2.packageHash, null);
   } finally {
     // 移した作業領域はdの外にできる。
-    for (const r of roots) if (path.basename(r).startsWith('asc-bench-')) fs.rmSync(r, {recursive: true, force: true});
+    for (const r of roots) removeWorkRoot(r);
     if (fakeClaudeTmp) fs.rmSync(fakeClaudeTmp, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }

@@ -20,13 +20,15 @@ const named=(command,args)=>[path.basename(String(command)),...args.slice(0,2).m
 
 /** #2438: spawnSync for a child expected to end by itself, stopped only at CHILD_BOUND_MS. Running into the bound fails
  * here with a message that says so, before the caller reads the status or output as the result under test (a test that
- * expects a failing status would otherwise take a stopped child for it). stopped(child) runs first when the child was
- * stopped, to remove what it left (its output names where); `bound` is for the test of this helper. */
+ * expects a failing status would otherwise take a stopped child for it). stopped(child,options) runs first when the
+ * child was stopped, to remove what it left (its output names where); a failure of it is added to the message, which
+ * still says the child was stopped. `bound` is for the test of this helper. */
 export function spawnBounded(command,args=[],options={},{bound=CHILD_BOUND_MS,stopped=()=>{}}={}){
  const child=spawnSync(command,args,{...options,timeout:bound});
- if(child.error?.code==='ETIMEDOUT')stopped(child);
- assert.notEqual(child.error?.code,'ETIMEDOUT',`${stuck(named(command,args),bound)}\n${String(child.stderr??'').slice(-2000)}`);
- return child;
+ if(child.error?.code!=='ETIMEDOUT')return child;
+ let cleanup='';
+ try{stopped(child,options);}catch(error){cleanup=`\n(removing what it left also failed: ${error?.message})`;}
+ assert.fail(`${stuck(named(command,args),bound)}${cleanup}\n${String(child.stderr??'').slice(-2000)}`);
 }
 
 /** #2438: execFileSync with the same bound and message as spawnBounded; any other failure is thrown as it is. */
@@ -35,26 +37,30 @@ export function execFileBounded(command,args=[],options={},bound=CHILD_BOUND_MS)
  catch(error){if(error?.code==='ETIMEDOUT')throw Error(stuck(named(command,args),bound),{cause:error});throw error;}
 }
 
+// The error for a product call stopped at the bound: code ASC_TEST_BOUND, which no product code equals, and a message
+// that names neither a deadline nor a timeout (the product's own message is kept as the cause only), so neither a check
+// of the code nor a pattern for the product's deadline or timeout reads the stop as the result under test.
+const atBound=(what,error,bound)=>Object.assign(Error(`${what}: stopped at the ${bound===undefined?'':`${bound} ms `}bound for a stuck run, not the result under test`,{cause:error}),{code:'ASC_TEST_BOUND'});
+
 /** #2438: for a product call given a bound for a stuck run as its deadline (WAIT_BOUND_MS or CHILD_BOUND_MS): the
  * outcome of `promise`, except that the product's own deadline error (`isDeadline`: its code, or a RegExp on its
- * message) becomes an error with code ASC_TEST_BOUND that says it is a timeout. Neither a rejects pattern nor a check of
- * code or message then reads the stop at the bound as the result under test. */
+ * message) becomes the error above. */
 export async function beforeBound(promise,isDeadline,what){
  try{return await promise;}catch(error){
   const deadline=typeof isDeadline==='string'?error?.code===isDeadline:isDeadline.test(String(error?.message));
-  if(deadline)throw Object.assign(Error(`${what}: ran into the bound for a stuck run given as its deadline (a timeout, not the result under test): ${error.message}`,{cause:error}),{code:'ASC_TEST_BOUND'});
+  if(deadline)throw atBound(what,error);
   throw error;
  }
 }
 
 /** #2438: for a synchronous product call given `bound` as its deadline, whose deadline error does not say so (a
  * synchronous Host reports it as a transport failure): the value of fn(), except that an error thrown once `bound` ms
- * have passed becomes an error with code ASC_TEST_BOUND that says it is a timeout. Only the bound's own deadline can end
+ * have passed becomes the error of beforeBound. Only the bound's own deadline can end
  * the call that late, so the time labels the failure and never decides the result under test. */
 export function syncBeforeBound(fn,bound,what){
  const started=performance.now();
  try{return fn();}catch(error){
-  if(performance.now()-started>=bound)throw Object.assign(Error(`${what}: ran into the ${bound} ms bound for a stuck run given as its deadline (a timeout, not the result under test): ${error?.message}`,{cause:error}),{code:'ASC_TEST_BOUND'});
+  if(performance.now()-started>=bound)throw atBound(what,error,bound);
   throw error;
  }
 }
