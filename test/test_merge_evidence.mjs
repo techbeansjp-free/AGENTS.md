@@ -201,7 +201,9 @@ const failedRead=(start,end,content={})=>readOf(passed(),{start,end,content:{che
 const sha=content=>createHash('sha256').update(JSON.stringify(content)).digest('hex');
 const evidenceFile=root=>path.join(root,'.git',EVIDENCE_DIR,'o__r__12.json');
 
-test('#2437 reproduction: a pass that read the PR after a failure read it stays through that failure\'s removal',t=>{
+// (review r0-Q1) The pass kept is one that began reading after the failure's read ended. A pass saved during the
+// failure's wait between its reads (#2409 CodeRabbit) read before the failure's last read: it is the first counterexample.
+test('#2437 reproduction: a pass that began reading after a failure\'s read ended stays through that failure\'s removal',t=>{
  const {root}=repo(t);
  // The failure read the PR (CI pending) until T0-5000, and was slow to end; meanwhile a check began reading at T0-4000
  // (CI succeeded), passed and wrote its pass at T0. The failure's end then comes.
@@ -216,7 +218,9 @@ test('#2437 reproduction: a pass that read the PR after a failure read it stays 
 
 test('#2437 counterexamples: a pass read before or while the failure read, or of the same content, is removed and not used',t=>{
  for(const [name,pass,failure] of [
-  ['read before the failure read',{start:T0-9000,end:T0-6000},failedRead(T0-5500,T0-5000)],
+  // #2409 timeline: saved during the failure's wait, before its last read (r0-Q1). The later read is other content: the
+  // PR changed after the pass, and the hook does not use it (r0-Q2).
+  ['saved during the failure\'s wait, before its last read of changed content',{start:T0-9000,end:T0-6000},failedRead(T0-5500,T0-5000)],
   // #2410 review M1: began after the failure began, but may have read CI before the failure did.
   ['overlapping read',{start:T0-6000,end:T0-1000},failedRead(T0-9000,T0-5000)],
   ['began when the failure read ended',{start:T0-5000,end:T0-1000},failedRead(T0-9000,T0-5000)],
@@ -304,4 +308,25 @@ test('#2437: a failure record that cannot be written removes every pass it names
  fs.writeFileSync(path.join(dir,FAILURE_DIR,'unknown-end.json'),JSON.stringify({schema:'asc-merge-failure/v1',prs:[12],heads:[],readFinishedAt:iso(T0),contentSha256:null,recordedAt:'later'}));
  assert.match(decide(root,MERGE,{now:T0+400})?.reason??'',/失効した/);
  revokeFailed(['o/r','13'],{cwd:root,now:T0+500});assert.equal(fs.existsSync(path.join(dir,FAILURE_DIR,'unknown-end.json')),false);
+});
+
+test('#2437 review M1: a failed CLI merge-check records what it read, and a pass read after it is used',{skip:process.platform==='win32'},t=>{
+ const {root}=repo(t),bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
+ // A PR whose HEAD is not the expected one: the check reads the PR whole and fails (exit 2).
+ const pr={number:12,state:'OPEN',isDraft:false,merged:false,headRefOid:OTHER,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:'c'.repeat(40),mergeStateStatus:'CLEAN',body:'',comments:{totalCount:0},closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
+ fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nif(process.argv[3]==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
+ const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};delete env.NODE_OPTIONS;
+ const cli=new URL('../bin/asc-v05.mjs',import.meta.url).pathname;
+ const run=spawnSync(process.execPath,[cli,'merge-check','o/r','12','--head',H,'--base','main','--reviewed',H],{encoding:'utf8',env,cwd:root});
+ assert.equal(run.status,2,run.stderr);
+ const result=JSON.parse(run.stdout.trim().split('\n').at(-1));assert.equal(result.read.content.head,OTHER);
+ const dir=path.join(root,'.git',EVIDENCE_DIR,FAILURE_DIR),names=fs.readdirSync(dir).filter(name=>name.endsWith('.json'));assert.equal(names.length,1);
+ const record=JSON.parse(fs.readFileSync(path.join(dir,names[0]),'utf8'));
+ assert.equal(record.contentSha256,sha(result.read.content),'the failure is bound to what it read');assert.equal(record.readFinishedAt,result.observedAt);
+ assert.deepEqual([record.prs,record.heads],[[12],[H]]);
+ // A pass that began reading after the failure's read ended is written and used; one that began before is not.
+ const end=Date.parse(result.observedAt),now=Math.max(end,Date.parse(record.recordedAt))+3000;
+ assert.equal(writeEvidence(passed({},{start:end-1,end:end+1}),{cwd:root,now}).written,false);
+ assert.equal(writeEvidence(passed({},{start:end+1,end:end+2}),{cwd:root,now}).written,true);
+ assert.equal(decide(root,MERGE,{now:now+1}),null);
 });
