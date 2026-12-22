@@ -2717,6 +2717,24 @@ test('review-base CLI input accepts valid receipt and status references with a P
  assert.equal(parsed.status,2);assert.doesNotMatch(parsed.stderr,/Usage:/);assert.equal(JSON.parse(parsed.stdout).passed,false);assert.match(parsed.stdout,/synthetic-gh-unavailable/);
 });
 
+test('#2437 review M1: a slower passing check with base reviews keeps the pass of a check that began reading later, and exits 0',{skip:process.platform==='win32'},t=>{
+ const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
+ const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
+ fs.writeFileSync(path.join(bin,'gh'),code,{mode:0o700});
+ const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'};delete env.NODE_OPTIONS;
+ const args=[cli,'merge-check',REPO,'8','--head',f.head,'--base','main','--review-status',f.current[0].file,'--review-base',f.baseReviews[0].receipt,...f.baseReviews[0].reviewStatus];
+ // B began reading after this check (A) did and wrote its pass while A was reading: put in place just before A writes.
+ const evidence=path.join(f.common,'asc-merge-check','o__r__8.json'),newer=path.join(f.root,'newer.json'),later=Date.now()+60000,baseSha='c'.repeat(40);
+ const pass={mode:'before-merge',passed:true,repo:REPO,pr:8,head:f.head,base:'main',baseSha,read:{startedAt:new Date(later).toISOString(),finishedAt:new Date(later+1000).toISOString(),content:{repo:REPO,pr:8,head:f.head,base:'main',baseSha}}};
+ assert.equal(writeEvidence(pass,{cwd:f.repo,now:later+2000}).written,true);fs.renameSync(evidence,newer);
+ const preload=path.join(f.root,'newer-pass.mjs');fs.writeFileSync(preload,`import fs from 'node:fs';const mkdir=fs.mkdirSync;let done=false;fs.mkdirSync=(p,...rest)=>{if(!done&&String(p)===${JSON.stringify(evidence+'.lock')}){done=true;fs.copyFileSync(${JSON.stringify(newer)},${JSON.stringify(evidence)});}return mkdir(p,...rest);};\n`);
+ const slower=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});
+ assert.equal(slower.status,0,slower.stderr);assert.match(slower.stdout,/"passed":true/);assert.match(slower.stderr,/後に読み始めたmerge-checkの合格が既に記録されている/);
+ assert.deepEqual(fs.readFileSync(evidence),fs.readFileSync(newer),'B\'s pass stays');
+ const failures=path.join(f.common,'asc-merge-check','failures');assert.equal(fs.existsSync(failures)?fs.readdirSync(failures).filter(name=>name.endsWith('.json')).length:0,0,'no failure is recorded');
+ assert.equal(toolDecision({session_id:'s',cwd:f.repo,tool_name:'Bash',tool_input:{command:`gh pr merge 8 --match-head-commit ${f.head}`}},{env:{},now:later+3000}),null,'the hook uses B\'s pass');
+});
+
 test('reviewed base CLI refuses unavailable required settlement before reporting success and then recovers',{skip:process.platform==='win32'},t=>{
  const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
  const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
