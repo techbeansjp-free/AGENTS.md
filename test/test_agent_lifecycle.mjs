@@ -25,7 +25,8 @@ test('Controller SIGTERM and SIGKILL stop detached service descendants',{skip:!l
  const state=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8'),parts=raw.slice(raw.lastIndexOf(')')+2).split(' ');return {live:parts[0]!=='Z',start:parts[19]};}catch{return null;}};
  for(const signal of ['SIGTERM','SIGKILL']){
   const ready=path.join(root,signal+'.json'),driver=path.join(root,signal+'.mjs');
-  const grandchild=`require('fs').writeFileSync(${JSON.stringify(ready)},JSON.stringify({pid:process.pid,parent:process.ppid}));setInterval(()=>{},1000);`;
+  // The readiness file appears only complete: a write then rename, so the wait never reads a file still empty
+  const grandchild=`const fs=require('fs');fs.writeFileSync(${JSON.stringify(ready+'.tmp')},JSON.stringify({pid:process.pid,parent:process.ppid}));fs.renameSync(${JSON.stringify(ready+'.tmp')},${JSON.stringify(ready)});setInterval(()=>{},1000);`;
   const provider=`require('child_process').spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
   fs.writeFileSync(driver,`import {runServiceProcess} from ${JSON.stringify(new URL('../src/agent-lifecycle.mjs',import.meta.url).href)};await runServiceProcess(process.execPath,['-e',${JSON.stringify(provider)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
   const controller=spawn(process.execPath,[driver],{stdio:'ignore'});
