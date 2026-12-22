@@ -408,6 +408,8 @@ test('#2437 CodeRabbit: a stopped later pass does not supersede, a lock not had 
 
 // (CodeRabbit) Processes in a controlled order: A has judged a stale lock and holds `.reclaim` up to its rename; B, which
 // began reading later, comes meanwhile. B neither takes nor replaces the lock until A is through, and then writes its pass.
+// A, having taken the lock over, tries at once whatever its wait (src/merge-evidence.mjs withLock); B waits up to
+// LOCK_WAIT_MS from its first try, and the test lets A go as soon as B has come.
 test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-over do not interleave',{skip:process.platform==='win32'},async t=>{
  const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-lock-order-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
  fs.mkdirSync(lock,{recursive:true});fs.writeFileSync(path.join(lock,'owner'),'dead');const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);
@@ -415,8 +417,9 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  // A stops in its rename of the lock (after its judgement under `.reclaim`) until the test lets it go.
  const preload=path.join(sync,'pause.mjs');
  fs.writeFileSync(preload,`import fs from 'node:fs';const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(from)===${JSON.stringify(lock)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};\n`);
+ const procs=[];t.after(()=>{for(const p of procs)if(p.exitCode===null)p.kill();}); // not left paused on a failure
  const child=(name,result,now,extra=[])=>new Promise(resolve=>{
-  const p=spawn(process.execPath,[...extra,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(result),root,String(now)],{stdio:['ignore','pipe','pipe']});
+  const p=spawn(process.execPath,[...extra,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(result),root,String(now)],{stdio:['ignore','pipe','pipe']});procs.push(p);
   let out='',err='';p.stdout.on('data',d=>{out+=d;});p.stderr.on('data',d=>{err+=d;});p.on('close',code=>resolve({name,code,out,err}));
  });
  const until=async check=>{for(let i=0;i<3000&&!check();i++)await delay(10);assert(check());};

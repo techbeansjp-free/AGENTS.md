@@ -160,7 +160,7 @@ function withLock(file,fn){
   let error;
   try{fs.mkdirSync(lock,{mode:0o700});fs.writeFileSync(path.join(lock,'owner'),token,{flag:'wx',mode:0o600});break;}catch(caught){error=caught;}
   if(error.code!=='EEXIST'&&error.code!=='ENOENT')throw error;
-  removeLock(lock,st=>Date.now()-st.mtimeMs>LOCK_STALE_MS);
+  if(removeLock(lock,st=>Date.now()-st.mtimeMs>LOCK_STALE_MS))continue; // taken over: try at once
   if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
   pause(20);
  }
