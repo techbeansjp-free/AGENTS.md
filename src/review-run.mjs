@@ -34,7 +34,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,sav
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,readInterruptedSplitPlan,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,mergeRetainedSnapshots} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,verifyEvidenceChain,linkedReviewGroup,previousReviewChainFiles,carriedProblem,reviewTransitions,transitionOf,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,identifiedQuestions,questionCountProblem,questionEvidenceProblem,questionDispositionGuidance,questionCoverageProblem,parseVerdict,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,mergeRetainedSnapshots} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -95,7 +95,8 @@ function invalidQuestionEvidence(entry){
   const last=evidence.last,transition=reviewTransitions({kind:last.kind,round:last.round,open:evidence.counts.high+evidence.counts.medium}),next=transitionOf(transition,kind);
   const reopened=kind==='remediation'&&next.refused==='closed'&&last.round<MAX_RECHECKS&&asked?.length>0;
   if((!reopened&&(next.refused||next.kind!==kind))||entry.status.review.round!==(reopened?last.round+1:next.round))return false;
-  return (asked??[]).every(question=>evidence.questions.some(q=>q.id===question.id&&q.source===question.statusSha256));
+  // #2428 (CodeRabbit on #2431): a settled carried id may still be named by --in-scope-question; match it with its source too.
+  return (asked??[]).every(question=>identifiedQuestions(evidence).some(q=>q.id===question.id&&q.source===question.statusSha256));
  }catch{return false;}
 }
 function failedAttemptEntries(run){

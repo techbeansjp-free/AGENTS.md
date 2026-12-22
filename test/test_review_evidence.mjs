@@ -642,8 +642,35 @@ test('#2428 CodeRabbit: 10.0件 is not a list marker before 0件, and a note tha
   assert.deepEqual(carriedQuestionTexts({result:text(line),count:1}),[line],line);
  }
  for(const line of ['なし（補足）','None (Checked callers and documented examples)','なし（今回の差分では該当なし）'])assert.equal(questionOccurrences(text(line)),0,line);
- // A completed review saved before with a word and a question in its note is now refused: it may have hidden a question.
+ // A new result with a word and a question in its note is refused: it may hide a question. A review completed under #2378
+ // with one (saved) is read by the rule it was accepted under, so the evidence an earlier ASC completed stays usable.
  assert.match(questionCountProblem(text('なし（別の呼出し元は届くか？）'),zero),/without a Q<n> label/);
+ assert.equal(questionCountProblem(text('なし（別の呼出し元は届くか？）'),zero,{saved:true}),null);
+});
+
+// #2428 (CodeRabbit on #2431): a line that says "no questions" is so only as the whole paragraph or list item. A question on
+// a following line of the same entry (with or without indentation, a nested list, a second paragraph of the item) counts.
+test('#2428 CodeRabbit: a zero count or None followed by a question in the same paragraph or list item is a question',()=>{
+ const zero={high:0,medium:0,low:0,question:0};
+ const text=body=>`## ASC questions\n${body}\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`;
+ const asked=['0 件。\n別の呼出し元は届くか？','- 0 件。\n  別の呼出し元は届くか？','- 0 件。\n別の呼出し元は届くか？','- 0 件。\n\n  別の呼出し元は届くか？','- 0 件。\n  - 別の呼出し元は届くか？',
+  'None\nDoes another caller reach this?','- なし\n  別の呼出し元は届くか？','（なし）\n別の呼出し元は届くか？','なし（補足）\n別の呼出し元は届くか？'];
+ for(const body of asked){
+  assert.equal(questionOccurrences(text(body)),1,body);assert.match(questionCountProblem(text(body),zero),/without a Q<n> label/,body);
+  assert.equal(emptyQuestionRecord({result:text(body)}),false,body);
+  assert.equal(normalizedNoQuestionResult(text(body)),null,body);
+ }
+ // The entry alone, or followed only by the verdict line or an ASC note in the same paragraph: still no questions.
+ for(const result of [text('0 件。'),text('- 0 件。'),text('None'),'## ASC questions\nNone\nASC-REVIEW high=0 medium=0 low=0 question=0\n',
+  '## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',
+  `## ASC questions\nNone\n${REMEDIATION_NOTE_MARK}再確認は不要\nASC-REVIEW high=0 medium=0 low=0 question=0\n`]){
+  assert.equal(questionOccurrences(result),0,result);assert.equal(questionCountProblem(result,zero),null,result);
+ }
+ assert.equal(normalizedNoQuestionResult('## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n').text,'## ASC questions\nNone\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
+ // A review completed under #2378 with None and a following line (saved) is read as it was accepted; a zero count was
+ // never accepted before #2428, so it takes the current rule also when saved.
+ assert.equal(questionCountProblem(text('None\nDoes another caller reach this?'),zero,{saved:true}),null);
+ assert.match(questionCountProblem(text('0 件。\n別の呼出し元は届くか？'),zero,{saved:true}),/without a Q<n> label/);
 });
 
 test('#2428 CodeRabbit: a zero count alone is stored as None for an ASC before #2428; nothing else changes',()=>{

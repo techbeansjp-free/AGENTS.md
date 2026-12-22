@@ -1696,8 +1696,12 @@ test('#2428: a zero count (0 件。) completes the review with no question; a fa
  const words=await f.review(reported.replace('0 件。','（なし）'),{diffBase:f.branch});
  assert.equal(loadReviewStatus([words.outputDir])[0].status.review.noQuestionNormalized,undefined);
  // A real question that mentions 0件, and a verdict counting a question whose text is a zero count, still fail.
- for(const text of ['## ASC questions\n0件になる理由は？\nASC-REVIEW high=0 medium=0 low=0 question=0\n',reported.replace('question=0','question=1')]){
+ // CodeRabbit on #2431: so do a note that asks something and a question on the line after a zero count or None; a new
+ // result is judged by the current rule before it is saved, and the failure it records stays valid failure evidence.
+ for(const text of ['## ASC questions\n0件になる理由は？\nASC-REVIEW high=0 medium=0 low=0 question=0\n',reported.replace('question=0','question=1'),
+  reported.replace('0 件。','なし（別の呼出し元は届くか？）'),reported.replace('0 件。','0 件。\n別の呼出し元は届くか？'),reported.replace('0 件。','- None\n  Does another caller reach this?')]){
   const failed=await f.review(text,{diffBase:f.branch});assert.equal(failed.result.status,'failed',text);assert.equal(failed.result.failure.cause,'review-question-evidence');
+  assert.equal(verifiedQuestionFailure(loadReviewStatus([failed.outputDir])[0]),true,text);
  }
  // The same record as v0.5.494 wrote it: a failed review whose result says only 0 件。, counted then as an unlabelled question.
  const failed=await f.review('## ASC questions\nAnother unlabelled line\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});

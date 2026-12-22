@@ -395,6 +395,30 @@ test('#2301 M11: an automatic split predecessor with an unanswered reached quest
  const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,count+1);
  assert.match(good.stdout,/質問 r0.1-Q1: 対象内の再確認済み/);
 });
+// #2428 (CodeRabbit on #2431): a first review that carried a record whose only question line is 0 件。 settles that id, but a
+// re-check may still name it (--in-scope-question). Its missing answer is the same retryable failure as for any asked id;
+// an id outside the chain, or one with another source, stays a broken record.
+test('#2428: a missing answer for a settled carried id is a retryable failure, not a broken record',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs'),{createHash}=await import('node:crypto');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ const first=path.join(f.root,'first');f.review(CLEAN);
+ assert.equal((await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base','main','--output-dir',first]))).status,'completed');
+ const zero=createHash('sha256').update('zero count carried').digest('hex'),zid=`r0-${zero}-Q1`,firstStatus=path.join(first,'status.json');
+ const carried=JSON.parse(fs.readFileSync(firstStatus,'utf8'));
+ carried.review.carriedQuestions=[{source:zero,count:1,result:'## ASC questions\n0 件。\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:'2026-12-01T00:00:00Z'}];
+ fs.writeFileSync(firstStatus,JSON.stringify(carried));
+ assert.deepEqual(verifyEvidenceChain(loadReviewStatus([first])).settledQuestions.map(q=>q.id),[zid]);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
+ const output=path.join(stateOf(f),'001','review');
+ await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--in-scope-question',zid,'--output-dir',output]));
+ const file=path.join(output,'status.json'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);
+ assert.equal(last.status,'failed');assert.equal(last.failure?.cause,'review-question-evidence');assert.deepEqual(last.review.inScopeQuestions.map(q=>q.id),[zid]);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed',reviewRuns(stateOf(f))[0].problem);
+ const other=createHash('sha256').update('another source').digest('hex');
+ for(const asked of [[{...last.review.inScopeQuestions[0],statusSha256:other}],[{...last.review.inScopeQuestions[0],id:`r0-${other}-Q1`}]]){
+  fs.writeFileSync(file,JSON.stringify({...last,review:{...last.review,inScopeQuestions:asked}}));assert.equal(reviewRuns(stateOf(f))[0].state,'broken',JSON.stringify(asked));
+ }
+ fs.writeFileSync(file,original);
+});
 test('#2301 M11: a manual split predecessor requires every actual link before treating a missing answer as retryable',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.commit('lib/extra.mjs','export const extra=1;\n');
  const dirs=['lib/calc.mjs','lib/extra.mjs'].map((_,i)=>path.join(f.root,`manual-${i}`));

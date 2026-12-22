@@ -1126,9 +1126,9 @@ test('#2428: a carried question that holds none under the current rule is no que
  // Alone: no question, with or without an earlier record of it in the PR body or a resolved answer.
  for(const [body,answer] of [['Relates to #1\n',''],[`Relates to #1\n\n- asc-question ${zid} 未確認 探した場所: src/a.mjs\n- asc-question-source ${zid} ${zero}\n`,''],['Relates to #1\n','- C1: resolved\n']]){
   const chain=verifyEvidenceChain(carry([[zero,zeroResult]],answer));
-  assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[]);assert.deepEqual(chain.settledQuestions,[zid]);
+  assert.equal(chain.ok,true,chain.reason);assert.deepEqual(chain.questions,[]);assert.deepEqual(chain.settledQuestions.map(q=>[q.id,q.source]),[[zid,zero]]);
   const got=questions(body,carry([[zero,zeroResult]],answer),()=>{},{bind:false});
-  assert.equal(got.found,undefined,body);assert.equal(got.result.items.find(i=>i.name==='reviewEvidence').status,'pass');
+  assert.equal(got.found.status,'pass',body);assert.equal(got.result.items.find(i=>i.name==='reviewEvidence').status,'pass');
  }
  // Beside a real carried question, the real one keeps its id, its alias (C2) and its debt.
  const both=carry([[zero,zeroResult],[real,realResult]]);
@@ -1145,10 +1145,33 @@ test('#2428: a carried question that holds none under the current rule is no que
  assert.equal(alone.result.passed,false);assert.match(alone.found.detail,new RegExp(`no record of ${rid}`));
  // A record of an id outside the evidence still fails.
  const stray=questions(`Relates to #1\n\n- asc-question r0-${'e'.repeat(64)}-Q1 未確認 探した場所: x\n`,carry([[zero,zeroResult]]),()=>{},{bind:false});
- assert.equal(stray.found.status,'fail');assert.match(stray.found.detail,/records review questions/);
- // A completed review saved by #2378 whose note asks something is refused now: the note may have hidden a question.
+ assert.equal(stray.found.status,'fail');assert.match(stray.found.detail,/is not a question of these reviews/);
+ // A review completed under #2378 whose note asks something is read as it was accepted then (host-session refuses such a
+ // note before it saves a new review as completed), so evidence an earlier ASC completed is not refused after the update.
  const asks=reviewChain([{head:REVIEWED,result:'## ASC questions\nなし（別の呼出し元は届くか？）\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n'}]);
- assert.match(verifyEvidenceChain(asks).reason,/without a Q<n> label/);
+ assert.equal(verifyEvidenceChain(asks).ok,true,verifyEvidenceChain(asks).reason);
+});
+// #2428 (CodeRabbit on #2431): a decision the decision owner recorded for a carried id before the update stays in force when
+// it holds the merge (対象内 needs a re-check after it; 保留 keeps the question open and reported; a conflict stops). 対象外, or no decision,
+// owes nothing. A decision without the matching source, or by someone who cannot decide, is not one.
+test('#2428: an owner decision recorded for a settled carried id keeps holding the merge',()=>{
+ const zeroResult='## ASC questions\n0 件。\n\n## ASC findings\nNone\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ const zero=sha256('zero count carried'),zid=`r0-${zero}-Q1`,source=`asc-question-source ${zid} ${zero}`;
+ const carry=()=>{const [entry]=reviewChain([{head:REVIEWED,result:'ASC-REVIEW high=0 medium=0 low=0 question=0\n'}]);
+  entry.status.review.carriedQuestions=[{source:zero,count:1,result:zeroResult,raisedAt:'2026-12-01T00:00:00Z'}];
+  const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);return [{...entry,statusSha256:sha256(bytes)}];};
+ const body=`Relates to #1\n\n- asc-question ${zid} 未確認 探した場所: src/a.mjs\n- ${source}\n`;
+ const decided=(decision,{text=`asc-question-decision ${zid} ${decision}\n${source}`,who='OWNER'}={})=>questions(body,carry(),withComments(comment(1,text,who)),{bind:false});
+ const inScope=decided('対象内');
+ assert.equal(inScope.result.passed,false);assert.match(inScope.found.detail,new RegExp(`${zid} is 対象内, a Medium, and no re-check that was asked about it.*after the decision`));
+ // 保留 merges with the decision kept open and reported, as for any question (it is not dropped as owing nothing).
+ const deferred=decided('保留');
+ assert.equal(deferred.found.status,'pass');assert.deepEqual(deferred.found.deferred,[zid]);assert.match(deferred.found.detail,/1 保留: the decision is still open/);
+ const conflict=questions(body,carry(),withComments(comment(1,`asc-question-decision ${zid} 対象外\n${source}`),comment(2,`asc-question-decision ${zid} 対象内\n${source}`)),{bind:false});
+ assert.equal(conflict.found.status,'fail');assert.match(conflict.found.detail,/Conflicting decisions/);
+ for(const [name,got] of [['対象外',decided('対象外')],['no source',decided('対象内',{text:`asc-question-decision ${zid} 対象内`})],['not a decider',decided('対象内',{who:'NONE'})],['none',questions(body,carry(),()=>{},{bind:false})]]){
+  assert.equal(got.found.status,'pass',`${name}: ${got.found.detail}`);
+ }
 });
 test('questions: a clean verdict alone does not confirm a question that was never answered',()=>{
  const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
