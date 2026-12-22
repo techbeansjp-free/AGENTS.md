@@ -30,6 +30,14 @@ const validHead=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>readGitOnce(cwd,args,{ledger:true,...options},()=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options}));
+// The patch logs compared for merge copies (#2434). A larger log fails closed: the stop asks for the mapping.
+const PATCH_LOG_BYTES=256*1024*1024;
+/** (CodeRabbit) The patch log of several merges and parents joined for one patch-id read. Each read is bounded by its
+ * maxBuffer, the joined input is not: add() refuses a part that takes the whole past `limit` bytes (the caller stops). */
+export function patchLog(limit=PATCH_LOG_BYTES){
+ let text='',bytes=0;
+ return {add(part){bytes+=Buffer.byteLength(part);if(bytes>limit)return false;text+=part;return true;},get text(){return text;}};
+}
 const stop=(code,message)=>Object.assign(Error(message),{code});
 // #2389: a record read for this judgement changed while it was read; retryOnConcurrentChange repeats the whole judgement.
 const changedStop=message=>{noteConcurrentChange();return stop('ASC_CHAIN_UNREADABLE',message);};
@@ -489,6 +497,11 @@ export function baseReviewCoverageOf(receipt){
  if(receipt.baseReviewSuffix!==undefined&&receipt.baseReviewSuffix?.head!==receipt.mergeBase)return null;
  return {repo:receipt.repo,segments:receipt.baseReviews,...(receipt.baseReviewSuffix!==undefined?{suffix:receipt.baseReviewSuffix}:{})};
 }
+/** A shallow or grafted history hides commits: Git's negative answers about ancestry or shared commits are no evidence. */
+function partialHistory(dir,commonDir){
+ const answer=gitRun(dir,['--no-replace-objects','rev-parse','--is-shallow-repository']);
+ return answer.status!==0||answer.stdout.trim()!=='false'||fs.existsSync(path.join(commonDir,'info','grafts'));
+}
 /** #2432: whether chainBase only advanced the base past an earlier scope base, so a full review from chainBase still
  * reviews every commit of the branch that the earlier chain reviewed (scopeBase..targetHead). Proven from Git history only:
  * - the base reached chainBase from scopeBase along its first-parent line (a rewritten base, or scopeBase reached only
@@ -501,7 +514,7 @@ export function baseReviewCoverageOf(receipt){
  * the base's actual merge base (merge-check: GitHub's merge base). A shallow or grafted history cannot prove it. */
 function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
  const git=args=>{const result=gitRun(commonDir,['--no-replace-objects',...args]);return result.status===0?result.stdout.trim():null;};
- if(scopeBase===chainBase||git(['rev-parse','--is-shallow-repository'])!=='false'||fs.existsSync(path.join(commonDir,'info','grafts')))return false;
+ if(scopeBase===chainBase||partialHistory(commonDir,commonDir))return false;
  const line=git(['rev-list','--first-parent',chainBase,`^${scopeBase}`])?.split('\n').filter(Boolean)??[];
  if(!line.length||!line.every(validHead)||git(['rev-parse','--verify','--end-of-options',`${line.at(-1)}^1`])!==scopeBase)return false;
  const shared=git(['merge-base','--all',targetHead,chainBase])?.split('\n').filter(Boolean)??[];
@@ -896,7 +909,10 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,baseTip]);
   return answer.status===0;
  };
- const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
+ // (CodeRabbit) Read once, when a negative answer would be used: in a shallow or grafted history it shows nothing.
+ let partial;const shallow=()=>partial??=partialHistory(worktree,common);
+ const SHALLOW='the history is shallow or grafted, so Git cannot show that this PR does not contain its commits; fetch the full history (git fetch --unshallow)';
+ const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return !inTip(tip,true)&&(questionAncestor(worktree,tip,head)||shallow());});
  const prMerged=new Map(),prReadErrors=new Map(),time=value=>typeof value==='string'?Date.parse(value):NaN;
  const mergedPrs=name=>{
   if(typeof mergedPrBranch!=='function')return [];
@@ -907,6 +923,98 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  const ofMergedPr=([target,,recordedAt],owners)=>Number.isFinite(time(recordedAt))&&owners.length>0&&owners.every(name=>mergedPrs(name).some(pr=>time(recordedAt)<=time(pr.mergedAt)&&inPrHead(target,pr.headSha)));
  // Git containment first, so a record outside the tip costs no GitHub read.
  const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(record=>record[1]===true||ofMergedPr(record,owners))&&!owners.some(tipInPr);
+ // #2434: a branch whose mapping is unknown owes this PR its open findings only when Git history ties them to the merge:
+ // a reviewed commit or a local tip of the branch outside the merge target that shares a commit of this PR (a merge,
+ // a fast-forward, or a branch started from this PR), or whose patch an equivalent commit of this PR carries (a
+ // cherry-pick or rebase; `git rev-list --cherry-mark` compares patch-ids; a merge commit of the branch copied with
+ // `cherry-pick -m` is compared by its change against each parent). A review of uncommitted content, or history Git cannot
+ // compare or that is shallow, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
+ // the branch and it is not seen (the same holds for review questions, which use the same patch comparison).
+ const contains=(sha,tip)=>{const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',sha,tip]).status;return answer===0?true:answer===1?false:null;};
+ const UNREADABLE='Git cannot establish that this PR and its merge target do not contain its reviewed commits';
+ // Only the commits outside the merge target are compared, on both sides: a copy that reached this PR through the target
+ // is the target's (review M1), and an old fork point costs no patch-ids of the target's history (review Q1).
+ const DIFF=['--no-color','--no-ext-diff','--no-textconv','--no-renames'];
+ const patchIdsOf=patches=>{
+  if(!patches)return new Set();
+  const ids=gitRun(worktree,['patch-id','--stable'],{input:patches,maxBuffer:PATCH_LOG_BYTES});
+  return ids.status!==0||ids.error?null:new Set(ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')[0]));
+ };
+ const equivalentIn=(point,other,targets)=>{
+  const answer=gitRun(worktree,['--no-replace-objects','rev-list','--left-only','--cherry-mark','--no-merges',`${point}...${other}`,'--not',...targets]);
+  if(answer.status!==0)return null;
+  // An empty commit has the same (empty) patch as every other one: it carries no change of the branch.
+  for(const sha of answer.stdout.split('\n').filter(line=>line.startsWith('=')).map(line=>line.slice(1).trim())){
+   const empty=gitRun(worktree,['--no-replace-objects','diff-tree','--quiet','--no-commit-id','-r','--root',sha]).status;
+   if(empty===1)return true;
+   if(empty!==0)return null;
+  }
+  // (CodeRabbit) `cherry-pick -m <parent> M` copies the change of a merge M against that parent, which no single commit
+  // carries and `--no-merges` leaves out. Each side's merges are compared with the other side's commits (a merge of the
+  // branch copied into this PR, or one of this PR copied onto the branch). The change a clean merge brings from the merge
+  // target (its other parents are in the target, and its tree is the one Git's merge makes) is the target's, like a copy in
+  // the target (review M1); a conflict resolution or another change of the merge's own is compared. A merge whose change
+  // is empty yields no patch-id.
+  const inTargets=sha=>{let unknown=false;for(const target of targets){const answer=contains(sha,target);if(answer)return true;if(answer===null)unknown=true;}return unknown?null:false;};
+  const cleanMerge=(merge,parents)=>{
+   if(parents.length!==2)return false;
+   // (CodeRabbit) Isolated like host-session's recomputation: no merge driver of the user or system configuration runs.
+   const merged=gitRun(worktree,[...ISOLATED_GIT_ARGS,'--no-replace-objects','merge-tree','--write-tree','--no-messages',...parents],{env:isolatedGitEnv()});
+   if(merged.status===1)return false;
+   const tree=gitRun(worktree,['--no-replace-objects','rev-parse','--verify','--end-of-options',`${merge}^{tree}`]);
+   if(merged.status!==0||tree.status!==0)return null;
+   return merged.stdout.split('\n')[0].trim()===tree.stdout.trim();
+  };
+  const mergeChanges=(from,into)=>{
+   const list=gitRun(worktree,['--no-replace-objects','rev-list','--merges','--parents',from,'--not',into,...targets]);
+   if(list.status!==0)return null;
+   const patches=patchLog();
+   for(const [merge,...parents] of list.stdout.split('\n').filter(Boolean).map(line=>line.split(' '))){
+    for(const parent of parents){
+     const others=parents.filter(sha=>sha!==parent).map(inTargets);
+     if(others.includes(null))return null;
+     if(others.every(Boolean)){const clean=cleanMerge(merge,parents);if(clean===null)return null;if(clean)continue;}
+     const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
+     if(diff.status!==0||diff.error)return null;
+     if(diff.stdout&&!patches.add(`commit ${merge}\n${diff.stdout}`))return null;
+    }
+   }
+   return patchIdsOf(patches.text);
+  };
+  const copied=(from,into)=>{
+   const merges=mergeChanges(from,into);
+   if(merges===null||!merges.size)return merges&&false;
+   const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-merges',into,'--not',from,...targets],{maxBuffer:PATCH_LOG_BYTES});
+   const copies=log.status!==0||log.error?null:patchIdsOf(log.stdout);
+   return copies===null?null:[...merges].some(id=>copies.has(id));
+  };
+  const branchMerge=copied(point,other);
+  return branchMerge===false?copied(other,point):branchMerge;
+ };
+ const findingsReach=(name,open)=>{
+  if(!validHead(head)||!validHead(baseTip)||contains(baseTip,baseTip)!==true||contains(head,head)!==true)return UNREADABLE;
+  if(open.some(record=>record.committedOnly!==true))return 'a review of uncommitted content cannot be compared with this PR';
+  const points=[...new Set([...open.map(record=>record.targetHead),...aliasesOf(name).filter(alias=>localBranches.includes(alias)).map(branchTip)])];
+  for(const point of points){
+   if(!validHead(point))return UNREADABLE;
+   // A committed review in the merge target is the target's (#2398), whether its branch merged or a copy of it.
+   const inTarget=contains(point,baseTip);
+   if(inTarget===null)return UNREADABLE;
+   if(inTarget)continue;
+   if(shallow())return SHALLOW;
+   const bases=gitRun(worktree,['--no-replace-objects','merge-base','--all',point,head]);
+   if(bases.status!==0&&bases.status!==1)return UNREADABLE;
+   for(const shared of bases.status===0?bases.stdout.split('\n').filter(Boolean):[]){
+    const common=contains(shared,baseTip);
+    if(common===null)return UNREADABLE;
+    if(!common)return 'this PR contains its commits';
+   }
+   const equivalent=equivalentIn(point,head,[baseTip]);
+   if(equivalent===null)return UNREADABLE;
+   if(equivalent)return 'an equivalent change (cherry-pick or rebase) of its commits is in this PR';
+  }
+  return null;
+ };
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -921,12 +1029,18 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
   const open=readLedger(worktree,[name],{snapshots});
-  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
+  if(!open.length||mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))continue;
+  const reach=findingsReach(name,open);
+  if(reach)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown (${reach}); establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
  const questions=questionLedger(common,null,snapshots);
+ // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
+ const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
  for(const record of questions.records){
+  // (CodeRabbit) A record with no question under the current rule is no question debt (#2378), as questionRecordsInRange skips it.
+  if(emptyQuestionRecord(record))continue;
   const owners=record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
   if(owners.some(name=>selected.includes(name)))continue;
   const unknown=owners.filter(name=>!independentBranch(name));
@@ -935,11 +1049,11 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
   // merged; an older record without either keeps stopping.
   if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
-  const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
+  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
-  }));
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
+  }))||shallow();
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  }
  if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
