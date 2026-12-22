@@ -17,8 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
+import {loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -29,7 +29,7 @@ const ENTRY_NAME=/^[0-9a-f]{64}\.json$/,HEX=/^[0-9a-f]{64}$/;
 const validHead=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
-const gitRun=(cwd,args,options={})=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options});
+const gitRun=(cwd,args,options={})=>readGitOnce(cwd,args,{ledger:true,...options},()=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options}));
 const stop=(code,message)=>Object.assign(Error(message),{code});
 // #2389: a record read for this judgement changed while it was read; retryOnConcurrentChange repeats the whole judgement.
 const changedStop=message=>{noteConcurrentChange();return stop('ASC_CHAIN_UNREADABLE',message);};
@@ -353,7 +353,7 @@ function baseReviewSuffixRange(common,suffix,from,snapshots,requireLive=false){
  const entries=loadReviewStatus(suffix.status.map(item=>item.file),{snapshots});
  if(entries.length!==suffix.status.length||entries.some((entry,index)=>entry.statusSha256!==suffix.status[index].statusSha256))throw baseReviewError('suffix review evidence changed');
  const chain=reviewRetirementChain(common,entries,null,snapshots),first=entries[0]?.status;
- if(!chain||chain.initial.kind!=='initial'||chain.groups.slice(1).some(group=>group.kind!=='remediation')||chain.reviewed!==suffix.head||chain.counts.high||chain.counts.medium||chain.questions.some(q=>!q.askedBy.at(-1)?.clean)||chain.last.items.some(({status})=>status.review.verdict.question!==0))throw baseReviewError('suffix needs a complete independent review chain without unresolved High, Medium or Questions');
+ if(!chain||chain.initial.kind!=='initial'||chain.groups.slice(1).some(group=>group.kind!=='remediation')||chain.reviewed!==suffix.head||chain.counts.high||chain.counts.medium||identifiedQuestions(chain).some(q=>!q.askedBy.at(-1)?.clean)||chain.last.items.some(({status})=>status.review.verdict.question!==0))throw baseReviewError('suffix needs a complete independent review chain without unresolved High, Medium or Questions');
  for(const {status} of entries){
   const {diff,review}=status;
   if(status.branch!==suffix.branch||status.reviewLedger!==true||!status.gitDir||!status.gitCommonDir||
@@ -392,7 +392,7 @@ function baseReviewSuffixRange(common,suffix,from,snapshots,requireLive=false){
 function verifiedEmptyQuestionReview(chain,index,previous,items){
  const noFindings=({status})=>status.review.verdict.high===0&&status.review.verdict.medium===0;
  if(index===0||chain.groups[index].kind!=='remediation'||!previous.every(noFindings))return false;
- const confirmed=new Set(chain.questions.filter(q=>q.askedBy.some(answer=>answer.group===index&&answer.clean)).map(q=>`${q.source}\0${q.id}`));
+ const confirmed=new Set(identifiedQuestions(chain).filter(q=>q.askedBy.some(answer=>answer.group===index&&answer.clean)).map(q=>`${q.source}\0${q.id}`));
  return items.every(item=>{
   const {review}=item.status;
   return noFindings(item)&&review.verdict.question===0&&review.inScopeQuestions?.length>0&&review.inScopeQuestions.every(request=>confirmed.has(`${request.statusSha256}\0${request.id}`));
