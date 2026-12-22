@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -226,7 +226,7 @@ function retainedLink(link,commonDir,branches,association,snapshots){
 /** An explicitly claimed branchless source keeps its recorded owner if an original predecessor later disappears. */
 function retainedClaimOwner(commonDir,entry,branch,snapshots){
  try{
-  const claim=JSON.parse(readReviewEvidenceFile(claimFile(commonDir,entry.statusSha256),snapshots).toString('utf8')),index=claim.statusSha256.indexOf(entry.statusSha256);
+  const claim=readLegacyClaim(commonDir,entry.statusSha256,snapshots),index=claim.statusSha256.indexOf(entry.statusSha256);
   const gitDir=entry.status.gitDir??gitPathOutput(gitRun(entry.status.targetDirectory,['rev-parse','--absolute-git-dir']).stdout);
   return claim.branch===branch&&claim.targetHead===entry.status.targetHead&&index>=0&&resolveReviewLocation(claim.files[index])===entry.file&&resolveReviewLocation(claim.targetDirectory)===resolveReviewLocation(entry.status.targetDirectory)&&typeof gitDir==='string'&&resolveReviewLocation(claim.gitDir)===resolveReviewLocation(gitDir);
  }catch{return false;}
@@ -1024,6 +1024,13 @@ export function matchesPrReviewBranch(status,branches){
 }
 
 const claimFile=(common,hash)=>path.join(common,LEDGER_DIR,'legacy-claims',`${hash}.json`);
+/** #2410: a claim that is not JSON may be one an older ASC is writing in place (flag 'wx' on the final path): it counts as
+ * a change (as unparsedRecord in review-evidence), so the whole judgement is read again within the bound; a claim that
+ * stays unreadable still fails (the caller's null or false) past it. A missing claim is no change. */
+function readLegacyClaim(common,hash,snapshots){
+ const bytes=readReviewEvidenceFile(claimFile(common,hash),snapshots);
+ try{return JSON.parse(bytes.toString('utf8'));}catch(error){noteConcurrentChange();throw error;}
+}
 const sameHashSet=(left,right)=>left.length===right.length&&new Set(left).size===left.length&&new Set(right).size===right.length&&left.every(hash=>right.includes(hash));
 /** Every older link must be a complete, authentic review group in the same physical repository/worktree. A
  * partially completed terminal split cannot be evidence for a completed review, but its valid parts owe findings. */
@@ -1083,7 +1090,7 @@ export function prepareLegacyReviewClaim(worktree,{branch,files,statusSha256,tar
  let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
  if(!entries||currentBranch(worktree)!==branch||!reviewAncestor(common,targetHead,gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout)))throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');
  for(const hash of statusSha256){
-  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE','This legacy review already has another or unreadable branch claim');
+  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE',`This legacy review already has another or unreadable branch claim (${file}). A claim a writer that stopped left cut off is not JSON: make sure no ASC command of this repository is running, remove it, and run the command again`);
  }
  const high=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.high,0),medium=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.medium,0);
  if(!high&&!medium)throw stop('ASC_CHAIN_UNREADABLE','The legacy review has no open findings to claim');
@@ -1095,7 +1102,8 @@ export function publishLegacyReviewClaim({common,worktree,record,review}){
  recordReview({commonDir:common,branch,review});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  try{fs.writeFileSync(file,JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});}
+  // #2410: never put over an existing claim (publishRecord); seen empty or whole, never cut off.
+  try{publishRecord(file,JSON.stringify(record)+'\n',{exclusive:true});}
   catch(error){if(error.code!=='EEXIST'||legacyReviewClaim(worktree,hash)!==branch)throw error;}
  }
  return branch;
@@ -1106,7 +1114,7 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
   if(!wanted.length)return null;
   for(const hash of wanted){
    if(typeof hash!=='string'||!HEX.test(hash))return null;
-   const record=JSON.parse(readReviewEvidenceFile(claimFile(common,hash),accepted).toString('utf8'));
+   const record=readLegacyClaim(common,hash,accepted);
    if(!record.statusSha256.includes(hash)||!claimEvidence(common,record,accepted)||owner!==null&&record.branch!==owner)return null;
    owner=record.branch;
   }

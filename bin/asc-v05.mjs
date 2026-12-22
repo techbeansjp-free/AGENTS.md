@@ -6,7 +6,7 @@ import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
 import {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
-import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain,reviewQuestionsAtHead} from '../src/review-run.mjs';
+import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
@@ -314,6 +314,9 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
         verifyRetainedSplitSnapshots(reviewSnapshots);return checked;
       },{failed:checked=>!checked.passed});
     }
+    // (#2410 review M1) The end of a failed check removes every pass of its PR or HEAD, also one another check wrote
+    // while this one waited to read again: that check may have read the PR (reviews, CI) before this failure did, so its
+    // pass does not outlive the later failure (#2314). A pass removed so is written again by running merge-check again.
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
@@ -329,8 +332,8 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
-      const snapshots=new Map(),stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase,snapshots});
-      const questions=reviewQuestionsAtHead(args[0],result.head,result.mergeBase,snapshots);
+      // #2410: one judgement with its own captures, repeated (bounded) when a record it depends on changed while read.
+      const stateDir=reviewStateDir(args[0]),{open,questions,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});
       if(open||questions.length){
         result.path='normal';
         if(open)result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
