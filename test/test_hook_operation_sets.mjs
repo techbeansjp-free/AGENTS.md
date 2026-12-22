@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import {spawn,spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
 import {preToolUse,toolDecision,DECISIONS,runEditContextHook} from '../src/edit-context.mjs';
@@ -147,7 +148,7 @@ const BROKEN=[...UNREADABLE,'{"tool_name":"Edit","tool_input":{"file_path":42}}'
 const blocked=out=>/"permissionDecision"\s*:\s*"(?:deny|ask)"|"decision"\s*:\s*"block"/.test(out);
 test('3. the CLI hooks on a broken stdin: exit 0, only edit-context asks on parse failure, overflow or a wrong shape',()=>{
  for(const hook of ['edit-context','secret-guard','delegation-stop'])for(const input of BROKEN){
-  const r=spawnSync(process.execPath,[cli,hook,'--hook'],{input,encoding:'utf8',timeout:30000,env:{...process.env,ASC_NOTIFY:'0'}});
+  const r=spawnBounded(process.execPath,[cli,hook,'--hook'],{input,encoding:'utf8',env:{...process.env,ASC_NOTIFY:'0'}});
   assert.equal(r.status,0,`${hook} ${input.slice(0,40)}: ${r.stderr}`);
   if(hook==='edit-context'&&UNREADABLE.includes(input))assert.equal(permission(r.stdout),'ask');
   else assert.ok(!blocked(r.stdout),`${hook} ${input.slice(0,40)}`);
