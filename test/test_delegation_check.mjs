@@ -2,7 +2,11 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+// Still running, not only present: kill(pid, 0) also succeeds for an ended process its parent has not reaped (a zombie,
+// state Z in ps on Linux and macOS), so a call that waited for the grandchild's end would pass with it (PR #2433 review).
+const alive=pid=>{const r=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return r.status===0&&/^[^Z\s]/.test(r.stdout.trim());};
+import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,defaultGit,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
@@ -98,11 +102,52 @@ test('the hook check gets at most 15 s and never runs past 25 s from the hook st
 test('a call that times out returns at its timeout even when a grandchild keeps its output pipes open',{skip:process.platform==='win32'},t=>{
  // git fetch's remote helper, a credential helper or ssh inherit stderr; the hook's budget relies on not waiting for them.
  const bin=fs.realpathSync(tempDir('asc-delegation-gh-'));t.after(()=>fs.rmSync(bin,{recursive:true,force:true}));
- fs.writeFileSync(path.join(bin,'gh'),'#!/bin/sh\nsleep 5 &\nexec sleep 30\n',{mode:0o755});
+ // #2427: the grandchild holds the pipes far past the bound and writes its pid; the order (the call returned while it
+ // still ran), not the elapsed time, shows that the call did not wait for it.
+ const holder=path.join(bin,'holder.pid'),seconds=WAIT_BOUND_MS/1000;
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\n[ "$1" = warm ] && exit 0\nsleep ${seconds} &\necho $! > '${holder}'\nexec sleep ${2*seconds}\n`,{mode:0o755});
+ // The pid is read before the directory is removed (the after hooks run in the order they were added).
+ const pid=()=>fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;
  const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
  try{
-  const started=Date.now(),r=defaultGh(['api','x'],500),ms=Date.now()-started;
-  assert.equal(r.error?.code,'ETIMEDOUT');assert.ok(ms<4000,`${ms} ms`);
+  // The first run of a new script can take a second or more (measured on macOS), so it is run once before. A loaded
+  // machine may still not have started the grandchild by a short timeout; a longer one is tried then (not the result).
+  assert.equal(defaultGh(['warm'],WAIT_BOUND_MS).status,0);
+  for(const timeout of [500,5000,60000]){
+   assert.equal(defaultGh(['api','x'],timeout).error?.code,'ETIMEDOUT');
+   if(fs.existsSync(holder))break;
+  }
+  assert.ok(fs.existsSync(holder),'the grandchild did not start within the longest timeout (not the result under test)');
+  assert.equal(alive(pid()),true,'the call returned while the grandchild still held its pipes');
+ }finally{process.env.PATH=saved;try{process.kill(pid(),'SIGKILL');}catch{ /* Not started or already stopped. */ }}
+});
+
+test('a gh call gets what is left of the check deadline (below its own 15 s limit) and is cut there',{skip:process.platform==='win32'},t=>{
+ // #2427 (PR #2433 review): the hook's slow-gh test only sees the fallback after the check limit; this holds that the
+ // check itself hands gh the time left, not its own longer limit nor the whole deadline, and that gh is cut at it (a gh
+ // that never answers).
+ const {work}=repository(t);
+ const bin=fs.realpathSync(tempDir('asc-delegation-slow-gh-'));t.after(()=>fs.rmSync(bin,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nexec sleep ${WAIT_BOUND_MS/1000}\n`,{mode:0o755});
+ const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
+ try{
+  // A loaded machine may spend a short deadline on the Git reads before gh (no gh call then): a longer one is tried, the
+  // longest (still below gh's own 15 s limit) again until the bound for a hang.
+  for(let i=0,bound=Date.now()+WAIT_BOUND_MS;;i++){
+   const deadline=[2000,5000,10000,14000][Math.min(i,3)],calls=[];let firstGit=null,lastGit=null;
+   const git=(...args)=>{firstGit??=Date.now();const result=defaultGit(...args);lastGit=Date.now();return result;};
+   const r=delegationCheck(work,{deadline,git,gh:(args,timeout)=>{const result=defaultGh(args,timeout);calls.push({timeout,result});return result;}});
+   assert.equal(r.verdict,'UNKNOWN',JSON.stringify(r));
+   if(calls.length){
+    const [{timeout,result}]=calls;
+    // The check starts its clock before its first git and reads what is left after its last: the Git reads' time is gone.
+    assert.ok(timeout<=deadline-(lastGit-firstGit),`gh got ${timeout} ms of ${deadline} ms, the Git reads took ${lastGit-firstGit} ms`);
+    assert.equal(result.error?.code,'ETIMEDOUT','gh is cut at the time it was given');
+    assert.equal(calls.length,1,'the check stops at the cut gh');
+    return;
+   }
+   assert.ok(Date.now()<bound,`no try in ${WAIT_BOUND_MS} ms left time for a gh call (a loaded machine, not the result under test)`);
+  }
  }finally{process.env.PATH=saved;}
 });
 

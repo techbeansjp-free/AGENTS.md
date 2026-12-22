@@ -2,8 +2,11 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
+import {settlesWithin,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
+import {HOOK_CHECK_LIMIT,HOOK_BUDGET} from '../src/delegation-check.mjs';
+import {switchedOff} from '../src/external-change-guard.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function repository(t){
@@ -155,7 +158,8 @@ test('an extremely long current path still leaves the current worktree state and
 test('hook input is read within its time limit even when the Host keeps stdin open',async()=>{
  const {PassThrough}=await import('node:stream');
  const open=new PassThrough();open.write('{"cwd":"/abs"}');
- const started=Date.now();assert.equal(await readHookInput(open,{timeoutMs:200}),'{"cwd":"/abs"}');assert(Date.now()-started<2000);
+ // #2427: the stream never ends, so only the time limit can settle the read; the bound only keeps a regression from hanging
+ assert.equal(await settlesWithin(readHookInput(open,{timeoutMs:200}),'reading a stdin the Host keeps open'),'{"cwd":"/abs"}');
  const big=new PassThrough();const read=readHookInput(big,{timeoutMs:5000,maxBytes:10});big.write('x'.repeat(11));assert.equal(await read,'');
  const closed=new PassThrough();const done=readHookInput(closed,{timeoutMs:5000});closed.end('{"cwd":"/c"}');assert.equal(await done,'{"cwd":"/c"}');
 });
@@ -166,9 +170,11 @@ test('the hook command answers within its deadline while stdin stays open',async
  const child=spawn(process.execPath,[cli,'resume-context','--hook'],{cwd:work,stdio:['pipe','pipe','pipe']});
  child.stdin.write(JSON.stringify({cwd:work,source:'compact'}));
  let out='';child.stdout.on('data',d=>out+=d);
- const started=Date.now();
- const code=await new Promise(resolve=>{const timer=setTimeout(()=>{child.kill();resolve('killed');},12000);child.on('exit',c=>{clearTimeout(timer);resolve(c);});});
- assert.equal(code,0);assert(Date.now()-started<11000);assert.match(out,/docs\/42-sample/);
+ // #2427: stdin stays open until the end of the test, so an answer at all shows that the hook did not wait for it; the
+ // 10 s deadline of the work itself is held with an injected clock (the slow repository test above). The bound only keeps
+ // a regression from hanging the run.
+ const code=await new Promise(resolve=>{const timer=setTimeout(()=>{child.kill();resolve('killed');},WAIT_BOUND_MS);child.on('exit',c=>{clearTimeout(timer);resolve(c);});});
+ assert.equal(code,0,'the hook answers while its stdin stays open');assert.match(out,/docs\/42-sample/);
 });
 
 test('an extremely long branch name is shortened so the text stays within its limit',()=>{
@@ -332,7 +338,8 @@ function delegated(t,record=DELEGATED){
  const head=git(seed,'rev-parse','HEAD'),bin=path.join(root,'bin');fs.mkdirSync(bin);
  // FAKE_GH: ok (protected by a ruleset), unprotected, slow (never answers), auth (not logged in). Each call is logged.
  const log=path.join(root,'gh.log');
- fs.writeFileSync(path.join(bin,'gh.mjs'),`import fs from 'node:fs';const a=process.argv.at(-1),mode=process.env.FAKE_GH;fs.appendFileSync(${JSON.stringify(log)},a+'\\n');
+ // #2427: it also logs its end with its exit code ('gh-end N'); a gh the check killed at its limit has no end line.
+ fs.writeFileSync(path.join(bin,'gh.mjs'),`import fs from 'node:fs';const a=process.argv.at(-1),mode=process.env.FAKE_GH;fs.appendFileSync(${JSON.stringify(log)},a+'\\n');process.on('exit',code=>fs.appendFileSync(${JSON.stringify(log)},'gh-end '+code+'\\n'));
 if(mode==='slow')setInterval(()=>{},1000);
 else if(mode==='auth'){console.error('To get started with GitHub CLI, please run:  gh auth login');process.exit(4);}
 else if(a==='repos/example-org/sample')console.log(JSON.stringify({default_branch:'main'}));
@@ -342,14 +349,60 @@ else if(a.endsWith('/rulesets/7'))console.log(JSON.stringify({id:7,enforcement:'
 else process.exit(1);`);
  fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nexec "${process.execPath}" "${path.join(bin,'gh.mjs')}" "$@"\n`,{mode:0o755});
  // A PATH with git and no gh, for "gh is not installed".
- const nogh=path.join(root,'nogh');fs.mkdirSync(nogh);fs.symlinkSync(execFileSync('sh',['-c','command -v git'],{encoding:'utf8'}).trim(),path.join(nogh,'git'));
- const calls=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
- const hook=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
-  const started=Date.now();
-  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:40000});
-  return {...r,ms:Date.now()-started};
+ // #2427: a git that logs each run in the same log before the real one, so the order of the processes the hook starts is
+ // known (not their time): after gh fails, the hook starts nothing more.
+ const realGit=execFileSync('sh',['-c','command -v git'],{encoding:'utf8'}).trim();
+ const nogh=path.join(root,'nogh');fs.mkdirSync(nogh);
+ // It also logs its end: a git the hook killed at one of its own time limits (the shell dies on SIGTERM) has no end line.
+ // The end line has the time in epoch milliseconds (perl, as date has no milliseconds on macOS; by its path, as the
+ // PATH without gh has only this git): the check starts after the hook's own record read, so its end bounds when the
+ // check's clock can have started.
+ const perl=execFileSync('sh',['-c','command -v perl'],{encoding:'utf8'}).trim();
+ assert.ok(path.isAbsolute(perl),`no perl in PATH for the time of the git end lines: ${perl}`);
+ for(const dir of [bin,nogh])fs.writeFileSync(path.join(dir,'git'),`#!/bin/sh\necho "git $*" >> '${log}'\n'${realGit}' "$@"\nstatus=$?\necho "git-end $('${perl}' -MTime::HiRes=time -e 'printf "%d",time*1000')" >> '${log}'\nexit $status\n`,{mode:0o755});
+ const events=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
+ const calls=()=>events().filter(line=>!/^(?:git[ -]|gh-end )/.test(line));
+ // When the hook's record read (the first cat-file blob) ended, in epoch milliseconds (NaN if unknown).
+ const recordRead=seen=>{const at=seen.findIndex(line=>line.startsWith('git ')&&line.includes('cat-file blob'));return Number(seen.slice(at+1).find(line=>line.startsWith('git-end'))?.slice(8)||NaN);};
+ // Whether the hook runs delegation-check: the record has a marked filing line and the check is not switched off.
+ const checked=extra=>record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
+ // Runs kept as the result, and the GitHub reads of runs thrown away as cut (they made any number of reads).
+ let kept=0,discardedGh=0;
+ const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
+  const started=Date.now(),before=calls().length,first=events().length;
+  // #2427: the bound only keeps a regression from hanging the run, far above the hook's own 25 s budget
+  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
+  assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
+  const seen=events().slice(first),ended=Date.now(),ms=ended-started,ran=what=>seen.some(line=>line.startsWith('git ')&&line.includes(what));
+  return {...r,ms,gh:calls().length-before,events:seen.filter(line=>!line.startsWith('git-end')&&!line.startsWith('gh-end ')),
+   // Signs that the hook cut its own reads (not the elapsed time alone): a git or gh it killed (no end line); its input
+   // cut (no read of this clone); its 10 s read deadline (the record reads come last and did not run). The check's limits
+   // also skip a call when no time is left, or the whole check under a second left, which kills nothing. That acts only on
+   // a check the hook runs (a marked filing line, not switched off), leaves no verdict (AUTHORIZED or DENIED: the check
+   // ran to its result), and is not the end when the last gh ended with a failure (the check stops there by itself). The
+   // check starts after the hook's record read (its git end line has the time) with a deadline of HOOK_CHECK_LIMIT, or
+   // less only when that leaves under HOOK_BUDGET from the hook start, so a skip is at least HOOK_CHECK_LIMIT after that
+   // read ended or HOOK_BUDGET - 1 s after the start (no check). Before both, the check ran to its own end however long
+   // the start of Node took (gh missing, an UNKNOWN record); a missing time counts as a cut.
+   cut:seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line.startsWith('git-end')).length
+    ||seen.filter(line=>!/^(?:git[ -]|gh-end )/.test(line)).length!==seen.filter(line=>line.startsWith('gh-end ')).length
+    ||!ran(work)||!ran('cat-file -t')||(record!==null&&!ran('cat-file blob'))
+    ||(checked(extra)&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout)
+     &&!/^gh-end [1-9]/.test(seen.findLast(line=>line.startsWith('gh-end '))??'')
+     &&(ms>=HOOK_BUDGET-1000||!(ended-recordRead(seen)<HOOK_CHECK_LIMIT)))};
  };
- return {root,work,head,hook,calls,nogh,git};
+ // #2427: the hook cuts its own reads by the wall clock (its input at 2 s, each git at 5 s, all reads at 10 s, the check
+ // at 15 s); a run cut on a loaded machine is not the result under test, so it is run again. A run with no sign of a cut
+ // is the result, however long it took. cut:true keeps the first run (the test of the cut itself).
+ const hook=(source,options={},{cut=false}={})=>{
+  for(const end=Date.now()+WAIT_BOUND_MS;;){
+   const r=once(source,options);
+   if(cut||!r.cut){kept++;return r;}
+   discardedGh+=r.gh;
+   assert.ok(Date.now()<end,`every run of the hook in ${WAIT_BOUND_MS} ms cut its own reads: a loaded machine, or a hook that always runs into its own limits (a regression)`);
+  }
+ };
+ return {root,work,head,hook,calls,nogh,git,kept:()=>kept,discardedGh:()=>discardedGh};
 }
 const AUTH=/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github\.com\/example-org\/sample、記録のcommit ([0-9a-f]{40})、照会 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})）。/m;
 const FALLBACK=/^作業中に、そのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を実行する。/m;
@@ -358,7 +411,7 @@ const note=(name,r)=>measured.push(`${name}: ${r.ms} ms, ${Buffer.byteLength(r.s
 test.after(()=>{if(measured.length)console.log(`resume-context hook (wall time, injected bytes):\n${measured.join('\n')}`);});
 
 test('with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear',{skip:process.platform==='win32'},t=>{
- const {work,head,hook,calls,git}=delegated(t);
+ const {work,head,hook,calls,git,kept,discardedGh}=delegated(t);
  for(const source of ['startup','compact','clear']){
   const r=hook(source);note(`AUTHORIZED ${source}`,r);
   assert.equal(r.status,0,r.stderr);
@@ -370,11 +423,13 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
   if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
-  assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
+  // #2427: the check ran to its result (AUTHORIZED, four GitHub reads), not cut; the hook budget itself is held with an
+  // injected clock (test_delegation_check), not by the wall time of a loaded machine
+  assert.equal(r.gh,4,'four GitHub reads, to the result');
  }
  const block=hook('startup').stdout;
  assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
- assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
+ assert.equal(calls().length,4*kept()+discardedGh(),'four GitHub reads per kept run, and none outside the runs');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
 
@@ -394,13 +449,20 @@ test('DENIED says in one line that the record does not authorize filing; ASC_RES
 });
 
 test('UNKNOWN, gh missing or not logged in fall back to the instruction to run delegation-check, quickly and with exit 0',{skip:process.platform==='win32'},t=>{
- const {hook,nogh}=delegated(t);
+ const {hook,nogh}=delegated(t),failed={};
  for(const [name,options] of [['gh not logged in',{mode:'auth'}],['gh missing',{path:nogh}]]){
   for(const source of ['startup','compact','clear']){
    const r=hook(source,options);note(`${name} ${source}`,r);
    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.doesNotMatch(r.stdout,/委任の確認/);
    assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-   assert.ok(r.ms<14000,`${name} ${source}: ${r.ms} ms, under the 15 s check limit (not cut by it)`);
+   // #2427: quickly, told by the order of the processes the hook starts (logged), not by the wall time of a loaded
+   // machine: the check stops at gh's first failure and the hook starts nothing after it, also no further read that the
+   // 15 s check limit would have to cut. (The budget itself is held with an injected clock in test_delegation_check.)
+   if(name==='gh not logged in'){
+    assert.equal(r.gh,1,`${name} ${source}: one GitHub read`);
+    assert.equal(r.events.at(-1).startsWith('git '),false,`${name} ${source}: nothing is started after the failed gh: ${r.events.at(-1)}`);
+    failed[source]=r.events.slice(0,-1);
+   }else assert.deepEqual(r.events,failed[source],`${name} ${source}: the same Git reads as with gh failing, no GitHub read and nothing after`);
   }
  }
  // A malformed record line (no grantor) is DENIED by the check; a scope a machine cannot read is UNKNOWN: the fallback.
@@ -410,9 +472,15 @@ test('UNKNOWN, gh missing or not logged in fall back to the instruction to run d
 
 test('a gh that never answers is cut at the hook budget and falls back, well inside the Host hook timeout',{skip:process.platform==='win32'},t=>{
  const {hook}=delegated(t);
- const r=hook('compact',{mode:'slow'});note('slow gh compact',r);
+ const r=hook('compact',{mode:'slow'},{cut:true});note('slow gh compact',r);
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.match(r.stdout,/現在の作業場所/);
- assert.ok(r.ms>=14000&&r.ms<25000,`${r.ms} ms: cut at the 15 s check limit, inside the 25 s hook budget and the Host's 30 s timeout`);
+ // gh never answers, so only the cut ends the check: an answer with exit 0 after at least the check limit. #2427: the
+ // upper end (the 25 s budget inside the Host's 30 s timeout) is held with an injected clock, and gh being given and cut
+ // at what is left of the check deadline with a gh that never answers (both in test_delegation_check), not by the wall
+ // time of a loaded machine.
+ assert.ok(r.ms>=14000,`${r.ms} ms: cut at the 15 s check limit`);
+ // The gh the check killed has no end line: the sign the other tests use to run a cut run again.
+ assert.equal(r.cut,true,'a killed gh is a sign of the cut');
 });
 
 test('without a marked filing line (or without a record) the hook makes no network call and its output is unchanged',{skip:process.platform==='win32'},t=>{

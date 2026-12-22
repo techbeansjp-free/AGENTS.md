@@ -1778,11 +1778,20 @@ export async function runReviewRun(args,deps={}){
    const indexMatches=!run.parts||run.indexHash===sha256Of(readReviewSplitSnapshot(run.outputDir,snapshots).index.bytes);
    if(!evidence||evidence.counts.high||evidence.counts.medium||evidence.reviewed!==run.status.targetHead||JSON.stringify(evidence.last.items.map(item=>item.statusSha256))!==JSON.stringify(run.statusHashes)||!indexMatches)return {problem:'合格記録の判定または証跡の一致を確認できないため、提出案内を出さない。'};
    const scopeContains=(record,chainBase,initialHead)=>reviewScopeContains(commonDir,record,chainBase,initialHead,snapshots);
-   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
+   // #2432 (r0-Q1): a new first review the decision owner allowed after a base merge starts at the PR's merge base, past
+   // the earlier scope base by a base advance only merge-check can attest from GitHub. When the chain starts at this
+   // worktree's merge base and the Git history shows that advance, the guidance names merge-check; it settles nothing
+   // (the earlier record stays open until merge-check passes and its receipt settles it).
+   const chainBase=evidence.initial.items[0]?.status.diff?.mergeBase,pendingBase=chainBase&&chainBase===r.mergeBase?(record,from,initialHead)=>reviewScopeContains(commonDir,record,from,initialHead,snapshots,null,{attestedBase:chainBase}):null;
+   let baseNote=null;
+   if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
+    if(!pendingBase||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains:pendingBase}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
+    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
+   }
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
    if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
-   const lines=completedLines(run.status,{cmd,run,...options,questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
+   const lines=completedLines(run.status,{cmd,run,...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
    verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
   }catch(error){return {problem:error.message};}
  };

@@ -4,7 +4,8 @@
 // Git diff (localFiles, riskCheck); merge-check --light reads the same table in test_merge_check.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {performance} from 'node:perf_hooks';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import {assertLinear} from './helpers/linear-time.mjs';
 import {riskGate,riskCheck,localFiles,docsOnlyLight,localAuthorizationPaths,textFacts} from '../src/risk-check.mjs';
 import {authorizationPaths} from '../src/authz-guidance.mjs';
 import {CASES} from './helpers/light-cases.mjs';
@@ -59,10 +60,12 @@ test('the kind of file decides: code is normal whatever its text names, a plain 
 });
 
 test('a long run of capitals in a changed line is split in linear time for the authorization words (no backtracking)',()=>{
- const caps='// '+'A'.repeat(64000),line='export const '+'A'.repeat(64000)+'x = 1;',t0=performance.now();
- const g=riskGate([{path:'src/a.mjs',status:'modified',additions:2,deletions:0,binary:false,submodule:false,addedLines:[caps,line],removedLines:[],oldText:'',newText:`${caps}\n${line}\n`}],CFG);
- assert.ok(performance.now()-t0<1000,`${performance.now()-t0} ms`);
+ const gate=n=>{const caps='// '+'A'.repeat(n),line='export const '+'A'.repeat(n)+'x = 1;';
+  return riskGate([{path:'src/a.mjs',status:'modified',additions:2,deletions:0,binary:false,submodule:false,addedLines:[caps,line],removedLines:[],oldText:'',newText:`${caps}\n${line}\n`}],CFG);};
+ const g=gate(64000);
  assert(!/naming authorization/.test(g.reasons.join(';')),g.reasons.join(';'));
+ // #2427: told by the ratio of the CPU times of 16,000 and 64,000 capitals (assertLinear), not by a bound in milliseconds
+ assertLinear(n=>assert(!/naming authorization/.test(gate(n).reasons.join(';'))),n=>n,'a run of capitals');
 });
 
 test('the test area: every change to a test file is normal, whatever its shape or status, a new test file included',()=>{
