@@ -2717,7 +2717,7 @@ test('review-base CLI input accepts valid receipt and status references with a P
  assert.equal(parsed.status,2);assert.doesNotMatch(parsed.stderr,/Usage:/);assert.equal(JSON.parse(parsed.stdout).passed,false);assert.match(parsed.stdout,/synthetic-gh-unavailable/);
 });
 
-test('#2437 review M1: a slower passing check with base reviews keeps the pass of a check that began reading later, and exits 0',{skip:process.platform==='win32'},t=>{
+test('#2437 review M1: a slower passing check with base reviews keeps the pass of a check that began reading later, settles its own reviews, and exits 0',{skip:process.platform==='win32'},t=>{
  const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
  const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
  fs.writeFileSync(path.join(bin,'gh'),code,{mode:0o700});
@@ -2731,6 +2731,9 @@ test('#2437 review M1: a slower passing check with base reviews keeps the pass o
  const slower=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});
  assert.equal(slower.status,0,slower.stderr);assert.match(slower.stdout,/"passed":true/);assert.match(slower.stderr,/後に読み始めたmerge-checkの合格が既に記録されている/);
  assert.deepEqual(fs.readFileSync(evidence),fs.readFileSync(newer),'B\'s pass stays');
+ // (review r2-Q1) A saves and verifies its own review settlement, whatever review inputs B had.
+ const result=JSON.parse(slower.stdout.trim().split('\n').at(-1));assert.equal(result.mergeEvidence.superseded,true);
+ assert(readReviewSettlement(f.common,result.mergeEvidence.reviewSettlement,f.current),'A\'s own settlement is saved');
  const failures=path.join(f.common,'asc-merge-check','failures');assert.equal(fs.existsSync(failures)?fs.readdirSync(failures).filter(name=>name.endsWith('.json')).length:0,0,'no failure is recorded');
  assert.equal(toolDecision({session_id:'s',cwd:f.repo,tool_name:'Bash',tool_input:{command:`gh pr merge 8 --match-head-commit ${f.head}`}},{env:{},now:later+3000}),null,'the hook uses B\'s pass');
 });
