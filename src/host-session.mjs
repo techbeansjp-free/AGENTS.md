@@ -1614,12 +1614,19 @@ function realPathAhead(file){
  * #2340 review 5 M1: throws unless the output directory is a run of the worktree's review-run record
  * (<git-dir>/asc-review/<NNN>/review, or a part under it), the only place a review on a detached HEAD is read again.
  */
+/** The run of the worktree's review-run record (<git-dir>/asc-review/<NNN>/review) that `outputDir` is: {stateDir, run}
+ * (the run's directory name), or null (another place, or no Git). The one test of "a run of the record" for the
+ * detached HEAD stop and the claim of a guided review (#2442, independent review 003 L1). */
+async function recordRunOf(targetDirectory,outputDir){
+ const {reviewStateDir,RUN_NAME}=await import('./review-run.mjs');
+ const stateDir=outputDir===undefined?null:reviewStateDir(targetDirectory);if(!stateDir)return null;
+ const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
+ return parts.length===2&&RUN_NAME.test(parts[0])&&parts[1]==='review'?{stateDir,run:parts[0]}:null;
+}
 async function detachedOutsideRecord(targetDirectory,outputDir,part){
- const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
  const root=part?part.root:outputDir;
- const rel=root===undefined||!stateDir?null:path.relative(realPathAhead(stateDir),realPathAhead(root));
- const parts=rel===null||path.isAbsolute(rel)?[]:rel.split(path.sep);
- const inside=parts.length===2&&/^\d{3,9}$/.test(parts[0])&&parts[1]==='review';
+ const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
+ const inside=Boolean(await recordRunOf(targetDirectory,root));
  if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
  throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${shellArg(targetDirectory)} switch <branch> (or git -C ${shellArg(targetDirectory)} checkout <branch>); or run it through review-run, which writes inside the record`);
 }
@@ -1631,13 +1638,12 @@ async function detachedOutsideRecord(targetDirectory,outputDir,part){
  * a split review is under its own output directory.
  */
 async function claimRunDirectory(targetDirectory,outputDir,options){
- if(options.runDirOwned||options.splitPart||outputDir===undefined)return;
- const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);if(!stateDir)return;
- const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
- if(parts.length!==2||!/^\d{3,9}$/.test(parts[0])||parts[1]!=='review')return;
+ if(options.runDirOwned||options.splitPart)return;
+ const record=await recordRunOf(targetDirectory,outputDir);if(!record)return;
+ const {stateDir,run}=record;
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
- try{fs.mkdirSync(path.join(stateDir,parts[0]),{mode:0o700});}
- catch(error){if(error.code!=='EEXIST')throw error;throw Error(`The run directory ${path.join(stateDir,parts[0])} of the worktree's review-run record already exists (another review took that number). Nothing was launched. Run review-run again: its guidance names the next number`,{cause:error});}
+ try{fs.mkdirSync(path.join(stateDir,run),{mode:0o700});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw Error(`The run directory ${path.join(stateDir,run)} of the worktree's review-run record already exists (another review took that number). Nothing was launched. Run review-run again: its guidance names the next number`,{cause:error});}
 }
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);

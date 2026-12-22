@@ -206,7 +206,7 @@ const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch
  * split (its index and parts), and `parts` its parts' output directories.
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
-const RUN_NAME=/^\d{3,9}$/;
+export const RUN_NAME=/^\d{3,9}$/;
 export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context=''}={}){
  const namesOf=()=>{
   try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
