@@ -150,6 +150,11 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  fs.writeFileSync(path.join(f.repo,'lib','extra.mjs'),'export const extra=1;\n');
  const early=await runReviewRun([f.repo,'--base','main','--pre-commit'],f.deps);
  assert.equal(early.exitCode,2,early.stdout);assert.match(early.stdout,/検証の命令の記録が無く[\s\S]*--test-command '<testの命令>'/);
+ // A --no-test is refused where the project has tests (independent review 006 M1).
+ fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test','calc.test.mjs'),'import test from "node:test";test("x",()=>{});\n');
+ const skipped=await runReviewRun([f.repo,'--base','main','--pre-commit','--no-test','none'],f.deps);
+ assert.equal(skipped.exitCode,2,skipped.stdout);assert.match(skipped.stdout,/--no-testを受け付けない/);
+ fs.rmSync(path.join(f.repo,'test'),{recursive:true,force:true});
  fs.rmSync(path.join(f.repo,'lib','extra.mjs'));
  const launched=f.launches().length,stop=await plain(f);
  assert.equal(stop.exitCode,2,stop.stdout);assert.equal(f.launches().length,launched,'nothing launched');
