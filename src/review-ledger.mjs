@@ -879,6 +879,48 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  const ofMergedPr=([target,,recordedAt],owners)=>Number.isFinite(time(recordedAt))&&owners.length>0&&owners.every(name=>mergedPrs(name).some(pr=>time(recordedAt)<=time(pr.mergedAt)&&inPrHead(target,pr.headSha)));
  // Git containment first, so a record outside the tip costs no GitHub read.
  const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(record=>record[1]===true||ofMergedPr(record,owners))&&!owners.some(tipInPr);
+ // #2434: a branch whose mapping is unknown owes this PR its open findings only when Git history ties them to the merge:
+ // a reviewed commit or a local tip of the branch outside the merge target that shares a commit of this PR (a merge,
+ // a fast-forward, or a branch started from this PR), or whose patch an equivalent commit of this PR carries (a
+ // cherry-pick or rebase; `git cherry` compares patch-ids). A review of uncommitted content, or history Git cannot
+ // compare, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
+ // the branch and it is not seen (the same holds for review questions, which use the same patch comparison).
+ const contains=(sha,tip)=>{const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',sha,tip]).status;return answer===0?true:answer===1?false:null;};
+ const UNREADABLE='Git cannot establish that this PR and its merge target do not contain its reviewed commits';
+ const equivalentIn=(point,other,limit)=>{
+  const answer=gitRun(worktree,['--no-replace-objects','cherry',other,point,...(limit?[limit]:[])]);
+  if(answer.status!==0)return null;
+  // An empty commit has the same (empty) patch as every other one: it carries no change of the branch.
+  for(const sha of answer.stdout.split('\n').filter(line=>line.startsWith('- ')).map(line=>line.slice(2).trim())){
+   const empty=gitRun(worktree,['--no-replace-objects','diff-tree','--quiet','--no-commit-id','-r','--root',sha]).status;
+   if(empty===1)return true;
+   if(empty!==0)return null;
+  }
+  return false;
+ };
+ const findingsReach=(name,open)=>{
+  if(!validHead(head)||!validHead(baseTip)||contains(baseTip,baseTip)!==true||contains(head,head)!==true)return UNREADABLE;
+  if(open.some(record=>record.committedOnly!==true))return 'a review of uncommitted content cannot be compared with this PR';
+  const points=[...new Set([...open.map(record=>record.targetHead),...aliasesOf(name).filter(alias=>localBranches.includes(alias)).map(branchTip)])];
+  for(const point of points){
+   if(!validHead(point))return UNREADABLE;
+   // A committed review in the merge target is the target's (#2398), whether its branch merged or a copy of it.
+   const inTarget=contains(point,baseTip);
+   if(inTarget===null)return UNREADABLE;
+   if(inTarget)continue;
+   const bases=gitRun(worktree,['--no-replace-objects','merge-base','--all',point,head]);
+   if(bases.status!==0&&bases.status!==1)return UNREADABLE;
+   for(const shared of bases.status===0?bases.stdout.split('\n').filter(Boolean):[]){
+    const common=contains(shared,baseTip);
+    if(common===null)return UNREADABLE;
+    if(!common)return 'this PR contains its commits';
+   }
+   const equivalent=equivalentIn(point,head,baseTip);
+   if(equivalent===null)return UNREADABLE;
+   if(equivalent)return 'an equivalent change (cherry-pick or rebase) of its commits is in this PR';
+  }
+  return null;
+ };
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -893,7 +935,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
   const open=readLedger(worktree,[name],{snapshots});
-  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
+  if(!open.length||mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))continue;
+  const reach=findingsReach(name,open);
+  if(reach)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown (${reach}); establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -907,7 +951,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
   // merged; an older record without either keeps stopping.
   if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
-  const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
+  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,validHead(base)?base:null)!==false||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));
