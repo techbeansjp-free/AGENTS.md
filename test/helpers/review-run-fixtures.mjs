@@ -1,6 +1,7 @@
 // Shared fixtures for the independently executed review-run test files.
 import {tempDir} from './temp-dir.mjs';
 import {writeNodeExecutable} from './node-executable.mjs';
+import {directGit} from './direct-git.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,8 @@ import {ghIssue} from '../../src/review-run.mjs';
 import {runReviewRun,reviewStateDir,sessionEntries} from '../../src/review-run.mjs';
 
 
+// #2421: git without the macOS xcrun shim (direct-git.mjs) for every test file that uses these fixtures.
+directGit();
 const CLI=fileURLToPath(new URL('../../bin/asc-v05.mjs',import.meta.url));
 const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');
 const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
