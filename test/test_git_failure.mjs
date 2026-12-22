@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput} from '../src/source-limits.mjs';
+import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass} from '../src/source-limits.mjs';
 import {Controller} from '../src/controller.mjs';import {assertWorkLocation} from '../src/migration.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createVerificationGit} from '../src/verification-git.mjs';
 
 test('failure reason tells a timeout, a buffer overflow, a spawn error, a signal and an exit status apart',()=>{
@@ -143,4 +143,108 @@ test('a Git path keeps trailing spaces and loses only its line ending (#1731)',(
  assert.equal(gitPathOutput(Buffer.from('C:/repo/.git\r\n')),process.platform==='win32'?'C:/repo/.git':'C:/repo/.git\r');
  assert.equal(gitPathOutput('/srv/meta'),'/srv/meta');
  assert.equal(gitPathOutput('/srv/meta\n\n'),'/srv/meta\n','only one line ending is removed');
+});
+
+// #2421: where a checkout's Git files are is asked once while the same .git stays at the same place; a failure, a moved
+// worktree and a new repository at the old path are asked again.
+test('#2421: a repository path answer is reused only for the same checkout, and a failure is asked again',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const counted=cwd=>{const calls=[];return {calls,ask:args=>readGitOnce(cwd,args,{test:1},()=>{calls.push(args.join(' '));return spawnSync('git',args,{cwd,encoding:'utf8'});})};};
+ const main=counted(repo);
+ const top=main.ask(['rev-parse','--show-toplevel']).stdout;
+ assert.equal(main.ask(['rev-parse','--show-toplevel']).stdout,top);
+ assert.deepEqual(main.calls,['rev-parse --show-toplevel'],'the second question is answered from the first');
+ const raw=readGitOnce(repo,['rev-parse','--show-toplevel'],{buffer:true},()=>assert.fail('asked again'));
+ assert(Buffer.isBuffer(raw.stdout));assert.equal(raw.stdout.toString(),top,'another caller gets the same answer, as a Buffer when it reads one');
+ assert.equal(main.ask(['rev-parse','--show-prefix']).stdout,'\n');assert.equal(main.ask(['rev-parse','--show-prefix']).stdout,'\n');
+ assert.equal(main.calls.filter(c=>c==='rev-parse --show-prefix').length,1,'the empty prefix of the top level is an answer too');
+ main.ask(['rev-parse','--verify','HEAD']);main.ask(['rev-parse','--verify','HEAD']);
+ assert.equal(main.calls.filter(c=>c==='rev-parse --verify HEAD').length,2,'HEAD is read again every time');
+ const plain=path.join(root,'plain');fs.mkdirSync(plain);
+ const outside=counted(plain);
+ assert.notEqual(outside.ask(['rev-parse','--show-toplevel']).status,0);assert.notEqual(outside.ask(['rev-parse','--show-toplevel']).status,0);
+ assert.equal(outside.calls.length,2,'a failed answer is not kept');
+ const wt=path.join(root,'wt');git('worktree','add','-q','-b','side',wt);
+ const linked=counted(wt),first=linked.ask(['rev-parse','--absolute-git-dir']).stdout;
+ linked.ask(['rev-parse','--absolute-git-dir']);assert.equal(linked.calls.length,1);
+ git('worktree','move',wt,path.join(root,'moved'));
+ fs.mkdirSync(wt);execFileSync('git',['init','-q'],{cwd:wt});
+ const now=linked.ask(['rev-parse','--absolute-git-dir']).stdout;
+ assert.equal(linked.calls.length,2,'a new repository at the path of a moved worktree is asked again');
+ assert.notEqual(now,first);
+ assert.equal(fs.realpathSync(gitPathOutput(now)),fs.realpathSync(path.join(wt,'.git')));
+});
+
+test('#2421: inside one Git read pass a read is done once; other options and an unrun read are read again',()=>{
+ let n=0;const read=(options={},result={status:0,stdout:'x'})=>readGitOnce('/srv',['status','--porcelain'],options,()=>(n++,result));
+ read();read();assert.equal(n,2,'outside a pass every read runs');
+ n=0;oneGitReadPass(()=>{read();read();read({other:1});oneGitReadPass(()=>read());});
+ assert.equal(n,2,'a nested pass joins the outer one; other options are another read');
+ n=0;const failed={error:Object.assign(Error('spawnSync git ETIMEDOUT'),{code:'ETIMEDOUT'})};
+ oneGitReadPass(()=>{read({},failed);read({},failed);});assert.equal(n,2,'a read that did not run is not kept');
+ assert.throws(()=>oneGitReadPass(async()=>read()),/synchronous/);
+ n=0;read();assert.equal(n,1,'the pass ended even when it threw');
+});
+
+test('#2421: a question only full commit ids decide is asked once per repository, only with replace objects off',{skip:process.platform==='win32'},t=>{
+ const {repo,git}=repository(t);
+ const a=git('rev-parse','HEAD');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const b=git('rev-parse','HEAD');
+ let n=0;const ask=(args,options)=>readGitOnce(repo,args,options,()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ for(const args of [['merge-base',a,b],['--no-replace-objects','merge-base','--is-ancestor',b,a]]){
+  n=0;const first=ask(args,{isolated:args[0]!=='--no-replace-objects'});const again=ask(args,{isolated:args[0]!=='--no-replace-objects'});
+  assert.equal(n,1,args.join(' '));assert.equal(again.stdout,first.stdout);assert.equal(again.status,first.status);
+ }
+ assert.equal(ask(['--no-replace-objects','merge-base','--is-ancestor',b,a],{}).status,1,'not an ancestor, kept as such');
+ n=0;ask(['merge-base',a,b],{});ask(['merge-base',a,b],{});assert.equal(n,2,'replace objects may apply: asked each time');
+ n=0;ask(['merge-base','main',b],{isolated:true});ask(['merge-base','main',b],{isolated:true});assert.equal(n,2,'a branch name is asked each time');
+ n=0;ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});assert.equal(n,2,'the working tree is read each time');
+ // CodeRabbit on #2423: configuration (diff.ignoreSubmodules) changes which paths differ between two commits, so that
+ // answer is not kept for the process (a read pass still reads it once).
+ n=0;ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});assert.equal(n,2,'the paths between two commits are asked each time');
+});
+
+// CodeRabbit on #2423: Git looks past a `.git` directory that is no Git directory, and core.worktree moves the top level
+// while the `.git` stays the same: neither may give back an earlier answer.
+test('#2421: a location answer is not kept past an empty .git directory, nor past a configuration change',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const counted=cwd=>{const calls=[];return {calls,ask:args=>readGitOnce(cwd,args,{test:2},()=>{calls.push(args.join(' '));return spawnSync('git',args,{cwd,encoding:'utf8'});})};};
+ const sub=path.join(repo,'sub');fs.mkdirSync(path.join(sub,'.git'),{recursive:true});
+ const inSub=counted(sub);
+ assert.equal(fs.realpathSync(gitPathOutput(inSub.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(repo),'Git looks past the empty .git');
+ const before=fs.statSync(path.join(sub,'.git')).ino;
+ execFileSync('git',['init','-q'],{cwd:sub});assert.equal(fs.statSync(path.join(sub,'.git')).ino,before,'the same .git directory');
+ assert.equal(fs.realpathSync(gitPathOutput(inSub.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(sub),'the new repository, not the kept parent');
+ assert.equal(inSub.calls.length,2);
+ const main=counted(repo);
+ main.ask(['rev-parse','--show-toplevel']);main.ask(['rev-parse','--show-toplevel']);assert.equal(main.calls.length,1);
+ const elsewhere=path.join(root,'elsewhere');fs.mkdirSync(elsewhere);git('config','core.worktree',elsewhere);
+ const moved=main.ask(['rev-parse','--show-toplevel']);
+ assert.equal(main.calls.length,2,'a configuration change asks again');
+ assert.equal(fs.realpathSync(gitPathOutput(moved.stdout)),fs.realpathSync(elsewhere));
+});
+
+// #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no
+// answer is kept there; a linked worktree finds the shallow file in the common directory.
+test('#2421: in a shallow clone a commit-id question is asked each time, so deepening gives the new answer',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const old=git('rev-parse','HEAD');git('tag','old');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const tip=git('rev-parse','HEAD');
+ const shallow=path.join(root,'shallow'),linked=path.join(root,'linked');
+ execFileSync('git',['clone','-q','--depth','1',`file://${repo}`,shallow],{stdio:'pipe'});
+ const inShallow=(...args)=>execFileSync('git',args,{cwd:shallow,encoding:'utf8',stdio:'pipe'});
+ inShallow('fetch','-q','--depth','1','origin','tag','old');inShallow('worktree','add','-q','--detach',linked,tip);
+ const args=['--no-replace-objects','merge-base','--is-ancestor',old,tip];
+ let n=0;const ask=cwd=>readGitOnce(cwd,args,{},()=>(n++,spawnSync('git',args,{cwd,encoding:'utf8'}))).status;
+ assert.equal(ask(shallow),1,'the cut history does not reach the old commit');assert.equal(ask(shallow),1);assert.equal(ask(linked),1);
+ assert.equal(n,3,'nothing kept in a shallow clone');
+ inShallow('fetch','-q','--unshallow');
+ assert.equal(fs.existsSync(path.join(shallow,'.git','shallow')),false);
+ assert.equal(ask(shallow),0,'deepened: the new answer, not a kept one');assert.equal(ask(linked),0,'the linked worktree too');
+});
+
+test('#2421: with grafts a commit-id question is asked each time',{skip:process.platform==='win32'},t=>{
+ const {repo,git}=repository(t);
+ const a=git('rev-parse','HEAD');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const b=git('rev-parse','HEAD');
+ fs.mkdirSync(path.join(repo,'.git','info'),{recursive:true});fs.writeFileSync(path.join(repo,'.git','info','grafts'),`${b}\n`);
+ let n=0;const args=['merge-base',a,b];const ask=()=>readGitOnce(repo,args,{isolated:true},()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ ask();ask();assert.equal(n,2);
 });

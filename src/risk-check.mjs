@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.m
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
@@ -133,7 +133,7 @@ export function deployWorkflows(entries){
 const GIT_ROUTING=/^GIT_/i;
 function git(cwd,args,raw=false,isolated=false){
  const env=isolated?isolatedGitEnv():Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
- const p=spawnSync('git',isolated?[...ISOLATED_GIT_ARGS,...args]:args,{cwd,env,maxBuffer:256*1024*1024});
+ const p=readGitOnce(cwd,args,{isolated,buffer:true},()=>spawnSync('git',isolated?[...ISOLATED_GIT_ARGS,...args]:args,{cwd,env,maxBuffer:256*1024*1024}));
  if(p.error||p.status!==0)return {ok:false,out:null,err:String(p.stderr??p.error?.message??'').trim()};
  return {ok:true,out:raw?p.stdout:p.stdout.toString('utf8')};
 }
