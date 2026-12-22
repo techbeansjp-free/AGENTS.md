@@ -745,9 +745,9 @@ export function questionResponseProblem(result,review,{legacy=false}={}){
  return null;
 }
 
-export function reviewQuestionProblem(text,review){
+export function reviewQuestionProblem(text,review,{saved=false}={}){
  const verdict=review?.verdict??parseVerdict(text);
- return verdict?(questionCountProblem(text,verdict)||questionResponseProblem(text,{...review,verdict})):null;
+ return verdict?(questionCountProblem(text,verdict,{saved})||questionResponseProblem(text,{...review,verdict})):null;
 }
 /**
  * #2378: the question problem a review recorded as failed (review-question-evidence) still shows. #2388: likewise an

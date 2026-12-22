@@ -2031,7 +2031,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
- const invalidQuestion=states.findIndex(state=>state.failure?.cause==='review-question-evidence'||state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review));
+ const invalidQuestion=states.findIndex(state=>state.failure?.cause==='review-question-evidence'||state.status==='completed'&&state.review?.verdict&&reviewQuestionProblem(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review,{saved:true}));
  const missingVerdict=states.findIndex(state=>state.status==='completed'&&!state.review?.verdict);
  const completed=states.every(state=>state.status==='completed'&&state.diff?.baseCommit===plan.baseCommit&&state.diff?.mergeBase===plan.mergeBase)&&invalidQuestion<0&&missingVerdict<0,sum=key=>verdicts.reduce((total,v)=>total+(v[key]??0),0);
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),

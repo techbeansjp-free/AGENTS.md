@@ -499,7 +499,8 @@ function questionDecisions(gh,repo,pr,prData,byId){
 }
 function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastReview,settledQuestions=[]){
  // #2428 (CodeRabbit on #2431): a settled carried id (no question under the current rule) owes nothing, but a decision the
- // decision owner already recorded for it that holds the merge (対象内: re-check after it; 保留; or a conflict) stays in force.
+ // decision owner already recorded for it stays in force: 対象内 needs a re-check after it, 保留 stays open and reported, and
+ // a conflict stops. 対象外, or no decision, leaves it settled.
  const held=settledQuestions.length?questionDecisions(gh,repo,pr,prData,new Map(settledQuestions.map(q=>[q.id,q]))):null;
  const reopened=settledQuestions.filter(q=>held&&(held.conflicts.has(q.id)||['対象内','保留'].includes(held.decisions.get(q.id)?.decision)));
  const questions=[...given,...reopened],settled=new Set(settledQuestions.filter(q=>!reopened.includes(q)).map(q=>q.id));

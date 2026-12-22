@@ -63,7 +63,8 @@ function additionalBranchFindingsOnce(worktree,previous,branch){
    const isPart=durable?.splitPart??Boolean(record?.diff?.split||PART_DIR.test(path.basename(path.dirname(file))));
    const result=durable?.results?.[0]??entry.results[index];
    const [evidence]=loadReviewStatus([file],{allowIncompleteSplit:true,snapshots});
-   const invalidQuestions=Boolean(questionCountProblem(result,parseVerdict(result)))||invalidQuestionEvidence(evidence);
+   // #2428: a completed review is read by the rule it was saved under, as entryProblem reads it (questionEntries saved).
+   const invalidQuestions=Boolean(questionCountProblem(result,parseVerdict(result),{saved:evidence?.status?.status==='completed'}))||invalidQuestionEvidence(evidence);
    if(!isPart&&!invalidQuestions)continue;
    const trusted=evidence?.statusSha256===hash&&(!entryProblem(evidence)||invalidQuestionEvidence(evidence))&&validDetachedBranches(evidence.status.detachedBranches);
    if(!invalidQuestions&&trusted&&splitReview({outputDir:path.dirname(path.dirname(file)),state:'empty'},snapshots).state==='ok')continue;
