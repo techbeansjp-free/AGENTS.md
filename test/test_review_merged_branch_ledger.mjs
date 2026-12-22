@@ -8,7 +8,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
-import {prReviewBranches,recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {prReviewBranches,recordReview,rememberQuestionHead,patchLog} from '../src/review-ledger.mjs';
+import {emptyQuestionRecord} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -337,4 +338,50 @@ test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping t
  clearAll(f);
  f.findings('wip-topic',after);f.question('wip-topic',merge);
  assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+});
+
+// (CodeRabbit) The patch logs of several merges and parents are joined for one patch-id read: the whole is bounded, not
+// only each read, and the bound counts bytes.
+test('#2434: the joined patch log is bounded in bytes as a whole',()=>{
+ const log=patchLog(10);
+ assert.equal(log.add('12345'),true);assert.equal(log.add('12345'),true,'exactly the bound');
+ assert.equal(log.add('1'),false,'one byte past the bound in all');
+ assert.equal(log.text,'1234512345');
+ const multibyte=patchLog(5);
+ assert.equal(multibyte.add('あ'),true);assert.equal(multibyte.add('あ'),false,'two 3-byte characters are 6 bytes');
+});
+
+// (CodeRabbit) A question record that holds no question under the current rule (#2378) is no question debt: a copy of its
+// commit in this PR does not stop it. A real question on the same commit keeps stopping it.
+test('#2434: a question record with no question does not stop a PR that copied its commit',t=>{
+ const f=unpushed(t);
+ const none='ASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ assert.equal(emptyQuestionRecord({count:1,result:none}),true);
+ f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.question('wip-topic',f.wip,{committedOnly:true,result:none});
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
+ f.question('wip-topic',f.wip);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
+});
+
+// (CodeRabbit) Recomputing a merge of the target reads no user or system configuration (like host-session), so a merge
+// driver configured there does not run during merge-check.
+test('#2434: recomputing a merge of the target runs no merge driver of the user configuration',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ at(f.tip);const conflicting=f.change('conflict.txt','target');
+ f.git('switch','-q','wip-topic');f.change('conflict.txt','wip');
+ assert.notEqual(spawnSync('git',['-C',f.repo,...ISOLATED_GIT_ARGS,'merge','-q','--no-ff','-m','resolve',conflicting],{encoding:'utf8',env:isolatedGitEnv()}).status,0,'the merge conflicts');
+ fs.writeFileSync(path.join(f.repo,'conflict.txt'),'resolved\n');f.git('add','conflict.txt');f.git('commit','-q','--no-edit');const resolved=now();
+ f.git('switch','-q','published-topic');
+ const home=tempDir('asc-merge-driver-home-');t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const slash=file=>file.replaceAll('\\','/'),marker=path.join(home,'driver-ran');
+ fs.writeFileSync(path.join(home,'attributes'),'* merge=probe\n');
+ fs.writeFileSync(path.join(home,'.gitconfig'),`[core]\n\tattributesFile = ${slash(path.join(home,'attributes'))}\n[merge "probe"]\n\tdriver = touch '${slash(marker)}'; false\n`);
+ const saved={HOME:process.env.HOME,XDG_CONFIG_HOME:process.env.XDG_CONFIG_HOME};
+ t.after(()=>{for(const [key,value] of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;});
+ process.env.HOME=home;delete process.env.XDG_CONFIG_HOME;
+ f.findings('wip-topic',resolved);
+ assert.deepEqual(f.map(f.head,f.base,conflicting).branches,['published-topic']);
+ assert.equal(fs.existsSync(marker),false,'the merge driver of the user configuration did not run');
 });

@@ -32,6 +32,12 @@ const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>
 const gitRun=(cwd,args,options={})=>readGitOnce(cwd,args,{ledger:true,...options},()=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options}));
 // The patch logs compared for merge copies (#2434). A larger log fails closed: the stop asks for the mapping.
 const PATCH_LOG_BYTES=256*1024*1024;
+/** (CodeRabbit) The patch log of several merges and parents joined for one patch-id read. Each read is bounded by its
+ * maxBuffer, the joined input is not: add() refuses a part that takes the whole past `limit` bytes (the caller stops). */
+export function patchLog(limit=PATCH_LOG_BYTES){
+ let text='',bytes=0;
+ return {add(part){bytes+=Buffer.byteLength(part);if(bytes>limit)return false;text+=part;return true;},get text(){return text;}};
+}
 const stop=(code,message)=>Object.assign(Error(message),{code});
 // #2389: a record read for this judgement changed while it was read; retryOnConcurrentChange repeats the whole judgement.
 const changedStop=message=>{noteConcurrentChange();return stop('ASC_CHAIN_UNREADABLE',message);};
@@ -952,7 +958,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const inTargets=sha=>{let unknown=false;for(const target of targets){const answer=contains(sha,target);if(answer)return true;if(answer===null)unknown=true;}return unknown?null:false;};
   const cleanMerge=(merge,parents)=>{
    if(parents.length!==2)return false;
-   const merged=gitRun(worktree,['--no-replace-objects','merge-tree','--write-tree','--no-messages',...parents]);
+   // (CodeRabbit) Isolated like host-session's recomputation: no merge driver of the user or system configuration runs.
+   const merged=gitRun(worktree,[...ISOLATED_GIT_ARGS,'--no-replace-objects','merge-tree','--write-tree','--no-messages',...parents],{env:isolatedGitEnv()});
    if(merged.status===1)return false;
    const tree=gitRun(worktree,['--no-replace-objects','rev-parse','--verify','--end-of-options',`${merge}^{tree}`]);
    if(merged.status!==0||tree.status!==0)return null;
@@ -961,7 +968,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const mergeChanges=(from,into)=>{
    const list=gitRun(worktree,['--no-replace-objects','rev-list','--merges','--parents',from,'--not',into,...targets]);
    if(list.status!==0)return null;
-   let patches='';
+   const patches=patchLog();
    for(const [merge,...parents] of list.stdout.split('\n').filter(Boolean).map(line=>line.split(' '))){
     for(const parent of parents){
      const others=parents.filter(sha=>sha!==parent).map(inTargets);
@@ -969,10 +976,10 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
      if(others.every(Boolean)){const clean=cleanMerge(merge,parents);if(clean===null)return null;if(clean)continue;}
      const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
      if(diff.status!==0||diff.error)return null;
-     if(diff.stdout)patches+=`commit ${merge}\n${diff.stdout}`;
+     if(diff.stdout&&!patches.add(`commit ${merge}\n${diff.stdout}`))return null;
     }
    }
-   return patchIdsOf(patches);
+   return patchIdsOf(patches.text);
   };
   const copied=(from,into)=>{
    const merges=mergeChanges(from,into);
@@ -1032,6 +1039,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
  const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
  for(const record of questions.records){
+  // (CodeRabbit) A record with no question under the current rule is no question debt (#2378), as questionRecordsInRange skips it.
+  if(emptyQuestionRecord(record))continue;
   const owners=record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
   if(owners.some(name=>selected.includes(name)))continue;
   const unknown=owners.filter(name=>!independentBranch(name));
