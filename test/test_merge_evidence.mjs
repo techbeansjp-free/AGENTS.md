@@ -426,9 +426,9 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  const a=child('A',passed({},{start:T0-2000,end:T0-1500}),T0,['--import',preload]);
  await until(()=>fs.existsSync(paused));
  assert(fs.existsSync(`${lock}.reclaim`),'A holds the short lock from its judgement to its rename');
- // B marks each try for the short lock, so the check below runs after B has come to it (not on a slow start).
+ // B marks each try for the short lock that finds it held (EEXIST), so the check below runs after B has met A's.
  const tried=path.join(sync,'b-tried'),mark=path.join(sync,'mark.mjs');
- fs.writeFileSync(mark,`import fs from 'node:fs';const mkdir=fs.mkdirSync;fs.mkdirSync=(p,...rest)=>{if(String(p)===${JSON.stringify(lock+'.reclaim')})fs.writeFileSync(${JSON.stringify(tried)},'');return mkdir(p,...rest);};\n`);
+ fs.writeFileSync(mark,`import fs from 'node:fs';const mkdir=fs.mkdirSync;fs.mkdirSync=(p,...rest)=>{try{return mkdir(p,...rest);}catch(error){if(String(p)===${JSON.stringify(lock+'.reclaim')}&&error.code==='EEXIST')fs.writeFileSync(${JSON.stringify(tried)},'');throw error;}};\n`);
  const b=child('B',passed({},{start:T0-1000,end:T0-900}),T0+100,['--import',mark]);
  await until(()=>fs.existsSync(tried));
  assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'dead','B neither took over nor replaced the stale lock A judged');assert.equal(fs.existsSync(file),false);
