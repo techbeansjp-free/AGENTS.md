@@ -27,9 +27,12 @@ export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'
    1. Where a checkout's Git files are (REPOSITORY_PATH_QUERIES): fixed while the same `.git` stays at the same place. The
       answer is kept for the process, keyed by the real path of the directory and the identity of the `.git` that Git
       finds from it (and, for a linked worktree, of the directory its `.git` file names). A moved, removed or recreated
-      worktree has another key and is asked again. Only a successful answer is kept.
-   2. What only full object ids decide (objectQuery): the merge base of two commits, whether one is an ancestor of the
-      other, and which paths differ between two commits (names only, no rename detection). A commit id fixes its whole
+      worktree has another key and is asked again. The key also holds the identity and change times of the repository's
+      configuration files, since core.worktree moves the top level (CodeRabbit on #2423). A `.git` directory that is not
+      a Git directory (Git looks past it to a parent) keeps nothing. Only a successful answer is kept.
+   2. What only full object ids decide (objectQuery): the merge base of two commits and whether one is an ancestor of
+      the other. Which paths differ between two commits is not kept: configuration (diff.ignoreSubmodules) changes it
+      (CodeRabbit on #2423), so it is reused only inside one read pass. A commit id fixes its whole
       history, so the answer is kept for the process and the repository (keyed as in 1), only with replace objects off.
       Names and HEAD are never in such a question; an answer that could not be computed is not kept. A shallow clone or
       grafts cut that history, and another process may deepen it during a run, so there nothing is kept (cutHistory).
@@ -42,11 +45,24 @@ const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 function objectQuery(args,options){
  const own=args[0]==='--no-replace-objects'?args.slice(1):args;
  if(options?.isolated!==true&&own===args)return false;
- if(own[0]==='merge-base')return own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]);
- return own.length>=6&&own[0]==='diff'&&own[1]==='--name-only'&&own[2]==='--no-renames'&&own[3]==='-z'&&OID.test(own[4])&&OID.test(own[5])&&(own.length===6||own[6]==='--');
+ return own[0]==='merge-base'&&(own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]));
 }
 let readPass=null;
 const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+/** Whether `dir` is a Git directory as Git's discovery takes one (HEAD, and objects and refs here or in its commondir). */
+const gitDirectory=dir=>fs.existsSync(path.join(dir,'HEAD'))&&(fs.existsSync(path.join(dir,'commondir'))||fs.existsSync(path.join(dir,'objects'))&&fs.existsSync(path.join(dir,'refs')));
+/** The identity, change times and size of the configuration files of Git directory `gitDir` (its common config and its
+ * config.worktree), or null when they cannot be read: a changed configuration gives another mark. */
+function configMark(gitDir){
+ let common=gitDir;
+ try{common=path.resolve(gitDir,gitPathFile(fs.readFileSync(path.join(gitDir,'commondir'),'utf8')));}catch(error){if(error.code!=='ENOENT')return null;}
+ const marks=[];
+ for(const file of [path.join(common,'config'),path.join(gitDir,'config.worktree')]){
+  try{const stat=fs.statSync(file,{bigint:true});marks.push(`${identity(stat)}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`);}
+  catch(error){if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')return null;marks.push('-');}
+ }
+ return marks.join('|');
+}
 /** The real path of `directory` and the identity of the `.git` Git discovers from it, or null when that is not plain. */
 function checkoutMark(directory){
  let current;try{current=fs.realpathSync(directory);}catch{return null;}
@@ -54,10 +70,16 @@ function checkoutMark(directory){
  for(;;){
   const dotGit=path.join(current,'.git');let stat=null;
   try{stat=fs.lstatSync(dotGit,{bigint:true});}catch(error){if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')return null;}
-  if(stat?.isDirectory()){mark.push(current,identity(stat));return mark.join('\0');}
+  if(stat?.isDirectory()){
+   // Git looks past a `.git` directory that is no Git directory (empty, say); rather than follow it, keep nothing.
+   if(!gitDirectory(dotGit))return null;
+   const config=configMark(dotGit);if(config===null)return null;
+   mark.push(current,`${identity(stat)}|${config}`);return mark.join('\0');
+  }
   if(stat?.isFile()){
-   let text,linked;try{text=fs.readFileSync(dotGit,'utf8');const gitDir=/^gitdir: (.+?)\r?$/m.exec(text)?.[1];if(!gitDir)return null;linked=fs.statSync(path.resolve(current,gitDir),{bigint:true});}catch{return null;}
-   mark.push(current,identity(stat),text,identity(linked));return mark.join('\0');
+   let text,linked,config;try{text=fs.readFileSync(dotGit,'utf8');const gitDir=/^gitdir: (.+?)\r?$/m.exec(text)?.[1];if(!gitDir)return null;linked=fs.statSync(path.resolve(current,gitDir),{bigint:true});config=configMark(path.resolve(current,gitDir));}catch{return null;}
+   if(config===null)return null;
+   mark.push(current,identity(stat),text,`${identity(linked)}|${config}`);return mark.join('\0');
   }
   if(stat)return null;
   // A Git directory itself (bare, or inside .git) is not a checkout.

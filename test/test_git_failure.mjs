@@ -190,7 +190,7 @@ test('#2421: a question only full commit ids decide is asked once per repository
  const {repo,git}=repository(t);
  const a=git('rev-parse','HEAD');fs.writeFileSync(path.join(repo,'code.txt'),'after');git('commit','-qam','next');const b=git('rev-parse','HEAD');
  let n=0;const ask=(args,options)=>readGitOnce(repo,args,options,()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
- for(const args of [['merge-base',a,b],['--no-replace-objects','merge-base','--is-ancestor',b,a],['diff','--name-only','--no-renames','-z',a,b,'--']]){
+ for(const args of [['merge-base',a,b],['--no-replace-objects','merge-base','--is-ancestor',b,a]]){
   n=0;const first=ask(args,{isolated:args[0]!=='--no-replace-objects'});const again=ask(args,{isolated:args[0]!=='--no-replace-objects'});
   assert.equal(n,1,args.join(' '));assert.equal(again.stdout,first.stdout);assert.equal(again.status,first.status);
  }
@@ -198,6 +198,29 @@ test('#2421: a question only full commit ids decide is asked once per repository
  n=0;ask(['merge-base',a,b],{});ask(['merge-base',a,b],{});assert.equal(n,2,'replace objects may apply: asked each time');
  n=0;ask(['merge-base','main',b],{isolated:true});ask(['merge-base','main',b],{isolated:true});assert.equal(n,2,'a branch name is asked each time');
  n=0;ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',b,'--'],{isolated:true});assert.equal(n,2,'the working tree is read each time');
+ // CodeRabbit on #2423: configuration (diff.ignoreSubmodules) changes which paths differ between two commits, so that
+ // answer is not kept for the process (a read pass still reads it once).
+ n=0;ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});assert.equal(n,2,'the paths between two commits are asked each time');
+});
+
+// CodeRabbit on #2423: Git looks past a `.git` directory that is no Git directory, and core.worktree moves the top level
+// while the `.git` stays the same: neither may give back an earlier answer.
+test('#2421: a location answer is not kept past an empty .git directory, nor past a configuration change',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const counted=cwd=>{const calls=[];return {calls,ask:args=>readGitOnce(cwd,args,{test:2},()=>{calls.push(args.join(' '));return spawnSync('git',args,{cwd,encoding:'utf8'});})};};
+ const sub=path.join(repo,'sub');fs.mkdirSync(path.join(sub,'.git'),{recursive:true});
+ const inSub=counted(sub);
+ assert.equal(fs.realpathSync(gitPathOutput(inSub.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(repo),'Git looks past the empty .git');
+ const before=fs.statSync(path.join(sub,'.git')).ino;
+ execFileSync('git',['init','-q'],{cwd:sub});assert.equal(fs.statSync(path.join(sub,'.git')).ino,before,'the same .git directory');
+ assert.equal(fs.realpathSync(gitPathOutput(inSub.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(sub),'the new repository, not the kept parent');
+ assert.equal(inSub.calls.length,2);
+ const main=counted(repo);
+ main.ask(['rev-parse','--show-toplevel']);main.ask(['rev-parse','--show-toplevel']);assert.equal(main.calls.length,1);
+ const elsewhere=path.join(root,'elsewhere');fs.mkdirSync(elsewhere);git('config','core.worktree',elsewhere);
+ const moved=main.ask(['rev-parse','--show-toplevel']);
+ assert.equal(main.calls.length,2,'a configuration change asks again');
+ assert.equal(fs.realpathSync(gitPathOutput(moved.stdout)),fs.realpathSync(elsewhere));
 });
 
 // #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no

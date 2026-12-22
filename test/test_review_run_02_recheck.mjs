@@ -531,6 +531,14 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  assert.equal(step.stop,true);const stopLine=step.lines.at(-1);
  assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。commitしていない。Reviewerを起動していない。/,stopLine);
  assert.doesNotMatch(stopLine,/が失敗した/,stopLine);
+ // CodeRabbit on #2423: a convention test (the base's testConventionCommand) cut at the limit is narrowed in that
+ // declaration; testCommand and --test-command do not change it.
+ const c=setup(t,{testCommand:true,conventions:true});
+ fs.mkdirSync(path.join(c.repo,'test'),{recursive:true});fs.writeFileSync(path.join(c.repo,'test','new.test.mjs'),'export const n=1;\n');
+ const conv=await preCommitStep({worktree:c.repo,base:'main',o:{},recheck:false,bound:null,last:null,run:cut(section(six)),cmd:()=>'review-run',warn:()=>[]});
+ assert.equal(conv.stop,true);const convLine=conv.lines.at(-1);
+ assert.match(convLine,/baseの\.agent-skill-chain\/light-path\.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する/,convLine);
+ assert.doesNotMatch(convLine,/light-path\.jsonのtestCommandを見直して/,convLine);
  // r0-Q1: a real node:test run stopped by spawnSync's time-out (SIGTERM, here after 15 s and not 30 minutes) prints the
  // section read above, so the file still running is named from the runner's own output and not from a written log.
  // #2421 review 002 L2: 15 s and not 4 s, so a loaded machine still starts node and finishes quick.test.mjs before the
