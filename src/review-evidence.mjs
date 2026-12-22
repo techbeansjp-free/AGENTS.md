@@ -1423,7 +1423,7 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
 /**
  * #2389: a record that other worktrees read while it is written (status.json, result.txt, the diff, split-plan.json,
  * split.json, a legacy review claim) is published whole: written to a temporary file of this process in the same
- * directory, then put into place, so a reader never sees it empty or cut off. A rewritten record is renamed into place.
+ * directory, then put into place, so a reader never sees it cut off (where hard links are not allowed it may see it empty for a moment; see below). A rewritten record is renamed into place.
  * `exclusive` is a record that must be new (as flag 'wx'): an existing one fails with EEXIST and is left as it is.
  * - It is linked into place, which never replaces a record, also one an older ASC writes in place (#2410 review Q1).
  * - #2410: where the directory does not allow hard links, the record is first created empty at its path with 'wx' (as
