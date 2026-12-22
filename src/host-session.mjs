@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1033,7 +1033,7 @@ function reviewRunDirectory(target,outputDir){
  if(typeof target!=='string'||typeof outputDir!=='string')return false;
  try{
   const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),'asc-review'));
-  return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
+  return path.basename(out)==='review'&&REVIEW_RUN_NAME.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
 /** Reasons-only probe records belong to the exact original review (each part has its own catalogue). */
@@ -1281,7 +1281,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    const commonParts=path.relative(first.gitCommonDir,file).split(path.sep);
    const gitDir=commonParts[0]==='worktrees'&&commonParts[1]?path.join(first.gitCommonDir,...commonParts.slice(0,2)):first.gitCommonDir;
    const relative=path.relative(path.join(gitDir,'asc-review'),file).split(path.sep);
-   if(/^\d{3,9}$/.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
+   if(REVIEW_RUN_NAME.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
     roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
   }
   const branches=relatedReviewBranches(first.targetDirectory,[first.branch],snapshots);
@@ -1610,19 +1610,19 @@ function realPathAhead(file){
  let real;try{real=fs.realpathSync(at);}catch{real=at;}
  return path.join(real,...rest);
 }
+/** The run of the worktree's review-run record (<git-dir>/asc-review/<NNN>/review) that `outputDir` is: {stateDir, run}
+ * (the run's directory name), or null (another place, or no Git). Used by the detached HEAD stop and the claim of a
+ * guided review; the shape of a run's name is REVIEW_RUN_NAME, as everywhere a run is recognized (#2442). */
+async function recordRunOf(targetDirectory,outputDir){
+ const {reviewStateDir}=await import('./review-run.mjs');
+ const stateDir=outputDir===undefined?null:reviewStateDir(targetDirectory);if(!stateDir)return null;
+ const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
+ return parts.length===2&&REVIEW_RUN_NAME.test(parts[0])&&parts[1]==='review'?{stateDir,run:parts[0]}:null;
+}
 /**
  * #2340 review 5 M1: throws unless the output directory is a run of the worktree's review-run record
  * (<git-dir>/asc-review/<NNN>/review, or a part under it), the only place a review on a detached HEAD is read again.
  */
-/** The run of the worktree's review-run record (<git-dir>/asc-review/<NNN>/review) that `outputDir` is: {stateDir, run}
- * (the run's directory name), or null (another place, or no Git). The one test of "a run of the record" for the
- * detached HEAD stop and the claim of a guided review (#2442, independent review 003 L1). */
-async function recordRunOf(targetDirectory,outputDir){
- const {reviewStateDir,RUN_NAME}=await import('./review-run.mjs');
- const stateDir=outputDir===undefined?null:reviewStateDir(targetDirectory);if(!stateDir)return null;
- const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
- return parts.length===2&&RUN_NAME.test(parts[0])&&parts[1]==='review'?{stateDir,run:parts[0]}:null;
-}
 async function detachedOutsideRecord(targetDirectory,outputDir,part){
  const root=part?part.root:outputDir;
  const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
