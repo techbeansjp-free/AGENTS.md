@@ -539,25 +539,35 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  assert.equal(conv.stop,true);const convLine=conv.lines.at(-1);
  assert.match(convLine,/baseの\.agent-skill-chain\/light-path\.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する/,convLine);
  assert.doesNotMatch(convLine,/light-path\.jsonのtestCommandを見直して/,convLine);
- // r0-Q1: a real node:test run stopped by spawnSync's time-out (SIGTERM, here after 15 s and not 30 minutes) prints the
+ // r0-Q1: a real node:test run stopped by spawnSync's time-out (SIGTERM, here after seconds and not 30 minutes) prints the
  // section read above, so the file still running is named from the runner's own output and not from a written log.
- // #2421 review 002 L2: 15 s and not 4 s, so a loaded machine still starts node and finishes quick.test.mjs before the
- // cut (stuck.test.mjs waits 120 s, far past it).
+ // #2446: the cut is read only after quick.test.mjs has finished. stuck.test.mjs writes the marker its environment names
+ // as it starts (with --test-concurrency=1 the runner starts it only after quick.test.mjs ended); a run cut before that
+ // (a loaded machine that had not got so far; #2421 review 002 L2) is run again with a longer time-out and its own
+ // marker, so a runner left from an earlier run (on Linux the cut stops only the shell) cannot mark the later one. A run
+ // that has not got so far even at the last time-out is stopped at the bound, apart from a failure of the report under
+ // test. stuck.test.mjs waits far past every time-out.
  const real=tempDir('asc-review-run-cut-');t.after(()=>fs.rmSync(real,{recursive:true,force:true}));
  fs.writeFileSync(path.join(real,'quick.test.mjs'),"import {test} from 'node:test';test('quick',()=>{});\n");
- fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';test('stuck',()=>new Promise(r=>setTimeout(r,120000)));\n");
+ fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';import fs from 'node:fs';test('stuck',()=>{fs.writeFileSync(process.env.ASC_STUCK_MARKER,'');return new Promise(r=>setTimeout(r,180000));});\n");
  // NODE_TEST_CONTEXT is dropped: with it the inner runner reports to this test runner instead of to its log.
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='NODE_TEST_CONTEXT'));
- const short=(command,options)=>spawnSync(command,{...options,cwd:real,env,timeout:15000});
- const g=setup(t);
- const stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`},run:short});
+ const g=setup(t),cuts=[15000,45000,120000];
+ let stopped,marker;
+ for(const [i,cut] of cuts.entries()){
+  marker=path.join(real,`stuck-started-${i}`);
+  const short=(command,options)=>spawnSync(command,{...options,cwd:real,env:{...env,ASC_STUCK_MARKER:marker},timeout:cut});
+  stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`},run:short});
+  if(fs.existsSync(marker))break;
+ }
+ assert(fs.existsSync(marker),`quick.test.mjs had not finished (stuck.test.mjs had not started) when the last time-out of ${cuts.at(-1)} ms cut the run: stopped at the bound for a loaded run, not the result under test\n${stopped.message??JSON.stringify(stopped)}`);
  // The section comes only where the runner itself gets the signal: on macOS (/bin/sh runs the last command in its own
  // process). On Linux CI the shell takes the SIGTERM and the runner prints nothing more (Node 24 and the 22.13 floor
  // alike; CodeRabbit on #2423), so there the explicit fallback is shown. Node 22.13 (the engines floor) prints no such
  // section on macOS either (off a TTY its default reporter is TAP; CodeRabbit on #2423), so below 24 the fallback is accepted. Either way the time-out is told apart and the
  // finished quick.test.mjs is never named as the file that ran out of time.
  const running=process.platform==='darwin'&&Number(process.versions.node.split('.')[0])>=24?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
- assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過0分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
+ assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
  // Any other error is still a failed test.
  const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});
  assert.match(failed.message,/が失敗した（exit 1）/,failed.message);
