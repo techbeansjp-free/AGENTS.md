@@ -376,11 +376,13 @@ const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外
  * elsewhere is not searched for: one of another work, or one made to look like a review, would become the chain.
  */
 const RESTART_SUFFIX=' 新しい初回 独立レビュー';
-export function approvedRestart({cli,worktree,stateDir,history,base,stem}){
+// (CodeRabbit on e9b5a58e5) The request file is the one the review in force was asked with, when it is there: it holds the
+// original request and what the user said after it, as that review read them (the next re-check reads on from there).
+export function approvedRestart({cli,worktree,stateDir,history,base,stem,prompt=null}){
  const out=path.join(stateDir,runName(history),'review');
  // host-session takes a name of at most 200 characters: a long stem is cut before the suffix (CodeRabbit on 686238ae5).
  const cut=[...stem];while(cut.length&&cut.join('').length+RESTART_SUFFIX.length>200)cut.pop();
- return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。依頼fileには元要求の原文と対象を書く: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?'依頼fileは、今の鎖の最後のレビューの依頼（元要求とその後の利用者の発話を含む）をそのまま使う':'依頼fileには元要求の原文と対象を書く'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
  * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
@@ -1714,7 +1716,7 @@ export async function runReviewRun(args,deps={}){
  // #2442: the command of a new first review the decision owner allowed, in the next run of this record.
  // The base of the whole work: the chain's (which review-run accepted, also earlier than worktree-create's), else
  // worktree-create's; a --base a stop refused only without either (CodeRabbit on 23d58a2f2 and 686238ae5).
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:(file=>typeof file==='string'&&fs.existsSync(file)?file:null)(owedRun(runs)?.status.promptFile),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
@@ -1804,7 +1806,12 @@ export async function runReviewRun(args,deps={}){
   stdout.push(`ASC review-run: 前回のレビューの鎖の記録（${path.join(chainDir,BINDING_FILE)}：元要求と検証の方式）を読めない。記録なしで再確認すると、別の依頼との照合と検証が黙って省かれる。Reviewerを起動していない。記録を元に戻せなければ、High・Mediumを解決した後に新しい初回からレビューする（--restart）。`);
   return done(2);
  }
- if(recheck&&bound){
+ // #2442 (CodeRabbit on e9b5a58e5): a chain without a binding is verified as its earlier re-checks were: by the test
+ // command one adopted, or the --no-test one accepted (their run records), so the next calls the output prints need
+ // neither again. It binds no request (adopted: the comparisons below are of a binding's own request).
+ if(recheck&&!bound){const kept=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))).filter(v=>typeof v?.test==='string'&&v.test||typeof v?.noTest==='string'&&v.noTest).at(-1);
+  if(kept)bound={verification:kept.test?'run':'unrun',test:kept.test??null,adopted:true};}
+ if(recheck&&bound&&!bound.adopted){
   const other=what=>{stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）の鎖は別の元要求に束縛されている（${what}）。古い依頼のまま再確認しない。Reviewerを起動していない。同じ作業の再確認なら、その引数を外して実行する。別の作業なら、前の鎖のHigh・Mediumを解決した後に、--restartと新しい元要求で初回からレビューする。`);return done(2);};
   if(o.issue!==undefined&&String(bound.issue??'')!==o.issue)return other(`鎖: ${bound.issue?`Issue #${bound.issue}`:'Issueなし'}、今回: --issue ${o.issue}`);
   if(o.requestFile!==undefined){
@@ -1967,11 +1974,18 @@ export async function runReviewRun(args,deps={}){
   // is a candidate; the ones from before that first review that its request holds in full are left out (it was written
   // then), and nothing after it is (a prompt repeated later is a new instruction). Without an identified start nothing
   // can be placed: said, not dropped.
-  const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
-  since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:hostFirst&&identified.ok?-Infinity:Infinity;
-  if(hostFirst&&!Number.isFinite(seen)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
-  let held='';if(hostFirst)try{held=flat(fs.readFileSync(promptFile,'utf8'));}catch{/* unreadable: stopped above */}
-  const heldBefore=e=>hostFirst&&!(e.at>=firstAt)&&norm(e.text).length>=MIN_TEXT&&held.includes(flat(e.text));
+  const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&!bound.adopted&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
+  // A first review asked with the request of an inherited review (the file the guidance names) holds what that review
+  // held: the next prompts are the ones after it (its request-seen record), as when that chain went on directly.
+  const sameFile=(a,b)=>{try{return fs.realpathSync(a)===fs.realpathSync(b);}catch{return false;}};
+  const source=hostFirst?(inherited?.runs??[]).findLast(run=>typeof run.status?.promptFile==='string'&&sameFile(run.status.promptFile,firstRun?.status?.promptFile)):null;
+  const sourceAt=source?readJson(path.join(source.dir,SEEN_FILE))?.at:undefined;
+  since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:Number.isFinite(sourceAt)?sourceAt:hostFirst&&identified.ok?-Infinity:Infinity;
+  if(hostFirst&&!Number.isFinite(seen)&&!Number.isFinite(sourceAt)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
+  // A long prompt is held when the request holds its text; a short one ("はい、進めて") only as a whole line, so a short
+  // word inside another sentence is never taken for it (CodeRabbit on e9b5a58e5). What is left out is in the request.
+  let held='',heldLines=new Set();if(hostFirst)try{const text=fs.readFileSync(promptFile,'utf8');held=flat(text);heldLines=new Set(text.split(/\r?\n/).map(norm));}catch{/* unreadable: stopped above */}
+  const heldBefore=e=>hostFirst&&!Number.isFinite(sourceAt)&&!(e.at>=firstAt)&&(norm(e.text).length>=MIN_TEXT?held.includes(flat(e.text)):heldLines.has(norm(e.text)));
   additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since&&!heldBefore(e));
  }else{
   // (CodeRabbit on #2313) The next call reads the record from the last prompt this request holds: with an identified start,
@@ -2174,7 +2188,7 @@ export async function runReviewRun(args,deps={}){
   verification:verification?.unrun?(verification.unrunWhy??'unrun'):'run',test:verification?.source==='given'?o.testCommand:null})+'\n',{flag:'wx',mode:0o600});
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
- const adoptedTest=recheck&&!storedTest&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand}:{};
+ const adoptedTest=recheck&&!storedTest&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
  fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
  const heldAt=recheck?Math.max(since,...additions.map(e=>e.at)):seenAt;

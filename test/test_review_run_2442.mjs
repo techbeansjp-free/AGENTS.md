@@ -35,7 +35,7 @@ async function guided(f,line,{outputDir}={}){
  assert(line,'the stop names the host-session command of the allowed new first review');
  const [launch,cat]=splitChain(line.slice(line.lastIndexOf(': node ')+2));
  const words=shellWords(launch);assert.deepEqual(words.slice(2,5),['host-session','claude',f.repo]);
- const args=words.slice(3).map((w,i,list)=>list[i-1]==='--prompt-file'?f.requestFile:list[i-1]==='--output-dir'&&outputDir?outputDir:w);
+ const args=words.slice(3).map((w,i,list)=>list[i-1]==='--prompt-file'&&w.startsWith('<')?f.requestFile:list[i-1]==='--output-dir'&&outputDir?outputDir:w);
  f.review(CLEAN);
  const state=await f.deps.runHostSession(sessionOptions(args));
  assert.equal(state.status,'completed',state.error);
@@ -46,12 +46,13 @@ async function guided(f,line,{outputDir}={}){
 test('#2442: the allowed new first review the guidance names is the next run of the record, and review-run continues it with a base merge check and a later commit\'s re-check',async t=>{
  // The request is taken from the session's record (the chain is bound to its start), as in the parent's real use.
  const s=recorded(t),{f,line}=await capped(t,{captured:{session:s.session,origin:()=>s.origin}});
- // r0-Q2: what the user said after the capped chain is in the new first review's request file; the later re-check
- // does not add it a second time.
+ // The guidance names the request of the review in force (the capped re-check's), which holds the request and the
+ // prompts that review read (CodeRabbit on e9b5a58e5); a prompt after it is added once by the next re-check (r0-Q2).
  const LATER='新しい初回の前に利用者が足した、十分に長い追記の発話（重複しないこと）。';
  fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u9',timestamp:new Date(9000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
- fs.writeFileSync(f.requestFile,`${START}\n${LATER}\n`);
+ assert(line.includes(`--prompt-file ${path.join(stateOf(f),'003','request.md')}`)||line.includes(`--prompt-file '${path.join(stateOf(f),'003','request.md')}'`),'the request of the review in force');
  const {state,outputDir}=await guided(f,line);
+ assert.equal(state.promptFile,fs.realpathSync(path.join(stateOf(f),'003','request.md')));
  // The same words said again after the new first review are a new instruction: they go in (CodeRabbit on 686238ae5).
  fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u10',timestamp:new Date(Date.now()+1000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
  assert.equal(outputDir,path.join(stateOf(f),'004','review'),'the next run of the worktree\'s review-run record');
@@ -73,8 +74,9 @@ test('#2442: the allowed new first review the guidance names is the next run of 
  assert.equal(resolution.review.previous[0].outputDir,fs.realpathSync(outputDir));
  assert.equal(f.testRuns(),tested+1,'the chain\'s test (the --test-command of the capped chain) runs again: its binding goes on');
  const input=f.launches().at(-1).input;
- assert.equal(input.split(LATER).length-1,2,'held by the request file before the new first review: not added again (r0-Q2); said again after it: added');
- assert(input.includes(ADDED),'a prompt of the older request the new request file lacks still reaches the Reviewer (CodeRabbit on 686238ae5)');
+ assert.equal(input.split(LATER).length-1,2,'a prompt after the request the new first review was asked with: added once; said again after it: added again');
+ assert.equal(input.split(START).length-1,1,'what the request holds is not added again (r0-Q2)');
+ assert.equal(input.split(ADDED).length-1,1,'a prompt of the older request reaches the Reviewer once (CodeRabbit on 686238ae5)');
  // A later commit: the re-check of its diff, by review-run.
  f.commit('lib/more.mjs','export const more=1;\n','more');
  const delta=await plain(f);
@@ -142,8 +144,9 @@ test('#2442 (CodeRabbit on 23d58a2f2): a guided host-session claims its whole ru
 });
 
 test('#2442 r0-Q1: a chain without a binding is not re-checked as verified without a test command, and takes the user\'s later prompts',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
- const s=recorded(t);Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
+ const f=setup(t);fs.writeFileSync(f.requestFile,`原文\n${ADDED}\n`);f.review(CLEAN);
+ const EXTRA='作業の開始の後に利用者が足した、依頼fileに無い長めの追記の発話。';
+ const s=recorded(t,{extra:[{type:'user',uuid:'u4',timestamp:new Date(4000).toISOString(),origin:{kind:'human'},message:{content:EXTRA}}]});Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  // CodeRabbit on 686238ae5: the commit before the re-check waits for a test too.
@@ -162,7 +165,13 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  const tested=f.testRuns(),went=await f.run([]);
  assert.equal(went.exitCode,0,went.stdout);assert.equal(f.testRuns(),tested+1,'the given command verifies the re-check');
  // CodeRabbit on 23d58a2f2: with no point the request was read to, the prompts of this work its request file lacks go in.
- assert(f.launches().at(-1).input.includes(ADDED),'the user\'s prompt after the start is in the re-check request');
+ const START_AT=f.launches().at(-1).input;
+ assert(START_AT.includes(EXTRA),'the user\'s prompt after the start that the request file lacks is in the re-check request');
+ assert.equal(START_AT.split(ADDED).length-1,1,'one the request file held before that first review is not added again (r0-Q2)');
+ // CodeRabbit on e9b5a58e5: the test command a re-check adopted verifies the next calls, which name no test.
+ f.commit('lib/more.mjs','export const more=1;\n','more');
+ const before=f.testRuns(),next=await plain(f);
+ assert.equal(next.exitCode,0,next.stdout);assert.equal(f.testRuns(),before+1,'the adopted command runs again');
 });
 
 test('#2442 (CodeRabbit on 686238ae5): the printed name of the new first review stays within host-session\'s 200 characters',()=>{
