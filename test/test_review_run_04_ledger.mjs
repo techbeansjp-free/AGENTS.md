@@ -272,6 +272,8 @@ test('#2340: an unknown earlier review scope is settled only by a verified full 
   settleVerifiedReview(result,entries);
   assert.deepEqual(openChain(f.repo).statusSha256,[old]);
   const {writeEvidence}=await import('../src/merge-evidence.mjs');
+  // #2437: the read of the PR the pass is bound to (src/merge-check.mjs).
+  result.read={startedAt:new Date(Date.now()-2000).toISOString(),finishedAt:new Date(Date.now()-1000).toISOString(),content:{repo:'o/r',pr:7,head,base:'main',baseSha:result.baseSha}};
   result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:entries});
   assert(result.mergeEvidence.reviewSettlement);
   settleVerifiedReview(result,entries);
