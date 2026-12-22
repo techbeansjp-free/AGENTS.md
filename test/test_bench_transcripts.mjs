@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
-import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {REDACTED_TOKEN, ascSubcommands, renderTranscriptSummary, saveTranscripts, secretForms, summarizeTranscript, summarizeTranscriptDir, tokenValues, withDashForms} from '../bench/transcripts.mjs';
@@ -199,7 +199,8 @@ fs.writeFileSync(path.join(p, 'sid', 'subagents', 'agent-x.jsonl'), line('2', 'G
     const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', ...(off ? ['--no-transcripts'] : []), '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr.replaceAll(token, '<t>')}`);
     assert.equal(`${r.stdout}${r.stderr}`.includes(token), false, 'tokenを表示しない');
-    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const root = runWorkRootOf(r, {env});
+    assert.ok(root, `作業領域を読めない: ${r.stderr.replaceAll(token, '<t>')}`);
     try {
       const result = JSON.parse(fs.readFileSync(out, 'utf8'));
       for (const t of result.trials) {
@@ -220,7 +221,7 @@ fs.writeFileSync(path.join(p, 'sid', 'subagents', 'agent-x.jsonl'), line('2', 'G
         assert.ok(text.includes(REDACTED_TOKEN));
       }
     } finally {
-      fs.rmSync(root, {recursive: true, force: true});
+      removeWorkRoot(root);
     }
   } finally {
     fs.rmSync(d, {recursive: true, force: true});

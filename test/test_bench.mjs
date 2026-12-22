@@ -1076,7 +1076,7 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
   try {
     let ledger = null;
     for (let i = 0; i < 900 && !ledger; i++) {
-      root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+      root ??= runWorkRootOf({stderr}, {env});
       const dir = root && path.join(root, 'T1-1', 'claude-ledger');
       if (dir && fs.existsSync(dir) && fs.readdirSync(dir).some(f => f.endsWith('.out') && fs.statSync(path.join(dir, f)).size > 0)) ledger = dir;
       else await sleep(100);
@@ -1330,7 +1330,8 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
     delete env.CLAUDE_CODE_OAUTH_TOKEN;
     const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
-    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const root = runWorkRootOf(r, {env});
+    assert.ok(root, `作業領域を読めない: ${r.stderr}`);
     const seen = ['T1-1', 'T1-2'].map(id => /CONFIG=(\S+) ENTRIES=(\S+)/.exec(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8')));
     assert.deepEqual(seen.map(m => m[1]), ['<root>/T1-1/config', '<root>/T1-2/config'], '試行ごとに別の設定directory（親の値ではない）');
     assert.deepEqual(seen.map(m => m[2]), ['[]', '[]'], '起動時は空');
@@ -1340,7 +1341,7 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
     assert.ok(result.conditions.env.passedToTrial.includes('CLAUDE_CONFIG_DIR'));
     assert.equal(result.conditions.asc.source, null);
     for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
-    fs.rmSync(root, {recursive: true, force: true});
+    removeWorkRoot(root);
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
@@ -1370,7 +1371,8 @@ console.error('LEAK ' + j.claudeAiOauth.accessToken);
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0', CLAUDE_CODE_OAUTH_TOKEN: token};
     const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
-    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const root = runWorkRootOf(r, {env});
+    assert.ok(root, `作業領域を読めない: ${r.stderr}`);
     for (const id of ['T1-1', 'T1-2']) {
       assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /CRED mode=600 same=true/);
       assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), '--keepでも認証fileは消す');
@@ -1381,7 +1383,7 @@ console.error('LEAK ' + j.claudeAiOauth.accessToken);
     all.push(out);
     for (const f of all) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
     assert.ok(!r.stdout.includes(token) && !r.stderr.includes(token), '標準出力・標準エラーにtokenを出さない');
-    fs.rmSync(root, {recursive: true, force: true});
+    removeWorkRoot(root);
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
@@ -1449,7 +1451,7 @@ setInterval(() => {}, 1000);
     try {
       let root = null, ready = false;
       for (let i = 0; i < 900 && !ready; i++) {
-        root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+        root ??= runWorkRootOf({stderr}, {env});
         const cred = id => root && path.join(root, id, 'config', '.credentials.json');
         ready = !!root && ['T1-1', 'T1-2'].every(id => fs.existsSync(cred(id)) && fs.existsSync(path.join(root, id, 'trace.jsonl')) && fs.statSync(path.join(root, id, 'trace.jsonl')).size > 0);
         if (!ready) await sleep(100);
@@ -1460,7 +1462,7 @@ setInterval(() => {}, 1000);
       for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), `認証fileを消す: ${id}`);
       const walk = q => fs.readdirSync(q, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(q, e.name)) : [path.join(q, e.name)]);
       for (const f of walk(root)) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
-      fs.rmSync(root, {recursive: true, force: true});
+      removeWorkRoot(root);
     } finally {
       if (p.exitCode === null && p.signalCode === null) {
         p.kill('SIGINT');
@@ -1493,7 +1495,7 @@ setInterval(() => {}, 1000);
   try {
     let ready = false;
     for (let i = 0; i < 900 && !ready; i++) {
-      root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+      root ??= runWorkRootOf({stderr}, {env});
       ready = !!root && ['T1-1', 'T1-2'].every(id => { try { return (fs.statSync(path.join(root, id, 'config')).mode & 0o200) === 0 && fs.existsSync(path.join(root, id, 'config', '.credentials.json')); } catch { return false; } });
       if (!ready) await sleep(100);
     }
@@ -1510,7 +1512,7 @@ setInterval(() => {}, 1000);
   } finally {
     if (root) for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
     if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); await exited; }
-    if (root) fs.rmSync(root, {recursive: true, force: true});
+    if (root) removeWorkRoot(root);
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
@@ -1581,7 +1583,7 @@ console.log('done');
     assert.ok(result.tmpWarnings.some(w => /作業領域の外の一時領域へ.*asc77.*req9\.md/.test(w)), result.tmpWarnings.join('\n'));
     assert.ok(result.tmpWarnings.some(w => /前の実行の残り.*req9\.md/.test(w)));
     assert.ok(fs.existsSync(path.join(tmp, 'asc77')) && fs.readFileSync(path.join(tmp, 'req9.md'), 'utf8') === 'overwritten', 'benchは消さない');
-    fs.rmSync(/作業領域: (.+)\n/.exec(r.stderr)[1], {recursive: true, force: true});
+    removeWorkRoot(runWorkRootOf(r, {env}));
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
@@ -1610,8 +1612,9 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     const claudeSub = path.join(fakeClaudeTmp, 's');
     fs.mkdirSync(claudeSub);
     const bench = (asc, out, tmpdir = tmp) => {
-      const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'}, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
-      const root = /作業領域: (.+)\n/.exec(r.stderr)?.[1] ?? null;
+      const env = {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'};
+      const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
+      const root = runWorkRootOf(r, {env});
       if (root) roots.push(root);
       return {...r, root};
     };
@@ -1845,7 +1848,8 @@ process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","i
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
     const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
-    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const root = runWorkRootOf(r, {env});
+    assert.ok(root, `作業領域を読めない: ${r.stderr}`);
     for (const id of ['T1-1', 'T1-2']) {
       const trace = fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8');
       assert.match(trace, /"permissionModeArg":"acceptEdits"/, id);
@@ -1865,7 +1869,7 @@ process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","i
     assert.ok(cmp.mismatches.some(m => m.field === 'permissionMode' && m.baseline === 'bypassPermissions' && m.current === 'acceptEdits'), JSON.stringify(cmp.mismatches));
     assert.match(r.stdout, /permission mode（bypassPermissions と acceptEdits）が違う結果は比べない/);
     assert.match(r.stdout, /拒否 2件/);
-    fs.rmSync(root, {recursive: true, force: true});
+    removeWorkRoot(root);
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }

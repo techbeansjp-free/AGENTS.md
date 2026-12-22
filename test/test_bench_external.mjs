@@ -4,14 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {removeStoppedWorkRoot, removeWorkRoot, workRootOf as workRoot} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {spawnBounded, WAIT_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 // #2438: 止まった実行のための上限（CHILD_BOUND_MS）でだけ止め、時間切れを合否と別の文言で示す（spawnBounded）。
-const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}}, {stopped: removeStoppedWorkRoot});
+const benchEnv = env => ({...process.env, ASC_NOTIFY: '0', ...env});
+const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: benchEnv(env)}, {stopped: removeStoppedWorkRoot});
+// The work area a runBench run named, read with the environment it ran with (runWorkRootOf: only one it names whole).
+const workRoot = (r, env = {}) => runWorkRootOf(r, {env: benchEnv(env)});
 // 試行の後に残る作業領域（traceと記録を残すため、benchは消さない）は、testの後にremoveWorkRoot（helpers/bench-work-root.mjs）で消す。
 
 // 合成の課題：bench/fixtureに重ねる初期コード（answerが0を返す）と、42を求める受入test。目印の文字列が結果に出ないことを確かめる。
@@ -165,7 +168,7 @@ test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗�
     fs.mkdirSync(tmp);
     const out = path.join(w, 'r.json');
     const r = runBench(['standard', '--tasks-dir', given, '--tasks', 'T1,U99,U98,U97', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--out', out], {env: {TMPDIR: tmp}});
-    root = workRoot(r.stderr);
+    root = workRoot(r, {TMPDIR: tmp});
     assert.equal(r.status, 2, `U98の準備の例外・U97の判定の例外は測れない試行（終了値2）: ${r.stderr}`);
     const text = fs.readFileSync(out, 'utf8');
     const forms = [tasks, other, path.basename(tasks), path.basename(other), 'private-tasks', 'PRIVATE-TASKS'];
@@ -234,7 +237,7 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'U97', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'r.json')], {env: {TMPDIR: tmp}});
-    root = workRoot(r.stderr);
+    root = workRoot(r, {TMPDIR: tmp});
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /初期コードでnpm testが失敗するため測らない/);
     assert.match(r.stderr, /U97: 未公開課題のため出力は出さない/);
@@ -248,7 +251,7 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
     fs.rmSync(path.join(d, 'files', 'src'), {recursive: true});
     fs.writeFileSync(path.join(d, 'files', 'src'), 'x\n');
     const c = runBench(['standard', '--tasks-dir', clash, '--tasks', 'U93', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'c.json')], {env: {TMPDIR: tmp}});
-    root = workRoot(c.stderr);
+    root = workRoot(c, {TMPDIR: tmp});
     assert.equal(c.status, 2, c.stderr);
     assert.match(c.stderr, /未公開課題 U93 の初期コード（files\/）をfixtureに重ねられない/);
     for (const s of [clash, 'files/src', 'ERR_FS_CP', '<tasks-dir>']) assert.equal(`${c.stdout}${c.stderr}`.includes(s), false, `出さない: ${s}`);
@@ -292,11 +295,11 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
     const first = path.join(w, 'first.json'), second = path.join(w, 'second.json');
     const args = ['standard', '--tasks-dir', tasks, '--tasks', 'U91,U92', '--runs', '2', '--no-asc', '--skip-claude'];
     const a = runBench([...args, '--out', first], {env: {TMPDIR: tmp}});
-    roots.push(workRoot(a.stderr));
+    roots.push(workRoot(a, {TMPDIR: tmp}));
     // branch/の中だけを変える（prompt.txt・files/・hidden.mjs・branch.jsonは同じ）。
     fs.writeFileSync(path.join(d, 'branch', 'docs', `${MARK}-branchfile.txt`), `${MARK}-branchcontent second\n`);
     const b = runBench([...args, '--against', first, '--out', second], {env: {TMPDIR: tmp}});
-    roots.push(workRoot(b.stderr));
+    roots.push(workRoot(b, {TMPDIR: tmp}));
     for (const [name, r, out] of [['1回目', a, first], ['2回目（--against）', b, second]]) {
       assert.equal(r.status, 1, `${name}: 受入test不合格（測れた試行）: ${r.stderr}`);
       const all = `${fs.readFileSync(out, 'utf8')}\n${r.stdout}\n${r.stderr}`;
@@ -341,7 +344,7 @@ console.log('done');
 `, {mode: 0o755});
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],
       {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}});
-    root = workRoot(r.stderr);
+    root = workRoot(r, {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp});
     assert.equal(r.status, 1, `受入test不合格（測れた試行）: ${r.stderr}`);
     assert.ok(fs.existsSync(path.join(tmp, `asc77-${MARK}-prompt`)), '偽のclaudeが指示から取った名前のfileを作った');
     const all = `${fs.readFileSync(out, 'utf8')}\n${r.stdout}\n${r.stderr}`;
@@ -358,7 +361,7 @@ console.log('done');
     const out2 = path.join(w, 'r2.json');
     const r2 = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out2],
       {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}});
-    root2 = workRoot(r2.stderr);
+    root2 = workRoot(r2, {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp});
     assert.equal(r2.status, 1, `2回目も測れた試行: ${r2.stderr}`);
     const all2 = `${fs.readFileSync(out2, 'utf8')}\n${r2.stdout}\n${r2.stderr}`;
     assert.equal(all2.includes(MARK), false, `前の実行の残りの名前を出さない: ${all2.split('\n').filter(l => l.includes(MARK)).slice(0, 3).join(' / ')}`);

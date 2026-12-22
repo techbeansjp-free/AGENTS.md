@@ -1,6 +1,6 @@
 // #2438: the bounds for a stuck run say so apart from the result under test, and pass every other outcome on unchanged.
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {removeStoppedWorkRoot,removeWorkRoot,workRootOf} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot,removeWorkRoot,runWorkRootOf,workRootOf} from './helpers/bench-work-root.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {benchRootParent,darwinUserTempDir} from '../bench/lib.mjs';
 import fs from 'node:fs';import path from 'node:path';
@@ -69,6 +69,8 @@ test('bench work areas: only a name mkdtemp gives is removed, and only when the 
   const line=`作業領域: ${kept}${end}more/asc-bench-zzzzzz\n`;
   // Only a newline cuts the line where the pattern reads it whole: that case is left to the check of the directory.
   assert.equal(workRootOf(line),end==='\n'?kept:null,JSON.stringify(end));
+  // CodeRabbit on #2440: the reading after a normal end (runWorkRootOf) gives nothing either.
+  assert.equal(runWorkRootOf({stderr:line},{env:{...process.env,TMPDIR:`${kept}${end}more`}}),null,JSON.stringify(end));
   removeStoppedWorkRoot({stderr:line},{env:{...process.env,TMPDIR:`${kept}${end}more`}});
   assert.equal(fs.existsSync(kept),true,`a TMPDIR holding ${JSON.stringify(end)} removes nothing`);
  }
