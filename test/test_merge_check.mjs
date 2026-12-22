@@ -2023,7 +2023,10 @@ test('CLI: a deleted branch\'s findings in the merge target tip do not stop an u
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
  shim({...w,pr:{...w.pr,baseRefOid:tip}});
  assert.equal(status(run(),'openFindings'),'pass','the deleted branch\'s reviewed HEAD is in the merge target tip');
- for(const baseRefOid of [baseSha,MAIN]){
+ // #2434: with the old base as the tip the reviewed HEAD is in neither the tip nor the PR, so it is not the PR's.
+ shim({...w,pr:{...w.pr,baseRefOid:baseSha}});
+ assert.equal(status(run(),'openFindings'),'pass','the reviewed HEAD is in neither the merge target nor the PR');
+ for(const baseRefOid of [MAIN]){
   shim({...w,pr:{...w.pr,baseRefOid}});
   const r=run();assert.equal(status(r,'openFindings'),'fail');assert.match(detail(r,'openFindings'),/open findings and its mapping is unknown/);
  }
@@ -2048,7 +2051,9 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  shim(tip);
  const passed=run();assert.equal(passed.status,0,passed.stderr+passed.stdout);
  assert.equal(status(JSON.parse(passed.stdout),'reviewEvidence'),'pass');
- for(const baseRefOid of [baseSha,MAIN]){
+ // #2434: with the old base as the tip the reviewed HEAD is in neither the tip nor the PR, so it is not the PR's.
+ shim(baseSha);const outside=run();assert.equal(outside.status,0,outside.stderr+outside.stdout);
+ for(const baseRefOid of [MAIN]){
   shim(baseRefOid);const refused=run();assert.equal(refused.status,2,refused.stderr+refused.stdout);
   const r=JSON.parse(refused.stdout);assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),/open findings and its mapping is unknown/);
  }
@@ -2083,6 +2088,35 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
   const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
   const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,[{branch:'merged-topic',headSha:merged,mergedAt:'2999-01-01T00:00:00Z'}]);
   assert.match(fs.readFileSync(log,'utf8'),/repos\/o\/r\/pulls\?state=closed&per_page=100&head=o%3Amerged-topic/);
+ }
+});
+
+// #2434: an unpushed local branch (no upstream) with open findings outside this PR and its merge target stops neither
+// merge-check path nor the settlement; once its commits are in this PR, both stop and name the branch.
+test('CLI: an unpushed branch\'s open findings outside the PR stop neither path; in the PR both stop by name',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-unpushed-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=file=>{fs.writeFileSync(path.join(root,file),`${file}\n`);git('add',file);git('commit','-qm',file);return git('rev-parse','HEAD');};
+ const baseSha=change('base.txt');git('switch','-q','-c','wip-topic');const wip=change('wip.txt');
+ git('switch','-q','-c','feature',baseSha);const head=change('feature.txt'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'wip-topic',review:{dir:'/reviews/wip',targetHead:wip,files:['/reviews/wip/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
+ const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const paths=[[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']];
+ for(const [args,name] of paths){
+  // --review-status passes as a whole, settlement included; the --light fixture lacks base trees, so only its item is read.
+  const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  assert.equal(status(JSON.parse(passed.stdout),name),'pass',passed.stdout);
+ }
+ // The branch now continues on top of this PR's commit: its findings may be this PR's.
+ git('branch','-q','-f','wip-topic',head);
+ for(const [args,name] of paths){
+  const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
+  const r=JSON.parse(refused.stdout);assert.equal(status(r,name),'fail');assert.match(detail(r,name),/\(wip-topic\) has open findings and its mapping is unknown \(this PR contains its commits\)/);
  }
 });
 

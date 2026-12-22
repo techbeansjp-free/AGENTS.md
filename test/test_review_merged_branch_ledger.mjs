@@ -1,6 +1,6 @@
 // #2398: a review record left by a branch that was merged and then deleted (or never had an upstream) does not stop an
 // unrelated PR when its HEAD is in the current tip of the PR's merge target; a record whose HEAD is in this PR's range
-// still stops it, and so does one whose containment Git cannot establish.
+// still stops it, and so does one whose containment Git cannot establish. (#2434: neither does one outside both.)
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
-import {prReviewBranches,recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {prReviewBranches,recordReview,rememberQuestionHead,patchLog} from '../src/review-ledger.mjs';
+import {emptyQuestionRecord} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -35,7 +36,8 @@ test('#2398 table: open findings of an unmapped branch are judged by the current
  f.findings('merged-topic',f.merged);f.git('branch','-q','-D','merged-topic');
  // Old behaviour, and still without the tip: a deleted branch's findings stop an unrelated PR.
  assert.throws(()=>f.map(f.head,f.base),f.unknown('open findings'),'no merge target tip: the ownership is unknown');
- assert.throws(()=>f.map(f.head,f.base,f.base),f.unknown('open findings'),'the old merge base does not contain the merged work');
+ // #2434: a reviewed HEAD in neither the given tip nor this PR is not this PR's, whatever the real target holds.
+ assert.deepEqual(f.map(f.head,f.base,f.base).branches,['published-topic'],'the old merge base: the merged work is in neither');
  assert.throws(()=>f.map(f.head,f.base,'f'.repeat(40)),f.unknown('open findings'),'a tip Git does not have cannot establish containment');
  // Criterion 1: the deleted branch's reviewed HEAD is in the merge target's current tip.
  assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
@@ -148,4 +150,238 @@ test('#2419: mergedPrBranchOf reads only merged PRs of the same head branch and 
  for(const [headRepo,name] of [['','topic'],[undefined,'topic'],['o/r',''],['o/r',undefined],['o/r',null]])
   assert.deepEqual(mergedPrBranchOf(reply([{...merged,head:{ref:name,sha,repo:{full_name:headRepo}}}]),'o/r',headRepo)(name),[]);
  assert.equal(calls.length,0,'nothing is read for an invalid identifier');
+});
+
+// #2434: an unpushed local branch (no upstream) with open findings, whose commits neither this PR's HEAD nor its merge
+// target contains, does not stop an unrelated PR. It is judged by Git history, not by its upstream. A branch whose
+// commits (or an equivalent patch) reach this PR or its merge target, a review of uncommitted content, and history Git
+// cannot compare keep stopping it, and the stop names the branch and why.
+function unpushed(t){
+ const f=fixture(t);
+ const change=(file,text=file)=>{fs.writeFileSync(path.join(f.repo,file),`${text}\n`);f.git('add',file);f.git('commit','-q','-m',file);return f.git('rev-parse','HEAD');};
+ f.git('switch','-q','-c','wip-topic',f.base);const wip=change('wip.txt');
+ f.git('switch','-q','published-topic');
+ const named=why=>error=>f.unknown('open findings')(error)&&error.message.includes('(wip-topic)')&&error.message.includes(why);
+ return {...f,change,wip,named};
+}
+
+test('#2434 reproduction: open findings of an unpushed branch outside this PR and its merge target do not stop it',t=>{
+ const f=unpushed(t);
+ f.findings('wip-topic',f.wip);
+ assert.equal(f.git('for-each-ref','--format=%(upstream)','refs/heads/wip-topic'),'','the branch has no upstream');
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+ // Like a merge into the target (#2398), a copy of the reviewed commit in the merge target is the target's, not this PR's.
+ f.git('switch','-q','--detach',f.tip);f.git('cherry-pick',f.wip);const copied=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(f.head,f.base,copied).branches,['published-topic']);
+ // (review M1) It stays the target's after this PR merges that target: only this PR's own commits are compared.
+ f.git('switch','-q','--detach',f.head);f.git('merge','-q','--no-ff','-m','update from main',copied);const updated=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(updated,f.base,copied).branches,['published-topic']);
+ // The branch continues after its review: its later commits are not in this PR either.
+ f.git('switch','-q','wip-topic');f.change('wip2.txt');f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+ // After its local branch is deleted, its reviewed commit still is in neither.
+ f.git('branch','-q','-D','wip-topic');
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+});
+
+test('#2434 counterexamples: open findings of a branch this PR contains keep stopping it, by name',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ const cases=[
+  ['this PR merged the branch',()=>{at(f.head);f.git('merge','-q','--no-ff','-m','merge wip','wip-topic');return {head:now()};},'this PR contains its commits'],
+  ['this PR continues from the branch',()=>{at(f.wip);f.git('merge','-q','--no-ff','-m','take pr',f.head);return {head:now()};},'this PR contains its commits'],
+  ['this PR cherry-picked the reviewed commit',()=>{at(f.head);f.git('cherry-pick',f.wip);return {head:now()};},'equivalent change'],
+  ['this PR merged a copy of the reviewed commit made on another base',()=>{at(f.tip);f.git('cherry-pick',f.wip);const copy=now();at(f.head);f.git('merge','-q','--no-ff','-m','merge copy',copy);return {head:now()};},'equivalent change'],
+  ['the branch continues on top of this PR',()=>{f.git('branch','-q','-f','wip-topic',f.head);return {restore:()=>f.git('branch','-q','-f','wip-topic',f.wip)};},'this PR contains its commits'],
+  ['this PR merged an earlier commit of the branch, not its reviewed HEAD',()=>{at(f.base);const earlier=f.change('early.txt');const later=f.change('late.txt');f.findings('wip-topic',later);at(f.head);f.git('merge','-q','--no-ff','-m','merge early',earlier);return {head:now()};},'this PR contains its commits'],
+  ['this PR cherry-picked an earlier commit of the branch',()=>{at(f.base);const earlier=f.change('early.txt');const later=f.change('late.txt');f.findings('wip-topic',later);at(f.head);f.git('cherry-pick',earlier);return {head:now()};},'equivalent change'],
+  ['the branch reviewed a commit stacked on this PR',()=>{at(f.head);const stacked=f.change('stacked.txt');at(f.head);const head=f.change('pr2.txt');f.findings('wip-topic',stacked);return {head};},'this PR contains its commits'],
+  ['the merge target tip is not in Git',()=>({tip:'f'.repeat(40)}),'Git cannot establish'],
+  ['no merge target tip is given',()=>({tip:null}),'Git cannot establish'],
+  ['the reviewed commit is not in Git',()=>{f.findings('wip-topic','1'.repeat(40));return {};},'Git cannot establish'],
+  ['the review included uncommitted content',()=>{f.findings('wip-topic',f.wip,{committedOnly:false});return {};},'uncommitted content'],
+ ];
+ const ledger=path.join(f.repo,'.git');
+ for(const [why,arrange,reason] of cases){
+  for(const dir of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(ledger,dir),{recursive:true,force:true});
+  f.findings('wip-topic',f.wip);
+  const {head=f.head,tip=f.tip,restore}=arrange();
+  f.git('switch','-q','published-topic');
+  assert.throws(()=>f.map(head,f.base,tip),f.named(reason),why);
+  restore?.();
+ }
+ // Without the arrangements, the same record passes.
+ for(const dir of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(ledger,dir),{recursive:true,force:true});
+ f.findings('wip-topic',f.wip);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+});
+
+// The limit (recorded in the PR): a squash, or a copy edited while applied, carries another patch, and Git history
+// cannot tie it to the branch. This pins that it passes, so a change of the limit is seen.
+test('#2434 limit: a squashed or edited copy of the branch in this PR is not tied to it',t=>{
+ const f=unpushed(t);f.findings('wip-topic',f.wip);
+ f.git('switch','-q','--detach',f.head);
+ fs.writeFileSync(path.join(f.repo,'wip.txt'),'wip edited\n');f.git('add','wip.txt');f.git('commit','-q','-m','squashed and edited');
+ const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
+});
+
+test('#2434: an empty commit does not tie a branch to this PR by its empty patch',t=>{
+ const f=unpushed(t);
+ f.git('switch','-q','wip-topic');const empty=f.commit('empty on the branch');f.git('switch','-q','--detach',f.head);f.commit('empty in this PR');
+ const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.findings('wip-topic',empty);f.question('wip-topic',empty);
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
+});
+
+test('#2434: review questions of an unpushed branch whose commit this PR cherry-picked keep stopping it',t=>{
+ const f=unpushed(t);
+ f.question('wip-topic',f.wip);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'an unrelated question does not stop it');
+ // (review M1) A copy this PR took in by merging its target is the target's.
+ f.git('switch','-q','--detach',f.tip);f.git('cherry-pick',f.wip);const copied=f.git('rev-parse','HEAD');
+ f.git('switch','-q','--detach',f.head);f.git('merge','-q','--no-ff','-m','update from main',copied);const updated=f.git('rev-parse','HEAD');
+ f.git('switch','-q','published-topic');
+ assert.deepEqual(f.map(updated,f.base,copied).branches,['published-topic']);
+ f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
+});
+
+// Findings live in per-branch directories of the ledger, questions beside them.
+const clearAll=f=>{for(const dir of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(f.repo,'.git',dir),{recursive:true,force:true});};
+const clearFindings=f=>{
+ fs.rmSync(path.join(f.repo,'.git','asc-review-expected'),{recursive:true,force:true});
+ const root=path.join(f.repo,'.git','asc-review-open');
+ for(const name of fs.readdirSync(root))if(/^[a-f0-9]{32}$/.test(name))fs.rmSync(path.join(root,name),{recursive:true,force:true});
+};
+
+// (CodeRabbit) A shallow history hides the commits that tie a branch to this PR: merge-base finds no common commit and
+// the patch comparison sees none. Its negative answer is no evidence, so the stop asks for the full history. A complete
+// history keeps excluding an unrelated branch, and a record in the merge target stays the target's.
+test('#2434: a shallow history does not show that an unpushed branch is unrelated to this PR',t=>{
+ const f=unpushed(t);
+ f.git('switch','-q','--detach',f.wip);const head=f.change('pr-on-wip.txt');f.git('switch','-q','published-topic');
+ f.findings('wip-topic',f.wip);f.question('wip-topic',f.wip);
+ assert.throws(()=>f.map(head,f.base,f.tip),f.named('this PR contains its commits'),'complete history: this PR contains the branch');
+ const shallow=path.join(f.repo,'.git','shallow');
+ fs.writeFileSync(shallow,`${head}\n`);
+ assert.throws(()=>f.map(head,f.base,f.tip),f.named('shallow'),'findings: the shallow boundary hides the shared commit');
+ clearFindings(f);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)')&&error.message.includes('shallow'),'questions: the same');
+ fs.rmSync(shallow);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),'complete history: the question reaches this PR');
+});
+
+test('#2434: in a shallow history, a record in the merge target is still the target\'s, and a complete history still excludes an unrelated branch',t=>{
+ const f=unpushed(t);
+ f.findings('wip-topic',f.merged);f.question('wip-topic',f.merged);
+ // A local tip of the branch outside the target could continue into this PR, which a shallow history cannot rule out.
+ fs.writeFileSync(path.join(f.repo,'.git','shallow'),`${f.head}\n`);
+ assert.throws(()=>f.map(f.head,f.base,f.tip),f.named('shallow'),'the local branch outside the target');
+ fs.rmSync(path.join(f.repo,'.git','shallow'));
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'complete history: the branch does not reach this PR');
+ f.git('branch','-q','-D','wip-topic');
+ fs.writeFileSync(path.join(f.repo,'.git','shallow'),`${f.head}\n`);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'the merge target contains the reviewed commit');
+ f.findings('wip-topic',f.wip);
+ assert.throws(()=>f.map(f.head,f.base,f.tip),f.named('shallow'),'outside the target: not shown to be unrelated');
+ fs.rmSync(path.join(f.repo,'.git','shallow'));
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'complete history: unrelated');
+});
+
+// (CodeRabbit) `git cherry-pick -m <parent> M` copies a merge commit of the branch as one commit carrying the change
+// of several commits. No single commit of the branch has that patch, and `--no-merges` leaves M out, so M's change
+// against each parent is compared with this PR's commits.
+test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping this PR',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ at(f.base);f.change('side1.txt');f.change('side2.txt');const side=now();
+ // (review L1) Each parent's side has two commits, so no single commit carries either copy (-m 1 or -m 2).
+ f.git('switch','-q','wip-topic');f.change('wip-more.txt');f.git('merge','-q','--no-ff','-m','merge side',side);const merge=now();
+ const after=f.change('after-merge.txt');
+ for(const [why,reviewed,parent] of [['the reviewed HEAD is the merge',merge,1],['the merge is below the reviewed HEAD',after,1],['copied against the other parent',merge,2]]){
+  clearAll(f);
+  at(f.head);f.git('cherry-pick','-m',String(parent),merge);const head=now();f.git('switch','-q','published-topic');
+  f.findings('wip-topic',reviewed);
+  assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'),`findings: ${why}`);
+  clearFindings(f);
+  f.question('wip-topic',reviewed);
+  assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),`questions: ${why}`);
+ }
+ // The other way: the branch copied a merge of this PR, and its review is of that copy.
+ clearAll(f);
+ at(f.base);f.change('pr-side1.txt');f.change('pr-side2.txt');const prSide=now();
+ at(f.head);f.git('merge','-q','--no-ff','-m','merge into this PR',prSide);const prMerge=now();
+ f.git('switch','-q','wip-topic');f.git('cherry-pick','-m','1',prMerge);const copy=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',copy);
+ assert.throws(()=>f.map(prMerge,f.base,f.tip),f.named('equivalent change'),'findings: a merge of this PR copied onto the branch');
+ // (CodeRabbit) A merge that takes in the target but resolves a conflict carries its own change: a copy of it stops.
+ clearAll(f);
+ at(f.tip);const conflicting=f.change('conflict.txt','target');
+ f.git('switch','-q','wip-topic');f.change('conflict.txt','wip');
+ assert.notEqual(spawnSync('git',['-C',f.repo,...ISOLATED_GIT_ARGS,'merge','-q','--no-ff','-m','resolve',conflicting],{encoding:'utf8',env:isolatedGitEnv()}).status,0,'the merge conflicts');
+ fs.writeFileSync(path.join(f.repo,'conflict.txt'),'resolved\n');f.git('add','conflict.txt');f.git('commit','-q','--no-edit');const resolved=now();
+ at(f.head);fs.writeFileSync(path.join(f.repo,'conflict.txt'),'wip\n');fs.writeFileSync(path.join(f.repo,'pr-other.txt'),'other\n');f.git('add','conflict.txt','pr-other.txt');f.git('commit','-q','-m','pr adds both');
+ f.git('cherry-pick','-m','1',resolved);const resolvedCopy=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',resolved);
+ assert.throws(()=>f.map(resolvedCopy,f.base,conflicting),f.named('equivalent change'),'a copy of the conflict resolution of a merge of the target');
+ f.git('branch','-q','-f','wip-topic',copy);
+ // (review M1) The change a clean merge takes in from the merge target is the target's, on either side.
+ clearAll(f);
+ at(f.tip);const mainChange=f.change('main-change.txt');
+ f.git('switch','-q','wip-topic');f.git('merge','-q','--no-ff','-m','update the branch from main',mainChange);const branchUpdate=now();
+ at(f.head);f.git('cherry-pick',mainChange);const picked=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',branchUpdate);
+ assert.deepEqual(f.map(picked,f.base,mainChange).branches,['published-topic'],'the branch merged the target, this PR picked the same target commit');
+ f.git('branch','-q','-f','wip-topic',copy);
+ // Without the copy, the same records pass.
+ clearAll(f);
+ f.findings('wip-topic',after);f.question('wip-topic',merge);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+});
+
+// (CodeRabbit) The patch logs of several merges and parents are joined for one patch-id read: the whole is bounded, not
+// only each read, and the bound counts bytes.
+test('#2434: the joined patch log is bounded in bytes as a whole',()=>{
+ const log=patchLog(10);
+ assert.equal(log.add('12345'),true);assert.equal(log.add('12345'),true,'exactly the bound');
+ assert.equal(log.add('1'),false,'one byte past the bound in all');
+ assert.equal(log.text,'1234512345');
+ const multibyte=patchLog(5);
+ assert.equal(multibyte.add('あ'),true);assert.equal(multibyte.add('あ'),false,'two 3-byte characters are 6 bytes');
+});
+
+// (CodeRabbit) A question record that holds no question under the current rule (#2378) is no question debt: a copy of its
+// commit in this PR does not stop it. A real question on the same commit keeps stopping it.
+test('#2434: a question record with no question does not stop a PR that copied its commit',t=>{
+ const f=unpushed(t);
+ const none='ASC-REVIEW high=0 medium=0 low=0 question=0\n';
+ assert.equal(emptyQuestionRecord({count:1,result:none}),true);
+ f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.question('wip-topic',f.wip,{committedOnly:true,result:none});
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
+ f.question('wip-topic',f.wip);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
+});
+
+// (CodeRabbit) Recomputing a merge of the target reads no user or system configuration (like host-session), so a merge
+// driver configured there does not run during merge-check.
+test('#2434: recomputing a merge of the target runs no merge driver of the user configuration',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ at(f.tip);const conflicting=f.change('conflict.txt','target');
+ f.git('switch','-q','wip-topic');f.change('conflict.txt','wip');
+ assert.notEqual(spawnSync('git',['-C',f.repo,...ISOLATED_GIT_ARGS,'merge','-q','--no-ff','-m','resolve',conflicting],{encoding:'utf8',env:isolatedGitEnv()}).status,0,'the merge conflicts');
+ fs.writeFileSync(path.join(f.repo,'conflict.txt'),'resolved\n');f.git('add','conflict.txt');f.git('commit','-q','--no-edit');const resolved=now();
+ f.git('switch','-q','published-topic');
+ const home=tempDir('asc-merge-driver-home-');t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const slash=file=>file.replaceAll('\\','/'),marker=path.join(home,'driver-ran');
+ fs.writeFileSync(path.join(home,'attributes'),'* merge=probe\n');
+ fs.writeFileSync(path.join(home,'.gitconfig'),`[core]\n\tattributesFile = ${slash(path.join(home,'attributes'))}\n[merge "probe"]\n\tdriver = touch '${slash(marker)}'; false\n`);
+ const saved={HOME:process.env.HOME,XDG_CONFIG_HOME:process.env.XDG_CONFIG_HOME};
+ t.after(()=>{for(const [key,value] of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;});
+ process.env.HOME=home;delete process.env.XDG_CONFIG_HOME;
+ f.findings('wip-topic',resolved);
+ assert.deepEqual(f.map(f.head,f.base,conflicting).branches,['published-topic']);
+ assert.equal(fs.existsSync(marker),false,'the merge driver of the user configuration did not run');
 });
