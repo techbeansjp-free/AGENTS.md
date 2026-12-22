@@ -502,6 +502,13 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  assert.equal(v.ok,false);
  assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。/,v.message);
  assert.doesNotMatch(v.message,/が失敗した/,v.message);
+ // CodeRabbit on #2444: processes of the test that could not be stopped are reported: after a cut, in its message; after
+ // an exit within the limit, as a failure, never as a passed test.
+ const left=runVerification({worktree:f.repo,base:'main',head,o:{},run:(command,args,options=args)=>({...cut(interrupted)(command,args,options),groupLeft:true})});
+ assert.match(left.message,/打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。Reviewerを起動していない。/,left.message);
+ assert.doesNotMatch(v.message,/打ち切りの後も/,v.message);
+ const stuck=runVerification({worktree:f.repo,base:'main',head,o:{},run:(command,args,options=args)=>{fs.writeSync(options.stdio[1],'✔ fast a (1.3ms)\nℹ tests 1\nℹ pass 1\n');return {status:0,signal:null,groupLeft:true,error:Object.assign(Error('試験のprocess group（123）がSIGKILLの5秒後にも残っている（停止を確認できない）'),{code:'ASC_TEST_GROUP_LEFT'})};}});
+ assert.equal(stuck.ok,false);assert.match(stuck.message,/が失敗した（試験のprocess group（123）がSIGKILLの5秒後にも残っている（停止を確認できない））/,stuck.message);
  // A test that failed before the cut is still named as failed; a runner with no such section names no file.
  const both=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted.replace('✔ fast s (0.9ms)','✖ broken s (0.9ms)'))});
  assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: ✖ broken s \(0\.9ms\)。/,both.message);
