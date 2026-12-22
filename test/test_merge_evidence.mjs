@@ -77,21 +77,6 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
  ])assert.match(decide(root,command)?.reason??'',why,command);
 });
 
-test('#2410: at the end of a failed check, a pass whose judgement started after the failed one saw a newer state and is left; one that started no later, or does not say when, is removed',t=>{
- const {root}=repo(t);
- const merge=`gh pr merge 12 --match-head-commit ${H}`,args=['o/r','12','--head',H,'--base','main'];
- // The same PR and HEAD, and the same PR at a newer HEAD (a later push), each passed by a check that started later.
- for(const result of [passed(),passed({head:OTHER})]){
-  writeEvidence(result,{cwd:root,now:T0,checkedFrom:T0-100});
-  assert.equal(revokeEvidence(args,{cwd:root,checkedFrom:T0-200}).length,0,result.head);
-  assert.equal(revokeEvidence(args,{cwd:root,checkedFrom:T0-100}).length,1,'the same moment is not newer');
- }
- writeEvidence(passed(),{cwd:root,now:T0,checkedFrom:T0-100});assert.equal(revokeEvidence(args,{cwd:root,checkedFrom:T0}).length,1,'an older pass is removed');
- writeEvidence(passed(),{cwd:root,now:T0});assert.equal(revokeEvidence(args,{cwd:root,checkedFrom:T0-200}).length,1,'a pass that does not say when is removed');
- writeEvidence(passed(),{cwd:root,now:T0,checkedFrom:T0-100});assert.equal(revokeEvidence(args,{cwd:root}).length,1,'the revocation before a check removes every pass');
- assert.equal(decide(root,merge)?.decision,'deny');
-});
-
 test('a failed or mistyped merge-check of the PR or HEAD removes the evidence',t=>{
  const {root}=repo(t);
  const merge=`gh pr merge 12 --match-head-commit ${H}`;

@@ -133,7 +133,6 @@ try {
   // #2314: every merge-check first removes the evidence of the PRs and HEADs in its arguments (also when they do not
   // parse, exit 1); a check that fails (exit 2) or throws removes it again at its end, so a pass written by a run that
   // overlapped it does not outlive the later failure; only a pass writes it (below). src/merge-evidence.mjs.
-  // #2410: at the end, a pass whose judgement started after this check's last one saw a newer state and is left.
   if(command==='merge-check')revokeEvidence(args);
   if(snapshotCommands.includes(command)){
     if(args[0]!=='--snapshot')throw Error('Snapshot execution requires explicit --snapshot selection. Standard: start <project-directory>, then use the current AI Host and existing project tools.');
@@ -304,27 +303,28 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result,reviewStatus,reviewSnapshots,checkedFrom;
-    // #2410: a failure removes only the passes whose judgement started no later than its own last one (revokeEvidence).
-    const revoke=()=>revokeEvidence(args,{checkedFrom});
+    let result,reviewStatus,reviewSnapshots;
     // #2389: a record the check depends on that changed while it was read (another worktree's review publishing) repeats
     // the whole check with new captures, a few times at short bounded intervals; past that it fails as before.
     try{
       result=retryOnConcurrentChange(()=>{
-        checkedFrom=Date.now();reviewSnapshots=new Map();
+        reviewSnapshots=new Map();
         reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
         const checked=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
         verifyRetainedSplitSnapshots(reviewSnapshots);return checked;
       },{failed:checked=>!checked.passed});
     }
-    catch(error){revoke();throw error;}
-    if(!result.passed)revoke();
+    // (#2410 review M1) The end of a failed check removes every pass of its PR or HEAD, also one another check wrote
+    // while this one waited to read again: that check may have read the PR (reviews, CI) before this failure did, so its
+    // pass does not outlive the later failure (#2314). A pass removed so is written again by running merge-check again.
+    catch(error){revokeEvidence(args);throw error;}
+    if(!result.passed)revokeEvidence(args);
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     try{
-      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus,checkedFrom});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
       if(result.passed&&reviewStatus){const settled=settleVerifiedReview(result,reviewStatus,reviewSnapshots);if(parsed.baseReviews?.length&&!settled)throw Error('required review settlement could not be persisted and verified');}
       verifyRetainedSplitSnapshots(reviewSnapshots);
-    }catch(error){revoke();revokeReviewSettlement(result);throw error;}
+    }catch(error){revokeEvidence(args);revokeReviewSettlement(result);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);let saved=null;

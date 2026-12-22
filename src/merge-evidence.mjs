@@ -68,17 +68,13 @@ function entries(dir){
 const dirOf=cwd=>{const c=commonGitDir(cwd);return c?path.join(c,EVIDENCE_DIR):null;};
 
 /** Removes the evidence of every PR number and full SHA among the raw merge-check arguments (whatever their order or
- * validity), before the check runs. Returns the removed files.
- * #2410: at the end of a check that failed, `checkedFrom` (ms) is when its last judgement started reading: a pass whose
- * own judgement started later (its `checkedFrom`) saw a newer state than this failure and is left. A pass that started
- * at the same time or earlier, or that does not say when (an older ASC), is removed as before (#2314). */
-export function revokeEvidence(args,{cwd=process.cwd(),checkedFrom}={}){
+ * validity), before the check runs. Returns the removed files. */
+export function revokeEvidence(args,{cwd=process.cwd()}={}){
  const dir=dirOf(cwd);if(!dir)return [];
  const prs=new Set(args.filter(a=>/^\d+$/.test(a)).map(Number)),heads=new Set(args.filter(a=>SHA.test(a)).map(a=>a.toLowerCase()));
- const newer=e=>Number.isFinite(checkedFrom)&&Number.isFinite(Date.parse(e.checkedFrom))&&Date.parse(e.checkedFrom)>checkedFrom;
  const removed=[];
  for(const {file,e} of entries(dir)){
-  if((prs.has(e.pr)||heads.has(String(e.head).toLowerCase()))&&!newer(e)){try{fs.rmSync(file,{force:true});removed.push(file);}catch{/* left: the hook still compares HEAD and expiry */}}
+  if(prs.has(e.pr)||heads.has(String(e.head).toLowerCase())){try{fs.rmSync(file,{force:true});removed.push(file);}catch{/* left: the hook still compares HEAD and expiry */}}
  }
  return removed;
 }
@@ -132,7 +128,7 @@ export function revokeReviewSettlement(result){
 }
 
 /** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */
-export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewStatus=null,checkedFrom=null}={}){
+export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewStatus=null}={}){
  if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
  if(!SHA.test(result.baseSha??''))return {written:false,reason:'the base SHA of the PR was not read'};
  try{
@@ -142,8 +138,6 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
   const file=fileOf(dir,result.repo,result.pr),tmp=`${file}.${process.pid}.tmp`;
   const e={schema:EVIDENCE_SCHEMA,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha??null,
    passedAt:new Date(now).toISOString(),expiresAt:new Date(now+EVIDENCE_TTL_MS).toISOString(),
-   // #2410: when the judgement that passed started reading (revokeEvidence leaves a pass newer than a failure).
-   ...(Number.isFinite(checkedFrom)?{checkedFrom:new Date(checkedFrom).toISOString()}:{}),
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
   const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
   let reviewSettlement=null,settlementError=null;

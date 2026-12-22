@@ -1421,28 +1421,39 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
 
 /**
  * #2389: a record that other worktrees read while it is written (status.json, result.txt, the diff, split-plan.json,
- * split.json, a legacy review claim) is published whole: written to a temporary file in the same directory, then renamed
- * into place, so a reader never sees it empty or cut off.
- * #2410: `exclusive` is a record that must be new (as flag 'wx'). Node has no rename that refuses to replace, and an
- * output directory may not allow hard links, so its temporary file has one fixed name, created with 'wx': it reserves
- * the record among the writers that publish it here (all ASC writers of these records), then the record is checked
- * absent and renamed into place. An existing record, or one another writer is publishing, fails with EEXIST and is left
- * as it is. A rewritten record (not exclusive) has a temporary file of its process.
+ * split.json, a legacy review claim) is published whole: written to a temporary file of this process in the same
+ * directory, then put into place, so a reader never sees it empty or cut off. A rewritten record is renamed into place.
+ * `exclusive` is a record that must be new (as flag 'wx'): an existing one fails with EEXIST and is left as it is.
+ * - It is linked into place, which never replaces a record, also one an older ASC writes in place (#2410 review Q1).
+ * - #2410: where the directory does not allow hard links, the record is reserved instead: a temporary file of one fixed
+ *   name (exclusiveReservation), created with 'wx', then the record is checked absent and the reservation renamed into
+ *   place (Node has no rename that refuses to replace). This excludes the writers that publish here; an older ASC
+ *   writing the same record in place at that moment is not excluded there. A reservation left by a writer that stopped
+ *   is not taken for the record: the error names it (#2410 review M2).
  */
-export const publishingFile=(file,exclusive=false)=>exclusive?`${file}.tmp`:`${file}.${process.pid}.tmp`;
+export const publishingFile=file=>`${file}.${process.pid}.tmp`;
+export const exclusiveReservation=file=>`${file}.tmp`;
 export function publishRecord(file,text,{exclusive=false}={}){
- const tmp=publishingFile(file,exclusive);let renamed=false;
- if(!exclusive){
-  try{fs.writeFileSync(tmp,text,{mode:0o600});fs.renameSync(tmp,file);renamed=true;}
-  finally{if(!renamed)fs.rmSync(tmp,{force:true});}
-  return;
+ const tmp=publishingFile(file);let placed=false;
+ try{
+  fs.writeFileSync(tmp,text,{mode:0o600});
+  if(!exclusive){fs.renameSync(tmp,file);placed=true;return;}
+  try{fs.linkSync(tmp,file);return;}catch(error){if(error.code==='EEXIST')throw error;}
+  reservedPublish(file,text);
+ }finally{if(!placed)fs.rmSync(tmp,{force:true});}
+}
+function reservedPublish(file,text){
+ const reservation=exclusiveReservation(file);let fd,renamed=false;
+ try{fd=fs.openSync(reservation,'wx',0o600);}
+ catch(error){
+  if(error.code!=='EEXIST'||fs.lstatSync(file,{throwIfNoEntry:false}))throw error;
+  throw Object.assign(Error(`EEXIST: ${file} is being published, or a writer that stopped left its reservation ${reservation}. Make sure no ASC command of this repository is running, remove ${reservation}, and run the command again`),{code:'EEXIST',path:file,reservation});
  }
- const fd=fs.openSync(tmp,'wx',0o600);
  try{
   try{fs.writeFileSync(fd,text);}finally{fs.closeSync(fd);}
   if(fs.lstatSync(file,{throwIfNoEntry:false}))throw Object.assign(Error(`EEXIST: file already exists, publish '${file}'`),{code:'EEXIST',errno:-17,syscall:'publish',path:file});
-  fs.renameSync(tmp,file);renamed=true;
- }finally{if(!renamed)fs.rmSync(tmp,{force:true});}
+  fs.renameSync(reservation,file);renamed=true;
+ }finally{if(!renamed)fs.rmSync(reservation,{force:true});}
 }
 
 /**

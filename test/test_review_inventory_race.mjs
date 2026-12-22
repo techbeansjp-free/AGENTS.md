@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
 import {runHostSession} from '../src/host-session.mjs';
-import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,publishingFile,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,exclusiveReservation,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {git,setup,splitSetup,INITIAL,CLEAN,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -177,21 +177,33 @@ test('#2389 review 004 N1: given a split index or plan read empty (an older ASC 
 
 // ---- #2410: the rest of #2389 ----
 
-test('#2410 (1): given an output directory that does not allow hard links, when a record that must be new is published, then it is published whole without a link, and an existing record or one being published is refused (EEXIST) and left as it is',t=>{
+test('#2410 (1): given an output directory that does not allow hard links, when a record that must be new is published, then it is published whole, and an existing record or one being published is refused (EEXIST) and left as it is',t=>{
  const dir=tempDir('asc-publish-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const links=[];t.mock.method(fs,'linkSync',(...args)=>{links.push(args);throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
+ t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
  const file=path.join(dir,'result.txt');
  publishRecord(file,'whole\n',{exclusive:true});
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n');assert.deepEqual(fs.readdirSync(dir),['result.txt'],'no temporary file is left');
  assert.throws(()=>publishRecord(file,'second\n',{exclusive:true}),error=>error.code==='EEXIST');
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n','an existing record is not replaced');assert.deepEqual(fs.readdirSync(dir),['result.txt']);
- // Another writer publishing the same record holds its temporary file: this one is refused, and the other's is left.
- const other=path.join(dir,'split.json');fs.writeFileSync(publishingFile(other,true),'partly');
- assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='EEXIST');
- assert.equal(fs.readFileSync(publishingFile(other,true),'utf8'),'partly');assert(!fs.existsSync(other));
+ // Another writer publishing the same record holds the reservation: this one is refused, and the other's is left.
+ // #2410 review M2: the refusal names the reservation (a writer that stopped leaves it), so it can be removed.
+ const other=path.join(dir,'split.json');fs.writeFileSync(exclusiveReservation(other),'partly');
+ assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='EEXIST'&&error.message.includes(exclusiveReservation(other)));
+ assert.equal(fs.readFileSync(exclusiveReservation(other),'utf8'),'partly');assert(!fs.existsSync(other));
+ fs.rmSync(exclusiveReservation(other));publishRecord(other,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
  // A rewritten record (status.json) replaces the earlier one whole.
  const status=path.join(dir,'status.json');publishRecord(status,'{"a":1}\n');publishRecord(status,'{"a":2}\n');
- assert.equal(fs.readFileSync(status,'utf8'),'{"a":2}\n');assert.deepEqual(links,[]);
+ assert.equal(fs.readFileSync(status,'utf8'),'{"a":2}\n');
+});
+
+test('#2410 review Q1, M2: where hard links work, a record that must be new is linked into place: one an older ASC creates in place meanwhile is never replaced, and a reservation a stopped writer left does not block it',t=>{
+ const dir=tempDir('asc-publish-link-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const link=fs.linkSync,file=path.join(dir,'claim.json');
+ t.mock.method(fs,'linkSync',(from,to)=>{if(to===file)fs.writeFileSync(file,'older\n',{flag:'wx'});return link(from,to);});
+ assert.throws(()=>publishRecord(file,'newer\n',{exclusive:true}),error=>error.code==='EEXIST');
+ assert.equal(fs.readFileSync(file,'utf8'),'older\n');assert.deepEqual(fs.readdirSync(dir),['claim.json']);
+ t.mock.restoreAll();const stale=path.join(dir,'other.json');fs.writeFileSync(exclusiveReservation(stale),'');
+ publishRecord(stale,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(stale,'utf8'),'{}\n');
 });
 
 test('#2410 (1): given hard links refused where the review is written, when host-session runs a review, then it completes',async t=>{
