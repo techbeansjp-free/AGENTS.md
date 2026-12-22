@@ -4,7 +4,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {hiddenQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,hiddenQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -365,7 +365,7 @@ export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未
 function recordGitDir(outputDir){
  if(typeof outputDir!=='string')return null;
  const location=resolveReviewLocation(outputDir,{allowMissing:true}),parts=(location??outputDir).split(path.sep),index=parts.lastIndexOf('asc-review');
- if(index<1||!/^\d{3,9}$/.test(parts[index+1]??''))return null;
+ if(index<1||!REVIEW_RUN_NAME.test(parts[index+1]??''))return null;
  const dir=resolveReviewLocation(parts.slice(0,index).join(path.sep)||path.sep,{allowMissing:true});
  return dir&&fs.existsSync(path.join(dir,'HEAD'))?dir:null;
 }
