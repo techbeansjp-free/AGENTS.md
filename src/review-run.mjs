@@ -383,14 +383,17 @@ function approvedRestart({cli,worktree,stateDir,history,base,stem}){
  * #2442: the directory whose binding (the request and the test the chain is bound to) a chain starting at runs[start]
  * keeps: its own first run; for a first review host-session wrote into the record (no binding or request of review-run
  * there) that carried what an earlier chain of the record left open (review.carried, matched by the status hashes of a
- * usable run, never by a path), the binding of that chain: the same work goes on with its request and its test.
+ * usable run, never by a path), the binding of that chain: the same work goes on with its request and its test. A review
+ * may carry more than this record holds (another worktree of the branch, an output directory elsewhere: review.md), so
+ * the newest usable run of the record whose every status hash is carried is the one (r0-Q1). A chain left without a
+ * binding is verified by what the call is given (the re-check stops without --test-command or --no-test).
  */
-function chainBindingDir(runs,start){
+export function chainBindingDir(runs,start){
  const first=start<0?null:runs[start];if(!first)return null;
  if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return first.dir;
- const carried=first.status?.review?.carried?.statusSha256,key=list=>[...list].sort().join(',');
+ const carried=first.status?.review?.carried?.statusSha256;
  if(!Array.isArray(carried)||!carried.length)return first.dir;
- const owed=runs.slice(0,start).findLastIndex(run=>usable(run)&&key(run.statusHashes??[])===key(carried));
+ const owed=runs.slice(0,start).findLastIndex(run=>usable(run)&&run.statusHashes?.length&&run.statusHashes.every(hash=>carried.includes(hash)));
  const origin=owed<0?-1:runs.slice(0,owed+1).findLastIndex(run=>usable(run)&&run.status.review.kind==='initial');
  return origin<0?first.dir:chainBindingDir(runs,origin);
 }
@@ -1904,7 +1907,10 @@ export async function runReviewRun(args,deps={}){
   // last one that request holds (kept beside it in that run directory), not after the first review's: each once.
   const seen=readJson(path.join(last.dir,SEEN_FILE))?.at;
   since=Number.isFinite(seen)?seen:Number.isFinite(bound?.at)?bound.at:Infinity;
-  additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since);
+  // #2442 (r0-Q2): a prompt the request already holds in full is not added again (a new first review host-session ran
+  // keeps no request-seen record, and its request file may hold what the user said before it). Nothing else is dropped.
+  let held='';try{held=flat(fs.readFileSync(promptFile,'utf8'));}catch{/* unreadable: stopped above */}
+  additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since&&!(norm(e.text).length>=MIN_TEXT&&held.includes(flat(e.text))));
  }else{
   // (CodeRabbit on #2313) The next call reads the record from the last prompt this request holds: with an identified start,
   // every prompt after it is in the request (taken with the start, or beside a file), so that is lastAt. (CodeRabbit 2nd)
@@ -2085,6 +2091,12 @@ export async function runReviewRun(args,deps={}){
  }else if(!headDeclares()&&(storedTest||o.testCommand!==undefined)){
   // The chain's own command; or, for a chain verified by none (--no-test), the one the parent gives now.
   verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:storedTest??o.testCommand,noTest:undefined},config:null,decide});
+  if(!verification.ok){stdout.push(verification.message);return done(2);}
+  stdout.push(verification.shown);
+ }else if(!headDeclares()&&!bound){
+  // #2442 (r0-Q1): a chain with no binding (its first review not started by review-run, and not carrying a chain of this
+  // record) has no recorded test: the call is verified by --no-test or stops asking for --test-command, never "run".
+  verification=verify({worktree,base,head:r.head,r,o,config:null,decide});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&bound?.verification==='unrun'){
