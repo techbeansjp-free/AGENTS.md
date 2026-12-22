@@ -20,7 +20,9 @@ test('synchronous work in another controller cannot starve network preflight',{s
  let probe;const hold=new Int32Array(release);
  try{probe=await runControllerThread(probing,{},()=>{});}finally{Atomics.store(hold,0,1);Atomics.notify(hold,0);}
  assert.equal(probe.evidence.positiveConnections,1);
- assert.equal((await busy).woken,'ok','the probe finished while the other controller still held its thread');
+ // Posting 'holding' and the wait are one synchronous run of the worker, so its thread is held from the message on:
+ // 'not-equal' (released before the wait began) is held as much as 'ok'; only 'timed-out' means the probe did not end.
+ assert.notEqual((await busy).woken,'timed-out','the probe finished while the other controller still held its thread');
 });
 
 

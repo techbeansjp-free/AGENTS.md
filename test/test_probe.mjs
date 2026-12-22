@@ -462,12 +462,17 @@ test('a runner that ends normally leaves no process of its group behind',{skip:p
  const {dir,out}=project(t,{'lib.mjs':'export const f=()=>0;\n'},[process.execPath,'--test','test/']);
  const pidFile=path.join(out,'child.pid');
  write(dir,'test/f.test.mjs',`import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {spawn} from 'node:child_process';import {f} from '../lib.mjs';
-test('f is 1',()=>{const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});c.unref();fs.writeFileSync(${JSON.stringify(pidFile)},String(c.pid));assert.equal(f(),1);});\n`);
- assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out})).findings[0].status,'pre-recorded');
- const pid=Number(fs.readFileSync(pidFile,'utf8'));
+test('f is 1',()=>{const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});c.unref();fs.appendFileSync(${JSON.stringify(pidFile)},c.pid+'\\n');assert.equal(f(),1);});\n`);
+ // #2427: the children (one per run of the test) never end by themselves, so only the stop of the group ends them; they
+ // are killed after the test either way.
+ let pids=[];t.after(()=>{for(const pid of pids)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its group. */ }});
+ try{assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out})).findings[0].status,'pre-recorded');}
+ finally{if(fs.existsSync(pidFile))pids=fs.readFileSync(pidFile,'utf8').split('\n').filter(Boolean).map(Number);}
+ assert.ok(pids.length,'the test recorded its children');
  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
- let alive=true;for(const end=Date.now()+WAIT_BOUND_MS;alive&&Date.now()<end;){try{process.kill(pid,0);await delay(100);}catch{alive=false;}}
- assert.equal(alive,false,`process ${pid} started by the test is still alive`);
+ const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
+ for(const end=Date.now()+WAIT_BOUND_MS;pids.some(alive)&&Date.now()<end;)await delay(100);
+ assert.deepEqual(pids.filter(alive),[],'processes started by the test are still alive');
 });
 
 // #2268 (v0.5.408: 3 of 12 findings closed by probe were unresolved at re-check 1, each because another place of the same

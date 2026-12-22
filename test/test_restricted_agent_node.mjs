@@ -132,10 +132,13 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
   const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
   const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
-  const seen=[],original=childProcess.spawn;
+  // order: whether the Host settled (rejected) before its `systemd-run` closed. It settles synchronously on its deadline
+  // and the close comes later; a Host that waits for the output pipes to close before it settles has the close first.
+  const seen=[],order=[],original=childProcess.spawn;
   childProcess.spawn=(command,...rest)=>{
    const p=original(command,...rest);
    if(command==='/usr/bin/systemd-run'){
+    p.once('close',()=>order.push('close'));
     const destroy=p.stdin.destroy.bind(p.stdin);
     p.stdin.destroy=(...a)=>{
      if(!seen.length){
@@ -153,17 +156,18 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   // Before its unit is started the Host may also fail at once (a slow `systemctl --user show` on a loaded machine
   // passes a short deadline): nothing is settled on the pipe then, and that is not the result either.
   let error;
-  try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout});}catch(e){error=e;}
+  try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}).catch(e=>{order.push('settled');throw e;});}catch(e){error=e;}
   finally{childProcess.spawn=original;syncBuiltinESMExports();}
   if(!seen.length)return 'not started';
-  return /deadline/.test(String(error?.message))?seen[0]:`not settled on its deadline (${String(error?.message)})`;
+  if(!/deadline/.test(String(error?.message)))return `not settled on its deadline (${String(error?.message)})`;
+  return order[0]==='settled'?seen[0]:'settled after the close';
  };
  // A loaded machine may not have started the leftover by a short deadline, or may have run the Host's timer late; a
  // longer deadline is tried then, up to the bound for a hang. Every try failing so is a loaded machine or a regression.
  const observe=async waitForPipes=>{
   for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
    const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
-   if(seen==='running'||seen==='ended')return seen;
+   if(['running','ended','settled after the close'].includes(seen))return seen;
    assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline`);
   }
  };

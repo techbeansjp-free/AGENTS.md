@@ -3,9 +3,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
 import {settlesWithin,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
-const HOOK_READ_BUDGET_MS=10000;
 import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
+import {HOOK_CHECK_LIMIT} from '../src/delegation-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function repository(t){
@@ -362,15 +362,18 @@ else process.exit(1);`);
   // #2427: the bound only keeps a regression from hanging the run, far above the hook's own 25 s budget
   const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
   assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
-  const seen=events().slice(first),ms=Date.now()-started;
+  const seen=events().slice(first),ms=Date.now()-started,ran=what=>seen.some(line=>line.startsWith('git ')&&line.includes(what));
   return {...r,ms,gh:calls().length-before,events:seen.filter(line=>line!=='git-end'),
-   // the hook cut its own reads: past its 10 s read budget, a git it killed, or its input cut (no read of this clone)
-   cut:ms>=HOOK_READ_BUDGET_MS||seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line==='git-end').length
-    ||!seen.some(line=>line.startsWith('git ')&&line.includes(work))};
+   // Signs that the hook cut its own reads (not the elapsed time alone): a git it killed (no end line); its input cut (no
+   // read of this clone); its 10 s read deadline (the record reads come last and did not run); or the check's limits,
+   // which act only after HOOK_CHECK_LIMIT, without a verdict (AUTHORIZED or DENIED means the check ran to its result).
+   cut:seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line==='git-end').length||!ran(work)
+    ||!ran('cat-file -t')||(record!==null&&!ran('cat-file blob'))
+    ||(ms>=HOOK_CHECK_LIMIT&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout))};
  };
  // #2427: the hook cuts its own reads by the wall clock (its input at 2 s, each git at 5 s, all reads at 10 s, the check
- // later); a run cut on a loaded machine is not the result under test, so it is run again. A run with no sign of a cut is
- // the result. cut:true keeps the first run (the test of the cut itself).
+ // at 15 s); a run cut on a loaded machine is not the result under test, so it is run again. A run with no sign of a cut
+ // is the result, however long it took. cut:true keeps the first run (the test of the cut itself).
  const hook=(source,options={},{cut=false}={})=>{
   for(const end=Date.now()+WAIT_BOUND_MS;;){
    const r=once(source,options);
