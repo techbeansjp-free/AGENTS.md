@@ -355,7 +355,9 @@ test('#2437: a pass larger than the hook reads is not written, and a slower chec
  // The check that began reading later passed first; the slower one, which read before it, does not replace it.
  assert.equal(writeEvidence(passed({},{start:T0-2000,end:T0-1000}),{cwd:root,now:T0}).written,true);
  const later=fs.readFileSync(file,'utf8');
- assert.match(writeEvidence(passed({},{start:T0-3000,end:T0-500}),{cwd:root,now:T0+100}).reason??'',/began reading later/);
+ // It is no failure (review M1): the CLI neither fails nor records a failure, which would stop the later pass too.
+ const slower=writeEvidence(passed({},{start:T0-3000,end:T0-500}),{cwd:root,now:T0+100});
+ assert.equal(slower.written,false);assert.equal(slower.superseded,true);assert.equal(slower.path,file);assert.match(slower.reason,/began reading later/);
  assert.equal(fs.readFileSync(file,'utf8'),later);assert.equal(decide(root,MERGE),null);
  // A lock left by a check that died is taken over after it goes stale; a live one is waited for.
  const lock=`${file}.lock`;fs.mkdirSync(lock);const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);

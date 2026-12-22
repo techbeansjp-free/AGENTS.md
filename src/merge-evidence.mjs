@@ -241,7 +241,8 @@ export function revokeReviewSettlement(result){
   fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
 }
 
-/** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */
+/** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. superseded: true when a check
+ * that began reading later has written its pass already (that pass is the one the hook uses). */
 export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewStatus=null}={}){
  if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
  if(!SHA.test(result.baseSha??''))return {written:false,reason:'the base SHA of the PR was not read'};
@@ -263,7 +264,8 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
    const stop=stoppingFailure(e,failures(dir));
    if(stop)return {written:false,reason:`a merge-check of this PR or HEAD failed after or while this one read it (its read ended ${stop.readFinishedAt}), or read the same content`};
    // A check that began reading later has passed: its pass, of the later read, is the one used.
-   if(newerPass(file,e))return {written:false,reason:'a merge-check of this PR that began reading later has already recorded its pass'};
+   // Not a failure: the caller neither fails nor revokes (that would stop the later pass too, #2441 review M1).
+   if(newerPass(file,e))return {written:false,superseded:true,path:file,reason:'a merge-check of this PR that began reading later has already recorded its pass'};
    const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
    let reviewSettlement=null,settlementError=null;
    try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
