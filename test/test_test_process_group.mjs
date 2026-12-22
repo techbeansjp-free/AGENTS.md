@@ -67,7 +67,7 @@ test('a signal to the helper kills the group and the helper ends only once it is
  const moduleUrl=new URL('../src/test-process-group.mjs',import.meta.url).href;
  // The driver keeps SIGTERM from ending itself, so it reads what the helper returns and checks the member at once.
  const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
-const r=groupSpawnSync(${JSON.stringify(`${process.execPath} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});
+const r=groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});
 const pid=Number(require('node:fs').readFileSync(${JSON.stringify(path.join(g.dir,'pid'))},'utf8'));let alive=true;try{process.kill(pid,0);}catch(e){alive=e.code!=='ESRCH';}
 console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','pipe','inherit']});
