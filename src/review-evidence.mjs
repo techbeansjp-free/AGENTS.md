@@ -977,7 +977,7 @@ export function fillQuestionAnswers(result,review,reply){
  return text===null?null:{text,lines:added};
 }
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
- * (openChain in review-run.mjs): the earlier results as data, each judged again at this HEAD. */
+ * (openChain in review-record.mjs): the earlier results as data, each judged again at this HEAD. */
 // (CodeRabbit 4th on 4098d42f9) The earlier results go into the request whole: a cut one would drop the findings past the
 // cut, and the record they are kept in is under the shared Git directory, which a Reviewer of a linked worktree cannot
 // read (host-session.md). Over this bound the launch stops instead (fail closed); the bound is the review diff's.

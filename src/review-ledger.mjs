@@ -2,7 +2,7 @@
  * #2324: the High and Medium a review of a branch left open, kept where every worktree of the repository reads them
  * (`<git-common-dir>/asc-review-open/<branch key>/<key>.json`), so that a new first review in another worktree, or one
  * whose host-session output went to a directory outside the worktree's review-run record, or a split review, carries
- * them, and merge-check refuses evidence that neither continues nor carried them (openChain in review-run.mjs).
+ * them, and merge-check refuses evidence that neither continues nor carried them (openChain in review-record.mjs).
  *
  * One file per review that left High or Medium open (its key: the hashes of its status.json files), with a copy of its
  * results, so a lost output directory does not drop the findings. A completed review adds its own file when it leaves
