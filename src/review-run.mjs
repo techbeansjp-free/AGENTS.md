@@ -1612,12 +1612,15 @@ export async function runReviewRun(args,deps={}){
  }
  // #2410: the history and the runs in force are one judgement with its own captures: a record it depends on that changed
  // while it was read repeats it with new captures (bounded), also where a changed record left a run untrusted.
+ // A history that cannot be read (the state directory cannot be listed) throws out of the call as before; only the
+ // runs in force that cannot be decided are said and stop (exit 2).
  let history,runs;
  try{({history,runs}=retryOnConcurrentChange(()=>{
-  const snapshots=new Map(),all=reviewRuns(stateDir,snapshots);
+  const snapshots=new Map();let all;
+  try{all=reviewRuns(stateDir,snapshots);}catch(error){throw {unreadableHistory:error};}
   return {history:all,runs:activeReviewRuns(worktree,stateDir,all,o.base??originBase??REVIEW_RUN_DEFAULT_BASE,snapshots)};
  },{failed:({runs:active})=>untrustedRuns(active).length>0}));}
- catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
+ catch(error){if(error?.unreadableHistory)throw error.unreadableHistory;stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
