@@ -1643,6 +1643,34 @@ test('#2432: merge-check accepts a carried earlier chain across a base advance, 
  const leak=checked(leaked,leakedHead);assert.equal(leak.status,'fail',leak.detail);assert.match(leak.detail,/recorded merge base/);
 });
 
+// #2432 review M1: the receipt of that pass attests the merge base, so settlement retires the earlier open record, and a
+// later read keeps it retired only while the receipt is there.
+test('#2432: settlement after a base-advance pass retires the earlier record only with the merge-check receipt',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const repo=tempDir('asc-mc-base-advance-settle-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);return git('commit-tree',git('write-tree'),...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);const oldHead=change('work.txt',scope);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ git('reset','-q','--hard',oldHead);fs.writeFileSync(path.join(repo,'side.txt'),'side.txt');git('add','side.txt');
+ const head=git('commit-tree',git('write-tree'),'-p',oldHead,'-p',advanced,'-m','merge base');git('reset','-q','--hard',head);
+ const common=path.join(repo,'.git'),[original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']}]);
+ const old={dir:path.dirname(original.file),files:[original.file],statusSha256:[original.statusSha256],high:0,medium:1,results:[original.result],branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:old});
+ const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:advanced,changedPaths:1,covered:['work.txt']}]);
+ current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const w=evidenceWorld();Object.assign(w.pr,{headRefOid:head,headRefName:'feature',baseRefOid:advanced});w.commits=[{sha:head,commit:{message:'feat: x'}}];w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:advanced}};
+ const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(w),sleep:()=>{}});
+ assert.equal(status(result,'reviewEvidence'),'pass',detail(result,'reviewEvidence'));
+ assert.equal(readLedger(repo,['feature']).length,1,'checking alone never settles the earlier record');
+ result.mergeEvidence=writeEvidence(result,{cwd:repo,reviewStatus:current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ settleVerifiedReview(result,current);assert.equal(readLedger(repo,['feature']).length,0,'the attested receipt retires the earlier record');
+ const receipt=path.join(common,'asc-merge-check','review-settlements',result.mergeEvidence.reviewSettlement+'.json');
+ fs.renameSync(receipt,receipt+'.missing');assert.equal(readLedger(repo,['feature']).length,1,'without the receipt the earlier record is open again');
+ fs.renameSync(receipt+'.missing',receipt);assert.equal(readLedger(repo,['feature']).length,0);
+});
+
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
 // (a first review on a detached HEAD); the open record it returns refuses, and none passes.
 test('#2340 review M1: merge-check reads the record of the PR head branch (headRefName -> prBranch); its open Medium fails reviewEvidence',()=>{

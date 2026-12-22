@@ -724,8 +724,10 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
        const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
        const coverage=baseReviewCoverageOf(receipt);
-       if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
-       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+       // #2432: a receipt without base proof still attests the PR's actual merge base (merge-check read it from GitHub),
+       // so a first-parent base advance is proved from Git history; a receipt whose base proof is inconsistent is not used.
+       if(!receipt||receipt.baseReviews&&!coverage||receipt.repo!==receipt.headRepo||coverage&&receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage,{attestedBase:receipt.mergeBase}))return false;
       }
      }
      if(source.scopeBase==null&&!direct){
