@@ -414,17 +414,20 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'a-paused'),go=path.join(sync,'go');
  // A stops in its rename of the lock (after its judgement under `.reclaim`) until the test lets it go.
  const preload=path.join(sync,'pause.mjs');
- fs.writeFileSync(preload,`import fs from 'node:fs';const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(from)===${JSON.stringify(lock)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+20000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};\n`);
+ fs.writeFileSync(preload,`import fs from 'node:fs';const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(from)===${JSON.stringify(lock)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};\n`);
  const child=(name,result,now,extra=[])=>new Promise(resolve=>{
   const p=spawn(process.execPath,[...extra,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(result),root,String(now)],{stdio:['ignore','pipe','pipe']});
   let out='',err='';p.stdout.on('data',d=>{out+=d;});p.stderr.on('data',d=>{err+=d;});p.on('close',code=>resolve({name,code,out,err}));
  });
- const until=async check=>{for(let i=0;i<1000&&!check();i++)await delay(10);assert(check());};
+ const until=async check=>{for(let i=0;i<3000&&!check();i++)await delay(10);assert(check());};
  const a=child('A',passed({},{start:T0-2000,end:T0-1500}),T0,['--import',preload]);
  await until(()=>fs.existsSync(paused));
  assert(fs.existsSync(`${lock}.reclaim`),'A holds the short lock from its judgement to its rename');
- const b=child('B',passed({},{start:T0-1000,end:T0-900}),T0+100);
- await delay(500);
+ // B marks each try for the short lock, so the check below runs after B has come to it (not on a slow start).
+ const tried=path.join(sync,'b-tried'),mark=path.join(sync,'mark.mjs');
+ fs.writeFileSync(mark,`import fs from 'node:fs';const mkdir=fs.mkdirSync;fs.mkdirSync=(p,...rest)=>{if(String(p)===${JSON.stringify(lock+'.reclaim')})fs.writeFileSync(${JSON.stringify(tried)},'');return mkdir(p,...rest);};\n`);
+ const b=child('B',passed({},{start:T0-1000,end:T0-900}),T0+100,['--import',mark]);
+ await until(()=>fs.existsSync(tried));
  assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'dead','B neither took over nor replaced the stale lock A judged');assert.equal(fs.existsSync(file),false);
  fs.writeFileSync(go,'');
  const results=await Promise.all([a,b]);
