@@ -4,7 +4,7 @@ import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
-import {loadReviewStatus,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
 import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain,reviewQuestionsAtHead} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
@@ -303,11 +303,16 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result,reviewStatus;const reviewSnapshots=new Map();
+    let result,reviewStatus,reviewSnapshots;
+    // #2389: a record the check depends on that changed while it was read (another worktree's review publishing) repeats
+    // the whole check with new captures, a few times at short bounded intervals; past that it fails as before.
     try{
-      reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
-      result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
-      verifyRetainedSplitSnapshots(reviewSnapshots);
+      result=retryOnConcurrentChange(()=>{
+        reviewSnapshots=new Map();
+        reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
+        const checked=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
+        verifyRetainedSplitSnapshots(reviewSnapshots);return checked;
+      },{failed:checked=>!checked.passed});
     }
     catch(error){revokeEvidence(args);throw error;}
     if(!result.passed)revokeEvidence(args);

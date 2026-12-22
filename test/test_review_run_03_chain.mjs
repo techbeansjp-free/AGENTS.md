@@ -666,7 +666,8 @@ test('#2340 H6 and H12: all local split parts must agree before branch filtering
   if(!removed&&String(dir)===ledgerBranchDir(common,'feature')){removed=true;fs.unlinkSync(retiredIndex);}
   return list(dir,...args);
  });
- try{assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(removed,true);}
+ // #2389: the change is read again (the whole judgement) and answered from the record as it is now: the parts still owe.
+ try{assert(openChain(f.repo)?.entries?.length,'a split index lost during the judgement is not read as resolved');assert.equal(removed,true);}
  finally{duringAggregation.mock.restore();fs.writeFileSync(retiredIndex,retiredBytes);}
  assert.equal(openChain(f.repo),null,'stable legacy chain remains resolved after restoring its split evidence');
  // A legacy split has no persisted plan recording the original named branch.
