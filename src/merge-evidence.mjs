@@ -236,8 +236,9 @@ export function readReviewSettlement(common,id,entries,snapshots){
 }
 export function revokeReviewSettlement(result){
  const review=result?.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass'),evidence=result?.mergeEvidence;
- // A supplemental receipt is immutable once published: another check may already have reused it.
- if(review&&review.baseReviews===undefined&&evidence?.written&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
+ // A supplemental receipt is immutable once published: another check may already have reused it. A superseded pass
+ // saved its own receipt too, and loses it on a later error as a written one does (#2441 review).
+ if(review&&review.baseReviews===undefined&&(evidence?.written||evidence?.superseded)&&typeof evidence.reviewSettlement==='string'&&HASH.test(evidence.reviewSettlement))
   fs.rmSync(settlementFile(path.dirname(path.dirname(evidence.path)),evidence.reviewSettlement),{force:true});
 }
 

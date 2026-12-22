@@ -366,3 +366,15 @@ test('#2437: a pass larger than the hook reads is not written, and a slower chec
  const failure=failedRead(T0-9000,T0-1500);
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+300,read:failure}),[]);assert.equal(decide(root,MERGE,{now:T0+400}),null);
 });
+
+test('#2437 review: a superseded pass saves its own review settlement, and a later error revokes it as for a written pass',t=>{
+ const {root}=repo(t),common=commonGitDir(root);
+ const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:root}}];
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ assert.equal(writeEvidence(passed({},{start:T0-2000,end:T0-1000}),{cwd:root,now:T0}).written,true);
+ const slower=passed({items:[review]},{start:T0-3000,end:T0-500}),e=writeEvidence(slower,{cwd:root,now:T0+100,reviewStatus:entries});
+ assert.equal(e.superseded,true);assert(readReviewSettlement(common,e.reviewSettlement,entries),'its own receipt is saved');
+ revokeReviewSettlement({...slower,mergeEvidence:e});
+ assert.equal(readReviewSettlement(common,e.reviewSettlement,entries),null,'revoked on the error');
+ assert.equal(decide(root,MERGE,{now:T0+200}),null,'the later pass stays');
+});
