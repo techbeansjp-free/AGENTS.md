@@ -245,3 +245,84 @@ test('#2434: review questions of an unpushed branch whose commit this PR cherry-
  f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');
  assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
 });
+
+// Findings live in per-branch directories of the ledger, questions beside them.
+const clearAll=f=>{for(const dir of ['asc-review-open','asc-review-expected'])fs.rmSync(path.join(f.repo,'.git',dir),{recursive:true,force:true});};
+const clearFindings=f=>{
+ fs.rmSync(path.join(f.repo,'.git','asc-review-expected'),{recursive:true,force:true});
+ const root=path.join(f.repo,'.git','asc-review-open');
+ for(const name of fs.readdirSync(root))if(/^[a-f0-9]{32}$/.test(name))fs.rmSync(path.join(root,name),{recursive:true,force:true});
+};
+
+// (CodeRabbit) A shallow history hides the commits that tie a branch to this PR: merge-base finds no common commit and
+// the patch comparison sees none. Its negative answer is no evidence, so the stop asks for the full history. A complete
+// history keeps excluding an unrelated branch, and a record in the merge target stays the target's.
+test('#2434: a shallow history does not show that an unpushed branch is unrelated to this PR',t=>{
+ const f=unpushed(t);
+ f.git('switch','-q','--detach',f.wip);const head=f.change('pr-on-wip.txt');f.git('switch','-q','published-topic');
+ f.findings('wip-topic',f.wip);f.question('wip-topic',f.wip);
+ assert.throws(()=>f.map(head,f.base,f.tip),f.named('this PR contains its commits'),'complete history: this PR contains the branch');
+ const shallow=path.join(f.repo,'.git','shallow');
+ fs.writeFileSync(shallow,`${head}\n`);
+ assert.throws(()=>f.map(head,f.base,f.tip),f.named('shallow'),'findings: the shallow boundary hides the shared commit');
+ clearFindings(f);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)')&&error.message.includes('shallow'),'questions: the same');
+ fs.rmSync(shallow);
+ assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),'complete history: the question reaches this PR');
+});
+
+test('#2434: in a shallow history, a record in the merge target is still the target\'s, and a complete history still excludes an unrelated branch',t=>{
+ const f=unpushed(t);
+ f.findings('wip-topic',f.merged);f.question('wip-topic',f.merged);
+ // A local tip of the branch outside the target could continue into this PR, which a shallow history cannot rule out.
+ fs.writeFileSync(path.join(f.repo,'.git','shallow'),`${f.head}\n`);
+ assert.throws(()=>f.map(f.head,f.base,f.tip),f.named('shallow'),'the local branch outside the target');
+ fs.rmSync(path.join(f.repo,'.git','shallow'));
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'complete history: the branch does not reach this PR');
+ f.git('branch','-q','-D','wip-topic');
+ fs.writeFileSync(path.join(f.repo,'.git','shallow'),`${f.head}\n`);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'the merge target contains the reviewed commit');
+ f.findings('wip-topic',f.wip);
+ assert.throws(()=>f.map(f.head,f.base,f.tip),f.named('shallow'),'outside the target: not shown to be unrelated');
+ fs.rmSync(path.join(f.repo,'.git','shallow'));
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'complete history: unrelated');
+});
+
+// (CodeRabbit) `git cherry-pick -m <parent> M` copies a merge commit of the branch as one commit carrying the change
+// of several commits. No single commit of the branch has that patch, and `--no-merges` leaves M out, so M's change
+// against each parent is compared with this PR's commits.
+test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping this PR',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ at(f.base);f.change('side1.txt');f.change('side2.txt');const side=now();
+ f.git('switch','-q','wip-topic');f.git('merge','-q','--no-ff','-m','merge side',side);const merge=now();
+ const after=f.change('after-merge.txt');
+ for(const [why,reviewed,parent] of [['the reviewed HEAD is the merge',merge,1],['the merge is below the reviewed HEAD',after,1],['copied against the other parent',merge,2]]){
+  clearAll(f);
+  at(f.head);f.git('cherry-pick','-m',String(parent),merge);const head=now();f.git('switch','-q','published-topic');
+  f.findings('wip-topic',reviewed);
+  assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'),`findings: ${why}`);
+  clearFindings(f);
+  f.question('wip-topic',reviewed);
+  if(reviewed===merge)assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),`questions: ${why}`);
+ }
+ // The other way: the branch copied a merge of this PR, and its review is of that copy.
+ clearAll(f);
+ at(f.base);f.change('pr-side1.txt');f.change('pr-side2.txt');const prSide=now();
+ at(f.head);f.git('merge','-q','--no-ff','-m','merge into this PR',prSide);const prMerge=now();
+ f.git('switch','-q','wip-topic');f.git('cherry-pick','-m','1',prMerge);const copy=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',copy);
+ assert.throws(()=>f.map(prMerge,f.base,f.tip),f.named('equivalent change'),'findings: a merge of this PR copied onto the branch');
+ // (review M1) The change a merge takes in from the merge target is the target's, on either side.
+ clearAll(f);
+ at(f.tip);const mainChange=f.change('main-change.txt');
+ f.git('switch','-q','wip-topic');f.git('merge','-q','--no-ff','-m','update the branch from main',mainChange);const branchUpdate=now();
+ at(f.head);f.git('cherry-pick',mainChange);const picked=now();f.git('switch','-q','published-topic');
+ f.findings('wip-topic',branchUpdate);
+ assert.deepEqual(f.map(picked,f.base,mainChange).branches,['published-topic'],'the branch merged the target, this PR picked the same target commit');
+ f.git('branch','-q','-f','wip-topic',copy);
+ // Without the copy, the same records pass.
+ clearAll(f);
+ f.findings('wip-topic',after);f.question('wip-topic',merge);
+ assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
+});
