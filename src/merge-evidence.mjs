@@ -105,6 +105,8 @@ function bindingOf(read){
 /** Why an evidence record's binding is unusable, or null: missing, not matching its own fields, or read too long before it passed. */
 function bindingProblem(e){
  const start=time(e.readStartedAt),end=time(e.readFinishedAt),passed=time(e.passedAt),c=e.content;
+ // Fail closed before comparing: a missing field on both sides (undefined===undefined) binds nothing.
+ if(!validRepo(e.repo)||!Number.isSafeInteger(e.pr)||e.pr<1||!SHA.test(e.head??'')||!validBranchName(e.base)||!SHA.test(e.baseSha??''))return 'unbound';
  if(!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(passed)||start>end||end>passed||passed-start>EVIDENCE_TTL_MS||!c||typeof c!=='object'||Array.isArray(c)||typeof e.contentSha256!=='string')return 'unbound';
  if(contentDigest(c)!==e.contentSha256||c.repo!==e.repo||c.pr!==e.pr||String(c.head).toLowerCase()!==String(e.head).toLowerCase()||c.base!==e.base||c.baseSha!==e.baseSha)return 'unbound';
  return null;

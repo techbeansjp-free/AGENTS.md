@@ -264,9 +264,17 @@ test('#2437: a pass record without the binding of its read, or whose content doe
   ['the content names another PR',e=>{e.content.pr=13;e.contentSha256=sha(e.content);}],
   ['the read began more than the expiry before the pass',e=>{e.readStartedAt=iso(T0-EVIDENCE_TTL_MS-1);}],
   ['the read ended after the pass',e=>{e.readFinishedAt=iso(T0+1);}],
+  // Fail closed: a field missing from both the record and its content (undefined===undefined) binds nothing.
+  ['no repository in the record or its content',e=>{delete e.repo;delete e.content.repo;e.contentSha256=sha(e.content);}],
+  ['no PR in the record or its content',e=>{delete e.pr;delete e.content.pr;e.contentSha256=sha(e.content);}],
+  ['no base in the record or its content',e=>{delete e.base;delete e.content.base;e.contentSha256=sha(e.content);}],
+  ['no base SHA in the record or its content',e=>{e.baseSha=null;e.content.baseSha=null;e.contentSha256=sha(e.content);}],
+  ['a PR that is not a number',e=>{e.pr='12';e.content.pr='12';e.contentSha256=sha(e.content);}],
  ]){
   const e=structuredClone(good);change(e);fs.writeFileSync(file,JSON.stringify(e));
-  assert.match(decide(root,MERGE)?.reason??'',/束縛が無いか、記録の内容と一致しない/,name);
+  // Without a PR or repository in the command, only the binding decides.
+  assert.match(decide(root,`gh pr merge --match-head-commit ${H}`)?.reason??'',/束縛が無いか、記録の内容と一致しない/,name);
+  assert.equal(decide(root,MERGE)?.decision,'deny',name);
  }
  // The writer refuses a result without the read, or with one that does not match its PR.
  const {read,...unbound}=passed();assert.ok(read);
