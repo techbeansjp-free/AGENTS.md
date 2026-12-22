@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {sessionOptions} from '../src/host-session.mjs';
-import {runReviewRun,chainBinding} from '../src/review-run.mjs';
+import {runReviewRun,chainBinding,approvedRestart} from '../src/review-run.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {git,setup,INITIAL,CLEAN,stateOf,splitChain,shellWords,recorded,START,ADDED,hostReview} from './helpers/review-run-fixtures.mjs';
 
@@ -52,6 +52,8 @@ test('#2442: the allowed new first review the guidance names is the next run of 
  fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u9',timestamp:new Date(9000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
  fs.writeFileSync(f.requestFile,`${START}\n${LATER}\n`);
  const {state,outputDir}=await guided(f,line);
+ // The same words said again after the new first review are a new instruction: they go in (CodeRabbit on 686238ae5).
+ fs.appendFileSync(path.join(s.config,'projects','-repo',`${s.sid}.jsonl`),JSON.stringify({type:'user',uuid:'u10',timestamp:new Date(Date.now()+1000).toISOString(),origin:{kind:'human'},message:{content:LATER}})+'\n');
  assert.equal(outputDir,path.join(stateOf(f),'004','review'),'the next run of the worktree\'s review-run record');
  assert.equal(state.review.kind,'initial');assert(state.review.carried?.statusSha256?.length,'it carries the open Medium');
  // The same HEAD: review-run reads the new first review as the chain (no launch), not the capped chain.
@@ -71,7 +73,8 @@ test('#2442: the allowed new first review the guidance names is the next run of 
  assert.equal(resolution.review.previous[0].outputDir,fs.realpathSync(outputDir));
  assert.equal(f.testRuns(),tested+1,'the chain\'s test (the --test-command of the capped chain) runs again: its binding goes on');
  const input=f.launches().at(-1).input;
- assert.equal(input.split(LATER).length-1,1,'a prompt the request file holds is not added again (r0-Q2)');
+ assert.equal(input.split(LATER).length-1,2,'held by the request file before the new first review: not added again (r0-Q2); said again after it: added');
+ assert(input.includes(ADDED),'a prompt of the older request the new request file lacks still reaches the Reviewer (CodeRabbit on 686238ae5)');
  // A later commit: the re-check of its diff, by review-run.
  f.commit('lib/more.mjs','export const more=1;\n','more');
  const delta=await plain(f);
@@ -143,6 +146,11 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  const s=recorded(t);Object.assign(f.deps,{session:s.session,origin:()=>s.origin});
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ // CodeRabbit on 686238ae5: the commit before the re-check waits for a test too.
+ fs.writeFileSync(path.join(f.repo,'lib','extra.mjs'),'export const extra=1;\n');
+ const early=await runReviewRun([f.repo,'--base','main','--pre-commit'],f.deps);
+ assert.equal(early.exitCode,2,early.stdout);assert.match(early.stdout,/検証の命令の記録が無く[\s\S]*--test-command '<testの命令>'/);
+ fs.rmSync(path.join(f.repo,'lib','extra.mjs'));
  const launched=f.launches().length,stop=await plain(f);
  assert.equal(stop.exitCode,2,stop.stdout);assert.equal(f.launches().length,launched,'nothing launched');
  assert.match(stop.stdout,/--test-command '<testの命令>'/);
@@ -150,4 +158,11 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  assert.equal(went.exitCode,0,went.stdout);assert.equal(f.testRuns(),tested+1,'the given command verifies the re-check');
  // CodeRabbit on 23d58a2f2: with no point the request was read to, the prompts of this work its request file lacks go in.
  assert(f.launches().at(-1).input.includes(ADDED),'the user\'s prompt after the start is in the re-check request');
+});
+
+test('#2442 (CodeRabbit on 686238ae5): the printed name of the new first review stays within host-session\'s 200 characters',()=>{
+ const line=approvedRestart({cli:'/c',worktree:'/w',stateDir:'/s',history:[],base:'main',stem:'長'.repeat(300)});
+ const words=shellWords(splitChain(line.slice(line.indexOf('node ')))[0]),name=words[words.indexOf('--name')+1];
+ assert(name.length<=200,String(name.length));assert(name.endsWith(' 新しい初回 独立レビュー'));
+ assert.match(line,/--output-dir \/s\/001\/review /);
 });

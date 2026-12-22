@@ -375,9 +375,12 @@ const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外
  * review-run (and its chain keeps the request and the test of the chain it carried: chainBinding). A record written
  * elsewhere is not searched for: one of another work, or one made to look like a review, would become the chain.
  */
-function approvedRestart({cli,worktree,stateDir,history,base,stem}){
+const RESTART_SUFFIX=' 新しい初回 独立レビュー';
+export function approvedRestart({cli,worktree,stateDir,history,base,stem}){
  const out=path.join(stateDir,runName(history),'review');
- return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。依頼fileには元要求の原文と対象を書く: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${stem} 新しい初回 独立レビュー`)} --prompt-file ${shellArg(RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
+ // host-session takes a name of at most 200 characters: a long stem is cut before the suffix (CodeRabbit on 686238ae5).
+ const cut=[...stem];while(cut.length&&cut.join('').length+RESTART_SUFFIX.length>200)cut.pop();
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。依頼fileには元要求の原文と対象を書く: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
  * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
@@ -1227,6 +1230,9 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  if(recheck){
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
   const plan=atTree?{declared:atTree,gate:true}:atBase?{declared:atBase}:(stored??o.testCommand)!==undefined&&(stored??o.testCommand)!==null?{command:stored??o.testCommand}:null;
+  // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
+  // waits for --test-command (or --no-test), as the re-check after it does.
+  if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};
  }
@@ -1704,8 +1710,9 @@ export async function runReviewRun(args,deps={}){
  catch(error){if(error?.unreadableHistory)throw error.unreadableHistory;stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
  // #2442: the command of a new first review the decision owner allowed, in the next run of this record.
- // The base of the whole work (worktree-create's, else the chain's), not a --base a stop refused (CodeRabbit on 23d58a2f2).
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:originBase??owedRun(runs)?.status.review.base??o.base??REVIEW_RUN_DEFAULT_BASE,
+ // The base of the whole work: the chain's (which review-run accepted, also earlier than worktree-create's), else
+ // worktree-create's; a --base a stop refused only without either (CodeRabbit on 23d58a2f2 and 686238ae5).
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
@@ -1952,15 +1959,18 @@ export async function runReviewRun(args,deps={}){
   // (CodeRabbit on #2313) The re-check extends the request of `last` (its promptFile), so it adds the prompts after the
   // last one that request holds (kept beside it in that run directory), not after the first review's: each once.
   const seen=readJson(path.join(last.dir,SEEN_FILE))?.at;
-  // #2442 (CodeRabbit on 23d58a2f2): a chain without a binding (a first review host-session wrote into the record) has
-  // no point the request was read to: every prompt of this work after its start is a candidate, and the ones its
-  // request file holds in full are left out below. Without an identified start nothing can be placed: said, not dropped.
-  since=Number.isFinite(seen)?seen:Number.isFinite(bound?.at)?bound.at:!bound&&identified.ok?-Infinity:Infinity;
-  if(!bound&&!Number.isFinite(seen)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
-  // #2442 (r0-Q2): a prompt the request already holds in full is not added again (a new first review host-session ran
-  // keeps no request-seen record, and its request file may hold what the user said before it). Nothing else is dropped.
-  let held='';try{held=flat(fs.readFileSync(promptFile,'utf8'));}catch{/* unreadable: stopped above */}
-  additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since&&!(norm(e.text).length>=MIN_TEXT&&held.includes(flat(e.text))));
+  // #2442 (CodeRabbit on 23d58a2f2 and 686238ae5): a chain whose first review host-session wrote into the record (with
+  // no binding, or the binding of the chain it carried) has no point its request file was read to: the time of that
+  // binding belongs to the older request, which the new file need not hold. Every prompt of this work after its start
+  // is a candidate; the ones from before that first review that its request holds in full are left out (it was written
+  // then), and nothing after it is (a prompt repeated later is a new instruction). Without an identified start nothing
+  // can be placed: said, not dropped.
+  const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
+  since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:hostFirst&&identified.ok?-Infinity:Infinity;
+  if(hostFirst&&!Number.isFinite(seen)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
+  let held='';if(hostFirst)try{held=flat(fs.readFileSync(promptFile,'utf8'));}catch{/* unreadable: stopped above */}
+  const heldBefore=e=>hostFirst&&!(e.at>=firstAt)&&norm(e.text).length>=MIN_TEXT&&held.includes(flat(e.text));
+  additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since&&!heldBefore(e));
  }else{
   // (CodeRabbit on #2313) The next call reads the record from the last prompt this request holds: with an identified start,
   // every prompt after it is in the request (taken with the start, or beside a file), so that is lastAt. (CodeRabbit 2nd)
