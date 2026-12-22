@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1353,14 +1353,9 @@ async function carriedFindings(target,previous,branch,base=null,legacyClaims=[])
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
 /** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
- * It is published whole (a temporary file in the same directory, then rename), so a reader never sees it empty or cut off.
- * Every record host-session writes whole (result.txt, the diff, split-plan.json, split.json) is published the same way. */
-function publishFile(file,text,{exclusive=false}={}){
- const tmp=`${file}.${process.pid}.tmp`;
- // exclusive: a record that must be new (as flag 'wx'): linked into place, so an existing file still fails with EEXIST.
- try{fs.writeFileSync(tmp,text,{mode:0o600});if(exclusive)fs.linkSync(tmp,file);else fs.renameSync(tmp,file);}
- finally{fs.rmSync(tmp,{force:true});}
-}
+ * Every record host-session writes whole (status.json, result.txt, the diff, split-plan.json, split.json) is published
+ * whole (publishRecord: a temporary file in the same directory, then rename; #2410: no hard link). */
+const publishFile=publishRecord;
 const publishStatus=(file,state)=>publishFile(file,JSON.stringify(state,null,2)+'\n');
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -1948,6 +1943,8 @@ function partTokens(dir){
  }
  return null;
 }
+// The temporary file of an unpublished status.json (review-evidence publishingFile, of any process).
+const UNPUBLISHED_STATUS=/^status\.json\.\d+\.tmp$/;
 /** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
  * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
 export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
@@ -1963,8 +1960,12 @@ export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=ne
    const name=nameOf(value),dir=path.join(root,name);
    if(!names.includes(name)||selected.has(name)||fs.realpathSync(dir)!==dir||fs.lstatSync(path.join(dir,'status.json'),{throwIfNoEntry:false}))return null;
    for(const child of fs.readdirSync(dir)){
+    const info=fs.lstatSync(path.join(dir,child));
+    // #2410: the first status.json written to its temporary file (publishRecord) and not published (the Host stopped
+    // in between) leaves the part as one that never started a review; the reader leaves the file where it is.
+    if(UNPUBLISHED_STATUS.test(child)&&info.isFile())continue;
     if(!['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr','request.md'].includes(child))return null;
-    const info=fs.lstatSync(path.join(dir,child));if(!info.isFile()||info.size!==0)return null;
+    if(!info.isFile()||info.size!==0)return null;
    }
    selected.add(name);
   }

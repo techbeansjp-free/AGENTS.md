@@ -6,7 +6,7 @@ import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
 import {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
-import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,openChain,reviewQuestionsAtHead} from '../src/review-run.mjs';
+import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
@@ -133,6 +133,7 @@ try {
   // #2314: every merge-check first removes the evidence of the PRs and HEADs in its arguments (also when they do not
   // parse, exit 1); a check that fails (exit 2) or throws removes it again at its end, so a pass written by a run that
   // overlapped it does not outlive the later failure; only a pass writes it (below). src/merge-evidence.mjs.
+  // #2410: at the end, a pass whose judgement started after this check's last one saw a newer state and is left.
   if(command==='merge-check')revokeEvidence(args);
   if(snapshotCommands.includes(command)){
     if(args[0]!=='--snapshot')throw Error('Snapshot execution requires explicit --snapshot selection. Standard: start <project-directory>, then use the current AI Host and existing project tools.');
@@ -303,25 +304,27 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
-    let result,reviewStatus,reviewSnapshots;
+    let result,reviewStatus,reviewSnapshots,checkedFrom;
+    // #2410: a failure removes only the passes whose judgement started no later than its own last one (revokeEvidence).
+    const revoke=()=>revokeEvidence(args,{checkedFrom});
     // #2389: a record the check depends on that changed while it was read (another worktree's review publishing) repeats
     // the whole check with new captures, a few times at short bounded intervals; past that it fails as before.
     try{
       result=retryOnConcurrentChange(()=>{
-        reviewSnapshots=new Map();
+        checkedFrom=Date.now();reviewSnapshots=new Map();
         reviewStatus=reviewStatusPaths?loadReviewStatus(reviewStatusPaths,{snapshots:reviewSnapshots}):null;
         const checked=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,reviewSnapshots,...(reviewStatus?{reviewStatus}:{})});
         verifyRetainedSplitSnapshots(reviewSnapshots);return checked;
       },{failed:checked=>!checked.passed});
     }
-    catch(error){revokeEvidence(args);throw error;}
-    if(!result.passed)revokeEvidence(args);
+    catch(error){revoke();throw error;}
+    if(!result.passed)revoke();
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     try{
-      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus,checkedFrom});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
       if(result.passed&&reviewStatus){const settled=settleVerifiedReview(result,reviewStatus,reviewSnapshots);if(parsed.baseReviews?.length&&!settled)throw Error('required review settlement could not be persisted and verified');}
       verifyRetainedSplitSnapshots(reviewSnapshots);
-    }catch(error){revokeEvidence(args);revokeReviewSettlement(result);throw error;}
+    }catch(error){revoke();revokeReviewSettlement(result);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);let saved=null;
@@ -329,8 +332,8 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
-      const snapshots=new Map(),stateDir=reviewStateDir(args[0]),open=openChain(args[0],{stateDir,required:true,head:result.head,base:result.mergeBase,snapshots});
-      const questions=reviewQuestionsAtHead(args[0],result.head,result.mergeBase,snapshots);
+      // #2410: one judgement with its own captures, repeated (bounded) when a record it depends on changed while read.
+      const stateDir=reviewStateDir(args[0]),{open,questions,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});
       if(open||questions.length){
         result.path='normal';
         if(open)result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);

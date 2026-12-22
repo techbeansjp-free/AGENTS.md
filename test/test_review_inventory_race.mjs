@@ -6,14 +6,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {openChain,reviewStateDir} from '../src/review-run.mjs';
-import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
-import {git,setup,INITIAL,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
+import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
+import {runHostSession} from '../src/host-session.mjs';
+import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,publishingFile,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {git,setup,splitSetup,INITIAL,CLEAN,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
-/** Count the bounded waits instead of sleeping them. */
 /** The bounded waits fixed by #2389 (0.5s, 1.5s, 3s: at most 3 more reads, 5s in all), stated here, not read from the implementation. */
 const DELAYS=[500,1500,3000];
+/** Count the bounded waits instead of sleeping them. */
 const countWaits=t=>{const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});return waits;};
 
 /** feature (f.repo) owes a Medium; another worktree on branch `other` holds a completed review of its own. */
@@ -172,4 +173,126 @@ test('#2389 review 004 N1: given a split index or plan read empty (an older ASC 
   assert.throws(()=>retryOnConcurrentChange(()=>readReviewSplitSnapshot(dir,new Map())),SyntaxError,name);
   assert.deepEqual(stays,DELAYS,name);t.mock.restoreAll();
  }
+});
+
+// ---- #2410: the rest of #2389 ----
+
+test('#2410 (1): given an output directory that does not allow hard links, when a record that must be new is published, then it is published whole without a link, and an existing record or one being published is refused (EEXIST) and left as it is',t=>{
+ const dir=tempDir('asc-publish-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const links=[];t.mock.method(fs,'linkSync',(...args)=>{links.push(args);throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
+ const file=path.join(dir,'result.txt');
+ publishRecord(file,'whole\n',{exclusive:true});
+ assert.equal(fs.readFileSync(file,'utf8'),'whole\n');assert.deepEqual(fs.readdirSync(dir),['result.txt'],'no temporary file is left');
+ assert.throws(()=>publishRecord(file,'second\n',{exclusive:true}),error=>error.code==='EEXIST');
+ assert.equal(fs.readFileSync(file,'utf8'),'whole\n','an existing record is not replaced');assert.deepEqual(fs.readdirSync(dir),['result.txt']);
+ // Another writer publishing the same record holds its temporary file: this one is refused, and the other's is left.
+ const other=path.join(dir,'split.json');fs.writeFileSync(publishingFile(other,true),'partly');
+ assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='EEXIST');
+ assert.equal(fs.readFileSync(publishingFile(other,true),'utf8'),'partly');assert(!fs.existsSync(other));
+ // A rewritten record (status.json) replaces the earlier one whole.
+ const status=path.join(dir,'status.json');publishRecord(status,'{"a":1}\n');publishRecord(status,'{"a":2}\n');
+ assert.equal(fs.readFileSync(status,'utf8'),'{"a":2}\n');assert.deepEqual(links,[]);
+});
+
+test('#2410 (1): given hard links refused where the review is written, when host-session runs a review, then it completes',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
+ const state=await hostReview(f,f.repo,path.join(stateOf(f),'001','review'));
+ assert.equal(state.status,'completed',state.stopped);assert.equal(fs.statSync(path.join(state.outputDir,state.diff.file)).size,state.diff.bytes);
+});
+
+/** A split review whose parts all failed (an unusable Host) and whose index is gone: an interrupted split with its plan. */
+async function interruptedSplit(t){
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+ const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
+ return {f,root};
+}
+
+test('#2410 (2): given a split part whose first status.json was written to its temporary file and never published (the Host stopped), when the record is judged, then the part is one that never started and the plan is retried; other leftovers still stop it',async t=>{
+ const {f,root}=await interruptedSplit(t),part=path.join(root,'part-01');
+ const reset=leftover=>{fs.rmSync(part,{recursive:true});fs.mkdirSync(part,{mode:0o700});leftover();};
+ reset(()=>fs.writeFileSync(path.join(part,'status.json.4242.tmp'),'{"schema":"asc-host-session/v1","status":"runn'));
+ const run=reviewRuns(stateOf(f))[0];assert.equal(run.state,'failed',run.problem);assert(run.retryIdentity,'the plan is the way on');
+ assert(fs.existsSync(path.join(part,'status.json.4242.tmp')),'the reader leaves the file');
+ for(const leftover of [
+  ()=>fs.writeFileSync(path.join(part,'result.txt.4242.tmp'),'x'),
+  ()=>fs.writeFileSync(path.join(part,'status.json.tmp'),'x'),
+  ()=>fs.symlinkSync(path.join(root,'split-plan.json'),path.join(part,'status.json.4242.tmp')),
+  ()=>{fs.writeFileSync(path.join(part,'status.json.4242.tmp'),'x');fs.writeFileSync(path.join(part,'result.txt'),'unverified');},
+ ]){reset(leftover);assert.notEqual(reviewRuns(stateOf(f))[0].state,'failed',String(leftover));}
+ reset(()=>fs.writeFileSync(path.join(part,'status.json.4242.tmp'),''));
+ f.review(CLEAN);const retry=await f.run(['--request-file',f.requestFile]);assert.equal(retry.exitCode,0,retry.stdout);assert.equal(openChain(f.repo),null);
+});
+
+/** An old review without a recorded branch, owed only through an explicit claim (as #2389 review r0-Q1). */
+async function claimedLegacyReview(t){
+ const {ledgerBranchDir,legacyReviewClaim}=await import('../src/review-ledger.mjs'),{sha256}=await import('../src/review-evidence.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const file=path.join(first,'status.json'),status=JSON.parse(fs.readFileSync(file,'utf8'));
+ delete status.reviewLedger;delete status.branch;const original=JSON.stringify(status)+'\n';fs.writeFileSync(file,original);
+ const common=path.dirname(stateOf(f)),ledger=ledgerBranchDir(common,'feature');
+ fs.rmSync(ledger,{recursive:true});fs.rmSync(path.join(common,'asc-review-expected',path.basename(ledger)),{recursive:true});
+ const hash=sha256(original);assert.equal(openChain(f.repo,{required:true,legacyClaims:[hash]})?.medium,1);
+ return {f,hash,legacyReviewClaim,claim:path.join(common,'asc-review-open','legacy-claims',`${hash}.json`)};
+}
+
+test('#2410 (3): given a legacy review claim read cut off (an older ASC writing it in place), when the judgement reads it, then it counts as a change and the whole judgement is read again; one that stays cut off still stops, and a missing claim is no change',async t=>{
+ const {f,hash,legacyReviewClaim,claim}=await claimedLegacyReview(t),whole=fs.readFileSync(claim);
+ fs.writeFileSync(claim,whole.subarray(0,10));
+ const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);fs.writeFileSync(claim,whole);});
+ const open=openChain(f.repo,{required:true,legacyClaims:[hash]});
+ assert.equal(open?.medium,1);assert.deepEqual(open.statusSha256,[hash]);assert.deepEqual(waits,DELAYS.slice(0,1));
+ t.mock.restoreAll();const stays=countWaits(t);fs.writeFileSync(claim,whole.subarray(0,10));
+ assert.throws(()=>openChain(f.repo,{required:true,legacyClaims:[hash]}));assert.deepEqual(stays,DELAYS);
+ t.mock.restoreAll();const none=countWaits(t);
+ assert.equal(retryOnConcurrentChange(()=>legacyReviewClaim(f.repo,'0'.repeat(64)),{failed:owner=>owner===null}),null);assert.deepEqual(none,[]);
+});
+
+test('#2410 (3): a legacy review claim is published whole (never written in place)',async t=>{
+ const write=fs.writeFileSync,inPlace=[];
+ t.mock.method(fs,'writeFileSync',(file,...rest)=>{if(typeof file==='string'&&file.includes(`${path.sep}legacy-claims${path.sep}`)&&file.endsWith('.json'))inPlace.push(file);return write(file,...rest);});
+ const {claim}=await claimedLegacyReview(t);assert(fs.existsSync(claim));assert.deepEqual(inPlace,[]);
+});
+
+/** The status.json of this worktree's first review read cut off until the first bounded wait (an older ASC rewriting it). */
+function tornOwnStatusUntilWait(t,f){
+ const status=path.join(stateOf(f),'001','review','status.json'),whole=fs.readFileSync(status),waits=[];
+ fs.writeFileSync(status,whole.subarray(0,Math.floor(whole.length/2)));
+ t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);fs.writeFileSync(status,whole);});
+ return {waits,restore:()=>fs.writeFileSync(status,whole)};
+}
+
+test('#2410 (4): given a record the light judgement depends on read cut off once, when the light path judges, then it is read again with new captures and answers (the reads with given captures alone stopped)',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD'),stateDir=reviewStateDir(f.repo);
+ // Before #2410: openChain and reviewQuestionsAtHead with the caller's captures, no repeat.
+ const before=tornOwnStatusUntilWait(t,f);
+ assert.throws(()=>{const snapshots=new Map();openChain(f.repo,{stateDir,required:true,head,base,snapshots});reviewQuestionsAtHead(f.repo,head,base,snapshots);});
+ before.restore();t.mock.restoreAll();
+ const {waits}=tornOwnStatusUntilWait(t,f);
+ const judged=lightJudgement(f.repo,{stateDir,head,base});
+ assert.equal(judged.open,null);assert.deepEqual(judged.questions,[]);assert(judged.snapshots instanceof Map);assert.deepEqual(waits,DELAYS.slice(0,1));
+});
+
+test('#2410 (4): given the review history read cut off once, when review-run reads it (the same HEAD reviewed), then it is read again and the earlier result is given',async t=>{
+ const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ const {waits}=tornOwnStatusUntilWait(t,f);
+ const result=await f.run([]);
+ assert.equal(result.exitCode,0,result.stdout);assert.match(result.stdout,/前回レビュー済み/);assert.equal(f.launches().length,1,'no new review');
+ assert.deepEqual(waits,DELAYS.slice(0,1));
+});
+
+test('#2410 (5): a split review published by host-session writes no record in place (split.json, split-plan.json, each part)',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const write=fs.writeFileSync,inPlace=[];
+ const records=new Set(['status.json','result.txt',SPLIT_INDEX_FILE,SPLIT_PLAN_FILE]);
+ t.mock.method(fs,'writeFileSync',(file,...rest)=>{if(typeof file==='string'&&(records.has(path.basename(file))||path.basename(file)==='diff.patch'))inPlace.push(file);return write(file,...rest);});
+ const state=await hostReview(f,f.repo,path.join(stateOf(f),'001','review'));
+ assert.equal(state.status,'completed');assert(state.split?.count>=2,'the review was split');
+ for(const name of [SPLIT_INDEX_FILE,SPLIT_PLAN_FILE,'result.txt'])assert(fs.existsSync(path.join(state.outputDir,name)),name);
+ assert.deepEqual(inPlace,[]);
 });

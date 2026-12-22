@@ -1420,6 +1420,32 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
 }
 
 /**
+ * #2389: a record that other worktrees read while it is written (status.json, result.txt, the diff, split-plan.json,
+ * split.json, a legacy review claim) is published whole: written to a temporary file in the same directory, then renamed
+ * into place, so a reader never sees it empty or cut off.
+ * #2410: `exclusive` is a record that must be new (as flag 'wx'). Node has no rename that refuses to replace, and an
+ * output directory may not allow hard links, so its temporary file has one fixed name, created with 'wx': it reserves
+ * the record among the writers that publish it here (all ASC writers of these records), then the record is checked
+ * absent and renamed into place. An existing record, or one another writer is publishing, fails with EEXIST and is left
+ * as it is. A rewritten record (not exclusive) has a temporary file of its process.
+ */
+export const publishingFile=(file,exclusive=false)=>exclusive?`${file}.tmp`:`${file}.${process.pid}.tmp`;
+export function publishRecord(file,text,{exclusive=false}={}){
+ const tmp=publishingFile(file,exclusive);let renamed=false;
+ if(!exclusive){
+  try{fs.writeFileSync(tmp,text,{mode:0o600});fs.renameSync(tmp,file);renamed=true;}
+  finally{if(!renamed)fs.rmSync(tmp,{force:true});}
+  return;
+ }
+ const fd=fs.openSync(tmp,'wx',0o600);
+ try{
+  try{fs.writeFileSync(fd,text);}finally{fs.closeSync(fd);}
+  if(fs.lstatSync(file,{throwIfNoEntry:false}))throw Object.assign(Error(`EEXIST: file already exists, publish '${file}'`),{code:'EEXIST',errno:-17,syscall:'publish',path:file});
+  fs.renameSync(tmp,file);renamed=true;
+ }finally{if(!renamed)fs.rmSync(tmp,{force:true});}
+}
+
+/**
  * #2389: a record a judgement depends on that changes while it is being judged (another worktree's review publishing its
  * record, a ledger entry, a branch tip) is counted here, also where a reader turns the throw into a more cautious answer.
  * retryOnConcurrentChange repeats the whole judgement (a new attempt with new captures) a few times, at short bounded
