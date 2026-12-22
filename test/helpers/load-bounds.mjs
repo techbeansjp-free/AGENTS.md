@@ -20,9 +20,11 @@ const named=(command,args)=>[path.basename(String(command)),...args.slice(0,2).m
 
 /** #2438: spawnSync for a child expected to end by itself, stopped only at CHILD_BOUND_MS. Running into the bound fails
  * here with a message that says so, before the caller reads the status or output as the result under test (a test that
- * expects a failing status would otherwise take a stopped child for it). `bound` is for the test of this helper. */
-export function spawnBounded(command,args=[],options={},bound=CHILD_BOUND_MS){
+ * expects a failing status would otherwise take a stopped child for it). stopped(child) runs first when the child was
+ * stopped, to remove what it left (its output names where); `bound` is for the test of this helper. */
+export function spawnBounded(command,args=[],options={},{bound=CHILD_BOUND_MS,stopped=()=>{}}={}){
  const child=spawnSync(command,args,{...options,timeout:bound});
+ if(child.error?.code==='ETIMEDOUT')stopped(child);
  assert.notEqual(child.error?.code,'ETIMEDOUT',`${stuck(named(command,args),bound)}\n${String(child.stderr??'').slice(-2000)}`);
  return child;
 }

@@ -7,10 +7,12 @@ test('the bounds are ordered: a wait inside a child, the child, then the test',(
  assert.ok(WAIT_BOUND_MS<CHILD_BOUND_MS&&CHILD_BOUND_MS<TEST_BOUND_MS);
 });
 
-test('spawnBounded: a stopped child fails as a timeout; any end of its own is returned as it is',()=>{
- assert.throws(()=>spawnBounded(process.execPath,sleeper,{encoding:'utf8'},200),e=>e instanceof assert.AssertionError&&/did not end within the 200 ms bound for a stuck run \(a timeout, not the result under test\)/.test(e.message));
- const failed=spawnBounded(process.execPath,['-e','process.stderr.write("why");process.exit(3)'],{encoding:'utf8'});
- assert.deepEqual([failed.status,failed.stderr,failed.error],[3,'why',undefined]);
+test('spawnBounded: a stopped child fails as a timeout after stopped() saw it; any end of its own is returned as it is',()=>{
+ const seen=[];
+ assert.throws(()=>spawnBounded(process.execPath,sleeper,{encoding:'utf8'},{bound:200,stopped:c=>seen.push([c.error.code,typeof c.stderr])}),e=>e instanceof assert.AssertionError&&/did not end within the 200 ms bound for a stuck run \(a timeout, not the result under test\)/.test(e.message));
+ assert.deepEqual(seen,[['ETIMEDOUT','string']],'stopped() gets the stopped child, with what it wrote');
+ const failed=spawnBounded(process.execPath,['-e','process.stderr.write("why");process.exit(3)'],{encoding:'utf8'},{stopped:()=>seen.push('not stopped')});
+ assert.deepEqual([failed.status,failed.stderr,failed.error,seen.length],[3,'why',undefined,1]);
 });
 
 test('execFileBounded: a stopped child fails as a timeout; another failure is thrown as it is',()=>{

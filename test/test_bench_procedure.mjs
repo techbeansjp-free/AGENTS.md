@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
@@ -542,7 +543,7 @@ test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録�
   delete env.NODE_TEST_CONTEXT;
   let r = null;
   try {
-    r = spawnBounded(process.execPath, [path.join(import.meta.dirname, '..', 'bench', 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--out', out], {env, encoding: 'utf8'});
+    r = spawnBounded(process.execPath, [path.join(import.meta.dirname, '..', 'bench', 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.ok(fs.existsSync(out), `${r.error?.code ?? ''} ${r.stderr}`);
     const res = JSON.parse(fs.readFileSync(out, 'utf8'));
     for (const t of res.trials) {

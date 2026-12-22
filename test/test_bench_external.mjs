@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
 import {spawnBounded, WAIT_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 // #2438: 止まった実行のための上限（CHILD_BOUND_MS）でだけ止め、時間切れを合否と別の文言で示す（spawnBounded）。
-const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}});
+const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}}, {stopped: removeStoppedWorkRoot});
 // 試行の後に残る作業領域（traceと記録を残すため、benchは消さない）を、testの後に消す。
 const workRoot = stderr => /作業領域: (.+)/.exec(stderr)?.[1]?.trim() ?? null;
 const removeWorkRoot = root => { if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true}); };
@@ -86,7 +87,7 @@ test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの�
     for (const directory of ['src', 'vendor']) fs.cpSync(path.join(path.dirname(BENCH_DIR), directory), path.join(kanaRepo, directory), {recursive: true});
     const nfdRepo = path.join(w, 'repo-が'.normalize('NFD'));
     if (sameDirByOtherName(nfdRepo, kanaRepo)) {
-      const r = spawnBounded(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}});
+      const r = spawnBounded(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}}, {stopped: removeStoppedWorkRoot});
       assert.equal(r.status, 2, r.stderr);
       assert.match(r.stderr, /--tasks-dir はこのrepositoryの外に置く/, 'NFDで書いたrepositoryの中');
     }

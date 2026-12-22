@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {removeStoppedWorkRoot} from './helpers/bench-work-root.mjs';
 import {settlesWithin, spawnBounded, WAIT_BOUND_MS, CHILD_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -412,7 +413,7 @@ test('compareStandard: 測れない試行は中央値と合格率から除いて
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 // #2438: run.mjsの起動は、止まった実行のための上限（CHILD_BOUND_MS）でだけ止め、時間切れを合否と別の文言で示す（spawnBounded）。
 // 110秒の打切りは負荷の高いmachine（load 580〜660）で実装と関係なく当たった（PR #2433）。
-const runCli = (...args) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}});
+const runCli = (...args) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}}, {stopped: removeStoppedWorkRoot});
 // 判定でnpm testと受入testを実行する起動（派生課題の--skip-claude）。上限はrunCliと同じ。
 const runCliLong = runCli;
 
@@ -449,7 +450,7 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
     const out = path.join(w, 'r.json');
-    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'premise', '--tasks', 'Q2P', '--runs', '2', '--parallel', '2', '--no-asc', '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8'});
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'premise', '--tasks', 'Q2P', '--runs', '2', '--parallel', '2', '--no-asc', '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `--skip-claudeは全件不合格で終了値1: ${r.stderr}`);
     const res = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(res.conditions.benchmark, 'premise');
@@ -1327,7 +1328,7 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CONFIG_DIR: parentConfig, ASC_NOTIFY: '0'};
     delete env.CLAUDE_CODE_OAUTH_TOKEN;
-    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8'});
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
     const seen = ['T1-1', 'T1-2'].map(id => /CONFIG=(\S+) ENTRIES=(\S+)/.exec(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8')));
@@ -1368,7 +1369,7 @@ console.log('LEAK ' + j.claudeAiOauth.accessToken);
 console.error('LEAK ' + j.claudeAiOauth.accessToken);
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0', CLAUDE_CODE_OAUTH_TOKEN: token};
-    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'});
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
     for (const id of ['T1-1', 'T1-2']) {
       assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /CRED mode=600 same=true/);
@@ -1526,7 +1527,7 @@ require('fs').chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
 console.log('done');
 `, {mode: 0o755});
   const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
-  const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'});
+  const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
   const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
   try {
     assert.equal(r.status, 2, `終了値2: ${r.stderr}`);
@@ -1561,7 +1562,7 @@ fs.writeFileSync(path.join(r, 'req9.md'), 'overwritten');
 console.log('done');
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
-    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '1', '--no-asc', '--out', out], {env, encoding: 'utf8'});
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '1', '--no-asc', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     // 計測の前の警告：既知の名前（req<数字>）が残っている。
     assert.match(r.stderr, /残りと見られる固定pathが.*req9\.md/);
@@ -1605,7 +1606,7 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     const claudeSub = path.join(fakeClaudeTmp, 's');
     fs.mkdirSync(claudeSub);
     const bench = (asc, out, tmpdir = tmp) => {
-      const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'}, encoding: 'utf8'});
+      const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'}, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
       const root = /作業領域: (.+)\n/.exec(r.stderr)?.[1] ?? null;
       if (root) roots.push(root);
       return {...r, root};
@@ -1838,7 +1839,7 @@ const trialId = require('node:path').basename(require('node:path').dirname(proce
 process.stdout.write((trialId === 'T1-2' ? trace.replace('"subtype":"success","is_error":false', '"subtype":"error_max_budget_usd","is_error":true') : trace) + '\\n');
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
-    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8'});
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--observe-permission-requests', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
     for (const id of ['T1-1', 'T1-2']) {
