@@ -24,7 +24,7 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewQuestionsAtHead} from './review-run.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
@@ -145,7 +145,7 @@ export function sessionWorktrees(dir,sid,git){
 /** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status, run}]. A
  * review host-session split counts only with all its parts (one entry for each part), as merge-check takes it. */
 export function reviewEvidence(stateDir){
- let runs;try{runs=fs.readdirSync(stateDir).filter(x=>/^\d{3,9}$/.test(x)).sort((a,b)=>Number(a)-Number(b)).slice(-MAX_RUNS);}catch{return [];}
+ let runs;try{runs=fs.readdirSync(stateDir).filter(x=>REVIEW_RUN_NAME.test(x)).sort((a,b)=>Number(a)-Number(b)).slice(-MAX_RUNS);}catch{return [];}
  const out=[];
  for(const run of runs){
   const dir=path.join(stateDir,run,'review');

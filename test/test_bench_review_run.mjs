@@ -249,9 +249,10 @@ test('CodeRabbit 5th (bench): the parts of a review host-session split are colle
  for(const name of ['a','b','c','d','e'])fs.writeFileSync(path.join(x.repo,`${name}.txt`),Array.from({length:60},(_,i)=>`${name} ${i} ${'x'.repeat(40)}`).join('\n')+'\n');
  git(x.repo,'add','.');git(x.repo,'commit','-qm','big');
  const state=path.join(git(x.repo,'rev-parse','--absolute-git-dir'),'asc-review'),review=path.join(state,'002','review');
+ // As review-run does: it makes the run and hands host-session the run it owns (a guided call claims the run itself).
  fs.mkdirSync(path.join(state,'002'),{recursive:true});
  const prompt=path.join(x.root,'prompt.md');fs.writeFileSync(prompt,'原文');
- const split=await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1','--prompt-file',prompt,'--output-dir',review,'--diff-base','main']),executable:x.executable,diffMaxBytes:12000});
+ const split=await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1','--prompt-file',prompt,'--output-dir',review,'--diff-base','main']),executable:x.executable,diffMaxBytes:12000,runDirOwned:true});
  const parts=split.parts.map(p=>path.join(fs.realpathSync(review),p.dir));assert(parts.length>1,JSON.stringify(split.parts));
  const dirs=reviewRunStatusDirs(x.repo).map(d=>fs.realpathSync(d));
  for(const part of parts)assert(dirs.includes(part),dirs.join());
