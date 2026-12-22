@@ -23,7 +23,7 @@ test('unspecified Host time budget does not create an immediate deadline',async(
 });
 
 // #1703: leftovers that stay in the Host child's process group stop with it; a setsid child is outside the cleanup.
-import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';
+import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';import {settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
 const posix={skip:process.platform==='win32'};
 // A Host stand-in runs as its own process; its stderr is kept so that a failure says why it ended (#1720).
@@ -32,12 +32,13 @@ const runStandIn=async(host,started)=>{
  const p=spawn(process.execPath,['--input-type=module','-e',host],{stdio:['ignore','ignore','pipe']});started?.(p);
  let stderr='';p.stderr.setEncoding('utf8').on('data',d=>{stderr+=d;});
  // A stand-in that does not end within the limit is stopped, so a regression fails with its stderr, not a CI timeout.
- // SIGTERM first lets its relay stop the groups it owns; SIGKILL follows if it still runs.
- let timedOut=false,force;const limit=setTimeout(()=>{timedOut=true;p.kill('SIGTERM');force=setTimeout(()=>p.kill('SIGKILL'),2000);},30000);
+ // SIGTERM first lets its relay stop the groups it owns; SIGKILL follows if it still runs. #2427: the limit only names a
+ // hang; it is far above the time a stand-in takes, also on a loaded machine.
+ let timedOut=false,force;const limit=setTimeout(()=>{timedOut=true;p.kill('SIGTERM');force=setTimeout(()=>p.kill('SIGKILL'),2000);},WAIT_BOUND_MS);
  const [code,signal]=await new Promise(r=>p.on('close',(code,signal)=>r([code,signal])));clearTimeout(limit);clearTimeout(force);
  const why=`code=${code} signal=${signal} stderr=${stderr}`;
  // Being stopped here never counts as the expected end, even when the stopping signal is the expected one.
- assert.equal(timedOut,false,`the stand-in did not end within 30 s: ${why}`);
+ assert.equal(timedOut,false,`the stand-in did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test): ${why}`);
  return {code,signal,stderr,why};
 };
 // The Host child starts one leftover of each kind and writes their pids before it exits.
@@ -74,11 +75,13 @@ test('a setsid leftover escapes the group cleanup, and holding the pipes does no
  const file=path.join(root,'pids.json');
  // The escaping child inherits stdout, so the pipes stay open after the Host child exits.
  const code=leftovers(file,{escape:true}).replace("{detached:true,stdio:'ignore'}","{detached:true,stdio:['ignore','inherit','inherit']}");
- const started=Date.now();
- const result=await runHostProcess(process.execPath,['-e',code+";process.stdout.write('done')"],{env:{PATH:process.env.PATH},input:''});
+ // #2427: the escaped child holds the pipes until it is stopped below, so settling at all (with it still running) shows
+ // that the Host did not wait for them; the bound only keeps a regression from hanging the run.
+ const stop=()=>{if(fs.existsSync(file))for(const pid of Object.values(JSON.parse(fs.readFileSync(file,'utf8'))))try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped. */ }};
+ const result=await settlesWithin(runHostProcess(process.execPath,['-e',code+";process.stdout.write('done')"],{env:{PATH:process.env.PATH},input:''}),'the Host call while an escaped child holds its pipes').catch(error=>{stop();throw error;});
  const pids=JSON.parse(fs.readFileSync(file,'utf8'));
  t.after(()=>{for(const pid of Object.values(pids))try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped. */ }});
- assert.equal(result.stdout,'done');assert.ok(Date.now()-started<5000,'must not wait for the escaped pipes');
+ assert.equal(result.stdout,'done');
  assert.equal(alive(pids.setsid),true,'the documented limit: a setsid child is outside the group');
  for(const kind of ['child','background','nohup'])assert.equal(alive(pids[kind]),false,`${kind} must be stopped`);
 });
@@ -117,12 +120,13 @@ test('a signal that ends the Host stops its owned groups, and finished calls lea
  const host=`import {runHostProcess} from ${JSON.stringify(module)};
 runHostProcess(process.execPath,['-e',${JSON.stringify(leftovers(file)+';setInterval(()=>{},1000)')}],{env:{PATH:process.env.PATH},input:''}).catch(()=>{});`;
  let p;const ended=runStandIn(host,child=>{p=child;});
- for(let i=0;i<200&&!fs.existsSync(file);i++)await new Promise(r=>setTimeout(r,25));
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+ for(const end=Date.now()+WAIT_BOUND_MS;!fs.existsSync(file)&&Date.now()<end;)await new Promise(r=>setTimeout(r,25));
  const pids=JSON.parse(fs.readFileSync(file,'utf8'));
  t.after(()=>{for(const pid of Object.values(pids))try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped. */ }});
  p.kill('SIGTERM');const {signal,why}=await ended;
  assert.equal(signal,'SIGTERM',`the Host still ends by the signal it received: ${why}`);
- for(let i=0;i<40&&Object.values(pids).some(alive);i++)await new Promise(r=>setTimeout(r,25));
+ for(const end=Date.now()+WAIT_BOUND_MS;Object.values(pids).some(alive)&&Date.now()<end;)await new Promise(r=>setTimeout(r,25));
  for(const [kind,pid] of Object.entries(pids))assert.equal(alive(pid),false,`${kind} ${pid} must be stopped with the Host`);
 });
 test('output that arrives after the Host child exits is still collected while the pipes stay open',posix,async()=>{
@@ -144,9 +148,8 @@ test('the output limit fails the call and stops the group, also when passed whil
  await assert.rejects(runHostProcess(process.execPath,['-e',late],{env:{},input:''},{drainMilliseconds:5000}),/output limit/);
 });
 test('a Host executable that cannot start fails at once',async()=>{
- const started=Date.now();
- await assert.rejects(runHostProcess('/nonexistent/asc-host-binary',[],{env:{},input:''}),/could not start/);
- assert.ok(Date.now()-started<1500,'no drain wait after a failed start');
+ // #2427: a drain far longer than the bound, so a drain wait after the failed start fails the bound whatever the load
+ await assert.rejects(settlesWithin(runHostProcess('/nonexistent/asc-host-binary',[],{env:{},input:''},{drainMilliseconds:CHILD_BOUND_MS}),'a Host executable that cannot start (no drain wait)'),/could not start/);
 });
 const errno=code=>Object.assign(Error(code),{code});
 test('EPERM from the group SIGKILL while a member is exiting waits for the group instead of failing',posix,async()=>{
@@ -258,7 +261,7 @@ fs.writeFileSync(${JSON.stringify(out)},JSON.stringify({appended,afterAppend,aft
 });
 test('lost input bounds the wait for a child that keeps running or whose pipes stay open, and empty input never fails a run',posix,async t=>{
  const root=tempDir('asc-host-input-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const out=path.join(root,'result.json'),module=new URL('../src/host-process.mjs',import.meta.url).href;
+ const out=path.join(root,'result.json'),module=new URL('../src/host-process.mjs',import.meta.url).href,holder=path.join(root,'holder.pid');
  // Each case runs in a stand-in, so a call that never ends fails at the stand-in limit instead of hanging the suite (#1725).
  const host=`import fs from 'node:fs';import {spawn} from 'node:child_process';import {runHostProcess} from ${JSON.stringify(module)};
 const result={},describe=e=>({message:e.message,code:e.code??null,cause:e.cause?.code??null});
@@ -271,12 +274,15 @@ await call('deadline',process.execPath,['-e',keep],{env:{},input,timeout:1500},{
 await call('eio',process.execPath,['-e','setInterval(()=>{},1000)'],{env:{},input:'x'},{spawnChild:inject('EIO')});
 await call('empty3',process.execPath,['-e','process.exit(3)'],{env:{},input:''},{spawnChild:inject('EPIPE')});
 await call('empty0',process.execPath,['-e','setTimeout(()=>process.stdout.write("ok"),300)'],{env:{},input:''},{spawnChild:inject('EPIPE'),inputExitMilliseconds:50});
-// The Windows path settles on close; a descendant keeps the output pipes open for 3 s after the child exits with 3.
-// The descendant starts first, so the exit follows the EPIPE closely; 1 s keeps that margin under load, below the 3 s hold.
-const held="require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},3000)'],{stdio:['ignore','inherit','inherit']}).unref();require('node:fs').closeSync(0);process.exit(3)";
+// The Windows path settles on close; a descendant keeps the output pipes open after the child exits with 3, until the
+// test stops it (#2427: so the order, not the time, shows that the exit status settled before the pipes closed).
+const held=${JSON.stringify(`const d=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:['ignore','inherit','inherit']});d.unref();require('node:fs').writeFileSync(${JSON.stringify(holder)},String(d.pid));require('node:fs').closeSync(0);process.exit(3)`)};
 await call('windows',process.execPath,['-e',held],{env:{},input},{platform:'win32',inputExitMilliseconds:1000,drainMilliseconds:100});
 fs.writeFileSync(${JSON.stringify(out)},JSON.stringify(result));process.exit(0);`;
- const {code,why}=await runStandIn(host);
+ // The descendant holding the pipes is stopped at the end, also when the stand-in fails (its pid is read before the
+ // directory is removed: the after hooks run in the order they were added).
+ let held=null;t.after(()=>{try{process.kill(held,'SIGKILL');}catch{ /* Not started or already stopped. */ }});
+ const {code,why}=await runStandIn(host).finally(()=>{held=fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;});
  assert.equal(code,0,why);
  const r=JSON.parse(fs.readFileSync(out,'utf8'));
  assert.equal(r.alive.message,'Host input failed',JSON.stringify(r.alive));assert.match(String(r.alive.cause),/EPIPE|ECONNRESET|EOF/);
@@ -284,5 +290,6 @@ fs.writeFileSync(${JSON.stringify(out)},JSON.stringify(result));process.exit(0);
  assert.equal(r.eio.message,'Host input failed');assert.equal(r.eio.cause,'EIO','other write errors fail at once');
  assert.match(r.empty3.message,/failed: 3/);assert.equal(r.empty3.cause,'EPIPE','empty input: the exit status decides');
  assert.equal(r.empty0.stdout,'ok','empty input with EPIPE still succeeds, past the input bound');
- assert.match(r.windows.message,/failed: 3/,JSON.stringify(r.windows));assert.ok(r.windows.ms<2500,`the exit status settles before the pipes close: ${r.windows.ms} ms`);
+ assert.match(r.windows.message,/failed: 3/,JSON.stringify(r.windows));
+ assert.ok(held,'the descendant holding the pipes did not start');assert.equal(alive(held),true,'the exit status settled while the descendant still held the pipes');
 });
