@@ -362,9 +362,38 @@ function runDesignEscalation(run){
 // (astra・Fable on 970122229, M1) The way on that a stop names is one the next call takes: what follows a review is read
 // from the same table as the launch and merge-check (reviewTransitions), so a stop never names a refused re-check or --restart.
 const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.status.review.kind,round:run.status.review.round??0,open:openOf(run)}).recheck.refused==='limit'&&openOf(run)>0;
-const LIMIT_REPORT=`${MAX_RECHECKS}回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）。判断者が認めた場合だけ、host-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。`;
-const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。'
- :atLimit(run)?LIMIT_REPORT:'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
+// #2442: the way to a new first review the decision owner allowed names its output directory: the next run of this
+// worktree's record (approvedRestart), the only place review-run reads a chain from.
+const limitReport=restart=>`${MAX_RECHECKS}回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）。判断者が認めた場合だけ、host-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。${restart}`;
+const restartAdvice=(run,restart)=>!run||openOf(run)===0?'新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。'
+ :atLimit(run)?limitReport(restart):'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
+const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外。後の再確認も読むので消さない）>';
+/**
+ * #2442: the host-session command of a new first review the decision owner allowed, written to the next run of this
+ * worktree's review-run record (<git-dir>/asc-review/<NNN>/review). review-run reads a chain only from that record, so
+ * the re-checks, the re-check of later commits and the check of base merge resolutions after that review go on with
+ * review-run (and its chain keeps the request and the test of the chain it carried: chainBindingDir). A record written
+ * elsewhere is not searched for: one of another work, or one made to look like a review, would become the chain.
+ */
+function approvedRestart({cli,worktree,stateDir,history,base,stem}){
+ const out=path.join(stateDir,runName(history),'review');
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。依頼fileには元要求の原文と対象を書く: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${stem} 新しい初回 独立レビュー`)} --prompt-file ${shellArg(RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
+}
+/**
+ * #2442: the directory whose binding (the request and the test the chain is bound to) a chain starting at runs[start]
+ * keeps: its own first run; for a first review host-session wrote into the record (no binding or request of review-run
+ * there) that carried what an earlier chain of the record left open (review.carried, matched by the status hashes of a
+ * usable run, never by a path), the binding of that chain: the same work goes on with its request and its test.
+ */
+function chainBindingDir(runs,start){
+ const first=start<0?null:runs[start];if(!first)return null;
+ if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return first.dir;
+ const carried=first.status?.review?.carried?.statusSha256,key=list=>[...list].sort().join(',');
+ if(!Array.isArray(carried)||!carried.length)return first.dir;
+ const owed=runs.slice(0,start).findLastIndex(run=>usable(run)&&key(run.statusHashes??[])===key(carried));
+ const origin=owed<0?-1:runs.slice(0,owed+1).findLastIndex(run=>usable(run)&&run.status.review.kind==='initial');
+ return origin<0?first.dir:chainBindingDir(runs,origin);
+}
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
  * older chain (independent review L1). */
@@ -712,9 +741,12 @@ export function chainStatusFiles(run,snapshots=new Map()){
 const PART_DIR=/^part-\d{2,3}$/;
 
 const RUN_TRIES=100;
+const nextRunNumber=runs=>runs.length?Number(path.basename(runs.at(-1).dir))+1:1;
+/** The name of the run directory the next review takes (newRunDir creates it; approvedRestart names it). */
+const runName=runs=>String(nextRunNumber(runs)).padStart(3,'0');
 function newRunDir(stateDir,runs){
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
- const from=runs.length?Number(path.basename(runs.at(-1).dir))+1:1;
+ const from=nextRunNumber(runs);
  for(let n=from;n<from+RUN_TRIES&&n<1e9;n++){const dir=path.join(stateDir,String(n).padStart(3,'0'));try{fs.mkdirSync(dir,{mode:0o700});return dir;}catch(error){if(error.code!=='EEXIST')throw error;}}
  throw Error(`review-run: レビューの状態のdirectory ${stateDir} に新しい番号のdirectoryを作れない（${from}から${RUN_TRIES}個が既にあるか、番号が上限）。不要なdirectoryを確かめてから同じ命令を実行する`);
 }
@@ -1624,6 +1656,10 @@ export async function runReviewRun(args,deps={}){
  },{failed:({runs:active})=>untrustedRuns(active).length>0}));}
  catch(error){if(error?.unreadableHistory)throw error.unreadableHistory;stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  const chain=chainState(runs),chainLast=chain.last;
+ // #2442: the command of a new first review the decision owner allowed, in the next run of this record.
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,base:o.base??owedRun(runs)?.status.review.base??originBase??REVIEW_RUN_DEFAULT_BASE,
+  stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
+ const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
@@ -1665,7 +1701,7 @@ export async function runReviewRun(args,deps={}){
    if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
    stdout.push(chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
-    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?LIMIT_REPORT:`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
+    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?limitReport(restart()):`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
     `ASC review-run: 再確認の上限に達した等で直せない場合は、残った指摘を判断者へ報告する。この命令は、未解決の指摘を残したやり直しを判断者の承認の有無によらず行わない（承認をこの命令から確かめられないため）。`);
    return done(2);
   }
@@ -1677,7 +1713,7 @@ export async function runReviewRun(args,deps={}){
    const open=openChain(worktree,{stateDir,required:true,head:retryHead,base});
    initialRetry=!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes});
    if(open&&!initialRetry){
-    stdout.push('ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。');return done(2);
+    stdout.push(`ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。${allowedRestart()}`);return done(2);
    }
   }catch(error){stdout.push(`ASC review-run: ${error.message}`);return done(2);}
  }
@@ -1687,14 +1723,15 @@ export async function runReviewRun(args,deps={}){
  const stopped=()=>{if(o.restart)stdout.push(o.preCommit?`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('commit')}`:retryLine(cmd));return done(2);};
  const lastBase=last?.status.review.base;
  if(o.base!==undefined&&last&&lastBase!==o.base){
-  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。${restartAdvice(last)}`);
+  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。${restartAdvice(last,restart())}`);
   return done(2);
  }
  const recheck=Boolean(last);
  if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
- const chainDir=recheck?runs[Math.max(0,chainStart)]?.dir:null;
+ // #2442: read in the whole record (history): the chain a new first review carried may be settled by it (activeReviewRuns).
+ const chainDir=recheck?chainBindingDir(history,history.indexOf(runs[Math.max(0,chainStart)])):null;
  // #2179 (astra H6): a chain is the review of one request. Its first run keeps what it was bound to (the Issue, the digest
  // of the request file, the digest of the start taken from the session); a later call that names another Issue or
  // another file is another work in the same worktree and is not re-checked against the old request.
@@ -1755,7 +1792,7 @@ export async function runReviewRun(args,deps={}){
   try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
    initialRetry=o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes});
    if(open&&!initialRetry){
-   stdout.push('ASC review-run: 先行レビューに未解決の指摘がある。記録のある鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行して全指摘を引き継ぐ。Reviewerを起動していない。');return stopped();
+   stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある。Reviewerを起動していない。記録のある鎖を再確認する。${allowedRestart()}`);return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
  }
  const verify=deps.runVerification??runVerification,decide=deps.toolDecision;
@@ -1823,7 +1860,7 @@ export async function runReviewRun(args,deps={}){
   try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
-   stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認するか、判断者が許可した全体の新しい独立レビューで指摘を引き継ぐ。`);
+   stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);
    return stopped();
   }
   if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
@@ -1858,7 +1895,7 @@ export async function runReviewRun(args,deps={}){
  let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity;
  if(recheck){
   promptFile=last.status.promptFile;
-  if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。${openOf(last)>0?'依頼fileを元に戻して同じ命令を実行する。戻せなければ、未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる。未解決の指摘がある間は--restartを受け付けない）。':'新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。'}`);return done(2);}
+  if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。${openOf(last)>0?'依頼fileを元に戻して同じ命令を実行する。戻せなければ、未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる。未解決の指摘がある間は--restartを受け付けない）。'+restart():'新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。'}`);return done(2);}
   // What the user said after the first review is part of the request the re-check judges against (never dropped in
   // silence), whatever the first request came from (the record, a file, an Issue: astra A-H6).
   const found=identify();identified=found.request;
@@ -2139,13 +2176,13 @@ export async function runReviewRun(args,deps={}){
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   if(error?.code==='ASC_DESIGN_ESCALATION'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
-  if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push('ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認するか、判断者が許可した新しい初回をhost-sessionで実行する。');return done(2);}
+  if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
   const reached=Boolean(o.inScopeQuestions?.length);
   const limit=transition?.refused==='limit'||transition?.refused==='closed'&&reached&&round>=MAX_RECHECKS;
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
-  stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${LIMIT_REPORT}`)
+  stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${limitReport(restart())}`)
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit)stdout.push(retryLine(cmd));
   return done(1);
