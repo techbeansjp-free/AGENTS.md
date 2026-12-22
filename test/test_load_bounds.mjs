@@ -2,7 +2,8 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {removeStoppedWorkRoot,removeWorkRoot,workRootOf} from './helpers/bench-work-root.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {benchRootParent,darwinUserTempDir} from '../bench/lib.mjs';
+import fs from 'node:fs';import path from 'node:path';
 import {spawnBounded,execFileBounded,beforeBound,syncBeforeBound,notAtBound,CHILD_BOUND_MS,WAIT_BOUND_MS,TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 const sleeper=['-e','setInterval(()=>{},1000)'];
 
@@ -38,24 +39,42 @@ test('beforeBound: only the product deadline (by code or message) becomes ASC_TE
  await assert.rejects(assert.rejects(beforeBound(Promise.reject(deadline),'ASC_HOST_TRANSPORT_TIMEOUT','a call'),notAtBound),/stopped at the bound/);
 });
 
-test('syncBeforeBound: an error thrown once the bound passed is named a timeout; an earlier one is thrown as it is',()=>{
+test('syncBeforeBound: the deadline error thrown once the bound passed is named a timeout; an earlier one or another error is thrown as it is',()=>{
+ const deadline=/^Host verification transport failed$/;
  const transport=()=>{throw Error('Host verification transport failed');};
- const late=()=>{const end=Date.now()+50;while(Date.now()<end);transport();};
- assert.throws(()=>syncBeforeBound(late,20,'a call'),e=>e.code==='ASC_TEST_BOUND'&&e.cause?.message==='Host verification transport failed'&&e.message==='a call: stopped at the 20 ms bound for a stuck run, not the result under test');
- assert.throws(()=>syncBeforeBound(transport,CHILD_BOUND_MS,'a call'),e=>e.code===undefined&&e.message==='Host verification transport failed');
- assert.equal(syncBeforeBound(()=>7,CHILD_BOUND_MS,'a call'),7);
+ const late=(fail=transport)=>()=>{const end=Date.now()+50;while(Date.now()<end);fail();};
+ assert.throws(()=>syncBeforeBound(late(),20,deadline,'a call'),e=>e.code==='ASC_TEST_BOUND'&&e.cause?.message==='Host verification transport failed'&&e.message==='a call: stopped at the 20 ms bound for a stuck run, not the result under test');
+ assert.throws(()=>syncBeforeBound(transport,CHILD_BOUND_MS,deadline,'a call'),e=>e.code===undefined&&e.message==='Host verification transport failed');
+ // CodeRabbit on #2440: a reply that ended just before the bound and failed to parse keeps its own message.
+ assert.throws(()=>syncBeforeBound(late(()=>{throw Error('Host response missing or invalid');}),20,deadline,'a call'),e=>e.code===undefined&&e.message==='Host response missing or invalid');
+ assert.equal(syncBeforeBound(()=>7,CHILD_BOUND_MS,deadline,'a call'),7);
 });
 
-test('bench work areas: only a name mkdtemp gives is removed, and nothing when the line may be cut at a newline in the path',t=>{
+test('bench work areas: only a name mkdtemp gives is removed, and only when the line names it whole in the directory run.mjs uses',t=>{
  const root=tempDir('asc-load-bounds-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- // The kind of name bench/run.mjs gets for its work area: asc-bench- and 6 characters.
- const area=path.join(root,'asc-bench-a1B2c3'),other=path.join(root,'asc-bench-other-dir'),plain=path.join(root,'kept');
- for(const d of [area,other,plain])fs.mkdirSync(d);
+ // The kind of name bench/run.mjs gets for its work area: asc-bench- and 6 characters. A TMPDIR under the Claude Code
+ // temporary directory is moved out of it by run.mjs (benchRootParent), as is the work area it names.
+ const tmp=tempDir('tmp-',root),parent=benchRootParent(tmp,[darwinUserTempDir(),'/tmp']).dir;
+ // Named as run.mjs names it: joined to that directory as it is, not by its real path.
+ const named=dir=>path.join(parent,path.basename(dir));
+ const area=named(tempDir('asc-bench-',parent)),other=path.join(root,'asc-bench-other-dir'),plain=path.join(root,'kept');
+ t.after(()=>fs.rmSync(area,{recursive:true,force:true}));
+ for(const d of [other,plain])fs.mkdirSync(d);
  assert.equal(workRootOf(`x\n作業領域: ${area}\ny`),area);assert.equal(workRootOf('no line'),null);
  removeWorkRoot(other);removeWorkRoot(plain);removeWorkRoot(null);
  assert.deepEqual([fs.existsSync(other),fs.existsSync(plain)],[true,true],'a name mkdtemp does not give is kept');
- removeStoppedWorkRoot({stderr:`作業領域: ${area}\n`},{env:{TMPDIR:`${root}\nmore`}});
- assert.equal(fs.existsSync(area),true,'a TMPDIR holding a newline removes nothing');
- removeStoppedWorkRoot({stderr:`作業領域: ${area}\n`},{env:{TMPDIR:os.tmpdir()}});
- assert.equal(fs.existsSync(area),false,'the work area the stopped run named is removed');
+ // CodeRabbit on #2440: a path holding any character the pattern takes as a line end is not read cut short.
+ const kept=named(tempDir('asc-bench-',parent));t.after(()=>fs.rmSync(kept,{recursive:true,force:true}));
+ for(const end of ['\n','\r','\u2028','\u2029']){
+  const line=`作業領域: ${kept}${end}more/asc-bench-zzzzzz\n`;
+  // Only a newline cuts the line where the pattern reads it whole: that case is left to the check of the directory.
+  assert.equal(workRootOf(line),end==='\n'?kept:null,JSON.stringify(end));
+  removeStoppedWorkRoot({stderr:line},{env:{...process.env,TMPDIR:`${kept}${end}more`}});
+  assert.equal(fs.existsSync(kept),true,`a TMPDIR holding ${JSON.stringify(end)} removes nothing`);
+ }
+ const nested=tempDir('asc-bench-',plain);
+ removeStoppedWorkRoot({stderr:`作業領域: ${nested}\n`},{env:{...process.env,TMPDIR:tmp}});
+ assert.equal(fs.existsSync(nested),true,'an area outside the directory run.mjs uses is kept');
+ removeStoppedWorkRoot({stderr:`作業領域: ${area}\n`},{env:{...process.env,TMPDIR:tmp}});
+ assert.equal(fs.existsSync(area),false,'the work area the stopped run named is removed, also when moved out of the Claude Code temporary directory');
 });

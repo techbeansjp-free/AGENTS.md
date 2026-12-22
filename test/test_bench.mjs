@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {removeStoppedWorkRoot, removeWorkRoot} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {settlesWithin, spawnBounded, WAIT_BOUND_MS, CHILD_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -1527,9 +1527,13 @@ require('fs').chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
 console.log('done');
 `, {mode: 0o755});
   const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
-  const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: removeStoppedWorkRoot});
-  const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+  // CodeRabbit on #2440: the run makes a config directory 0500, so removing a run stopped at the bound needs it made
+  // writable first: the stopped() callback only keeps the work area, and the finally below (reached also then) removes it.
+  let root = null;
   try {
+    const r = spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8'}, {stopped: (child, options) => { root = runWorkRootOf(child, options); }});
+    root = runWorkRootOf(r, {env});
+    assert.ok(root, `作業領域を読めない: ${r.stderr}`);
     assert.equal(r.status, 2, `終了値2: ${r.stderr}`);
     const res = JSON.parse(fs.readFileSync(out, 'utf8'));
     for (const t of res.trials) assert.match(t.harnessError ?? '', /認証fileの削除に失敗/, '試行の失敗として記録する');
@@ -1538,8 +1542,8 @@ console.log('done');
     assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
     assert.ok(!JSON.stringify(rec).includes(token) && !fs.readFileSync(out, 'utf8').includes(token) && !r.stdout.includes(token) && !r.stderr.includes(token), 'tokenを出さない');
   } finally {
-    for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
-    fs.rmSync(root, {recursive: true, force: true});
+    if (root) for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
+    removeWorkRoot(root);
     fs.rmSync(d, {recursive: true, force: true});
   }
 });

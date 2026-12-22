@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
-import {removeStoppedWorkRoot, removeWorkRoot, workRootOf} from './helpers/bench-work-root.mjs';
+import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
@@ -558,7 +558,7 @@ test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録�
     assert.match(r.stdout, /手順の完了（#2179/);
   } finally {
     // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
-    removeWorkRoot(workRootOf(r?.stderr));
+    removeWorkRoot(runWorkRootOf(r, {env}));
     fs.rmSync(d, {recursive: true, force: true});
   }
 });

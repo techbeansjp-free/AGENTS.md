@@ -45,22 +45,24 @@ const atBound=(what,error,bound)=>Object.assign(Error(`${what}: stopped at the $
 /** #2438: for a product call given a bound for a stuck run as its deadline (WAIT_BOUND_MS or CHILD_BOUND_MS): the
  * outcome of `promise`, except that the product's own deadline error (`isDeadline`: its code, or a RegExp on its
  * message) becomes the error above. */
+const isDeadlineError=(isDeadline,error)=>typeof isDeadline==='string'?error?.code===isDeadline:isDeadline.test(String(error?.message));
 export async function beforeBound(promise,isDeadline,what){
  try{return await promise;}catch(error){
-  const deadline=typeof isDeadline==='string'?error?.code===isDeadline:isDeadline.test(String(error?.message));
-  if(deadline)throw atBound(what,error);
+  if(isDeadlineError(isDeadline,error))throw atBound(what,error);
   throw error;
  }
 }
 
 /** #2438: for a synchronous product call given `bound` as its deadline, whose deadline error does not say so (a
- * synchronous Host reports it as a transport failure): the value of fn(), except that an error thrown once `bound` ms
- * have passed becomes the error of beforeBound. Only the bound's own deadline can end
- * the call that late, so the time labels the failure and never decides the result under test. */
-export function syncBeforeBound(fn,bound,what){
+ * synchronous Host reports it as a transport failure): the value of fn(), except that the error the deadline gives
+ * (`isDeadline`, as in beforeBound), thrown once `bound` ms have passed, becomes the error of beforeBound. Only the
+ * bound's own deadline gives that error that late; any other error (a reply that ends just before the bound and fails
+ * to parse, CodeRabbit on #2440) is thrown as it is. The time and the error label the failure and never decide the
+ * result under test. */
+export function syncBeforeBound(fn,bound,isDeadline,what){
  const started=performance.now();
  try{return fn();}catch(error){
-  if(performance.now()-started>=bound)throw atBound(what,error,bound);
+  if(performance.now()-started>=bound&&isDeadlineError(isDeadline,error))throw atBound(what,error,bound);
   throw error;
  }
 }

@@ -240,7 +240,7 @@ process.stdout.write(JSON.stringify({schema:q.schema,id:q.id,operation:q.operati
  const host=hostExecution(c,{protocol:'asc-host-execution/v1',command:[process.execPath,script]});
  // #2438: only the bound for a stuck run; the synchronous Host reports reaching it as a transport failure, which
  // syncBeforeBound names as a timeout.
- const result=syncBeforeBound(()=>host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:CHILD_BOUND_MS}),CHILD_BOUND_MS,'the synchronous Host verification');
+ const result=syncBeforeBound(()=>host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:CHILD_BOUND_MS}),CHILD_BOUND_MS,/: Host verification transport failed$/,'the synchronous Host verification');
  assert.equal(result.status,0);assert.equal(result.stdout.toString(),'ok');
  assert.deepEqual(JSON.parse(fs.readFileSync(log,'utf8')),{kind:'file',operation:'verify'});
 });
