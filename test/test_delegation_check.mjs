@@ -3,7 +3,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
-const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
+// Still running, not only present: kill(pid, 0) also succeeds for an ended process its parent has not reaped (a zombie,
+// state Z in ps on Linux and macOS), so a call that waited for the grandchild's end would pass with it (PR #2433 review).
+const alive=pid=>{const r=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return r.status===0&&/^[^Z\s]/.test(r.stdout.trim());};
 import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,defaultGit,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
