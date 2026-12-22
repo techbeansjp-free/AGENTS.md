@@ -1356,7 +1356,7 @@ async function carriedFindings(target,previous,branch,base=null,legacyClaims=[])
 }
 /** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
  * Every record host-session writes whole (status.json, result.txt, the diff, split-plan.json, split.json) is published
- * whole (publishRecord: a temporary file in the same directory, then rename; #2410: no hard link). */
+ * whole (publishRecord; a record that must be new is never put over an existing one). */
 const publishFile=publishRecord;
 const publishStatus=(file,state)=>publishFile(file,JSON.stringify(state,null,2)+'\n');
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){

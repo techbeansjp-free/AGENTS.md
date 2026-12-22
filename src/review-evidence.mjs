@@ -1425,35 +1425,27 @@ export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase
  * directory, then put into place, so a reader never sees it empty or cut off. A rewritten record is renamed into place.
  * `exclusive` is a record that must be new (as flag 'wx'): an existing one fails with EEXIST and is left as it is.
  * - It is linked into place, which never replaces a record, also one an older ASC writes in place (#2410 review Q1).
- * - #2410: where the directory does not allow hard links, the record is reserved instead: a temporary file of one fixed
- *   name (exclusiveReservation), created with 'wx', then the record is checked absent and the reservation renamed into
- *   place (Node has no rename that refuses to replace). This excludes the writers that publish here; an older ASC
- *   writing the same record in place at that moment is not excluded there. A reservation left by a writer that stopped
- *   is not taken for the record: the error names it (#2410 review M2).
+ * - #2410: where the directory does not allow hard links, the record is created in place with 'wx' (as an older ASC
+ *   does): creating it is what excludes another writer, of this ASC or an older one, so an existing record is never
+ *   replaced (#2410 review CodeRabbit: a reservation renamed into place replaced one an older ASC created meanwhile).
+ *   A reader can read it while it is written: a JSON record (split.json, split-plan.json, a claim) then counts as a change
+ *   (unparsedRecord); result.txt and the diff are taken against the status.json published after them. A failed write
+ *   removes its own record, and no reservation is left that blocks the next writer (#2410 review M2).
  */
 export const publishingFile=file=>`${file}.${process.pid}.tmp`;
-export const exclusiveReservation=file=>`${file}.tmp`;
 export function publishRecord(file,text,{exclusive=false}={}){
  const tmp=publishingFile(file);let placed=false;
  try{
   fs.writeFileSync(tmp,text,{mode:0o600});
   if(!exclusive){fs.renameSync(tmp,file);placed=true;return;}
   try{fs.linkSync(tmp,file);return;}catch(error){if(error.code==='EEXIST')throw error;}
-  reservedPublish(file,text);
  }finally{if(!placed)fs.rmSync(tmp,{force:true});}
+ createInPlace(file,text);
 }
-function reservedPublish(file,text){
- const reservation=exclusiveReservation(file);let fd,renamed=false;
- try{fd=fs.openSync(reservation,'wx',0o600);}
- catch(error){
-  if(error.code!=='EEXIST'||fs.lstatSync(file,{throwIfNoEntry:false}))throw error;
-  throw Object.assign(Error(`EEXIST: ${file} is being published, or a writer that stopped left its reservation ${reservation}. Make sure no ASC command of this repository is running, remove ${reservation}, and run the command again`),{code:'EEXIST',path:file,reservation});
- }
- try{
-  try{fs.writeFileSync(fd,text);}finally{fs.closeSync(fd);}
-  if(fs.lstatSync(file,{throwIfNoEntry:false}))throw Object.assign(Error(`EEXIST: file already exists, publish '${file}'`),{code:'EEXIST',errno:-17,syscall:'publish',path:file});
-  fs.renameSync(reservation,file);renamed=true;
- }finally{if(!renamed)fs.rmSync(reservation,{force:true});}
+function createInPlace(file,text){
+ const fd=fs.openSync(file,'wx',0o600);let written=false;
+ try{fs.writeFileSync(fd,text);written=true;}
+ finally{fs.closeSync(fd);if(!written)fs.rmSync(file,{force:true});}
 }
 
 /**

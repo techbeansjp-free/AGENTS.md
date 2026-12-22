@@ -1062,7 +1062,7 @@ export function prepareLegacyReviewClaim(worktree,{branch,files,statusSha256,tar
  let entries;try{entries=claimEvidence(common,record);}catch{entries=null;}
  if(!entries||currentBranch(worktree)!==branch||!reviewAncestor(common,targetHead,gitPathOutput(gitRun(worktree,['rev-parse','--verify','HEAD']).stdout)))throw stop('ASC_CHAIN_UNREADABLE','The branchless review cannot be claimed with this exact evidence and worktree identity');
  for(const hash of statusSha256){
-  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE','This legacy review already has another or unreadable branch claim');
+  const file=claimFile(common,hash);if(fs.existsSync(file)&&legacyReviewClaim(worktree,hash)!==branch)throw stop('ASC_CHAIN_UNREADABLE',`This legacy review already has another or unreadable branch claim (${file}). A claim a writer that stopped left cut off is not JSON: make sure no ASC command of this repository is running, remove it, and run the command again`);
  }
  const high=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.high,0),medium=entries.reduce((sum,entry)=>sum+entry.status.review.verdict.medium,0);
  if(!high&&!medium)throw stop('ASC_CHAIN_UNREADABLE','The legacy review has no open findings to claim');
@@ -1074,7 +1074,7 @@ export function publishLegacyReviewClaim({common,worktree,record,review}){
  recordReview({commonDir:common,branch,review});
  for(const hash of statusSha256){
   const file=claimFile(common,hash);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  // #2410: published whole (never written in place), so another worktree never reads it empty or cut off.
+  // #2410: never put over an existing claim (publishRecord); where hard links work it is published whole.
   try{publishRecord(file,JSON.stringify(record)+'\n',{exclusive:true});}
   catch(error){if(error.code!=='EEXIST'||legacyReviewClaim(worktree,hash)!==branch)throw error;}
  }

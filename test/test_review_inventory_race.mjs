@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
 import {runHostSession} from '../src/host-session.mjs';
-import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,exclusiveReservation,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {git,setup,splitSetup,INITIAL,CLEAN,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -177,7 +177,7 @@ test('#2389 review 004 N1: given a split index or plan read empty (an older ASC 
 
 // ---- #2410: the rest of #2389 ----
 
-test('#2410 (1): given an output directory that does not allow hard links, when a record that must be new is published, then it is published whole, and an existing record or one being published is refused (EEXIST) and left as it is',t=>{
+test('#2410 (1): given an output directory that does not allow hard links, when a record that must be new is published, then it is created in place, an existing record is refused (EEXIST) and left as it is, and a failed write leaves nothing that blocks the next writer',t=>{
  const dir=tempDir('asc-publish-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
  const file=path.join(dir,'result.txt');
@@ -185,12 +185,12 @@ test('#2410 (1): given an output directory that does not allow hard links, when 
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n');assert.deepEqual(fs.readdirSync(dir),['result.txt'],'no temporary file is left');
  assert.throws(()=>publishRecord(file,'second\n',{exclusive:true}),error=>error.code==='EEXIST');
  assert.equal(fs.readFileSync(file,'utf8'),'whole\n','an existing record is not replaced');assert.deepEqual(fs.readdirSync(dir),['result.txt']);
- // Another writer publishing the same record holds the reservation: this one is refused, and the other's is left.
- // #2410 review M2: the refusal names the reservation (a writer that stopped leaves it), so it can be removed.
- const other=path.join(dir,'split.json');fs.writeFileSync(exclusiveReservation(other),'partly');
- assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='EEXIST'&&error.message.includes(exclusiveReservation(other)));
- assert.equal(fs.readFileSync(exclusiveReservation(other),'utf8'),'partly');assert(!fs.existsSync(other));
- fs.rmSync(exclusiveReservation(other));publishRecord(other,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
+ // #2410 review M2: a record left by a writer whose write failed is removed by it, and nothing else blocks the next writer
+ // (a reservation an earlier version of this change left is not read).
+ const other=path.join(dir,'split.json');fs.writeFileSync(`${other}.tmp`,'partly');
+ const write=fs.writeFileSync;t.mock.method(fs,'writeFileSync',(target,...rest)=>{if(typeof target==='number'){write(target,'{');throw Object.assign(Error('ENOSPC: no space left on device, write (test)'),{code:'ENOSPC'});}return write(target,...rest);});
+ assert.throws(()=>publishRecord(other,'{}\n',{exclusive:true}),error=>error.code==='ENOSPC');assert(!fs.existsSync(other));
+ fs.writeFileSync.mock.restore();publishRecord(other,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(other,'utf8'),'{}\n');
  // A rewritten record (status.json) replaces the earlier one whole.
  const status=path.join(dir,'status.json');publishRecord(status,'{"a":1}\n');publishRecord(status,'{"a":2}\n');
  assert.equal(fs.readFileSync(status,'utf8'),'{"a":2}\n');
@@ -202,8 +202,39 @@ test('#2410 review Q1, M2: where hard links work, a record that must be new is l
  t.mock.method(fs,'linkSync',(from,to)=>{if(to===file)fs.writeFileSync(file,'older\n',{flag:'wx'});return link(from,to);});
  assert.throws(()=>publishRecord(file,'newer\n',{exclusive:true}),error=>error.code==='EEXIST');
  assert.equal(fs.readFileSync(file,'utf8'),'older\n');assert.deepEqual(fs.readdirSync(dir),['claim.json']);
- t.mock.restoreAll();const stale=path.join(dir,'other.json');fs.writeFileSync(exclusiveReservation(stale),'');
+ t.mock.restoreAll();const stale=path.join(dir,'other.json');fs.writeFileSync(`${stale}.tmp`,'');
  publishRecord(stale,'{}\n',{exclusive:true});assert.equal(fs.readFileSync(stale,'utf8'),'{}\n');
+});
+
+/** In a directory that does not allow hard links (a link fails with EPERM), an older ASC creates `file` in place with 'wx'
+ * just before this writer's first operation that would put a record at `file` (create or rename onto it): the moment
+ * after any check of this writer that it is absent. */
+function olderWriterAt(t,file,text){
+ const original={openSync:fs.openSync,linkSync:fs.linkSync,renameSync:fs.renameSync,writeFileSync:fs.writeFileSync};let done=false;
+ const older=target=>{if(!done&&target===file){done=true;original.writeFileSync.call(fs,file,text,{flag:'wx'});}};
+ t.mock.method(fs,'openSync',(target,...rest)=>{older(target);return original.openSync.call(fs,target,...rest);});
+ t.mock.method(fs,'renameSync',(from,to)=>{older(to);return original.renameSync.call(fs,from,to);});
+ t.mock.method(fs,'writeFileSync',(target,...rest)=>{older(target);return original.writeFileSync.call(fs,target,...rest);});
+ t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
+}
+
+test('#2410 review CodeRabbit: given a directory that does not allow hard links, when an older ASC creates a record that must be new (flag wx) while this one publishes it, then the older record is kept and this writer fails with EEXIST; the same for a claim an older ASC creates meanwhile',async t=>{
+ const dir=tempDir('asc-publish-race-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'result.txt');olderWriterAt(t,file,'older\n');
+ assert.throws(()=>publishRecord(file,'newer\n',{exclusive:true}),error=>error.code==='EEXIST');
+ assert.equal(fs.readFileSync(file,'utf8'),'older\n','the record an older ASC created is not replaced');assert.deepEqual(fs.readdirSync(dir),['result.txt']);
+ // This writer first, the older one second: the older one fails (EEXIST), as between two older writers.
+ t.mock.restoreAll();t.mock.method(fs,'linkSync',()=>{throw Object.assign(Error('EPERM: operation not permitted, link (test)'),{code:'EPERM'});});
+ const second=path.join(dir,'split.json');publishRecord(second,'first\n',{exclusive:true});
+ assert.throws(()=>fs.writeFileSync(second,'older\n',{flag:'wx'}),error=>error.code==='EEXIST');assert.equal(fs.readFileSync(second,'utf8'),'first\n');
+ // publishLegacyReviewClaim uses the same publication: a claim an older ASC creates meanwhile is kept, and the claim
+ // of another branch makes this one fail.
+ t.mock.restoreAll();
+ const {f,claim}=await claimedLegacyReview(t),{prepareLegacyReviewClaim,publishLegacyReviewClaim}=await import('../src/review-ledger.mjs');
+ const record=JSON.parse(fs.readFileSync(claim,'utf8')),older=JSON.stringify({...record,branch:'older'})+'\n';fs.rmSync(claim);
+ const prepared=prepareLegacyReviewClaim(f.repo,record);olderWriterAt(t,claim,older);
+ assert.throws(()=>publishLegacyReviewClaim(prepared),error=>error.code==='EEXIST');
+ assert.equal(fs.readFileSync(claim,'utf8'),older);
 });
 
 test('#2410 (1): given hard links refused where the review is written, when host-session runs a review, then it completes',async t=>{
@@ -258,6 +289,12 @@ test('#2410 (3): given a legacy review claim read cut off (an older ASC writing 
  assert.equal(open?.medium,1);assert.deepEqual(open.statusSha256,[hash]);assert.deepEqual(waits,DELAYS.slice(0,1));
  t.mock.restoreAll();const stays=countWaits(t);fs.writeFileSync(claim,whole.subarray(0,10));
  assert.throws(()=>openChain(f.repo,{required:true,legacyClaims:[hash]}));assert.deepEqual(stays,DELAYS);
+ // A claim a writer that stopped left cut off (an older ASC, or this one where hard links are refused) is recovered by
+ // removing it: the claim is published again and the judgement answers.
+ // A claim a writer that stopped left cut off is named when it is claimed again, so it can be removed.
+ const {prepareLegacyReviewClaim}=await import('../src/review-ledger.mjs');t.mock.restoreAll();countWaits(t);
+ assert.throws(()=>prepareLegacyReviewClaim(f.repo,JSON.parse(whole)),error=>error.message.includes(claim));
+ fs.rmSync(claim);assert.equal(openChain(f.repo,{required:true,legacyClaims:[hash]})?.medium,1);assert.deepEqual(fs.readFileSync(claim),whole);
  t.mock.restoreAll();const none=countWaits(t);
  assert.equal(retryOnConcurrentChange(()=>legacyReviewClaim(f.repo,'0'.repeat(64)),{failed:owner=>owner===null}),null);assert.deepEqual(none,[]);
 });
