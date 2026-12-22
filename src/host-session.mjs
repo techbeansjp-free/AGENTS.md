@@ -1257,7 +1257,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    const from=verified.initial.items[0].status.diff.mergeBase;
    if(entry.statusSha256.every(hash=>preceding.has(hash)))return entry.scopeBase==null||carriedScopeMatches(entry,from);
    // A known narrower committed scope may be replaced only by an actual full initial review carrying every hash.
-   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots,baseReviewCoverageOf(receipt)))return true;
+   if(entry.scopeBase!=null&&entry.scopeBase!==from&&entry.statusSha256.every(hash=>initialCarried.has(hash))&&reviewScopeContains(first.gitCommonDir,entry,from,verified.initial.targetHead,snapshots,baseReviewCoverageOf(receipt),{attestedBase:receipt?.mergeBase}))return true;
    // Unknown scope can be replaced only by an initial full review checked against the PR's actual merge base.
    return carriedScopeMatches(entry,from,{verifiedBase:first.review.kind==='initial'?receipt?.mergeBase:null});
   };
@@ -1322,14 +1322,16 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return false;
- const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,baseTip:receipt.baseSha,snapshots});
+ // #2419: the merged PRs of branches merge-check read on GitHub for this result, not read again here.
+ const mergedPrBranches=Array.isArray(result.mergedPrBranches)?result.mergedPrBranches:[];
+ const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,baseTip:receipt.baseSha,mergedPrBranch:name=>mergedPrBranches.filter(pr=>pr?.branch===name),snapshots});
  if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
  return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
  withAuthorizationRemediation(state);
- fs.writeFileSync(file,finalStatusText(state),{mode:0o600});
+ publishFile(file,finalStatusText(state));
  if(state.status==='completed'&&!state.split&&state.review)removeCompletedReviewPredecessors(state.outputDir);
 }
 function assertReviewBranch(target,branch){
@@ -1357,11 +1359,21 @@ async function carriedFindings(target,previous,branch,base=null,legacyClaims=[])
  const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
+/** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
+ * It is published whole (a temporary file in the same directory, then rename), so a reader never sees it empty or cut off.
+ * Every record host-session writes whole (result.txt, the diff, split-plan.json, split.json) is published the same way. */
+function publishFile(file,text,{exclusive=false}={}){
+ const tmp=`${file}.${process.pid}.tmp`;
+ // exclusive: a record that must be new (as flag 'wx'): linked into place, so an existing file still fails with EEXIST.
+ try{fs.writeFileSync(tmp,text,{mode:0o600});if(exclusive)fs.linkSync(tmp,file);else fs.renameSync(tmp,file);}
+ finally{fs.rmSync(tmp,{force:true});}
+}
+const publishStatus=(file,state)=>publishFile(file,JSON.stringify(state,null,2)+'\n');
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
  if(state.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.outputDir!==outputDir)throw Error('Only a prepared claude-subagent output directory can be completed');
- const save=()=>fs.writeFileSync(statusFile,JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ const save=()=>publishStatus(statusFile,state);
  state.status='running';state.agentId=agentId;
  try{save();
  try{
@@ -1376,7 +1388,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
   // From here the response is the subagent's own; later checks keep it but fail the run.
   const resultFile=path.join(outputDir,'result.txt'),response=run.response+'\n';
-  fs.writeFileSync(resultFile,response,{flag:'wx',mode:0o600});
+  publishFile(resultFile,response,{exclusive:true});
   completeReviewRecord(state.review,response,state.diff);
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
@@ -1384,7 +1396,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   // ASC's re-check line only on a completed run: a failed one cannot be continued with --previous-review.
   const resultText=withRemediationNote(response,state);
-  if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText,state.diff);}
+  if(resultText!==response){publishFile(resultFile,resultText);completeReviewRecord(state.review,resultText,state.diff);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();writeFinalReviewStatus(statusFile,state);
@@ -1801,7 +1813,7 @@ export async function runHostSession(options){
  if(modelChoice)state.modelChoice=modelChoice;
  // #2313: the model route 2's Agent call is told to use (preparedNextStep), recorded so the model gate knows ASC chose it.
  if(subagent)state.agentModel=CLAUDE_REVIEW_DEFAULT_MODEL;
- const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ const save=()=>publishStatus(path.join(outputDir,'status.json'),state);
  save();let rpc;
  // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after
  // status.json was written and maybe after the launch: startedError marks it for the CLI.
@@ -1809,7 +1821,7 @@ export async function runHostSession(options){
   // Publish the part identity before any output file exists or a child can start. A stopped process leaves a
   // running status, not an unexplained result file. The split plan was published before this directory.
   for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
-  if(diff)fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});
+  if(diff)publishFile(path.join(outputDir,diff.record.file),diff.text,{exclusive:true});
   if(subagent){
    // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
@@ -1906,7 +1918,7 @@ export async function runHostSession(options){
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent){
    const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
-   if(resultText!==response)fs.writeFileSync(resultFile,resultText,{mode:0o600});
+   if(resultText!==response)publishFile(resultFile,resultText);
    completeReviewRecord(state.review,resultText,state.diff);
   }
   state.status=subagent?'prepared':'completed';
@@ -2010,7 +2022,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const names=plan.parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`);
  const gitDir=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']))),{gitCommonDir}=sessionLocation(targetDirectory);
  const prepared={schema:SPLIT_PLAN_SCHEMA,outputDir,targetDirectory,targetHead,branch,...(branch===null?{detachedBranches}:{}),gitDir,gitCommonDir,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts,maxBytes,id};
- fs.writeFileSync(path.join(outputDir,SPLIT_PLAN_FILE),JSON.stringify(prepared)+'\n',{flag:'wx',mode:0o600});
+ publishFile(path.join(outputDir,SPLIT_PLAN_FILE),JSON.stringify(prepared)+'\n',{exclusive:true});
  process.stderr.write(`ASC: the review diff (${plan.bytes} bytes) is over the ${maxBytes}-byte limit of one request; host-session runs it as ${count} parts (${Math.min(count,REVIEW_SPLIT_CONCURRENCY)} at once) in ${outputDir}. Pass ${outputDir} as one review to --previous-review and merge-check --review-status.\n`);
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
@@ -2043,10 +2055,10 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   if(note){text+=`\n${note}\n`;state.review.remediationNoteSha256=sha256(note);}
   text+=`\n${line}\n`;
  }
- fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
+ publishFile(path.join(outputDir,'result.txt'),text,{exclusive:true});
  // #2324 (review N1): every part completed, so the split review now replaces what it continued or carried. A failure here
  // leaves more owed, never less: the review stays usable and the stop is said.
- fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
+ publishFile(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{exclusive:true});
  if(completed&&verdict)removeCompletedReviewPredecessors(outputDir);
  return state;
 }

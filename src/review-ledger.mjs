@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {loadReviewStatus,verifyEvidenceChain,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -31,6 +31,8 @@ const sha256=text=>createHash('sha256').update(text).digest('hex');
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
 const gitRun=(cwd,args,options={})=>readGitOnce(cwd,args,{ledger:true,...options},()=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options}));
 const stop=(code,message)=>Object.assign(Error(message),{code});
+// #2389: a record read for this judgement changed while it was read; retryOnConcurrentChange repeats the whole judgement.
+const changedStop=message=>{noteConcurrentChange();return stop('ASC_CHAIN_UNREADABLE',message);};
 
 export {validBranchName} from './source-limits.mjs';
 export {validDetachedBranches} from './review-evidence.mjs';
@@ -487,9 +489,33 @@ export function baseReviewCoverageOf(receipt){
  if(receipt.baseReviewSuffix!==undefined&&receipt.baseReviewSuffix?.head!==receipt.mergeBase)return null;
  return {repo:receipt.repo,segments:receipt.baseReviews,...(receipt.baseReviewSuffix!==undefined?{suffix:receipt.baseReviewSuffix}:{})};
 }
+/** #2432: whether chainBase only advanced the base past an earlier scope base, so a full review from chainBase still
+ * reviews every commit of the branch that the earlier chain reviewed (scopeBase..targetHead). Proven from Git history only:
+ * - the base reached chainBase from scopeBase along its first-parent line (a rewritten base, or scopeBase reached only
+ *   through a side parent, does not);
+ * - the earlier reviewed HEAD shares history with chainBase only up to one state of that line (the base it merged), so
+ *   no other history the branch took in is assumed to be in the base;
+ * - no commit on the earlier reviewed HEAD's own first-parent line after scopeBase is in chainBase (branch work that
+ *   reached the base, or a branch commit used as the base).
+ * The graph cannot tell the base from a sibling branch forked at scopeBase, so the caller must attest that chainBase is
+ * the base's actual merge base (merge-check: GitHub's merge base). A shallow or grafted history cannot prove it. */
+function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
+ const git=args=>{const result=gitRun(commonDir,['--no-replace-objects',...args]);return result.status===0?result.stdout.trim():null;};
+ if(scopeBase===chainBase||git(['rev-parse','--is-shallow-repository'])!=='false'||fs.existsSync(path.join(commonDir,'info','grafts')))return false;
+ const line=git(['rev-list','--first-parent',chainBase,`^${scopeBase}`])?.split('\n').filter(Boolean)??[];
+ if(!line.length||!line.every(validHead)||git(['rev-parse','--verify','--end-of-options',`${line.at(-1)}^1`])!==scopeBase)return false;
+ const shared=git(['merge-base','--all',targetHead,chainBase])?.split('\n').filter(Boolean)??[];
+ if(shared.length!==1||shared[0]!==scopeBase&&!line.includes(shared[0]))return false;
+ const own=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`]),kept=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`,`^${chainBase}`]);
+ return own!==null&&/^\d+$/.test(own)&&own===kept;
+}
 /** Whether a full initial review from chainBase through initialHead contains an earlier committed review scope.
- * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash. */
-export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null){
+ * Callers must independently establish branch ownership, complete clean successor evidence, and every carried hash.
+ * attestedBase: the PR's merge base that merge-check verified from GitHub, given directly by merge-check or read from its
+ * receipt (host-session settlement, resolvedMarker). review-run's submission guidance passes its own local merge base only
+ * to name merge-check in the guidance; that settles nothing. When it is chainBase, a
+ * base advance after the earlier scope base may be stepped over (baseAdvanceOnly). */
+export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapshots,baseCoverage=null,{attestedBase=null}={}){
  const standalone=!snapshots;snapshots??=new Map();
  try{
   if(!open||!validHead(chainBase)||!validHead(open.scopeBase)||!validHead(open.targetHead)||!validHead(initialHead)||chainBase===initialHead)return false;
@@ -505,6 +531,8 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
    const range=verifiedBaseReviewRange(commonDir,baseCoverage,snapshots);
    baseCovered=range.starts.includes(open.scopeBase)&&range.last===chainBase&&reviewAncestor(commonDir,chainBase,initialHead);
   }
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
+   baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
@@ -551,7 +579,7 @@ function questionInventory(common){
 }
 function questionLedger(common,expected=null,snapshots){
  const root=path.join(common,LEDGER_DIR),inventory=questionInventory(common),{legacy,targets,claims,identity}=inventory,records=[],seen=new Set();
- if(expected!==null&&identity!==expected)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while its branch ownership was being checked. Run the same command again');
+ if(expected!==null&&identity!==expected)throw changedStop('The review question ledger changed while its branch ownership was being checked. Run the same command again');
  if(snapshots)retainReviewInventory(snapshots,`review questions:${common}`,()=>questionInventory(common).identity,identity);
  for(const head of legacy){const file=questionFile(common,head);if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN','A legacy review question record is not a regular file');if(snapshots)readReviewEvidenceFile(file,snapshots);}
  for(const [target,names] of targets)for(const name of names){
@@ -575,7 +603,7 @@ function questionLedger(common,expected=null,snapshots){
   records.push(record);
  }
  if(claims.length)throw stop('ASC_CHAIN_BROKEN','An original review question ownership record is missing');
- if(questionInventory(common).identity!==identity)throw stop('ASC_CHAIN_UNREADABLE','The review question ledger changed while being read. Run the same command again');
+ if(questionInventory(common).identity!==identity)throw changedStop('The review question ledger changed while being read. Run the same command again');
  return {legacy,records,identity};
 }
 /** An unassociated detached question can be assigned only by an explicit exact status claim in its original worktree. */
@@ -700,8 +728,10 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots)){
        const receipt=readReviewSettlement(commonDir,marker.source?.verifiedReceipt,entries,snapshots);
        const coverage=baseReviewCoverageOf(receipt);
-       if(!coverage||receipt.repo!==receipt.headRepo||receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
-       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage))return false;
+       // #2432: a receipt without base proof still attests the PR's actual merge base (merge-check read it from GitHub),
+       // so a first-parent base advance is proved from Git history; a receipt whose base proof is inconsistent is not used.
+       if(!receipt||receipt.baseReviews&&!coverage||receipt.repo!==receipt.headRepo||coverage&&receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage,{attestedBase:receipt.mergeBase}))return false;
       }
      }
      if(source.scopeBase==null&&!direct){
@@ -842,7 +872,12 @@ function ledgerInventory(common,branches=null){
  * whose mapping is unknown is no longer this PR's when every reviewed HEAD it owes is committed content contained by
  * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
  * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map()}={}){
+// #2419: mergedPrBranch(name) is the caller's read (merge-check reads GitHub) of the merged PRs of that branch, each
+// {headSha, mergedAt}. A record (findings or question) of uncommitted content (or without committedOnly) whose HEAD is in the merge
+// target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
+// in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
+// or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
  retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
@@ -862,7 +897,16 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return answer.status===0;
  };
  const tipInPr=name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{const tip=branchTip(alias);return questionAncestor(worktree,tip,head)&&!inTip(tip,true);});
- const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target,committedOnly])=>inTip(target,committedOnly))&&!owners.some(tipInPr);
+ const prMerged=new Map(),prReadErrors=new Map(),time=value=>typeof value==='string'?Date.parse(value):NaN;
+ const mergedPrs=name=>{
+  if(typeof mergedPrBranch!=='function')return [];
+  if(!prMerged.has(name)){let prs;try{prs=mergedPrBranch(name);}catch(error){prs=[];prReadErrors.set(name,String(error?.message??error).split('\n')[0].slice(0,200));}prMerged.set(name,Array.isArray(prs)?prs.filter(pr=>validHead(pr?.headSha)&&Number.isFinite(time(pr.mergedAt))):[]);}
+  return prMerged.get(name);
+ };
+ const inPrHead=(target,sha)=>target===sha||gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,sha]).status===0;
+ const ofMergedPr=([target,,recordedAt],owners)=>Number.isFinite(time(recordedAt))&&owners.length>0&&owners.every(name=>mergedPrs(name).some(pr=>time(recordedAt)<=time(pr.mergedAt)&&inPrHead(target,pr.headSha)));
+ // Git containment first, so a record outside the tip costs no GitHub read.
+ const mergedIntoTarget=(targets,owners)=>validHead(head)&&validHead(baseTip)&&targets.length>0&&targets.every(([target])=>inTip(target,true))&&targets.every(record=>record[1]===true||ofMergedPr(record,owners))&&!owners.some(tipInPr);
  const known=new Map([...localBranches,...selected,DETACHED_LEDGER].map(name=>[path.basename(ledgerBranchDir(common,name)),name]));
  for(const key of new Set([...names(root),...names(path.join(common,'asc-review-expected'))])){
   if(!/^[a-f0-9]{32}$/.test(key))continue;
@@ -877,7 +921,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
   const open=readLedger(worktree,[name],{snapshots});
-  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly]),[name]))throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has open findings and its mapping is unknown; establish the Git branch mapping');
+  if(open.length&&!mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown; establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  }
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
@@ -888,15 +932,16 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const unknown=owners.filter(name=>!independentBranch(name));
   if(!unknown.length)continue;
   if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  // Only a record that states its committed scope can be shown to be merged; an older record without it keeps stopping.
-  if(mergedIntoTarget([[record.head,record.committedOnly===true]],unknown))continue;
+  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
+  // merged; an older record without either keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
   const relevant=!head||questionAncestor(worktree,record.head,head)||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
    const tip=branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
   }));
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE','A differently named local branch has review questions and its mapping is unknown; establish the Git branch mapping');
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  }
- if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while branch ownership was being checked. Run the same command again');
+ if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
@@ -920,24 +965,25 @@ export function readLedger(worktree,branches,{commonDir,snapshots}={}){
   try{allNames=fs.readdirSync(dir);names=allNames.filter(n=>ENTRY_NAME.test(n)).sort();}
   catch(error){if(error.code==='ENOENT'&&!expected.length)continue;throw stop('ASC_CHAIN_UNREADABLE',`the record of open review findings of the branch ${branch} (${dir}) cannot be read (${error.code??error.message}), so whether an earlier review left High or Medium open is unknown. Make it readable, then run the same command again`);}
   for(const name of expected.filter(name=>!names.includes(name))){
-   if(allNames.some(pending=>pending.startsWith(`.${name}.`)&&pending.endsWith('.tmp')))throw stop('ASC_CHAIN_UNREADABLE',`A review record of ${branch} is being published or was interrupted. Run the same command again`);
+   if(allNames.some(pending=>pending.startsWith(`.${name}.`)&&pending.endsWith('.tmp')))throw changedStop(`A review record of ${branch} is being published or was interrupted. Run the same command again`);
    throw stop('ASC_CHAIN_BROKEN',`An expected review record of ${branch} is missing; restore it before relying on review evidence`);
   }
   for(const name of names){
    const file=path.join(dir,name);let entry;
    try{entry=JSON.parse(readReviewEvidenceFile(file,observed).toString('utf8'));}
    catch(error){
-    if(error.code==='ENOENT')throw stop('ASC_CHAIN_UNREADABLE',`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
+    // (CodeRabbit on #2409) Listed above and gone now, whichever reader saw it go (lstat or read): a change, read again.
+    if(error.code==='ENOENT'||!fs.existsSync(file))throw changedStop(`the record ${file} changed while the open findings were being checked. Run the same command again; if it fails again, report it to the decision maker`);
     throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be read (${error.code??error.message}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
    }
    const problem=entryProblem(entry,branch,name);
    if(problem)throw stop('ASC_CHAIN_BROKEN',`${file}, a record of open findings of the branch ${branch}, cannot be trusted (${problem}), so what it left open is not known. Restore it, or remove it after checking that its review left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
-   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart}});
+   out.push({entry,record:{dir:entry.dir,files:entry.files,statusSha256:entry.statusSha256,high:entry.high,medium:entry.medium,results:entry.results,branch,ledgerFile:file,previous:entry.previous,targetHead:entry.targetHead,scopeBase:entry.scopeBase,committedOnly:entry.committedOnly===true,detachedBranches:entry.detachedBranches,splitPart:entry.splitPart,recordedAt:entry.recordedAt}});
   }
  }
  const accepted=new Map(observed);
  for(const item of out)item.resolved=resolvedMarker(settlement(common,item.entry.statusSha256,'resolved'),keyOf(item.entry.statusSha256),item.entry,worktree,common,accepted);
- if(ledgerInventory(common,wanted)!==before)throw stop('ASC_CHAIN_UNREADABLE','The review ledger changed while open findings were being checked. Run the same command again');
+ if(ledgerInventory(common,wanted)!==before)throw changedStop('The review ledger changed while open findings were being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(observed,{includeDeferred:false});}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  if(snapshots)for(const [key,snapshot] of observed)snapshots.set(key,snapshot);
  // All accepted resolutions share their captures. The final evidence comparison follows the last inventory read;
