@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'node:timers';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';
+import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'node:timers';import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {shellArg} from '../../src/guidance-section.mjs';
 
 // #2425: a test that stops a real child process at a point of its own (it sends itself SIGKILL there) waited for it with
 // spawnSync's timeout of 30 seconds. On a loaded machine (load 50 to 70) the child did not reach that point in time, was
@@ -8,6 +8,42 @@ import assert from 'node:assert/strict';import {setTimeout,clearTimeout} from 'n
 // WAIT_BOUND_MS: a wait inside a child for a state another process publishes (a status file, a marker file).
 // CHILD_BOUND_MS: the whole child; above WAIT_BOUND_MS, so that a wait inside it ends first with its own message.
 export const WAIT_BOUND_MS=5*60*1000,CHILD_BOUND_MS=10*60*1000;
+// TEST_BOUND_MS (#2438): a test's own {timeout}; above CHILD_BOUND_MS, so that a stuck child the test waits for ends
+// first with its own message. node:test reports reaching it as "test timed out", also apart from an assertion failure.
+// The runner's timer cannot stop a synchronous test body, and in an async one it fires only at an await after a blocking
+// spawnSync: the bounds inside are the guard there. It leaves room for two stuck children waited for one after another;
+// a third in a row ends here, still as a timeout.
+export const TEST_BOUND_MS=3*CHILD_BOUND_MS;
+
+const stuck=(what,bound)=>`${what}: did not end within the ${bound} ms bound for a stuck run (a timeout, not the result under test)`;
+const named=(command,args)=>[path.basename(String(command)),...args.slice(0,2).map(a=>path.basename(String(a)))].join(' ');
+
+/** #2438: spawnSync for a child expected to end by itself, stopped only at CHILD_BOUND_MS. Running into the bound fails
+ * here with a message that says so, before the caller reads the status or output as the result under test (a test that
+ * expects a failing status would otherwise take a stopped child for it). `bound` is for the test of this helper. */
+export function spawnBounded(command,args=[],options={},bound=CHILD_BOUND_MS){
+ const child=spawnSync(command,args,{...options,timeout:bound});
+ assert.notEqual(child.error?.code,'ETIMEDOUT',`${stuck(named(command,args),bound)}\n${String(child.stderr??'').slice(-2000)}`);
+ return child;
+}
+
+/** #2438: execFileSync with the same bound and message as spawnBounded; any other failure is thrown as it is. */
+export function execFileBounded(command,args=[],options={},bound=CHILD_BOUND_MS){
+ try{return execFileSync(command,args,{...options,timeout:bound});}
+ catch(error){if(error?.code==='ETIMEDOUT')throw Error(stuck(named(command,args),bound),{cause:error});throw error;}
+}
+
+/** #2438: for a product call given a bound for a stuck run as its deadline (WAIT_BOUND_MS or CHILD_BOUND_MS): the
+ * outcome of `promise`, except that the product's own deadline error (`isDeadline`: its code, or a RegExp on its
+ * message) becomes an error with code ASC_TEST_BOUND that says it is a timeout. Neither a rejects pattern nor a check of
+ * code or message then reads the stop at the bound as the result under test. */
+export async function beforeBound(promise,isDeadline,what){
+ try{return await promise;}catch(error){
+  const deadline=typeof isDeadline==='string'?error?.code===isDeadline:isDeadline.test(String(error?.message));
+  if(deadline)throw Object.assign(Error(`${what}: ran into the bound for a stuck run given as its deadline (a timeout, not the result under test): ${error.message}`,{cause:error}),{code:'ASC_TEST_BOUND'});
+  throw error;
+ }
+}
 
 /** Runs `node <script>` to the point where it kills itself with SIGKILL, and returns the spawnSync result. Running
  * into CHILD_BOUND_MS fails with a message that says so; any other end than SIGKILL fails as the result under test. */
@@ -46,4 +82,11 @@ export async function settlesWithin(promise,what,bound=WAIT_BOUND_MS){
 export function cpuTime(fn){
  const started=process.cpuUsage();fn();const used=process.cpuUsage(started);
  return (used.user+used.system)/1000;
+}
+
+/** #2438: a validator for assert.rejects where any rejection is the result under test: fails with the bound's own message
+ * when the rejection is the stop at the bound from beforeBound, and accepts any other. */
+export function notAtBound(error){
+ assert.notEqual(error?.code,'ASC_TEST_BOUND',error?.message);
+ return true;
 }

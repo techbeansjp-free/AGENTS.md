@@ -2,19 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {spawnBounded, WAIT_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
-const runBench = (args, {env = {}, timeout = 30000} = {}) => {
-  const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}, timeout});
-  if (r.error?.code === 'ETIMEDOUT') throw new Error(`run.mjs ${args.slice(0, 3).join(' ')}: ${timeout / 1000}秒で終わらなかった（時間切れ。合否ではない）`);
-  return r;
-};
+// #2438: 止まった実行のための上限（CHILD_BOUND_MS）でだけ止め、時間切れを合否と別の文言で示す（spawnBounded）。
+const runBench = (args, {env = {}} = {}) => spawnBounded(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0', ...env}});
 // 試行の後に残る作業領域（traceと記録を残すため、benchは消さない）を、testの後に消す。
 const workRoot = stderr => /作業領域: (.+)/.exec(stderr)?.[1]?.trim() ?? null;
 const removeWorkRoot = root => { if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true}); };
@@ -90,7 +86,7 @@ test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの�
     for (const directory of ['src', 'vendor']) fs.cpSync(path.join(path.dirname(BENCH_DIR), directory), path.join(kanaRepo, directory), {recursive: true});
     const nfdRepo = path.join(w, 'repo-が'.normalize('NFD'));
     if (sameDirByOtherName(nfdRepo, kanaRepo)) {
-      const r = spawnSync(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
+      const r = spawnBounded(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}});
       assert.equal(r.status, 2, r.stderr);
       assert.match(r.stderr, /--tasks-dir はこのrepositoryの外に置く/, 'NFDで書いたrepositoryの中');
     }
@@ -153,7 +149,7 @@ test('run.mjs --tasks-dir: 形の違う・読めない課題は、試行の前�
   }
 });
 
-test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗の名前・出力・例外の文・tasks-dirのpathを結果に書かず、件数とhashを記録する（#2183）', {timeout: 480000}, () => {
+test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗の名前・出力・例外の文・tasks-dirのpathを結果に書かず、件数とhashを記録する（#2183）', {timeout: TEST_BOUND_MS}, () => {
   const w = tempDir('asc-bench-external-run-');
   let root = null;
   try {
@@ -169,7 +165,7 @@ test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗�
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
     const out = path.join(w, 'r.json');
-    const r = runBench(['standard', '--tasks-dir', given, '--tasks', 'T1,U99,U98,U97', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--out', out], {env: {TMPDIR: tmp}, timeout: 420000});
+    const r = runBench(['standard', '--tasks-dir', given, '--tasks', 'T1,U99,U98,U97', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--out', out], {env: {TMPDIR: tmp}});
     root = workRoot(r.stderr);
     assert.equal(r.status, 2, `U98の準備の例外・U97の判定の例外は測れない試行（終了値2）: ${r.stderr}`);
     const text = fs.readFileSync(out, 'utf8');
@@ -229,7 +225,7 @@ test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗�
   }
 });
 
-test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗する・初期コードを重ねられないときは、出力・例外の文を出さずに課題IDだけを示して終了値2で止める（#2183）', {timeout: 240000}, () => {
+test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗する・初期コードを重ねられないときは、出力・例外の文を出さずに課題IDだけを示して終了値2で止める（#2183）', {timeout: TEST_BOUND_MS}, () => {
   const w = tempDir('asc-bench-external-preflight-');
   let root = null;
   try {
@@ -238,7 +234,7 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
     writeTask(tasks, 'U97', {failInitial: true});
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
-    const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'U97', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'r.json')], {env: {TMPDIR: tmp}, timeout: 110000});
+    const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'U97', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'r.json')], {env: {TMPDIR: tmp}});
     root = workRoot(r.stderr);
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /初期コードでnpm testが失敗するため測らない/);
@@ -252,7 +248,7 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
     const d = writeTask(clash, 'U93');
     fs.rmSync(path.join(d, 'files', 'src'), {recursive: true});
     fs.writeFileSync(path.join(d, 'files', 'src'), 'x\n');
-    const c = runBench(['standard', '--tasks-dir', clash, '--tasks', 'U93', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'c.json')], {env: {TMPDIR: tmp}, timeout: 110000});
+    const c = runBench(['standard', '--tasks-dir', clash, '--tasks', 'U93', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'c.json')], {env: {TMPDIR: tmp}});
     root = workRoot(c.stderr);
     assert.equal(c.status, 2, c.stderr);
     assert.match(c.stderr, /未公開課題 U93 の初期コード（files\/）をfixtureに重ねられない/);
@@ -283,7 +279,7 @@ function writeMarkedTask(dir, id, branchText, {branchAnswers = false} = {}) {
   return d;
 }
 
-test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit message・files/とbranch/のfile名と中身・指示・受入testのcase名と出力）の文字列を、結果JSON・標準出力・標準エラー・--againstの比較に出さず、branch/だけを変えた課題を比較で食い違いとして示す（#2183 外部レビュー）', {timeout: 480000}, () => {
+test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit message・files/とbranch/のfile名と中身・指示・受入testのcase名と出力）の文字列を、結果JSON・標準出力・標準エラー・--againstの比較に出さず、branch/だけを変えた課題を比較で食い違いとして示す（#2183 外部レビュー）', {timeout: TEST_BOUND_MS}, () => {
   const w = tempDir('asc-bench-external-marks-');
   const roots = [];
   try {
@@ -296,11 +292,11 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
     fs.mkdirSync(tmp);
     const first = path.join(w, 'first.json'), second = path.join(w, 'second.json');
     const args = ['standard', '--tasks-dir', tasks, '--tasks', 'U91,U92', '--runs', '2', '--no-asc', '--skip-claude'];
-    const a = runBench([...args, '--out', first], {env: {TMPDIR: tmp}, timeout: 200000});
+    const a = runBench([...args, '--out', first], {env: {TMPDIR: tmp}});
     roots.push(workRoot(a.stderr));
     // branch/の中だけを変える（prompt.txt・files/・hidden.mjs・branch.jsonは同じ）。
     fs.writeFileSync(path.join(d, 'branch', 'docs', `${MARK}-branchfile.txt`), `${MARK}-branchcontent second\n`);
-    const b = runBench([...args, '--against', first, '--out', second], {env: {TMPDIR: tmp}, timeout: 200000});
+    const b = runBench([...args, '--against', first, '--out', second], {env: {TMPDIR: tmp}});
     roots.push(workRoot(b.stderr));
     for (const [name, r, out] of [['1回目', a, first], ['2回目（--against）', b, second]]) {
       assert.equal(r.status, 1, `${name}: 受入test不合格（測れた試行）: ${r.stderr}`);
@@ -325,7 +321,7 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
   }
 });
 
-test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域に作ったfileの名前を、並列の固定課題の試行の記録を含めて結果・警告に出さず、作業領域に残す（#2183 外部レビュー）', {timeout: 420000}, () => {
+test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域に作ったfileの名前を、並列の固定課題の試行の記録を含めて結果・警告に出さず、作業領域に残す（#2183 外部レビュー）', {timeout: TEST_BOUND_MS}, () => {
   const w = tempDir('asc-bench-external-tmpname-');
   let root = null, root2 = null;
   try {
@@ -345,7 +341,7 @@ else for (const end = Date.now() + ${WAIT_BOUND_MS}; !fs.existsSync(made) && Dat
 console.log('done');
 `, {mode: 0o755});
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],
-      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}, timeout: 200000});
+      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}});
     root = workRoot(r.stderr);
     assert.equal(r.status, 1, `受入test不合格（測れた試行）: ${r.stderr}`);
     assert.ok(fs.existsSync(path.join(tmp, `asc77-${MARK}-prompt`)), '偽のclaudeが指示から取った名前のfileを作った');
@@ -362,7 +358,7 @@ console.log('done');
     // 同じ一時領域で続けて測る（READMEの2段の手順）。1回目の試行が残した名前は「前の実行の残り」の警告に入るが、名前は出さず件数だけにする。
     const out2 = path.join(w, 'r2.json');
     const r2 = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out2],
-      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}, timeout: 200000});
+      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}});
     root2 = workRoot(r2.stderr);
     assert.equal(r2.status, 1, `2回目も測れた試行: ${r2.stderr}`);
     const all2 = `${fs.readFileSync(out2, 'utf8')}\n${r2.stdout}\n${r2.stderr}`;

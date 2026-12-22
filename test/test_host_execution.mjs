@@ -9,6 +9,10 @@ import {Controller} from '../src/controller.mjs';
 import {hostExecution} from '../src/host-execution.mjs';
 import {runWorkflow} from '../src/workflow.mjs';
 import {withStdinFile} from '../src/source-limits.mjs';
+import {beforeBound,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+// #2438: a Host call expected to answer by itself gets the bound for a stuck run as its deadline (not 3 s or 30 s a
+// loaded machine can pass); its deadline error then fails as a timeout, apart from the result under test.
+const agent=f=>beforeBound(hostExecution(f.c,f.configuration).agent({timeout:CHILD_BOUND_MS}),'ASC_HOST_TRANSPORT_TIMEOUT','the Host agent call');
 
 function fixture(t){
  const root=tempDir('asc-host-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -73,7 +77,7 @@ test('candidate cannot supply Host executable or operand; wrong invocation canno
  fs.writeFileSync(f.script,`process.stdout.write(JSON.stringify({schema:'asc-host-execution/v1',id:'stale',operation:'agent',result:{}}))`);
  // The bound only keeps a hung child from holding the test; the child answers at once, so it is not a timing check
  // (a 1 s bound failed with "deadline exceeded" at a load average over 600, 2026-12-15).
- await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:30000}),/binding mismatch/);
+ await assert.rejects(agent(f),/binding mismatch/);
 });
 test('changing Host verification invalidates prior verification and review',async t=>{
  const f=fixture(t);fs.writeFileSync(path.join(f.repo,'code.txt'),'after');f.git('add','.');f.git('commit','-qm','change');
@@ -90,14 +94,14 @@ test('a sibling registered worktree cannot provide Host code',t=>{
 test('Host authority roots keep a separate Git directory whose path ends with a space (#1731)',{skip:process.platform==='win32'},async t=>{
  const f=fixture(t),separate=path.join(f.root,'meta ');f.git('init','-q',`--separate-git-dir=${separate}`);
  fs.writeFileSync(f.script,`import fs from 'node:fs';const q=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify({schema:q.schema,id:q.id,operation:q.operation,result:{answer:JSON.stringify(q.authorityRoots)}}));`);
- const roots=JSON.parse((await hostExecution(f.c,f.configuration).agent({timeout:3000})).answer);
+ const roots=JSON.parse((await agent(f)).answer);
  // The last two roots come from rev-parse --absolute-git-dir and --git-common-dir.
  const expected=path.join(fs.realpathSync(f.root),'meta ');assert.deepEqual(roots.slice(-2),[expected,expected]);
 });
 
 test('Host transport preserves Japanese across split UTF-8 output chunks',async t=>{
  const f=fixture(t);fs.writeFileSync(f.script,`import fs from 'node:fs';const q=JSON.parse(fs.readFileSync(0,'utf8'));const b=Buffer.from(JSON.stringify({schema:q.schema,id:q.id,operation:q.operation,result:{answer:'日本語'}}));const i=b.indexOf(Buffer.from('日'))+1;fs.writeSync(1,b.subarray(0,i));setTimeout(()=>fs.writeSync(1,b.subarray(i)),30);`);
- assert.equal((await hostExecution(f.c,f.configuration).agent({timeout:3000})).answer,'日本語');
+ assert.equal((await agent(f)).answer,'日本語');
 });
 
 test('asset inventory pins ordinary native paths without an OS gate',async t=>{
@@ -116,7 +120,7 @@ test('bundled Codex Host rejects candidate executable hidden inside owner config
 test('Host preserves resolved temporary root without forwarding arbitrary environment',async t=>{
  const f=fixture(t);fs.writeFileSync(f.script,`import fs from 'node:fs';const q=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify({schema:q.schema,id:q.id,operation:q.operation,result:{temporary:[process.env.TMPDIR,process.env.TEMP,process.env.TMP],secret:process.env.ASC_SECRET_FOR_TEST??null}}));`);
  process.env.ASC_SECRET_FOR_TEST='private';t.after(()=>delete process.env.ASC_SECRET_FOR_TEST);
- const result=await hostExecution(f.c,f.configuration).agent({timeout:3000});
+ const result=await agent(f);
  assert.deepEqual(result.temporary,Array(3).fill(fs.realpathSync(os.tmpdir())));assert.equal(result.secret,null);
 });
 
@@ -134,16 +138,16 @@ test('Host verification startup failure does not trigger implementation repairs'
 test('asynchronous Host failure retains bounded stderr and preserves output cap',async t=>{
  const f=fixture(t);
  fs.writeFileSync(f.script,"import fs from 'node:fs';fs.readFileSync(0);fs.writeSync(2,'x'.repeat(9000)+'diagnostic');process.exitCode=1;");
- await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:3000}),e=>{assert.match(e.message,/Host execution failed/);assert.equal(e.hostStderr.length,8192);assert.ok(e.hostStderr.endsWith('diagnostic'));return true;});
+ await assert.rejects(agent(f),e=>{assert.match(e.message,/Host execution failed/);assert.equal(e.hostStderr.length,8192);assert.ok(e.hostStderr.endsWith('diagnostic'));return true;});
  fs.writeFileSync(f.script,"import fs from 'node:fs';fs.readFileSync(0);fs.writeSync(2,'x'.repeat(9*1024*1024));");
- await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:3000}),/Host output limit/);
+ await assert.rejects(agent(f),/Host output limit/);
 });
 
 test('only invocation-bound Agent capacity failures retain retry classification',async t=>{
  const f=fixture(t);
  for(const mode of ['bound','stale','wrong-operation','success','unknown']){
   fs.writeFileSync(f.script,`import fs from 'node:fs';const q=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify({schema:q.schema,id:${mode==='stale'?"'stale'":'q.id'},operation:${mode==='wrong-operation'?"'verify'":'q.operation'},error:{code:${mode==='unknown'?"'UNKNOWN'":"'ASC_PROVIDER_CAPACITY'"}}}));process.exitCode=${mode==='success'?0:1};`);
-  await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:3000}),e=>{
+  await assert.rejects(agent(f),e=>{
    assert.equal(e.code,mode==='bound'?'ASC_PROVIDER_CAPACITY':undefined);return true;
   });
  }
@@ -234,7 +238,8 @@ test('synchronous Host verification reads its request from a regular file, never
 const q=JSON.parse(fs.readFileSync(0,'utf8'));fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({kind,operation:q.operation}));
 process.stdout.write(JSON.stringify({schema:q.schema,id:q.id,operation:q.operation,result:{exit:0,stdout:'ok',stderr:''}}));`);
  const host=hostExecution(c,{protocol:'asc-host-execution/v1',command:[process.execPath,script]});
- const result=host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:20000});
+ // #2438: only the bound for a stuck run; the synchronous Host reports reaching it as a transport failure.
+ const result=host.verify({argv:[process.execPath,'-e','0'],workspace:repo,timeout:CHILD_BOUND_MS});
  assert.equal(result.status,0);assert.equal(result.stdout.toString(),'ok');
  assert.deepEqual(JSON.parse(fs.readFileSync(log,'utf8')),{kind:'file',operation:'verify'});
 });
