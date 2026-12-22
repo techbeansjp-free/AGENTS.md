@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout} from 'node:timers';
 import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
@@ -432,7 +433,8 @@ test('killed migration before final metadata commit preserves source and require
 const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(to===${JSON.stringify(path.join(f.destination,'transition.json'))}&&JSON.parse(fs.readFileSync(from)).state==='prepared'){fs.writeFileSync(${JSON.stringify(marker)},'before-final-commit');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);}return rename(from,to);};
 ${mode==='stage'?'stageMigration':'prepareMigration'}(${JSON.stringify(f.source)},${JSON.stringify(f.destination)},${JSON.stringify(plan)});`);
   const child=spawn(process.execPath,[driver],{stdio:'ignore'});
-  try{const limit=Date.now()+10000;while(!fs.existsSync(marker)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));assert(fs.existsSync(marker),'real metadata boundary not reached');const exited=once(child,'exit');assert(child.kill(signal));await exited;}finally{child.kill('SIGKILL');}
+  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
+  try{const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(marker)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));assert(fs.existsSync(marker),'real metadata boundary not reached');const exited=once(child,'exit');assert(child.kill(signal));await exited;}finally{child.kill('SIGKILL');}
   const manifest=path.join(f.destination,'transition.json'),candidate=path.join(f.destination,'project'),retained=fs.readFileSync(path.join(candidate,'AGENTS.md'),'utf8');
   assert.equal(JSON.parse(fs.readFileSync(manifest)).state,'preparing');assert.equal(retained,mode==='stage'?'Owner-approved new instructions':before.owner);
   const manifestBefore=fs.readFileSync(manifest);assert.throws(()=>rollbackMigration(f.destination),/incomplete/);

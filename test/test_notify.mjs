@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {Readable,PassThrough} from 'node:stream';
 import {setTimeout} from 'node:timers';
+import {settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -55,7 +56,8 @@ test('the project directory names the worktree even when the session moved into 
 
 test('a missing notification command and a command that hangs both resolve false in bounded time',async()=>{
  assert.equal(await run('asc-no-such-notifier-command',[],1000),false);
- const started=Date.now();assert.equal(await run('sleep',['5'],300),false);assert.ok(Date.now()-started<2000);
+ // #2427: the command sleeps far past the bound, so only its own 300 ms limit can settle it, whatever the load
+ assert.equal(await settlesWithin(run('sleep',[String(2*WAIT_BOUND_MS/1000)],300),'a hanging notification command'),false);
 });
 
 test('Slack text escapes link and mention syntax in the project name',async()=>{
@@ -76,7 +78,8 @@ test('an input the Host writes late (after the old 2 s wait) still notifies; an 
  setTimeout(()=>{late.end(ev);},2200);
  await runNotifyHook(late,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
  assert.deepEqual(calls,['osascript']);
- const open=new PassThrough();const started=Date.now();open.write(ev);
- await runNotifyHook(open,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
- assert.ok(Date.now()-started<1000);assert.equal(calls.length,2);
+ // #2427: the wait for input is far longer than the bound, so only the whole JSON can end it, whatever the load
+ const open=new PassThrough();open.write(ev);
+ await settlesWithin(runNotifyHook(open,{readTimeoutMs:CHILD_BOUND_MS,os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}}),'the hook with whole JSON on an open stdin').catch(error=>{open.end();throw error;});
+ assert.equal(calls.length,2);
 });
