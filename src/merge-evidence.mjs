@@ -129,27 +129,44 @@ function failures(dir){
  return out;
 }
 const LOCK_WAIT_MS=5000,LOCK_STALE_MS=30000;
-/** Runs fn holding the lock of an evidence file (a directory: mkdir is atomic). Throws when it is not had in time. */
+const grave=lock=>`${lock}.${randomBytes(6).toString('hex')}.gone`;
+/** Takes a lock left longer than LOCK_STALE_MS out of the way. The rename is atomic, so one process takes it; the one
+ * that did checks it took the directory it judged stale (same inode), and puts back a lock made meanwhile (#2441 CodeRabbit). */
+function reclaimStale(lock){
+ let st;try{st=fs.statSync(lock);}catch{return;}
+ if(Date.now()-st.mtimeMs<=LOCK_STALE_MS)return;
+ const away=grave(lock);
+ try{fs.renameSync(lock,away);}catch{return;} // another process took it
+ let moved;try{moved=fs.statSync(away);}catch{return;}
+ if(moved.ino===st.ino&&moved.dev===st.dev){fs.rmSync(away,{recursive:true,force:true});return;}
+ // A lock made after the judgement: put back (a lock holds its owner file, so this does not replace another).
+ try{fs.renameSync(away,lock);}catch{/* a newer lock is in place: leave this one aside, its owner releases nothing */}
+}
+/** Runs fn holding the lock of an evidence file (a directory, made by mkdir, which is atomic, holding its owner's
+ * token). Throws when it is not had in time. Only the owner releases it. */
 function withLock(file,fn){
- const lock=`${file}.lock`,until=Date.now()+LOCK_WAIT_MS;
+ const lock=`${file}.lock`,token=randomBytes(12).toString('hex'),until=Date.now()+LOCK_WAIT_MS;
  for(;;){
-  try{fs.mkdirSync(lock,{mode:0o700});break;}catch(error){
-   if(error.code!=='EEXIST')throw error;
-   try{if(Date.now()-fs.statSync(lock).mtimeMs>LOCK_STALE_MS)fs.rmSync(lock,{recursive:true,force:true});}catch{/* gone meanwhile */}
-   if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
-   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);
-  }
+  let error;
+  try{fs.mkdirSync(lock,{mode:0o700});fs.writeFileSync(path.join(lock,'owner'),token,{flag:'wx',mode:0o600});break;}catch(caught){error=caught;}
+  if(error.code!=='EEXIST'&&error.code!=='ENOENT')throw error;
+  reclaimStale(lock);
+  if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);
  }
- try{return fn();}finally{fs.rmSync(lock,{recursive:true,force:true});}
+ try{return fn();}finally{
+  let mine=false;try{mine=fs.readFileSync(path.join(lock,'owner'),'utf8')===token;}catch{/* gone */}
+  if(mine){const away=grave(lock);try{fs.renameSync(lock,away);fs.rmSync(away,{recursive:true,force:true});}catch{/* gone */}}
+ }
 }
 /** The evidence in file, or null when there is none whole. */
 function evidenceAt(file){
  try{const e=JSON.parse(readSmall(file));return e?.schema===EVIDENCE_SCHEMA?e:null;}catch{return null;}
 }
-/** Whether file holds a bound pass whose read began after e's. */
-function newerPass(file,e){
+/** Whether file holds a usable pass (bound, not stopped by a failure in found) whose read began after e's. */
+function newerPass(file,e,found){
  const old=evidenceAt(file);
- return !!old&&!bindingProblem(old)&&time(old.readStartedAt)>time(e.readStartedAt);
+ return !!old&&!bindingProblem(old)&&!stoppingFailure(old,found)&&time(old.readStartedAt)>time(e.readStartedAt);
 }
 /** The failure record that stops a bound pass, or null. The same content stops only a pass whose read began by the time
  * the failure was recorded: a later check that read it again (after a transient failure of a read outside the content)
@@ -185,9 +202,10 @@ export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={
   if(!names(targets,e))continue;
   const stopped=pass=>!!pass&&names(targets,pass)&&(!!bindingProblem(pass)||!!stoppingFailure(pass,found));
   let gone=false;
-  // Judged again under the lock: the file may hold another check's pass by now, which is removed only if it is stopped too.
+  // Judged again under the lock: the file may hold another check's pass by now, which is removed only if it is stopped
+  // too. Without the lock nothing is removed: the record is read back, and the hook and the writer judge by it.
   try{gone=withLock(file,()=>{if(!stopped(evidenceAt(file)))return false;fs.rmSync(file,{force:true});return true;});}
-  catch{if(stopped(e)){try{fs.rmSync(file,{force:true});gone=true;}catch{/* left: the hook judges by the failure record */}}}
+  catch{/* left: the hook judges by the failure record */}
   if(gone)removed.push(file);
  }
  return removed;
@@ -263,14 +281,14 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
   const bytes=JSON.stringify(e,null,1)+'\n';
   if(Buffer.byteLength(bytes)>FILE_LIMIT)return {written:false,reason:`the pass record exceeds the ${FILE_LIMIT/1024} KiB the merge hook reads`};
   return withLock(file,()=>{
-   const stop=stoppingFailure(e,failures(dir));
+   const found=failures(dir),stop=stoppingFailure(e,found);
    if(stop)return {written:false,reason:`a merge-check of this PR or HEAD failed after or while this one read it (its read ended ${stop.readFinishedAt}), or read the same content`};
    // A check that began reading later has passed: its pass, of the later read, is the one used.
    // This check passed, so its review settlement is saved whether or not its pass is the one used.
    const required=result.items?.some(item=>item.name==='reviewEvidence'&&item.status==='pass'&&item.baseReviews!==undefined);
    let reviewSettlement=null,settlementError=null;
    try{reviewSettlement=writeReviewSettlement(path.dirname(dir),result,reviewStatus,e.passedAt);}catch(error){settlementError=error.message;}
-   const superseded=newerPass(file,e);
+   const superseded=newerPass(file,e,found);
    if(required&&!reviewSettlement){if(!superseded)fs.rmSync(file,{force:true});return {written:false,reason:settlementError??'required review settlement could not be saved and verified'};}
    // Not a failure: the caller neither fails nor revokes (that would stop the later pass too, #2441 review M1).
    if(superseded)return {written:false,superseded:true,path:file,reason:'a merge-check of this PR that began reading later has already recorded its pass',...(reviewSettlement?{reviewSettlement}:{})};

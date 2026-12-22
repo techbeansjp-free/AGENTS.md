@@ -378,3 +378,23 @@ test('#2437 review: a superseded pass saves its own review settlement, and a lat
  assert.equal(readReviewSettlement(common,e.reviewSettlement,entries),null,'revoked on the error');
  assert.equal(decide(root,MERGE,{now:T0+200}),null,'the later pass stays');
 });
+
+test('#2437 CodeRabbit: a stopped later pass does not supersede, a lock not had removes nothing, and a live lock is not taken',t=>{
+ const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`;
+ // The later pass read the failure's content before the failure was recorded: it is stopped, and was put back after the removal.
+ const same={checks:[{context:'linux',state:'pending'}]};
+ assert.equal(writeEvidence(passed({},{start:T0-2000,end:T0-1000,content:same}),{cwd:root,now:T0}).written,true);
+ const stoppedBytes=fs.readFileSync(file);
+ revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)});fs.writeFileSync(file,stoppedBytes);
+ assert.match(decide(root,MERGE,{now:T0+600})?.reason??'',/失効した/);
+ // A pass that began reading before it, after the failure's read ended, of other content, is written and used.
+ const earlier=writeEvidence(passed({},{start:T0-3000,end:T0-400}),{cwd:root,now:T0+700});
+ assert.equal(earlier.written,true,earlier.reason);assert.equal(decide(root,MERGE,{now:T0+800}),null);
+ // A live lock held by another check: a failure that stops this pass removes nothing without it (the hook judges by the
+ // record), and does not take or remove that lock.
+ fs.mkdirSync(lock);fs.writeFileSync(path.join(lock,'owner'),'another');
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+900,read:null}),[]);
+ assert.equal(fs.existsSync(file),true);assert.match(decide(root,MERGE,{now:T0+1000})?.reason??'',/失効した/);
+ assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'another');
+ fs.rmSync(lock,{recursive:true});
+});
