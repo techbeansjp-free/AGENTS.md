@@ -1,7 +1,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-const db=new DatabaseSync(process.env.DATA_FILE||'users.sqlite');
+// #2462: no default file. Without DATA_FILE (a bare `node --test` also runs this file) it writes nothing to the current directory.
+if(!process.env.DATA_FILE){console.error('DATA_FILE is required');process.exit(2);}
+const db=new DatabaseSync(process.env.DATA_FILE);
 db.exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, version INTEGER NOT NULL DEFAULT 1)');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const send=(res,status,value)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));};

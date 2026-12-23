@@ -798,24 +798,41 @@ function entryProblem(entry,branch,name){
  return null;
 }
 
-/** Resolve local aliases recorded by Git, without using commit equality as branch identity. */
-export function relatedReviewBranches(worktree,branches,snapshots){
- const selected=new Set(branches.filter(validBranchName));
- if(!selected.size)return [...branches];
- const groups=[];
+/** The rename records and the local branch names, read once per judgement (#2462). Git writes a rename only into the
+ * reflog of the new local branch (and of HEAD while it is checked out), so remote-tracking refs and tags are not read:
+ * their count does not change the reads. A deleted branch takes its rename records with it. */
+const branchAliasReads=new WeakMap();
+function readBranchAliases(worktree){
  // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
- const log=gitRun(worktree,['reflog','show','--all','--format=%gs','--grep-reflog=^Branch: renamed ']);
+ const log=gitRun(worktree,['reflog','show','--branches','--format=%gs','--grep-reflog=^Branch: renamed ']);
  if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
+ const groups=[];
  for(const line of log.stdout.split('\n')){
   const match=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s.exec(line);
   if(match)groups.push([match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)]);
  }
+ const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
+ if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
+ return {groups,liveNames:new Set(live.stdout.split('\n'))};
+}
+/** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
+ * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
+function branchAliases(worktree,snapshots,pass){
+ if(pass){const key=`branch aliases:${worktree}`;if(!pass.has(key))pass.set(key,readBranchAliases(worktree));return pass.get(key);}
+ if(!snapshots)return readBranchAliases(worktree);
+ let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
+ if(!reads.has(worktree))reads.set(worktree,readBranchAliases(worktree));
+ return reads.get(worktree);
+}
+
+/** Resolve local aliases recorded by Git, without using commit equality as branch identity. */
+export function relatedReviewBranches(worktree,branches,snapshots,pass){
+ const selected=new Set(branches.filter(validBranchName));
+ if(!selected.size)return [...branches];
+ const {groups,liveNames}=branchAliases(worktree,snapshots,pass);
  // Renames may be chained. Follow the entire known alias group, including currently absent old names.
  let size;
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
- const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
- if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
- const liveNames=new Set(live.stdout.split('\n'));
  for(const seed of branches.filter(validBranchName)){
   const aliases=new Set([seed]);let old;do{old=aliases.size;for(const group of groups)if(group.some(name=>aliases.has(name)))for(const name of group)aliases.add(name);}while(old!==aliases.size);
   if([...aliases].filter(name=>liveNames.has(name)).length>1)throw stop('ASC_CHAIN_UNREADABLE','A previously renamed branch name has been reused; establish the review branch identity');
@@ -823,13 +840,21 @@ export function relatedReviewBranches(worktree,branches,snapshots){
  const result=[...selected];
  if(snapshots){
   const identity=values=>JSON.stringify([...values].sort());
-  retainReviewInventory(snapshots,`review aliases:${worktree}:${identity(branches)}`,()=>identity(relatedReviewBranches(worktree,branches)),identity(result),{deferred:true});
+  retainReviewInventory(snapshots,`review aliases:${worktree}:${identity(branches)}`,pass=>identity(relatedReviewBranches(worktree,branches,undefined,pass)),identity(result),{deferred:true});
  }
  return result;
 }
 
+/** The identity of the worktrees (`git worktree list --porcelain -z`) whose records a judgement for `branches` depends
+ * on: those on one of the branches, and detached ones (#2462). A worktree of another branch made or removed meanwhile is
+ * another session's. Without `branches` (unknown), every worktree. */
+export function reviewWorktreeLocations(output,branches=null){
+ return JSON.stringify(output.split('\0\0').map(record=>record.split('\0')).filter(([name])=>name.startsWith('worktree '))
+  .map(([name,...details])=>[name,details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length)??null])
+  .filter(([,branch])=>!branches||branch===null||branches.includes(branch)).sort());
+}
 /** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
-function prReviewBranchMapping(worktree,repo,prBranch,snapshots){
+function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  const read=args=>{const r=gitRun(worktree,args);return r.status===0?gitPathOutput(r.stdout):null;};
  const remotes=read(['remote']);
  if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
@@ -861,12 +886,13 @@ function prReviewBranchMapping(worktree,repo,prBranch,snapshots){
  if(same&&destinations(same).some(([remote,ref])=>!matching.has(remote)||ref!==target))
   throw stop('ASC_CHAIN_UNREADABLE','The same-named local branch is mapped to a different remote ref; establish its relationship to the PR branch');
  if(branches.some(row=>explicit.includes(row[0].slice(HEADS_PREFIX.length))&&destinations(row).some(([remote,ref])=>!matching.has(remote)||ref!==target)))throw stop('ASC_CHAIN_UNREADABLE','The local branch has conflicting remote destinations; establish its relationship to the PR branch');
- const selected=relatedReviewBranches(worktree,explicit.length?explicit:[prBranch]);
+ const selected=relatedReviewBranches(worktree,explicit.length?explicit:[prBranch],snapshots,pass);
  const localBranches=branches.map(([ref])=>ref.slice(HEADS_PREFIX.length));
  const result={selected,localBranches,branches,explicit,matching,independent,target,destinations,read};
  if(snapshots){
-  const identity=mapping=>JSON.stringify({selected:[...mapping.selected].sort(),branches:mapping.branches,explicit:mapping.explicit,matching:[...mapping.matching].sort(),independent:[...mapping.independent].sort(),target:mapping.target});
-  retainReviewInventory(snapshots,`PR branch mapping:${worktree}:${repo}:${prBranch}`,()=>identity(prReviewBranchMapping(worktree,repo,prBranch)),identity(result),{deferred:true});
+  // #2462: the rows of this PR's branches only; another local branch made, moved or removed meanwhile is not this PR's.
+  const identity=mapping=>JSON.stringify({selected:[...mapping.selected].sort(),branches:mapping.branches.filter(([ref])=>ref===mapping.target||mapping.selected.includes(ref.slice(HEADS_PREFIX.length))),explicit:mapping.explicit,matching:[...mapping.matching].sort(),independent:[...mapping.independent].sort(),target:mapping.target});
+  retainReviewInventory(snapshots,`PR branch mapping:${worktree}:${repo}:${prBranch}`,pass=>identity(prReviewBranchMapping(worktree,repo,prBranch,undefined,pass)),identity(result),{deferred:true});
  }
  return result;
 }
@@ -892,16 +918,19 @@ function ledgerInventory(common,branches=null){
 // or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
 export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
- const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),before=ledgerInventory(common);
- retainReviewInventory(snapshots,`ledger branches:${common}`,()=>ledgerInventory(common),before);
+ // #2462: only the records of this PR's branch and its aliases decide it, so only they are retained. The other branches'
+ // records are read to stop on one that reaches this PR, as they are at the time of the scan; their later change is
+ // another session's and does not stop this check (scan holds their snapshots apart from the judgement's).
+ const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),own=[...selected],before=ledgerInventory(common,own),scan=new Map();
+ retainReviewInventory(snapshots,`ledger branches:${common}:${JSON.stringify([...own].sort())}`,()=>ledgerInventory(common,own),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
  const aliases=new Map();
- const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],snapshots));return aliases.get(name);};
+ const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],scan));return aliases.get(name);};
  const independentBranch=name=>{const refs=branches.filter(([ref])=>aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
  const branchTip=alias=>{
   const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
   if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review records cannot be read');
-  retainReviewInventory(snapshots,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
+  retainReviewInventory(scan,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
   return tip;
  };
  const inTip=(target,committedOnly)=>{
@@ -1021,14 +1050,14 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const files=names(path.join(root,key)).filter(name=>ENTRY_NAME.test(name));
   let name=known.get(key);
   if(!name&&files.length){
-   const entry=JSON.parse(readReviewEvidenceFile(path.join(root,key,files[0]),snapshots).toString('utf8'));
+   const entry=JSON.parse(readReviewEvidenceFile(path.join(root,key,files[0]),scan).toString('utf8'));
    if(!validBranchName(entry.branch)||path.basename(ledgerBranchDir(common,entry.branch))!==key)throw stop('ASC_CHAIN_BROKEN','An earlier review branch cannot be identified');
    name=entry.branch;
   }
   if(!name){if(names(path.join(common,'asc-review-expected',key)).some(file=>ENTRY_NAME.test(file)))throw stop('ASC_CHAIN_BROKEN','An earlier review branch record is missing');continue;}
   if(name===DETACHED_LEDGER||selected.includes(name))continue;
   if(independentBranch(name))continue;
-  const open=readLedger(worktree,[name],{snapshots});
+  const open=readLedger(worktree,[name],{snapshots:scan});
   if(!open.length||mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name]))continue;
   const reach=findingsReach(name,open);
   if(reach)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown (${reach}); establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
@@ -1055,7 +1084,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   }))||shallow();
   if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  }
- if(ledgerInventory(common)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
+ if(ledgerInventory(common,own)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
