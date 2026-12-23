@@ -117,7 +117,8 @@ test('a candidate that drops the macOS Host protocol check from native-verificat
  const f=fixture(t),file=path.join(f.candidate,'.github/workflows/native-verification.yml'),text=fs.readFileSync(file,'utf8');
  const dropped=text.replace(/^ {6}- name: "Host protocol: [^\n]*\n(?: {8}[^\n]*\n)+/gmu,'');
  assert.match(text,/- name: "Host protocol: /);assert.doesNotMatch(dropped,/- name: "Host protocol: /);
- fs.writeFileSync(file,dropped);f.check(false,/事前登録済み/);
+ // f.check returns nothing when the checker throws; require a JSON rejection that names the missing registration.
+ fs.writeFileSync(file,dropped);const result=f.check(false,/事前登録済み/);assert.ok(result,'the checker must reject with a result, not throw');
 });
 test('strict JSON parser preserves special keys and rejects duplicate authority keys',()=>{
  const script=`import assert from 'node:assert/strict';import {parseJsonStrict,stableJson} from './scripts/quality-support/lib/security.ts';
