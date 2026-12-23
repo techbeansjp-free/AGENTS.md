@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {Readable,PassThrough} from 'node:stream';
 import {setTimeout} from 'node:timers';
-import {settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {settlesWithin,spawnBounded,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -44,7 +43,7 @@ test('Slack is used only for a hooks.slack.com webhook and failures resolve fals
 
 test('the CLI hook exits 0 without output for broken, empty and filtered input',()=>{
  for(const input of ['','not json','{"hook_event_name":"Stop","stop_hook_active":true,"cwd":"/w/a"}','{"hook_event_name":"Notification","notification_type":"auth_success","cwd":"/w/a"}']){
-  const r=spawnSync(process.execPath,[cli,'notify','--hook'],{input,encoding:'utf8',timeout:15000,env:{...process.env,ASC_NOTIFY_SLACK_WEBHOOK:'https://hooks.slack.com/services/unreachable.invalid'}});
+  const r=spawnBounded(process.execPath,[cli,'notify','--hook'],{input,encoding:'utf8',env:{...process.env,ASC_NOTIFY_SLACK_WEBHOOK:'https://hooks.slack.com/services/unreachable.invalid'}});
   assert.equal(r.status,0,input);assert.equal(r.stdout,'');
  }
 });

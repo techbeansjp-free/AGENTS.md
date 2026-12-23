@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import {fileURLToPath} from 'node:url';
 import {Readable,PassThrough} from 'node:stream';
 import {setTimeout} from 'node:timers';
@@ -40,10 +40,10 @@ test('the hook blocks a detected prompt with the kind only, and passes others wi
 
 test('the CLI hook exits 0: block JSON only on detection, no output for broken or unrelated input',()=>{
  for(const input of ['','not json','null','{"prompt":42}','{"hook_event_name":"UserPromptSubmit","prompt":"READMEを直して"}']){
-  const r=spawnSync(process.execPath,[cli,'secret-guard','--hook'],{input,encoding:'utf8',timeout:15000});
+  const r=spawnBounded(process.execPath,[cli,'secret-guard','--hook'],{input,encoding:'utf8'});
   assert.equal(r.status,0,input);assert.equal(r.stdout,'',input);
  }
- const r=spawnSync(process.execPath,[cli,'secret-guard','--hook'],{input:JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:aws}),encoding:'utf8',timeout:15000});
+ const r=spawnBounded(process.execPath,[cli,'secret-guard','--hook'],{input:JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:aws}),encoding:'utf8'});
  assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).decision,'block');assert.equal(r.stdout.includes(aws),false);
 });
 

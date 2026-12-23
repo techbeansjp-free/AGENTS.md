@@ -229,7 +229,8 @@ test('unlimited verification stops when its Controller is killed',{skip:!enabled
  const {spawn}=await import('node:child_process');
  const root=tempDir('asc-owner-lifetime-'),marker=path.join(root,'child.json');
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const script=`import {runBoundedVerification} from ${JSON.stringify(new URL('../src/verification-resources.mjs',import.meta.url).href)};runBoundedVerification(['--',process.execPath,'-e',${JSON.stringify("const fs=require('fs');fs.writeFileSync(process.argv[1],JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));setInterval(()=>{},1000)")},${JSON.stringify(marker)}],null);`;
+ // The marker appears only complete: a write then rename, so the wait never reads a file still empty
+ const script=`import {runBoundedVerification} from ${JSON.stringify(new URL('../src/verification-resources.mjs',import.meta.url).href)};runBoundedVerification(['--',process.execPath,'-e',${JSON.stringify("const fs=require('fs');fs.writeFileSync(process.argv[1]+'.tmp',JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));fs.renameSync(process.argv[1]+'.tmp',process.argv[1]);setInterval(()=>{},1000)")},${JSON.stringify(marker)}],null);`;
  const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:'ignore'});t.after(()=>child.kill('SIGKILL'));
  const pause=()=>new Promise(r=>setTimeout(r,50));
  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
