@@ -1115,6 +1115,48 @@ test('#2416: a first review that answered a carried question resolved lets 対�
   assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`),answer);
  }
 });
+// #2461: the chain of PR #2455. Re-check 1 was run again at the same HEAD after ASC invalidated it and carries its
+// question; a fix and a re-check of later commits follow, then only a clean merge of the base. The carried question is
+// still counted; its 対象内 passes only with the re-check asked about it on the merged HEAD (host-session runs it there).
+test('#2461: a carried question of an invalidated re-check passes 対象内 with its re-check after a re-check of later commits and a clean base merge',()=>{
+ const H0='1'.repeat(40),H1='2'.repeat(40),source=sha256('invalidated re-check'),id=`r0-${source}-Q1`;
+ const rewrite=entry=>{const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);entry.statusSha256=sha256(bytes);return entry;};
+ const link=entry=>[{outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:entry.status.targetHead}];
+ const chain=answer=>{
+  const [first,redo]=reviewChain([{head:H0,mergeBase:MB,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:H1,mergeBase:H0,inScope:[[0,1,'r0-Q1']],result:'ASC-REVIEW high=0 medium=0 low=0 question=0\n'}]);
+  redo.status.review.carriedQuestions=[{source,count:1,result:'## ASC questions\nQ1 can a slow caller still reach this?\nASC-REVIEW high=0 medium=2 low=1 question=1\n',raisedAt:'2026-12-08T00:00:00Z'}];rewrite(redo);
+  const [delta]=reviewChain([{head:REVIEWED,mergeBase:H1,kind:'delta',round:0,previous:link(redo)}]);
+  const later=answer===null?[]:reviewChain([{head:HEAD,mergeBase:REVIEWED,kind:'remediation',round:1,previous:link(delta),inScopeRaw:[{id,statusSha256:source,question:1}],answers:false,result:`${answer}ASC-REVIEW high=0 medium=0 low=0 question=0\n`,covered:[],changedPaths:0}]);
+  return [first,redo,delta,...later];
+ };
+ const baseMerge=w=>{
+  Object.assign(w.compare,{[`main...${H0}`]:{status:'ahead',files:[],merge_base_commit:{sha:MB}},[`${H0}...${H1}`]:{status:'ahead',files:[],merge_base_commit:{sha:H0}},[`${H1}...${REVIEWED}`]:{status:'ahead',files:[],merge_base_commit:{sha:H1}}});
+  w.commitInfo[HEAD]={parents:[{sha:REVIEWED},{sha:MAIN}],commit:{tree:{sha:'th'}}};w.commitInfo[REVIEWED]={commit:{tree:{sha:'tr'}}};
+  Object.assign(w.compare,{[`${MAIN}...main`]:'identical',
+   [`${MAIN}...${REVIEWED}`]:{status:'diverged',files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]},
+   [`${REVIEWED}...${MAIN}`]:{status:'diverged',files:[{filename:'README.md',sha:'3',status:'modified'}]},
+   [`${MAIN}...${HEAD}`]:{status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]}});
+ };
+ const body=`Relates to #1\n\n- asc-question r0-Q1 対象内\n- asc-question ${id} 対象内\n`;
+ // The question of the invalidated review is counted: the chain ends in the re-check of later commits, and 対象内 has no
+ // re-check that was asked about it (the record of PR #2455 before host-session could run one on the merged HEAD).
+ const stopped=questions(body,chain(null),baseMerge);
+ assert.equal(stopped.result.passed,false);assert.equal(stopped.found.status,'fail');
+ assert.equal(stopped.result.items.find(i=>i.name==='reviewEvidence').status,'pass',detail(stopped.result,'reviewEvidence'));
+ assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`));
+ assert.match(stopped.found.detail,/also after clean merges of the base/,'the way out after a clean base merge is shown');
+ // The re-check asked about it on the merged HEAD confirms it, and merge-check passes.
+ const passed=questions(body,chain(`- ${id}: resolved\n`),baseMerge);
+ assert.equal(passed.found.status,'pass',passed.found.detail);
+ assert.equal(passed.result.items.find(i=>i.name==='reviewEvidence').status,'pass',detail(passed.result,'reviewEvidence'));
+ assert.equal(passed.result.items.find(i=>i.name==='reviewedHead').status,'pass',JSON.stringify(passed.result.items.find(i=>i.name==='reviewedHead')));
+ assert.equal(passed.result.passed,true,JSON.stringify(passed.result.items.filter(i=>i.status!=='pass')));
+ // A re-check that leaves it unresolved, or answers nothing, does not.
+ for(const answer of ['',`- ${id}: unresolved (a:1)\n`]){
+  const open=questions(body,chain(answer),baseMerge);
+  assert.equal(open.result.passed,false,answer);assert.equal(open.found.status,'fail',answer);
+ }
+});
 // #2428 (CodeRabbit): a first review that carried a failure whose only question line was 0 件。 (taken for a question
 // before #2428) owes nothing for it: the chain reads it with the current rule. A real carried question still owes.
 test('#2428: a carried question that holds none under the current rule is no question debt; a real one still is',()=>{

@@ -509,7 +509,11 @@ export const isAncestor=(worktree,older,head)=>/^[0-9a-f]{40,64}$/.test(older)&&
 const UNPUBLISHED_STATUS=/^status\.json\.\d+\.tmp$/;
 /** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
  * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
-function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
+export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots){
+ // #2429: given the caller's captures, the Git relationships among them (deferred) are checked again at the caller's outer
+ // boundary, which comes after this read, as every other inner reader leaves them (splitReview); checking them here too
+ // read the same branch, aliases and worktree list once more each time. Alone, it checks them itself.
+ const standalone=!snapshots;snapshots??=new Map();
  try{
   root=fs.realpathSync(root);
   const record=readSplitPlan(root,entries,{required:true,snapshots});
@@ -533,7 +537,7 @@ function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()
   }
   const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
   if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
-  verifyRetainedSplitSnapshots(snapshots);
+  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return record;
  }catch{return null;}
 }

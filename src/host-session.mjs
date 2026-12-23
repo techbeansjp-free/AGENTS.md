@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -221,18 +221,6 @@ export function segmentDiffText(text,limit){
  if(current.length)pieces.push(current.join(''));
  return pieces.filter(piece=>piece.length);
 }
-// Git's C-style quoting of a path in a diff header (core.quotePath on): a name with a quote, a backslash, a control
-// character or a non-ASCII byte is quoted, other names are written as they are.
-function gitQuoted(name){
- const named={0x07:'\\a',0x08:'\\b',0x09:'\\t',0x0a:'\\n',0x0b:'\\v',0x0c:'\\f',0x0d:'\\r',0x22:'\\"',0x5c:'\\\\'};
- let out='',quote=false;
- for(const byte of Buffer.from(name,'utf8')){
-  if(named[byte]){out+=named[byte];quote=true;}
-  else if(byte<0x20||byte>=0x7f){out+=`\\${byte.toString(8).padStart(3,'0')}`;quote=true;}
-  else out+=String.fromCharCode(byte);
- }
- return quote?`"${out}"`:out;
-}
 /**
  * The parts of a review whose diff is over `maxBytes`: the changed paths in their sorted order, filled into parts of at
  * most maxBytes less some headroom (neighbouring paths stay together), and a path whose own diff is over that cut into
@@ -358,6 +346,15 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  for(const {index,parent,file,dropped} of candidates){
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
   baseSide.set(`${parent}\0${file}`,{parent,file});
+ }
+ // #2461: a question found reached is still re-checked when only clean base merges follow (as on the same HEAD): the
+ // diff since the previous HEAD is limited to the paths this change makes against the base, and the evidence is bound
+ // to the merged HEAD. The base's changes stay out of it: a path both sides changed is never clean here (the loop above
+ // adds it to paths, as baseMergeVerdict does), so these merges changed none of those paths. Without a reached question
+ // nothing changes.
+ if(!paths.size&&sameHeadQuestion){
+  const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
  }
  if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
