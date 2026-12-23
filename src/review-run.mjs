@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
@@ -459,7 +460,7 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=spawnSync,decide,platform=process.platform}){
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
@@ -477,6 +478,29 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  if(after!==head||status===null||status!=='')return {ok:false,message:`ASC review-run: test（${oneLine(x.shown,160)}）の実行でworktreeかHEADが変わった。Reviewerを起動していない。testが書いた変更を確かめ、戻すかcommitしてから同じ命令を実行する。log: ${x.logFile}`};
  return testPassed(x,`HEAD ${head}で実行`,{head,command:declared??o.testCommand});
 }
+/**
+ * #2460: the line saying the --test-command given to this call is not the command it verifies with, and why; null when it
+ * is (or none was given). A declared testCommand (light-path.json) is the project's command. A re-check verifies with the
+ * command its first review recorded, so the fix is compared on the same test and does not narrow it silently; a change of
+ * the command goes through the declaration, which the Reviewer reads in the diff. A docs-only change on the light path runs
+ * no test at all (light), so a given command is said to be unused there too.
+ */
+export function unusedTestCommand(given,{declared=null,stored=null,light=false,replay=false,platform=process.platform}={}){
+ if(typeof given!=='string')return null;
+ const head=`ASC review-run: 渡した--test-command（${oneLine(given,300)}）は実行しない。`;
+ if(light)return `${head}risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない（testの宣言があっても同じ）。`;
+ // CodeRabbit on #2464: the declaration given as the words it runs (`npm test` for ["npm","test"]) is the command that runs.
+ const shown=declared?declared.map(x=>shellArg(x,platform)).join(' '):null;
+ // The shown form, or the words joined when none needs quoting (Windows shows "npm" "test" for `npm test`, review 005 L1).
+ // Words that need quoting are not joined bare: 'node --test a b.mjs' is not ["node","--test","a b.mjs"] (review 004 M1).
+ const plain=declared&&declared.every(x=>/^[\w@%+=:,./-]+$/.test(x))?declared.join(' '):null;
+ if(declared&&(given.trim()===shown||given.trim()===plain))return null;
+ // CodeRabbit on #2464: an unchanged HEAD replays its review: no test runs, neither the given command nor the chain's.
+ if(replay)return declared||stored!==given?`${head}このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）。`:null;
+ if(declared)return `${head}.agent-skill-chain/light-path.jsonのtestCommand（${oneLine(shown,300)}）を実行する（宣言があると--test-commandは使われない）。`;
+ if(stored&&stored!==given)return `${head}再確認は初回のreview-runが記録した命令（${oneLine(stored,300)}）で検証する（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、.agent-skill-chain/light-path.jsonにtestCommandを宣言する（再確認でも実行され、差分としてReviewerが読む）。`;
+ return null;
+}
 /** #2179: the checks of a --test-command before it runs (a masked failure, a command that verifies nothing, a guard's stop): the line of the stop, or null. */
 function givenTestStop(command,worktree,decide){
  const masked=maskedFailure(command);
@@ -484,8 +508,12 @@ function givenTestStop(command,worktree,decide){
  if(noopTest(command))return `ASC review-run: --test-command（${oneLine(command,80)}）は何も検証しない命令なので、検証の成功として扱わない。Reviewerを起動していない。projectのtestを実行する命令を渡す（testが無いprojectなら--no-test '<理由>'）。`;
  return testCommandStop(command,worktree,decide);
 }
-/** Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it. */
-function execTest({worktree,declared,command,convention=false,run=spawnSync,platform=process.platform}){
+/**
+ * Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it.
+ * #2430: in a process group of its own (src/test-process-group.mjs), so at the limit the runner itself gets SIGTERM and
+ * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
+ */
+function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
  const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:TEST_TIMEOUT_MS};
@@ -533,7 +561,7 @@ function testFailure(x,then){
   // A declared testCommand runs before --test-command (runVerification), so the way to narrow it is the declaration; the
   // convention test is the base's testConventionCommand, which neither of them changes (CodeRabbit on #2423).
   const narrow=x.convention?'baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）':x.declared?'.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）':'--test-commandで対象を絞って';
-  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。log: ${x.logFile}`;
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
@@ -695,6 +723,8 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
+ {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
+ if(!plan&&o.noTest===undefined){const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)lines.push(unused);}
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
  {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
@@ -1307,6 +1337,8 @@ export async function runReviewRun(args,deps={}){
  // Replay an unchanged HEAD unless the caller explicitly requests a reached question to be rechecked.
  const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&Boolean(o.inScopeQuestions?.length);
  if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion){
+  {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=declaredIn(localConfig(worktree,r.head))??declaredIn(localConfig(worktree,base));
+   const unused=unusedTestCommand(o.testCommand,{declared,stored:typeof bound?.test==='string'?bound.test:null,replay:true});if(unused)stdout.push(unused);}
   const evidence=reviewChain(last);
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
@@ -1340,6 +1372,7 @@ export async function runReviewRun(args,deps={}){
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   stdout.push(verdictLine(r,saved));stderr.push(actionRules('submit'));
+  {const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)stdout.push(unused);}
   return done(0);
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
@@ -1566,6 +1599,8 @@ export async function runReviewRun(args,deps={}){
  const storedTest=typeof bound?.test==='string'&&bound.test?bound.test:null;
  const headDeclares=()=>hasTestCommand(localConfig(worktree,r.head)),baseConfig=()=>localConfig(worktree,base);
  let verification=null;
+ {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=(recheck?declaredIn(localConfig(worktree,r.head)):null)??declaredIn(baseConfig());
+  const unused=unusedTestCommand(o.testCommand,{declared,stored:recheck?storedTest:null});if(unused)stdout.push(unused);}
  // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
  if(pre&&pre.head===r.head){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
