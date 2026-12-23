@@ -932,7 +932,7 @@ function ledgerInventory(common,branches=null){
 // or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
 export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
  const mapping=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
- const {selected,localBranches,branches,explicit,matching,independent,target,destinations,read}=mapping;
+ const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=mapping;
  // #2462: only the records of this PR's branch and its aliases decide it, so only they are retained. The other branches'
  // records are read to stop on one that reaches this PR, as they are at the time of the scan; their later change is
  // another session's and does not stop this check (scan holds their snapshots apart from the judgement's).
@@ -944,13 +944,14 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // #2475: a view is what one read of the branches says (the scan's, or a boundary's fresh one): its rows, its local
  // branch names, the aliases and tips of a name. The judgement of another branch takes the view it is made from.
  const independentBranch=(name,v=view)=>{const refs=v.branches.filter(([ref])=>v.aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
- const branchTip=alias=>{
-  const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);
+ // (CodeRabbit) The tip is the one of the read's rows (for-each-ref %(objectname)), so the basis kept for a branch and the
+ // tip its judgement used are the same.
+ const tipOf=rows=>alias=>{
+  const tip=rows.find(([ref])=>ref===`${HEADS_PREFIX}${alias}`)?.[5];
   if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review records cannot be read');
-  retainReviewInventory(scan,`question branch tip:${worktree}:${alias}`,()=>read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]),tip,{deferred:true});
   return tip;
  };
- const view={branches,localBranches,aliasesOf,branchTip};
+ const branchTip=tipOf(branches);
  const inTip=(target,committedOnly)=>{
   if(committedOnly!==true||!validHead(baseTip)||!validHead(target))return false;
   const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',target,baseTip]);
@@ -958,8 +959,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  };
  // (CodeRabbit) Read once, when a negative answer would be used: in a shallow or grafted history it shows nothing.
  let partial;const shallow=()=>partial??=partialHistory(worktree,common);
+ const view={branches,localBranches,aliasesOf,branchTip,shallow};
  const SHALLOW='the history is shallow or grafted, so Git cannot show that this PR does not contain its commits; fetch the full history (git fetch --unshallow)';
- const tipInPr=(name,v=view)=>v.aliasesOf(name).filter(alias=>v.localBranches.includes(alias)).some(alias=>{const tip=v.branchTip(alias);return !inTip(tip,true)&&(questionAncestor(worktree,tip,head)||shallow());});
+ const tipInPr=(name,v=view)=>v.aliasesOf(name).filter(alias=>v.localBranches.includes(alias)).some(alias=>{const tip=v.branchTip(alias);return !inTip(tip,true)&&(questionAncestor(worktree,tip,head)||v.shallow());});
  const prMerged=new Map(),prReadErrors=new Map(),time=value=>typeof value==='string'?Date.parse(value):NaN;
  const mergedPrs=name=>{
   if(typeof mergedPrBranch!=='function')return [];
@@ -1048,7 +1050,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
    const inTarget=contains(point,baseTip);
    if(inTarget===null)return UNREADABLE;
    if(inTarget)continue;
-   if(shallow())return SHALLOW;
+   if(v.shallow())return SHALLOW;
    const bases=gitRun(worktree,['--no-replace-objects','merge-base','--all',point,head]);
    if(bases.status!==0&&bases.status!==1)return UNREADABLE;
    for(const shared of bases.status===0?bases.stdout.split('\n').filter(Boolean):[]){
@@ -1084,16 +1086,27 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // one), its aliases and their rows (upstream, push destination, tip). The merge target tip and this PR's HEAD are the
  // judgement's own.
  const ownerBasisOf=(name,v)=>{const aliases=[...v.aliasesOf(name)].sort();return JSON.stringify([name,aliases,v.branches.filter(([ref])=>aliases.includes(ref.slice(HEADS_PREFIX.length))).sort()]);};
- const basisOf=(name,open,v)=>JSON.stringify([ownerBasisOf(name,v),open.map(record=>[record.statusSha256,record.targetHead,record.committedOnly,record.recordedAt])]);
+ const openIdentity=open=>JSON.stringify(open.map(record=>[record.statusSha256,record.targetHead,record.committedOnly,record.recordedAt]));
  // Throws when the branch's open findings reach this PR.
  const judgeOther=(name,open,v)=>{
-  if(independentBranch(name,v))return;
   if(!open.length||mergedIntoTarget(open.map(record=>[record.targetHead,record.committedOnly,record.recordedAt]),[name],v))return;
   const reach=findingsReach(name,open,v);
   if(reach)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${name}) has open findings and its mapping is unknown (${reach}); establish the Git branch mapping${prReadErrors.has(name)?` (its merged PRs could not be read: ${prReadErrors.get(name)})`:''}`);
  };
  const basis=new Map();
- for(const [key,name] of others(view,selected,scan)){const open=readLedger(worktree,[name],{snapshots:scan});basis.set(key,basisOf(name,open,view));judgeOther(name,open,view);}
+ // (CodeRabbit) An independent branch's records are not read. The records of another are read with captures of their own
+ // (sharing the scan's alias read), so a boundary can tell from the files alone whether they changed.
+ const evidenceOf=()=>{const evidence=new Map();if(!branchAliasReads.has(scan))branchAliasReads.set(scan,new Map());branchAliasReads.set(evidence,branchAliasReads.get(scan));return evidence;};
+ for(const [key,name] of others(view,selected,scan)){
+  const owner=ownerBasisOf(name,view);
+  if(independentBranch(name,view)){basis.set(key,{owner,independent:true});continue;}
+  const evidence=evidenceOf(),open=readLedger(worktree,[name],{snapshots:evidence});
+  basis.set(key,{owner,open:openIdentity(open),evidence});
+  judgeOther(name,open,view);
+ }
+ // The file captures (records, resolution evidence, split plans and indexes, ledger inventories) of a branch's records as
+ // the scan read them; their Git relationships (aliases, rows) are the owner's basis.
+ const filesUnchanged=evidence=>{try{verifyRetainedSplitSnapshots(evidence,{includeDeferred:false});return true;}catch{return false;}};
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
  const questions=questionLedger(common,null,snapshots);
@@ -1110,8 +1123,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>v.aliasesOf(name).filter(alias=>v.localBranches.includes(alias)).some(alias=>{
    const tip=v.branchTip(alias);
    return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
-  }))||shallow();
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
+  }))||v.shallow();
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&v.shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
  };
  // The question records themselves are retained (their inventory, repository-wide); what excluded their owners is not.
  const questionOwners=record=>emptyQuestionRecord(record)?null:record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
@@ -1132,12 +1145,19 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  retainReviewInventory(snapshots,REACHING,pass=>{
   const fresh=prReviewBranchMapping(worktree,repo,prBranch,undefined,pass),known=new Map();
   const aliasesNow=name=>{if(!known.has(name))known.set(name,relatedReviewBranches(worktree,[name],undefined,pass));return known.get(name);};
-  const tipNow=alias=>{const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review records cannot be read');return tip;};
-  const now={branches:fresh.branches,localBranches:fresh.localBranches,aliasesOf:aliasesNow,branchTip:tipNow},reaching=[];
+  // (CodeRabbit) The history may have become shallow or grafted meanwhile: a judgement here reads it again, once.
+  let partialNow;
+  const now={branches:fresh.branches,localBranches:fresh.localBranches,aliasesOf:aliasesNow,branchTip:tipOf(fresh.branches),shallow:()=>partialNow??=partialHistory(worktree,common)},reaching=[];
   const judged=(name,judge)=>{try{judge();}catch(error){if(error?.code!=='ASC_CHAIN_UNREADABLE'&&error?.code!=='ASC_CHAIN_BROKEN')throw error;reaching.push([name,error.message]);}};
   for(const [key,name] of others(now,fresh.selected,undefined)){
-   const open=readLedger(worktree,[name]);
-   if(basis.get(key)!==basisOf(name,open,now))judged(name,()=>judgeOther(name,open,now));
+   const stored=basis.get(key),owner=ownerBasisOf(name,now),same=stored?.owner===owner;
+   if(same&&(stored.independent||filesUnchanged(stored.evidence)))continue;
+   judged(name,()=>{
+    if(independentBranch(name,now))return;
+    const open=readLedger(worktree,[name]);
+    if(same&&openIdentity(open)===stored.open)return;
+    judgeOther(name,open,now);
+   });
   }
   for(const record of questions.records){
    const owners=questionOwners(record);

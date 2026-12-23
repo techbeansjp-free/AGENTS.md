@@ -478,3 +478,19 @@ test('#2475: a boundary starts the same Git commands, whatever the number of oth
  assert.deepEqual(manyChanged,oneChanged);
  assert.deepEqual(oneChanged.slice(0,one.length),one,'the reads of the boundary come first, as without a change');
 });
+
+test('#2475 (CodeRabbit): the judgement uses the tip of the read its basis keeps, and a boundary reads the history shape again',t=>{
+ // The tip: the other branch is on this PR when the branches are read, and moves into the merge target during the scan.
+ const f=fixture(t);
+ f.findings('moving-topic',f.merged,{committedOnly:false});f.git('branch','-q','moving-topic',f.head);
+ let moved=false;const during=()=>{if(!moved){moved=true;f.git('branch','-q','-f','moving-topic',f.merged);}return [{headSha:f.merged,mergedAt:'2099-01-01T00:00:00Z'}];};
+ assert.throws(()=>f.map(f.head,f.base,f.tip,during),f.unknown('open findings'),'judged by the tip the read saw (on this PR)');
+ assert(moved);
+ // The history shape: the scan finds the history complete; it is grafted before the boundary.
+ const g=fixture(t);
+ g.git('switch','-q','-c','side-topic',g.base);const side=g.commit('side work');g.git('switch','-q','published-topic');g.git('branch','-q','-D','side-topic');
+ g.findings('side-topic',side);
+ const snapshots=new Map();assert.deepEqual(g.map(g.head,g.base,g.tip,undefined,snapshots).branches,['published-topic'],'outside both, in a complete history');
+ g.findings('later-side-topic',side);fs.writeFileSync(path.join(g.common,'info','grafts'),'');
+ assert.throws(()=>verifyRetainedSplitSnapshots(snapshots),/changed during validation/,'the boundary judges the changed branch in the grafted history');
+});
