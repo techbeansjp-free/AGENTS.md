@@ -60,7 +60,8 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
   if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
-  if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
+  // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
+  if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
@@ -116,6 +117,32 @@ test('a ready PR passes every item and only read-only gh calls are made',()=>{
  assert.equal(result.ghCalls,log.length);
  // Written independently of the implementation: no write flag or write subcommand reaches gh.
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}
+});
+
+test('#2437: a before-merge check binds what it read of the PR and when, not its verdict',()=>{
+ const passed=run(world()),failed=run(world(),{reviewed:MAIN});
+ assert.equal(passed.passed,true);assert.equal(failed.passed,false);
+ const {startedAt,finishedAt,content}=passed.read;
+ assert(Date.parse(startedAt)<=Date.parse(finishedAt));assert.equal(finishedAt,passed.observedAt);
+ assert.equal(content.head,HEAD);assert.equal(content.base,'main');assert.equal(content.baseSha,passed.baseSha);assert.equal(content.repo,REPO);assert.equal(content.pr,7);
+ // Lists are bound by count and digest, so the record stays within the hook's 64 KiB (#2441 CodeRabbit).
+ assert(content.checks.count>0&&/^[0-9a-f]{64}$/.test(content.checks.sha256),'the required checks read');assert(content.threads.count>0&&/^[0-9a-f]{64}$/.test(content.threads.sha256),'the review threads read');assert.match(content.bodySha256,/^[0-9a-f]{64}$/);
+ // The same reads judged against another reviewed HEAD fail, and read the same content: the content is the PR, not the verdict.
+ assert.deepEqual(failed.read.content,content);
+ // (#2441 CodeRabbit) A check whose expected HEAD is not the PR's reads the checks of another commit: the content names
+ // the PR's HEAD, so it leaves those checks out, and does not equal a read at the PR's HEAD.
+ const elsewhere=world();elsewhere.runsAt={[MAIN]:elsewhere.runs.map(r=>({...r,conclusion:'failure'}))};
+ const other=run(elsewhere,{head:MAIN});assert.equal(other.passed,false);assert.equal(other.read.content.head,HEAD);assert.equal(other.read.content.checks,null);
+ assert.notDeepEqual(other.read.content,content);
+ // 2000 resolved threads (20 pages): the read stays small enough for the pass record the hook reads (64 KiB).
+ const many=world();many.threads=Array.from({length:2000},(_,i)=>({id:`thread-${i}`,isResolved:true}));
+ const large=run(many);assert.equal(large.passed,true,JSON.stringify(large.items));assert.equal(large.read.content.threads.count,2000);
+ assert(Buffer.byteLength(JSON.stringify(large.read))<2048);
+ // Another read (a check that failed, then passed on the rerun) is other content.
+ const w=world();w.runs[1].conclusion='failure';assert.notDeepEqual(run(w).read.content,content);
+ const v=world();v.threads[0].isResolved=false;assert.notDeepEqual(run(v).read.content,content);
+ // After a merge nothing is bound (no merge evidence is written then).
+ assert.equal(run(world(),{afterMerge:true,reviewed:null}).read,undefined);
 });
 
 test('each violation fails its item and the whole check',()=>{
@@ -1529,6 +1556,8 @@ test('#2340 H12: resolution markers require every part to match ownership and sc
   sequence++;const {proof,hashes}=save(entries);hash=hashes.get(hash)?.hash??hash;
   if(receiptMode){
    const result={mode:'before-merge',passed:true,repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MB,items:[{name:'reviewEvidence',status:'pass',repo:REPO,prBranch:'feature',reviewed:HEAD,mergeBase:MB,statusSha256:proof.map(entry=>entry.statusSha256)}]};
+   // #2437: the read of the PR the pass is bound to (src/merge-check.mjs).
+   result.read={startedAt:new Date(Date.now()-2000).toISOString(),finishedAt:new Date(Date.now()-1000).toISOString(),content:{repo:REPO,pr:7,head:HEAD,base:'main',baseSha:MB}};
    const receipt=writeEvidence(result,{cwd:repo,reviewStatus:proof}).reviewSettlement;
    assert(receipt,'a verified review receipt must be persisted');metadata={...metadata,verifiedReceipt:receipt};
    if(receiptMode==='tampered')fs.appendFileSync(path.join(common,'asc-merge-check','review-settlements',`${receipt}.json`),'changed');
@@ -2434,6 +2463,8 @@ test('#2313 (merge-check:266): an older first review without gitDir passes with 
 });
 
 // Local Git and normal synthetic review/merge-check records only; no remote is contacted.
+// #2466: the pass files of PR 8 (each pass has a file of its own; one per PR before #2437).
+const passesOf8=common=>{try{return fs.readdirSync(path.join(common,'asc-merge-check')).filter(name=>/^o__r__8(?:__.+)?\.json$/.test(name));}catch{return [];}};
 function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
  const root=tempDir('asc-reviewed-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const repo=path.join(root,'repo');fs.mkdirSync(repo);
  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_AUTHOR_NAME:'fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'};
@@ -2785,6 +2816,28 @@ test('review-base CLI input accepts valid receipt and status references with a P
  assert.equal(parsed.status,2);assert.doesNotMatch(parsed.stderr,/Usage:/);assert.equal(JSON.parse(parsed.stdout).passed,false);assert.match(parsed.stdout,/synthetic-gh-unavailable/);
 });
 
+test('#2437 review M1: a slower passing check with base reviews writes its own pass beside that of a check that began reading later, settles its own reviews, and exits 0',{skip:process.platform==='win32'},t=>{
+ const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
+ const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
+ fs.writeFileSync(path.join(bin,'gh'),code,{mode:0o700});
+ const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'};delete env.NODE_OPTIONS;
+ const args=[cli,'merge-check',REPO,'8','--head',f.head,'--base','main','--review-status',f.current[0].file,'--review-base',f.baseReviews[0].receipt,...f.baseReviews[0].reviewStatus];
+ // B began reading after this check (A) did and wrote its pass while A was reading: put in place just before A writes
+ // (#2466: each pass has a file of its own, so A writes its pass beside B's).
+ const later=Date.now()+60000,baseSha='c'.repeat(40),newer=path.join(f.root,'newer.json');
+ const pass={mode:'before-merge',passed:true,repo:REPO,pr:8,head:f.head,base:'main',baseSha,read:{startedAt:new Date(later).toISOString(),finishedAt:new Date(later+1000).toISOString(),content:{repo:REPO,pr:8,head:f.head,base:'main',baseSha}}};
+ const written=writeEvidence(pass,{cwd:f.repo,now:later+2000});assert.equal(written.written,true);const evidence=written.path;fs.renameSync(evidence,newer);
+ const preload=path.join(f.root,'newer-pass.mjs');fs.writeFileSync(preload,`import fs from 'node:fs';const rename=fs.renameSync;let done=false;fs.renameSync=(from,...rest)=>{if(!done&&/__8__.+\\.json\\.tmp$/.test(String(from))){done=true;fs.copyFileSync(${JSON.stringify(newer)},${JSON.stringify(evidence)});}return rename(from,...rest);};\n`);
+ const slower=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});
+ assert.equal(slower.status,0,slower.stderr);assert.match(slower.stdout,/"passed":true/);assert.doesNotMatch(slower.stderr,/合格の記録を書けなかった/);
+ assert.deepEqual(fs.readFileSync(evidence),fs.readFileSync(newer),'B\'s pass stays');
+ // (review r2-Q1) A saves and verifies its own review settlement, whatever review inputs B had.
+ const result=JSON.parse(slower.stdout.trim().split('\n').at(-1));assert.equal(result.mergeEvidence.written,true);assert.notEqual(result.mergeEvidence.path,evidence);assert(fs.existsSync(result.mergeEvidence.path),'A\'s own pass is written');
+ assert(readReviewSettlement(f.common,result.mergeEvidence.reviewSettlement,f.current),'A\'s own settlement is saved');
+ const failures=path.join(f.common,'asc-merge-check','failures');assert.equal(fs.existsSync(failures)?fs.readdirSync(failures).filter(name=>name.endsWith('.json')).length:0,0,'no failure is recorded');
+ assert.equal(toolDecision({session_id:'s',cwd:f.repo,tool_name:'Bash',tool_input:{command:`gh pr merge 8 --match-head-commit ${f.head}`}},{env:{},now:later+3000}),null,'the hook uses the passes');
+});
+
 test('reviewed base CLI refuses unavailable required settlement before reporting success and then recovers',{skip:process.platform==='win32'},t=>{
  const f=reviewedBaseFixture(t),bin=path.join(f.root,'bin');fs.mkdirSync(bin);
  const code=`#!${process.execPath}\nconst REPO=${JSON.stringify(REPO)},HEAD=${JSON.stringify(HEAD)},MB=${JSON.stringify(MB)};const runner=${runner.toString()};const w=${JSON.stringify(f.w)},merged=${JSON.stringify(f.mergedPRs)};const args=process.argv.slice(2),number=/^repos\\/o\\/r\\/pulls\\/(\\d+)$/.exec(args[1])?.[1];const out=number&&merged[number]?{status:0,stdout:JSON.stringify(merged[number]),stderr:''}:runner(w)(args[1]?.startsWith('repos/o/r/pulls/8/commits')?[args[0],args[1].replace('/pulls/8/','/pulls/7/')]:args);process.stdout.write(out.stdout);process.stderr.write(out.stderr);process.exitCode=out.status;\n`;
@@ -2792,16 +2845,19 @@ test('reviewed base CLI refuses unavailable required settlement before reporting
  const preload=path.join(f.root,'publication-failure.mjs');fs.writeFileSync(preload,"import fs from 'node:fs';import path from 'node:path';const link=fs.linkSync;fs.linkSync=(from,to)=>{if(String(to).includes(path.sep+'review-settlements'+path.sep))throw Object.assign(Error('synthetic receipt EIO'),{code:'EIO'});return link(from,to);};\n");
  const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'};delete env.NODE_OPTIONS;
  const args=[cli,'merge-check',REPO,'8','--head',f.head,'--base','main','--review-status',f.current[0].file,'--review-base',f.baseReviews[0].receipt,...f.baseReviews[0].reviewStatus];
- const failed=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(failed.status,0);assert.doesNotMatch(failed.stdout,/"passed":true/);assert.match(failed.stderr,/settlement|receipt|永続/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(readLedger(f.repo,['feature']).length,1);
+ const failed=spawnSync(process.execPath,['--import',preload,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(failed.status,0);assert.doesNotMatch(failed.stdout,/"passed":true/);assert.match(failed.stderr,/settlement|receipt|永続/);assert.deepEqual(passesOf8(f.common),[]);assert.equal(readLedger(f.repo,['feature']).length,1);
  const original=fs.readFileSync(f.current[0].file);
  for(const field of ['gitCommonDir','gitDir','branch']){
   const status=JSON.parse(original);delete status[field];fs.writeFileSync(f.current[0].file,JSON.stringify(status));
-  try{const missing=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(missing.status,0,field+' must be verified before supplemental settlement');assert.doesNotMatch(missing.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);assert.equal(readLedger(f.repo,['feature']).length,1);}finally{fs.writeFileSync(f.current[0].file,original);}
+  try{const missing=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(missing.status,0,field+' must be verified before supplemental settlement');assert.doesNotMatch(missing.stdout,/"passed":true/);assert.deepEqual(passesOf8(f.common),[]);assert.equal(readLedger(f.repo,['feature']).length,1);}finally{fs.writeFileSync(f.current[0].file,original);}
  }
- const when=Date.parse('2026-12-20T00:00:00Z'),priorResult=f.run(f.baseReviews),priorReceipt=writeEvidence(priorResult,{cwd:f.repo,now:when,reviewStatus:f.current});assert(priorReceipt.reviewSettlement);const receiptFile=path.join(f.common,'asc-merge-check','review-settlements',priorReceipt.reviewSettlement+'.json'),receiptBytes=fs.readFileSync(receiptFile);
+ // #2437: the pass is bound to its read, which a receipt written at a fixed time has to precede. The failures above ran
+ // at the real time, after that read, and would stop it (src/merge-evidence.mjs); this part is about the receipt alone.
+ fs.rmSync(path.join(f.common,'asc-merge-check','failures'),{recursive:true,force:true});
+ const when=Date.parse('2026-12-20T00:00:00Z'),bindAt=(result,ms)=>{result.read={...result.read,startedAt:new Date(ms-2000).toISOString(),finishedAt:new Date(ms-1000).toISOString()};return result;},priorResult=bindAt(f.run(f.baseReviews),when),priorReceipt=writeEvidence(priorResult,{cwd:f.repo,now:when,reviewStatus:f.current});assert(priorReceipt.reviewSettlement);const receiptFile=path.join(f.common,'asc-merge-check','review-settlements',priorReceipt.reviewSettlement+'.json'),receiptBytes=fs.readFileSync(receiptFile);
  const retirementFailure=path.join(f.root,'retirement-failure.mjs'),reuseObserved=path.join(f.root,'reuse-observed');fs.writeFileSync(retirementFailure,`import fs from 'node:fs';import path from 'node:path';Date.now=()=>Number(process.env.ASC_TEST_RECEIPT_TIME);const link=fs.linkSync;fs.linkSync=(from,to)=>{if(String(to).includes(path.sep+'review-settlements'+path.sep))fs.writeFileSync(${JSON.stringify(reuseObserved)},path.basename(to,'.json'));if(String(to).includes(path.sep+'asc-review-open'+path.sep))throw Object.assign(Error('synthetic retirement EIO'),{code:'EIO'});return link(from,to);};const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(to).includes(path.sep+'asc-review-open'+path.sep))throw Object.assign(Error('synthetic retirement EIO'),{code:'EIO'});return rename(from,to);};\n`);
  for(const time of [when,when+1]){
-  const failedRetirement=spawnSync(process.execPath,['--import',retirementFailure,...args],{cwd:f.repo,env:{...env,ASC_TEST_RECEIPT_TIME:String(time)},encoding:'utf8'});assert.notEqual(failedRetirement.status,0);assert.doesNotMatch(failedRetirement.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);
+  const failedRetirement=spawnSync(process.execPath,['--import',retirementFailure,...args],{cwd:f.repo,env:{...env,ASC_TEST_RECEIPT_TIME:String(time)},encoding:'utf8'});assert.notEqual(failedRetirement.status,0);assert.doesNotMatch(failedRetirement.stdout,/"passed":true/);assert.deepEqual(passesOf8(f.common),[]);
   const id=fs.readFileSync(reuseObserved,'utf8');if(time===when)assert.equal(id,priorReceipt.reviewSettlement);else assert.notEqual(id,priorReceipt.reviewSettlement);
   assert(readReviewSettlement(f.common,id,f.current),'even the creator must retain a published supplemental receipt');assert.deepEqual(fs.readFileSync(receiptFile),receiptBytes,'a reused genuine historical receipt must not be revoked');assert.equal(readLedger(f.repo,['feature']).length,1,'receipt alone does not resolve the findings');
  }
@@ -2810,8 +2866,8 @@ test('reviewed base CLI refuses unavailable required settlement before reporting
  fs.writeFileSync(peerFailure,`import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {writeEvidence} from ${JSON.stringify(new URL('../src/merge-evidence.mjs',import.meta.url).href)};import {loadReviewStatus} from ${JSON.stringify(new URL('../src/review-evidence.mjs',import.meta.url).href)};import {settleVerifiedReview} from ${JSON.stringify(new URL('../src/host-session.mjs',import.meta.url).href)};
  Date.now=()=>${when+2};const link=fs.linkSync;let creator=null,peerDone=false;
  fs.linkSync=(from,to)=>{if(!creator&&String(to).includes(path.sep+'review-settlements'+path.sep)){const result=link(from,to);creator=path.basename(to,'.json');return result;}
- if(!peerDone&&String(to).includes(path.sep+'asc-review-open'+path.sep)){peerDone=true;const entries=loadReviewStatus(${JSON.stringify(f.current.map(entry=>entry.file))}),result=${JSON.stringify(priorResult)};result.mergeEvidence=writeEvidence(result,{reviewStatus:entries});assert.equal(result.mergeEvidence.reviewSettlement,creator);assert(settleVerifiedReview(result,entries));fs.writeFileSync(${JSON.stringify(peerObserved)},creator);throw Object.assign(Error('synthetic creator failure after peer completion'),{code:'EIO'});}return link(from,to);};\n`);
- const oldOriginal=fs.readFileSync(f.owed.files[0]),peerFailed=spawnSync(process.execPath,['--import',peerFailure,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(peerFailed.status,0);assert.doesNotMatch(peerFailed.stdout,/"passed":true/);assert.equal(fs.existsSync(path.join(f.common,'asc-merge-check','o__r__8.json')),false);const peerId=fs.readFileSync(peerObserved,'utf8');assert(readReviewSettlement(f.common,peerId,f.current),'the creator failure preserves the peer receipt');assert.equal(readLedger(f.repo,['feature']).length,0,'the peer resolution stays valid');assert.deepEqual(fs.readFileSync(f.owed.files[0]),oldOriginal);
+ if(!peerDone&&String(to).includes(path.sep+'asc-review-open'+path.sep)){peerDone=true;const entries=loadReviewStatus(${JSON.stringify(f.current.map(entry=>entry.file))}),result=${JSON.stringify(priorResult)};result.read={...result.read,startedAt:new Date(${when+2}).toISOString(),finishedAt:new Date(${when+2}).toISOString()};result.mergeEvidence=writeEvidence(result,{reviewStatus:entries});assert.equal(result.mergeEvidence.reviewSettlement,creator);assert(settleVerifiedReview(result,entries));fs.writeFileSync(${JSON.stringify(peerObserved)},creator);throw Object.assign(Error('synthetic creator failure after peer completion'),{code:'EIO'});}return link(from,to);};\n`);
+ const oldOriginal=fs.readFileSync(f.owed.files[0]),peerFailed=spawnSync(process.execPath,['--import',peerFailure,...args],{cwd:f.repo,env,encoding:'utf8'});assert.notEqual(peerFailed.status,0);assert.doesNotMatch(peerFailed.stdout,/"passed":true/);assert.deepEqual(passesOf8(f.common),[]);const peerId=fs.readFileSync(peerObserved,'utf8');assert(readReviewSettlement(f.common,peerId,f.current),'the creator failure preserves the peer receipt');assert.equal(readLedger(f.repo,['feature']).length,0,'the peer resolution stays valid');assert.deepEqual(fs.readFileSync(f.owed.files[0]),oldOriginal);
  const restored=spawnSync(process.execPath,args,{cwd:f.repo,env,encoding:'utf8'});assert.equal(restored.status,0,restored.stdout+'\n'+restored.stderr);const result=JSON.parse(restored.stdout);assert.equal(result.passed,true);assert(result.mergeEvidence.reviewSettlement);assert.equal(readLedger(f.repo,['feature']).length,0);
 });
 
@@ -2851,6 +2907,8 @@ test('strict shared and legacy marker publication preserves a peer that appears 
  const {settleVerifiedReview}=await import('../src/host-session.mjs');
  for(const legacy of [null,'group'])for(const readable of [true,false]){
   const f=reviewedBaseFixture(t,{legacy}),result=f.run(f.baseReviews);assert.equal(result.passed,true);const before=fs.readFileSync(f.owed.files[0]);
+  // #2437: the pass is bound to its read, which precedes the fixed times the receipts are written at.
+  result.read={...result.read,startedAt:'2026-12-19T23:59:58.000Z',finishedAt:'2026-12-19T23:59:59.000Z'};
   const first=writeEvidence(result,{cwd:f.repo,now:Date.parse('2026-12-20T00:00:00Z'),reviewStatus:f.current});result.mergeEvidence=writeEvidence(result,{cwd:f.repo,now:Date.parse('2026-12-20T00:00:01Z'),reviewStatus:f.current});
   const source={...f.owed,verifiedReceipt:first.reviewSettlement},peerKind=legacy?'resolved':'legacy-resolved-v2',kind=legacy?'legacy-resolved-v2':'resolved';
   const staged=recordLegacyResolution(f.common,f.owed.statusSha256,f.current,peerKind,source);assert(legacy?ledgerResolved(f.repo,source.statusSha256,source):legacyResolved(f.common,source.statusSha256,source,f.repo),'the peer is genuine before the controlled interleaving');
