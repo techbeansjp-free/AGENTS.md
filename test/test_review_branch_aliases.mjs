@@ -116,8 +116,12 @@ test('#2462 (CodeRabbit) a branch without its own reflog, renamed while checked 
  const f=fixture(t);
  f.git('config','core.logAllRefUpdates','false');f.git('switch','-qc','x');f.git('branch','-m','x','y');
  assert.equal(spawnSync('git',['-C',f.repo,'reflog','exists','refs/heads/y']).status,1,'the branch has no reflog of its own');
- assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'],new Map())),['x','y']);
- assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y']);
+ // From either name (review M1: the earlier name is not a live branch).
+ for(const seed of ['y','x']){assert.deepEqual(sorted(relatedReviewBranches(f.repo,[seed],new Map())),['x','y'],seed);assert.deepEqual(sorted(relatedReviewBranches(f.repo,[seed])),['x','y'],seed);}
  // A branch without a reflog that was never renamed has no aliases and does not stop.
  f.git('branch','z');assert.deepEqual(relatedReviewBranches(f.repo,['z'],new Map()),['z']);
+ // The earlier name made again, now with a reflog of its own: a reuse, from either name.
+ f.git('-c','core.logAllRefUpdates=true','branch','x');
+ assert.equal(spawnSync('git',['-C',f.repo,'reflog','exists','refs/heads/x']).status,0);
+ for(const seed of ['x','y'])assert.throws(()=>relatedReviewBranches(f.repo,[seed],new Map()),/previously renamed branch name has been reused/,seed);
 });
