@@ -323,7 +323,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(!result.passed)revokeFailed(args,{read:result.read});
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     try{
-      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(e.superseded)process.stderr.write(`merge-checkは合格したが、後に読み始めたmerge-checkの合格が既に記録されているので、この合格は記録しない。hookはその後の合格（${e.path}）を照合する。\n`);else if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
+      if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
       if(result.passed&&reviewStatus){const settled=settleVerifiedReview(result,reviewStatus,reviewSnapshots);if(parsed.baseReviews?.length&&!settled)throw Error('required review settlement could not be persisted and verified');}
       verifyRetainedSplitSnapshots(reviewSnapshots);
     }catch(error){revokeFailed(args);revokeReviewSettlement(result);throw error;}
