@@ -84,3 +84,23 @@ test('#2460: the way the notice names to change a re-check\'s command, a testCom
  assert.equal(o.ran(),true,'the declaration at HEAD ran in the re-check');
  assert.match(r.stdout,/渡した--test-command（[^）]*project-test\.mjs[^）]*）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（[^）]*declared\.mjs[^）]*）を実行する/,'the fixture\'s --test-command is said to be unused');
 });
+
+test('#2460 (r0-Q2): a docs-only change on the light path runs no test, and a given --test-command is said to be unused, in --pre-commit and after the commit',async t=>{
+ const f=setup(t,{file:'docs/guide.md',text:'# guide\n'}),o=other(f);
+ fs.writeFileSync(path.join(f.repo,'docs','guide.md'),'# guide\n\nmore\n');
+ const pre=await runReviewRun([f.repo,'--base','main','--pre-commit','--test-command',o.command],f.deps);
+ assert.equal(pre.exitCode,0,pre.stdout);
+ assert.match(pre.stdout,/渡した--test-command（[^）]*other\.mjs[^）]*）は実行しない。risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない/);
+ f.commit('docs/guide.md','# guide\n\nmore\n','docs');
+ const launched=f.launches().length,r=await f.run(['--test-command',o.command]);
+ assert.equal(r.exitCode,0,r.stdout);
+ assert.match(r.stdout,/path=light/,'the light path');
+ assert.match(r.stdout,/渡した--test-command（[^）]*other\.mjs[^）]*）は実行しない。risk-checkが軽い道とする文書だけの変更なので/);
+ assert.equal(f.launches().length,launched,'no Reviewer');
+ assert.equal(o.ran(),false);
+ // --no-test there says only that no test runs (no --test-command was given).
+ fs.writeFileSync(path.join(f.repo,'docs','guide.md'),'# guide\n\nmore again\n');
+ const none=await runReviewRun([f.repo,'--base','main','--pre-commit','--no-test','文書だけ'],f.deps);
+ assert.equal(none.exitCode,0,none.stdout);
+ assert.doesNotMatch(none.stdout,/は実行しない/);
+});

@@ -497,7 +497,9 @@ test('light: risk-check says light, nothing is launched',async t=>{
  const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});
  const result=await f.run([]);
  assert.equal(result.exitCode,0);assert.equal(f.launches().length,0);
- assert.match(result.stdout,/^ASC risk-check: path=light head=[0-9a-f]{9} /);assert.equal(result.stdout.split('\n').length,1);
+ assert.match(result.stdout,/^ASC risk-check: path=light head=[0-9a-f]{9} /);
+ // #2460: the --test-command the fixture gives is not run there, and the line after the verdict says so.
+ assert.deepEqual(result.stdout.split('\n').slice(1).map(l=>/^ASC review-run: 渡した--test-command（.*）は実行しない。risk-checkが軽い道とする文書だけの変更なので/.test(l)),[true]);
  assert.match(result.stderr,/許可されたDraft PR提出とCI確認を行い/);
  // The light verdict of this HEAD is kept in the Git directory: the Stop hook reads it (src/delegation-stop.mjs, astra H2).
  const light=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),LIGHT_FILE),'utf8'));

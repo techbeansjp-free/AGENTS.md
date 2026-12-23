@@ -1127,11 +1127,13 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  * #2460: the line saying the --test-command given to this call is not the command it verifies with, and why; null when it
  * is (or none was given). A declared testCommand (light-path.json) is the project's command. A re-check verifies with the
  * command its first review recorded, so the fix is compared on the same test and does not narrow it silently; a change of
- * the command goes through the declaration, which the Reviewer reads in the diff.
+ * the command goes through the declaration, which the Reviewer reads in the diff. A docs-only change on the light path runs
+ * no test at all (light), so a given command is said to be unused there too.
  */
-export function unusedTestCommand(given,{declared=null,stored=null}={}){
+export function unusedTestCommand(given,{declared=null,stored=null,light=false}={}){
  if(typeof given!=='string')return null;
  const head=`ASC review-run: 渡した--test-command（${oneLine(given,300)}）は実行しない。`;
+ if(light)return `${head}risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない（testの宣言があっても同じ）。`;
  if(declared)return `${head}.agent-skill-chain/light-path.jsonのtestCommand（${oneLine(declared.map(x=>shellArg(x)).join(' '),300)}）を実行する（宣言があると--test-commandは使われない）。`;
  if(stored&&stored!==given)return `${head}再確認は初回のreview-runが記録した命令（${oneLine(stored,300)}）で検証する（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、.agent-skill-chain/light-path.jsonにtestCommandを宣言する（再確認でも実行され、差分としてReviewerが読む）。`;
  return null;
@@ -1355,6 +1357,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
+ if(!plan&&o.noTest===undefined){const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)lines.push(unused);}
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
  {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
@@ -1975,6 +1978,7 @@ export async function runReviewRun(args,deps={}){
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   stdout.push(verdictLine(r,saved));stderr.push(actionRules('submit'));
+  {const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)stdout.push(unused);}
   return done(0);
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
