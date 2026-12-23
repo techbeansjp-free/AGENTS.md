@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {REVIEW_RUN_NAME,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -1155,7 +1155,7 @@ function claimEvidence(common,record,snapshots=new Map()){
  const gitDir=resolveReviewLocation(gitPathOutput(gitRun(record.targetDirectory,['rev-parse','--absolute-git-dir']).stdout));
  const own=({status})=>status.branch===undefined&&typeof status.targetDirectory==='string'&&resolveReviewLocation(status.targetDirectory)===record.targetDirectory&&(status.gitDir===undefined||resolveReviewLocation(status.gitDir)===gitDir);
  if(gitDir!==record.gitDir||terminal.some(entry=>{
-  const relative=path.relative(path.join(gitDir,'asc-review'),resolveReviewLocation(entry.file));
+  const relative=path.relative(path.join(gitDir,STATE_DIR),resolveReviewLocation(entry.file));
   const [run,review,...rest]=relative.split(path.sep);
   return !(REVIEW_RUN_NAME.test(run??'')&&review==='review'&&(rest.length===1||rest.length===2&&/^part-\d{2,3}$/.test(rest[0]))&&rest.at(-1)==='status.json')||!own(entry);
  }))return null;

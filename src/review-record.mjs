@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {REVIEW_RUN_NAME,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,validDetachedBranches} from './review-ledger.mjs';
 import {gitPathOutput,readGitOnce,validBranchName} from './source-limits.mjs';
 import {git as sessionGit,sessionLocation} from './session-location.mjs';
@@ -73,7 +73,7 @@ export function invalidQuestionEvidence(entry){
   return (asked??[]).every(question=>identifiedQuestions(evidence).some(q=>q.id===question.id&&q.source===question.statusSha256));
  }catch{return false;}
 }
-export const STATE_DIR='asc-review';
+export {STATE_DIR};
 // #2179 (astra A-H3): Git is asked about the worktree named by the argument only: inherited GIT_DIR, GIT_WORK_TREE and the
 // like (as host-session's own git leaves them out) would answer for another repository.
 export const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));

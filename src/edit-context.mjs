@@ -25,7 +25,8 @@ import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
 import {noteHookInput} from './hook-trace.mjs';
 import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
-import {requestCaptured} from './session-request.mjs';
+import {requestCaptured,ORIGIN_FILE,ORIGIN_SCHEMA} from './session-request.mjs';
+import {STATE_DIR} from './review-evidence.mjs';
 import {localConfig,hasTestCommand} from './risk-check.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
@@ -1050,8 +1051,8 @@ export function reviewNextGuidance(input,options={}){
  const r=(options.git??((cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:3000})))(dir,['rev-parse','--absolute-git-dir','--show-toplevel']);
  if(r.error||r.status!==0)return '';
  const [gitDir,top]=r.stdout.trim().split('\n');
- let origin;try{origin=JSON.parse(fs.readFileSync(path.join(gitDir,'asc-review','origin.json'),'utf8'));}catch{return '';}
- if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
+ let origin;try{origin=JSON.parse(fs.readFileSync(path.join(gitDir,STATE_DIR,ORIGIN_FILE),'utf8'));}catch{return '';}
+ if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||!top)return '';
  if(!(options.once?.('review-next',REVIEW_NEXT_START)??true))return '';
  const sed=(options.platform??process.platform)==='darwin'&&(options.once?.('bsd-sed',BSD_SED_NOTE)??true)?`\n${BSD_SED_NOTE}`:'';
  // (CodeRabbit 5th on cddaf73c3) The same branch as worktree-create's next: where review-run cannot take the request from

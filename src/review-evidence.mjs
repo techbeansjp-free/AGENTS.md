@@ -61,6 +61,10 @@ export const DELTA_KIND='delta';
 /** The name of a run directory of a worktree's review-run record (<git-dir>/asc-review/<NNN>): the one shape review-run
  * numbers and host-session recognizes (#2442). */
 export const REVIEW_RUN_NAME=/^\d{3,9}$/;
+/** The directory of a worktree's review-run record under its Git directory (<git-dir>/asc-review). Here, beside
+ * REVIEW_RUN_NAME, so that every reader of the record (review-record, review-ledger, merge-check, delegation-stop and the
+ * edit guidance) takes the name from the one module they all already import (#2445). */
+export const STATE_DIR='asc-review';
 /** The kinds that start their own part of a chain at round 0 after a closed review: their questions get new ids. */
 export const startsPhase=kind=>kind===MERGE_RESOLUTION_KIND||kind===DELTA_KIND;
 /** The kinds a review record may have. */
