@@ -414,9 +414,10 @@ test('resolution markers keep findings open when split evidence changes during s
  try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(finalVisit,scans);}
  finally{mapping.mock.restore();save(index);}
  const mappingSnapshots=new Map();assert.deepEqual(prReviewBranches(f.repo,'o/r','pr-target',{snapshots:mappingSnapshots}).branches,['pr-target']);
- // #2462: the other branch's evidence is not retained by this PR's judgement. A change after the scan is seen by the next
- // check, which stops while the other branch's record reaches this PR.
- fs.unlinkSync(indexFile);verifyRetainedSplitSnapshots(mappingSnapshots);
+ // #2462: the other branch's evidence is not retained by this PR's judgement. #2475: a change after the scan that makes
+ // the other branch's record reach this PR (its resolution is lost, so it is open again) stops the boundary, and the
+ // next check stops at its scan.
+ fs.unlinkSync(indexFile);assert.throws(()=>verifyRetainedSplitSnapshots(mappingSnapshots),/other branches reaching this PR.*changed during validation/);
  try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/feature/.test(error.message));}finally{save(index);}
 });
 

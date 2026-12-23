@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
 import {prReviewBranches,recordReview,rememberQuestionHead,patchLog} from '../src/review-ledger.mjs';
-import {emptyQuestionRecord} from '../src/review-evidence.mjs';
+import {emptyQuestionRecord,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -21,14 +21,14 @@ function fixture(t){
  const findings=(branch,targetHead,extra={})=>{const key=(++serial).toString(16).padStart(64,'0');
   return recordReview({commonDir:common,branch,review:{dir:`/reviews/${key}`,targetHead,files:[`/reviews/${key}/status.json`],statusSha256:[key],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true,...extra}});};
  const question=(branch,head,extra={committedOnly:true})=>rememberQuestionHead(common,head,(++serial).toString(16).padStart(64,'0'),branch,{count:1,result:'Q1 reach',...extra});
- const map=(head,base,baseTip,mergedPrBranch)=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip,mergedPrBranch});
+ const map=(head,base,baseTip,mergedPrBranch,snapshots)=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip,mergedPrBranch,snapshots});
  const unknown=what=>error=>error.code==='ASC_CHAIN_UNREADABLE'&&error.message.includes(what)&&error.message.includes('mapping is unknown');
  // main: base ← (merge of merged-topic) = tip; the PR branch started at base, before merged-topic was merged.
  const base=commit('base');
  git('switch','-q','-c','merged-topic');const merged=commit('merged work');
  git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
  git('switch','-q','-c','published-topic',base);const head=commit('this PR');
- return {repo,git,commit,findings,question,map,unknown,base,merged,tip,head};
+ return {repo,common,git,commit,findings,question,map,unknown,base,merged,tip,head};
 }
 
 test('#2398 table: open findings of an unmapped branch are judged by the current merge target tip and this PR range',t=>{
@@ -399,4 +399,67 @@ test('#2462: changes outside the PR branch and its aliases during the check do n
  const own=[()=>f.findings('published-topic',f.head),()=>{f.git('branch','-q','old-name',f.base);f.git('branch','-q','-m','old-name','gone');f.git('branch','-q','-D','gone');f.git('branch','-q','-m','published-topic','renamed-topic');f.git('branch','-q','-m','renamed-topic','published-topic');}];
  assert.throws(()=>f.map(f.head,f.base,f.tip,during(own[0])),/changed/,'a record added to the PR branch during the check stops it');
  assert.throws(()=>f.map(f.head,f.base,f.tip,during(own[1])),/changed/,'a rename of the PR branch during the check stops it');
+});
+
+// #2475: the other branches' records are read once, by the scan. The final boundary (verifyRetainedSplitSnapshots of the
+// judgement's snapshots) asks again whether any of them now reaches this PR, from the reads it already makes: a change
+// that makes one reach this PR stops the check; a change that does not (another session's work) still passes.
+test('#2475: after the scan, a change of another branch that reaches this PR stops the boundary; another change does not',t=>{
+ // Each case: {setup} before the scan (it may give this PR another HEAD), {change} after it, before the boundary.
+ const scanned=(setup=()=>{})=>{
+  const f=fixture(t);f.findings('merged-topic',f.merged);const head=setup(f)??f.head,snapshots=new Map();
+  assert.deepEqual(f.map(head,f.base,f.tip,undefined,snapshots).branches,['published-topic']);return {f,head,snapshots};
+ };
+ const reaches={
+  'a new record of another branch on this PR HEAD':{change:({f,head})=>f.findings('later-topic',head)},
+  'a new record of another branch on a commit this PR carries as a cherry-pick':{
+   setup:f=>{fs.writeFileSync(path.join(f.repo,'pr.txt'),'pr\n');f.git('add','pr.txt');const head=f.commit('a change of this PR');
+    f.git('switch','-q','-c','copy-topic',f.base);f.git('cherry-pick',head);f.copy=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');f.git('branch','-q','-D','copy-topic');return head;},
+   change:({f})=>f.findings('copy-topic',f.copy)},
+  'an excluded branch moved onto this PR':{change:({f,head})=>f.git('branch','-q','-f','merged-topic',head)},
+  // Excluded at the scan: its only destination is another remote ref of the PR repository.
+  'an excluded branch that loses its upstream elsewhere':{
+   setup:f=>{f.findings('pushed-topic',f.head);f.git('branch','-q','pushed-topic',f.head);f.git('config','branch.pushed-topic.remote','origin');f.git('config','branch.pushed-topic.merge','refs/heads/pushed-topic');},
+   change:({f})=>{f.git('config','--unset','branch.pushed-topic.remote');f.git('config','--unset','branch.pushed-topic.merge');}},
+  // Already stopped before #2475: the PR branch's own aliases are retained (#2462).
+  'this PR branch renamed through another name (an alias)':{change:({f})=>{f.git('branch','-q','-m','published-topic','renamed-topic');f.git('branch','-q','-m','renamed-topic','published-topic');}},
+ };
+ for(const [name,{setup,change}] of Object.entries(reaches)){
+  const scan=scanned(setup);change(scan);
+  assert.throws(()=>verifyRetainedSplitSnapshots(scan.snapshots),/changed during validation/,name);
+  // The next run judges the same state at its scan (the alias of the PR branch, with no records, then passes there).
+  if(!name.includes('alias'))assert.throws(()=>scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()),scan.f.unknown('open findings'),`${name}: the next run stops at its scan`);
+ }
+ const unrelated={
+  'another branch records findings in the merge target':({f})=>f.findings('elsewhere',f.merged),
+  'another branch is made, moved and renamed outside this PR':({f})=>{f.git('branch','-q','elsewhere',f.base);f.git('branch','-q','-m','elsewhere','elsewhere-renamed');f.git('branch','-q','-f','elsewhere-renamed',f.tip);},
+  'an excluded branch moves within the merge target':({f})=>f.git('branch','-q','-f','merged-topic',f.base),
+  'an excluded branch records more findings in the merge target':({f})=>f.findings('merged-topic',f.tip),
+ };
+ for(const [name,change] of Object.entries(unrelated)){
+  const scan=scanned();change(scan);
+  verifyRetainedSplitSnapshots(scan.snapshots);
+  assert.deepEqual(scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()).branches,['published-topic'],`${name}: the next run passes as well`);
+ }
+});
+
+test('#2475: a boundary starts the same Git commands, whatever the number of other branches with records',t=>{
+ if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
+ const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0];
+ const count=others=>{
+  const f=fixture(t),bin=path.join(f.repo,'.git','count-bin'),log=path.join(f.repo,'.git','git.log');fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+  for(let i=0;i<others;i++){f.findings(`other-${i}`,f.merged);if(i%2)f.git('branch','-q',`other-${i}`,f.merged);}
+  const snapshots=new Map();assert.deepEqual(f.map(f.head,f.base,f.tip,undefined,snapshots).branches,['published-topic']);
+  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+  try{verifyRetainedSplitSnapshots(snapshots);}finally{process.env.PATH=before;}
+  // Every Git child of the boundary, with the temporary paths taken out.
+  return fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(line=>line.split(f.repo).join('<repo>'));
+ };
+ const one=count(1),many=count(40);
+ assert.deepEqual(many,one);
+ // Measured before #2475 on this fixture: 8 Git children per boundary (remote, its URLs and config, for-each-ref, and the
+ // alias reads); the recheck adds none. Each read is made once.
+ assert.equal(one.length,8,one.join('\n'));
+ assert.equal(new Set(one).size,one.length,one.join('\n'));
 });
