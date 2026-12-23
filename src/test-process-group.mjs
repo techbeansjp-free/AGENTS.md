@@ -17,6 +17,11 @@
  * processes could not be stopped is not taken for a passed one.
  * The group is signalled only until it is first seen empty: while it has members its number cannot be reused (POSIX), and
  * once it is empty the number may name someone else's group.
+ * On Linux a group whose members are all unreaped zombies (under a PID 1 or a subreaper that does not reap them) still
+ * answers kill(-pgid, 0); there the members are read from /proc and zombies are not counted (liveMembers). Where /proc
+ * cannot tell (macOS, or a /proc that does not show this process), the signal's answer stands: such a group is reported as
+ * left, a false alarm and never a false pass.
+ * Once its result is written the helper exits, so a direct child that is still there does not keep it to the outer limit.
  * A descendant that leaves the group (setsid, a detached child) is outside this cleanup.
  * Windows has no process groups here: spawnSync runs the command directly, as before.
  */
@@ -46,7 +51,8 @@ export function groupSpawnSync(command,args,options){
  // The descriptors the command writes to are handed to the helper as its 3, 4, …, and from it to the command.
  const slots=[0,1,2].map(i=>{const s=Array.isArray(stdio)?stdio[i]:stdio;if(typeof s==='number'||s==='inherit'){passed.push(s==='inherit'?i:s);return 2+passed.length;}return 'ignore';});
  const timeout=Number.isFinite(o.timeout)&&o.timeout>0?o.timeout:null;
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-')),resultFile=path.join(dir,'result.json');
+ // Absolute: a relative TMPDIR would name another place from the helper's cwd (CodeRabbit on #2444).
+ const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-'))),resultFile=path.join(dir,'result.json');
  let r,text=null;
  try{
   r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile}),
@@ -60,6 +66,22 @@ export function groupSpawnSync(command,args,options){
  let out;try{out=JSON.parse(text);}catch{out=null;}
  if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
  return {pid:out.pid,status:out.status,signal:out.signal,...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+}
+
+/**
+ * Whether the process group pgid has a member that is not a zombie, read from procDir (Linux /proc): true or false, or
+ * null when procDir cannot tell (not readable, or it does not show this process: another pid namespace or no /proc).
+ */
+export function liveMembers(pgid,procDir='/proc'){
+ let names;try{names=fs.readdirSync(procDir);}catch{return null;}
+ // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces and parentheses, so it ends at the last ')'.
+ const stat=name=>{try{const t=fs.readFileSync(path.join(procDir,name,'stat'),'utf8'),f=t.slice(t.lastIndexOf(')')+2).split(' ');return {state:f[0],pgrp:Number(f[2])};}catch{return null;}};
+ if(!stat(String(process.pid)))return null;
+ for(const name of names){
+  if(!/^\d+$/.test(name))continue;
+  const s=stat(name);if(s&&s.pgrp===pgid&&s.state!=='Z')return true;
+ }
+ return false;
 }
 
 /** The helper: reads its order on stdin, writes one JSON result to the file the order names. */
@@ -76,7 +98,8 @@ function main(){
  // Once the group is seen empty (ESRCH) it is never signalled again: its number may then be reused by another group.
  const signalGroup=signal=>{if(pgid&&!gone)try{process.kill(-pgid,signal);}catch(error){if(error.code==='ESRCH')gone=true;}};
  // EPERM is seen for a moment while members are reaped (measured on macOS, src/host-process.mjs); it never means empty.
- const groupAlive=()=>{if(!pgid||gone)return false;try{process.kill(-pgid,0);return true;}catch(error){if(error.code==='EPERM')return true;gone=true;return false;}};
+ // A group of zombies only is not alive (Linux, liveMembers); the group number is still held then, so gone stays false.
+ const groupAlive=()=>{if(!pgid||gone)return false;try{process.kill(-pgid,0);return !(process.platform==='linux'&&liveMembers(pgid)===false);}catch(error){if(error.code==='EPERM')return true;gone=true;return false;}};
  // Calls done() once the group is empty, or after `ms` (the members are then left to the caller's next step).
  const waitGone=(ms,done)=>{const until=Date.now()+ms;const check=()=>{if(!groupAlive()||Date.now()>=until)return done();later(POLL_MS,check);};check();};
  // A signal to the helper ends the group and waits for it, bounded, as the other paths do; a second signal adds nothing.
@@ -90,6 +113,8 @@ function main(){
   if(finished)return;finished=true;for(const t of timers)clearTimeout(t);
   for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.off(name,onSignal);
   report({pid:child.pid,status:exit?.code??null,signal:exit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
+  // The result is written: a direct child still there (groupLeft) must not hold the helper to the outer limit.
+  process.exit(0);
  };
  const timedOutError={code:'ETIMEDOUT',message:`spawn ${shell?'/bin/sh':command} ETIMEDOUT`};
  const leftError={code:'ASC_TEST_GROUP_LEFT',message:`試験のprocess group（${pgid}）がSIGKILLの${KILL_WAIT_MS/1000}秒後にも残っている（停止を確認できない）`};

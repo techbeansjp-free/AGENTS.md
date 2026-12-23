@@ -2,7 +2,7 @@
 // and none of its processes is left behind. Real processes: the boundary under test is the process group itself.
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';import {tempDir} from './helpers/temp-dir.mjs';
-import {groupSpawnSync} from '../src/test-process-group.mjs';
+import {groupSpawnSync,liveMembers} from '../src/test-process-group.mjs';
 const posix={skip:process.platform==='win32'};
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
 const node=JSON.stringify(process.execPath);
@@ -83,4 +83,46 @@ console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  const result=JSON.parse(out.trim());g.pid('pid');
  assert.equal(result.code,'ASC_TEST_GROUP',out);
  assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
+});
+
+// CodeRabbit on #2444: a relative TMPDIR still gives the helper a result file it can write from the command's cwd.
+test('a relative TMPDIR does not lose the result',posix,t=>{
+ const g=setup(t),tmp=path.join(g.dir,'tmp');fs.mkdirSync(tmp);
+ const saved=process.env.TMPDIR,cwd=process.cwd();
+ t.after(()=>{process.chdir(cwd);if(saved===undefined)delete process.env.TMPDIR;else process.env.TMPDIR=saved;});
+ // TMPDIR is 'tmp' from this process's cwd; the command (and the helper) run in another directory.
+ const sub=path.join(g.dir,'sub');fs.mkdirSync(sub);process.chdir(g.dir);process.env.TMPDIR='tmp';
+ const r=groupSpawnSync(process.execPath,['-e','process.exit(6)'],{cwd:sub,stdio:['ignore',g.fd,g.fd],timeout:60000});
+ assert.equal(r.status,6,JSON.stringify(r));assert.equal(r.error,undefined);
+});
+
+// CodeRabbit on #2444: a group of unreaped zombies only is not taken for a live one; /proc that cannot tell gives null.
+test('liveMembers counts the members of the group that are not zombies, and says null when /proc cannot tell',t=>{
+ const dir=tempDir('asc-test-group-proc-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const put=(pid,line)=>{fs.mkdirSync(path.join(dir,String(pid)),{recursive:true});fs.writeFileSync(path.join(dir,String(pid),'stat'),line);};
+ assert.equal(liveMembers(777,path.join(dir,'none')),null,'no /proc');
+ put(1001,'1001 (sh) S 1 777 777 0 -1');
+ assert.equal(liveMembers(777,dir),null,'a /proc that does not show this process');
+ put(process.pid,`${process.pid} (node) S 1 ${process.pid} ${process.pid} 0 -1`);
+ fs.writeFileSync(path.join(dir,'1001','stat'),'1001 (a) Z (b) Z 1 777 777 0 -1');
+ put(1002,'1002 (x) Z 1 777 777 0 -1');put(1003,'1003 (y) S 1 778 778 0 -1');fs.mkdirSync(path.join(dir,'self'));
+ assert.equal(liveMembers(777,dir),false,'zombies only, whatever their command name holds');
+ put(1004,'1004 (node test) R 1 777 777 0 -1');
+ assert.equal(liveMembers(777,dir),true);
+ // On Linux the real /proc shows this process's own group as live.
+ if(process.platform==='linux'){const t=fs.readFileSync('/proc/self/stat','utf8');assert.equal(liveMembers(Number(t.slice(t.lastIndexOf(')')+2).split(' ')[2])),true);}
+});
+
+// CodeRabbit on #2444: once the result is written the helper ends, though its direct child is still there (groupLeft).
+// A preload in the helper keeps its signals from reaching the group, so the child outlives the wait after SIGKILL.
+test('the helper returns groupLeft at once when its direct child outlives SIGKILL',{...posix,timeout:60000},t=>{
+ const g=setup(t);
+ fs.writeFileSync(path.join(g.dir,'nokill.cjs'),"const k=process.kill;process.kill=(pid,sig)=>(pid<0&&sig!==0?true:k.call(process,pid,sig));");
+ const env={...process.env,NODE_OPTIONS:`--require=${path.join(g.dir,'nokill.cjs')}`};
+ const started=Date.now();
+ const r=groupSpawnSync('sleep',['30'],{cwd:g.dir,env,stdio:['ignore',g.fd,g.fd],timeout:300,graceMs:200});
+ const elapsed=Date.now()-started;
+ if(Number.isSafeInteger(r.pid)&&r.pid>1)try{process.kill(-r.pid,'SIGKILL');}catch{/* gone */}
+ assert.equal(r.error?.code,'ETIMEDOUT',JSON.stringify(r));assert.equal(r.groupLeft,true,JSON.stringify(r));
+ assert(elapsed<20000,`the helper must not wait for the outer limit (${elapsed} ms)`);
 });
