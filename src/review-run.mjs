@@ -41,7 +41,7 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
@@ -1671,7 +1671,7 @@ export async function runReviewRun(args,deps={}){
    +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
    +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'');
   const own=path.join(runDir,'request.md');fs.writeFileSync(own,fs.readFileSync(promptFile,'utf8')+notes,{flag:'wx',mode:0o600});promptFile=own;
-  if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${additions.length}件を、追記として再確認の依頼に入れた。`);
+  if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${promptCount(additions)}件を、追記として再確認の依頼に入れた。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');

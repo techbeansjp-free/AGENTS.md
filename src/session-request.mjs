@@ -226,17 +226,22 @@ export function recheckScope(entries,{origin,until=Infinity,next=null,all=entrie
  const isNext=e=>next!==null&&!e.resumed&&(e.uuid!=null&&next.uuid!=null?e.uuid===next.uuid:e.at===next.at&&e.text===next.text);
  if(!origin||!Number.isFinite(origin.createdAt))return {kept:[...entries],left};
  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?String(origin.issue):null,kept=[];
+ const counted={before:new Set(),other:new Set(),next:new Set(),later:new Set()};
  const blocks=e=>e.uuid!=null?[e,...all.filter(x=>x!==e&&x.uuid===e.uuid)]:[e];
  for(const e of entries){
   const refs=blocks(e).flatMap(x=>issueRefs(x.text));
   if(issue!==null&&refs.some(r=>r.number===issue&&isOwn(r))){kept.push(e);continue;}
   const why=e.at<=origin.createdAt?'before':refs.length&&issue!==null?'other':isNext(e)?'next':!e.resumed&&e.at>until?'later':null;
-  if(why)left[why]++;else kept.push(e);
+  if(!why){kept.push(e);continue;}
+  // Counted once per prompt (review M3): its blocks are one prompt the user reads the count of.
+  const key=e.uuid??e;if(!counted[why].has(key)){counted[why].add(key);left[why]++;}
  }
  return {kept,left};
 }
 /** The line that says how many prompts recheckScope left out and why ('' when none), naming the request file the next
  * re-check reads (this run's): a prompt left out is not read again, so an addition among them goes in that file. */
+/** The number of the user's prompts in a list of text blocks: the blocks of one prompt (one uuid) count once (review M3). */
+export const promptCount=list=>new Set(list.map(e=>e.uuid??e)).size;
 /** The heading the user puts a left-out original back under: a heading the request of a new first review carries
  * (restartRequestText), so the original is not lost there (CodeRabbit on 42963e18). */
 export const RESTORED_HEADING='### 初回のレビューの後の利用者の発話（利用者が戻した原文）';

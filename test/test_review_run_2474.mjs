@@ -103,7 +103,9 @@ test('CodeRabbit on 42963e18: a prompt of several text blocks is one prompt, for
  const input=f.launches()[1].input;
  assert(input.includes('#45 の追記です。')&&input.includes('入力検証は #46 と同じにしてください。'),'every block of a prompt naming this Issue is kept');
  for(const text of ['#46 の件です。','画面も直して。','帳票の余白も直して。','様式も変えて。'])assert(!input.includes(text),text);
- assert.match(recheck.stdout,/うち4件は、この作業の追記と決められないため再確認の依頼に入れなかった（別のIssueだけを挙げる発話2件、同じsessionの次のworktreeの開始の発話2件）/);
+ // Counted per prompt, not per block (review M3): the left out and the kept.
+ assert.match(recheck.stdout,/うち2件は、この作業の追記と決められないため再確認の依頼に入れなかった（別のIssueだけを挙げる発話1件、同じsessionの次のworktreeの開始の発話1件）/);
+ assert.match(recheck.stdout,/^ASC review-run: 初回のレビューの後の利用者の発話1件を、追記として再確認の依頼に入れた。$/m);
 });
 
 test('CodeRabbit on 42963e18: an Issue of another repository with this number is not this one (the worktree\'s repository is read only when one is named)',async t=>{
