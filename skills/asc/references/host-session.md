@@ -44,7 +44,7 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 
 ## 再確認
 
-指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す（自動で分けた場合は出力先を1つ渡す）。 到達が分かった質問（「対象内」）は、`--in-scope-question <id>`（繰返し可）で渡す。前回か、それより前の鎖のレビュー（`review.previous`を`status.json`のhashで照合してたどる）の質問だけを受け付け、無いid・重複は起動前に止まる。依頼はその質問を前回のMediumの指摘として解消を確かめさせ（前回より前のレビューの結果もデータとして付く）、`status.json`の`review.inScopeQuestions`に、質問を出したレビューの`status.json`のhashと番号で残す。
+指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す（自動で分けた場合は出力先を1つ渡す）。 到達が分かった質問（「対象内」）は、`--in-scope-question <id>`（繰返し可）で渡す。前回か、それより前の鎖のレビュー（`review.previous`を`status.json`のhashで照合してたどる）の質問だけを受け付け、無いid・重複は起動前に止まる。依頼はその質問を前回のMediumの指摘として解消を確かめさせ（前回より前のレビューの結果もデータとして付く）、`status.json`の`review.inScopeQuestions`に、質問を出したレビューの`status.json`のhashと番号で残す。到達が見つからなかった質問（「未確認」）は、`--unreached-question <id>`（繰返し可）で渡す（依頼にも記録にも足さない）。回数を使う再確認は、確認されていない鎖の質問ごとに、どちらかが無ければ起動前に止まる。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
