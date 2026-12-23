@@ -31,7 +31,8 @@ test('#2460: unusedTestCommand names the command that runs instead and why, and 
  assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test',platform:'linux'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason when the given command differs from it');
  // CodeRabbit on #2464: the declaration given as the words it runs is the command that runs: no notice.
  assert.equal(unusedTestCommand('npm test',{declared:['npm','test']}),null);
- assert.equal(unusedTestCommand("node --test 'a b.mjs'",{declared:['node','--test','a b.mjs']}),null,'as review-run shows it');
+ assert.equal(unusedTestCommand("node --test 'a b.mjs'",{declared:['node','--test','a b.mjs'],platform:'linux'}),null,'as review-run shows it on POSIX');
+ assert.equal(unusedTestCommand('"node" "--test" "a b.mjs"',{declared:['node','--test','a b.mjs'],platform:'win32'}),null,'as review-run shows it on Windows (review 006 L2)');
  // Review 005 L1: plain words given bare are the declaration on every platform (Windows shows each word in double quotes).
  assert.equal(unusedTestCommand('npm test',{declared:['npm','test'],platform:'win32'}),null);
  // Review 004 M1: the words joined without their quotes are another command (two files a and b.mjs).
