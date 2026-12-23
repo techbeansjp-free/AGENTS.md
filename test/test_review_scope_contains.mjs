@@ -423,8 +423,9 @@ test('resolution markers keep findings open when split evidence changes during s
   fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
   const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
   try{verifyRetainedSplitSnapshots(mappingSnapshots);}finally{process.env.PATH=before;}
-  const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean);
-  assert(calls.every(line=>/^-C \S+ (remote|config --get-all|for-each-ref|reflog show) /.test(`${line} `)),calls.join('\n'));
+  // (CodeRabbit) The repository path may hold spaces: it is replaced before the commands are compared.
+  const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(line=>line.split(f.repo).join('<repo>'));
+  assert(calls.every(line=>/^-C <repo> (remote|config --get-all|for-each-ref|reflog show) /.test(`${line} `)),calls.join('\n'));
   assert.equal(new Set(calls).size,calls.length,calls.join('\n'));
  }
  // #2462: the other branch's evidence is not retained by this PR's judgement. #2475: a change after the scan that makes

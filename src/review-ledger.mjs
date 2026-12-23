@@ -869,7 +869,15 @@ function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  return pass.get(key);
 }
 function readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
- const read=args=>{const r=gitRun(worktree,args);return r.status===0?gitPathOutput(r.stdout):null;};
+ // #2475: in a boundary, the mappings of every PR branch (this PR's, and a receipt's that a resolution depends on) share
+ // the repository's reads (remotes, their URLs, the local branch rows).
+ const read=args=>{
+  const key=pass&&`mapping read:${commonDirOf(worktree)}:${JSON.stringify(args)}`;
+  if(key&&pass.has(key))return pass.get(key);
+  const r=gitRun(worktree,args),out=r.status===0?gitPathOutput(r.stdout):null;
+  if(key)pass.set(key,out);
+  return out;
+ };
  const remotes=read(['remote']);
  if(remotes===null)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the repository remotes');
  const matching=new Set(),independent=new Set();
@@ -1104,9 +1112,14 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   basis.set(key,{owner,open:openIdentity(open),evidence});
   judgeOther(name,open,view);
  }
- // The file captures (records, resolution evidence, split plans and indexes, ledger inventories) of a branch's records as
- // the scan read them; their Git relationships (aliases, rows) are the owner's basis.
- const filesUnchanged=evidence=>{try{verifyRetainedSplitSnapshots(evidence,{includeDeferred:false});return true;}catch{return false;}};
+ // The captures of a branch's records as the scan read them: files (records, resolution evidence, split plans and indexes,
+ // ledger inventories) and what their resolutions depend on in Git (aliases, a receipt's PR branch mapping), compared
+ // through the boundary's pass, so the reads it shares are not made again (CodeRabbit).
+ // The owner's own aliases (a resolution's `review aliases` key of the owner) are its basis already, and are not read again.
+ const evidenceUnchanged=(evidence,pass,name)=>{
+  const own=`:${JSON.stringify([name])}`,compared=new Map([...evidence].filter(([key])=>!(key.startsWith('review aliases:')&&key.endsWith(own))));
+  try{verifyRetainedSplitSnapshots(compared,{pass});return true;}catch{return false;}
+ };
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
  // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
  const questions=questionLedger(common,null,snapshots);
@@ -1151,7 +1164,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const judged=(name,judge)=>{try{judge();}catch(error){if(error?.code!=='ASC_CHAIN_UNREADABLE'&&error?.code!=='ASC_CHAIN_BROKEN')throw error;reaching.push([name,error.message]);}};
   for(const [key,name] of others(now,fresh.selected,undefined)){
    const stored=basis.get(key),owner=ownerBasisOf(name,now),same=stored?.owner===owner;
-   if(same&&(stored.independent||filesUnchanged(stored.evidence)))continue;
+   if(same&&(stored.independent||evidenceUnchanged(stored.evidence,pass,name)))continue;
    judged(name,()=>{
     if(independentBranch(name,now))return;
     const open=readLedger(worktree,[name]);
