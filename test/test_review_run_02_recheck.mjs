@@ -546,7 +546,8 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  // (a loaded machine that had not got so far; #2421 review 002 L2) is run again with a longer time-out and its own
  // marker, so a runner left from an earlier run (on Linux the cut stops only the shell) cannot mark the later one. A run
  // that has not got so far even at the last time-out is stopped at the bound, apart from a failure of the report under
- // test. stuck.test.mjs waits far past every time-out.
+ // test, in the words test_delegation_check.mjs uses for its own longer time-outs (#2427). stuck.test.mjs waits far past
+ // every time-out.
  const real=tempDir('asc-review-run-cut-');t.after(()=>fs.rmSync(real,{recursive:true,force:true}));
  fs.writeFileSync(path.join(real,'quick.test.mjs'),"import {test} from 'node:test';test('quick',()=>{});\n");
  fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';import fs from 'node:fs';test('stuck',()=>{fs.writeFileSync(process.env.ASC_STUCK_MARKER,'');return new Promise(r=>setTimeout(r,180000));});\n");
@@ -560,7 +561,7 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
   stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`},run:short});
   if(fs.existsSync(marker))break;
  }
- assert(fs.existsSync(marker),`quick.test.mjs had not finished (stuck.test.mjs had not started) when the last time-out of ${cuts.at(-1)} ms cut the run: stopped at the bound for a loaded run, not the result under test\n${stopped.message??JSON.stringify(stopped)}`);
+ assert.ok(fs.existsSync(marker),`stuck.test.mjs did not start within the longest time-out of ${cuts.at(-1)} ms, so quick.test.mjs had not finished (a loaded machine, not the result under test)\n${stopped.message??JSON.stringify(stopped)}`);
  // The section comes only where the runner itself gets the signal: on macOS (/bin/sh runs the last command in its own
  // process). On Linux CI the shell takes the SIGTERM and the runner prints nothing more (Node 24 and the 22.13 floor
  // alike; CodeRabbit on #2423), so there the explicit fallback is shown. Node 22.13 (the engines floor) prints no such
