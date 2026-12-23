@@ -8,7 +8,8 @@ import {relatedReviewBranches,reviewWorktreeLocations} from '../src/review-ledge
 import {verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 
 // #2462: Git writes a branch rename only into the reflog of the new local branch (and HEAD's, when it was checked out).
-// The aliases are read from the local branch reflogs, not from remote-tracking refs or tags.
+// The aliases are read from the local branch reflogs and the HEAD reflogs of the main and linked worktrees, not from
+// remote-tracking refs or tags.
 function fixture(t){
  const root=tempDir('asc-branch-aliases-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
