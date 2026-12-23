@@ -1,22 +1,26 @@
 name: Rerun jobs not acquired by a runner
 # runnerが割り当てられないまま取り消されたjob（stepが0）だけを、回数に上限を付けて自動で再実行する（#2450）。
+# 上限は8回目のattemptまで（#2470）。runnerを待つ1回は約15分で、macOSの時間は使わない。実測では4回続けて割り当てられないrunがあった。
+# 上限に達したら再実行せず、手で流し直す命令を、PRへのcomment・errorのannotation・summaryに書く。
+# jobは落とさない（このworkflowのrunはdefault branchのcommitに付くので、落とすとそのcommitが失敗に見える）。
 # workflow_runはdefault branchにあるこのfileで動く。workflowsにはfile名でなく各workflowのname:を書く。
 on:
   workflow_run:
     workflows: ["v0.5 Linux品質検証", "Current Host worktree execution", "macOS verification"]
     types: [completed]
-# 再実行のAPIを呼ぶ権限だけを持つ。repositoryのcodeはcheckoutせず、PRのcodeを実行しない。
+# 再実行のAPIを呼ぶ権限と、上限に達したことをPRへcommentする権限だけを持つ。repositoryのcodeはcheckoutせず、PRのcodeを実行しない。
 permissions:
   actions: write
+  pull-requests: write
 jobs:
   rerun:
     # 安く弾ける条件だけをここで見て、runnerを取らずに終える。判定の正本は下のDECIDEのscript（同じ条件も見る）。
+    # attemptの上限はここで見ない（上限に達したことをscriptが知らせるため）。
     # runnerが割り当てられなかったrunはfailure、新しいpushのconcurrencyや手での取消しはcancelledになる（実測）。
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.run_attempt < 3
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -35,11 +39,13 @@ jobs:
           # 新しいrunと今のattemptは、POSTの直前に読む（eventが遅れて届いても、古いrun・attemptを再実行しない。#2459）。
           gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=20 > "$RUNNER_TEMP/runs.json"
           gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/current.json"
-          decision=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
+          out=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
           // Inputs: the workflow_run event, the jobs of its attempt, the recent runs of its workflow on its branch and the
-          // run as it is now. Prints "rerun" or "skip" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs runs this text.
+          // run as it is now. Prints "rerun", "skip" or "exhausted" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs
+          // runs this text. "exhausted" is a run that would be rerun, but whose attempt is at the limit; the numbers of its pull
+          // requests follow it, so that the step can comment there.
           import fs from 'node:fs';
-          const maxAttempt=3;
+          const maxAttempt=8;
           const [eventPath,jobsPath,runsPath,currentPath]=process.argv.slice(2);
           const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
           const run=read(eventPath).workflow_run,jobs=read(jobsPath),runs=read(runsPath),current=read(currentPath);
@@ -51,7 +57,7 @@ jobs:
            if(!run.head_repository?.full_name||run.head_repository.full_name!==run.repository?.full_name)return 'a run of a fork';
            // A cancel by concurrency (a newer push) or by hand makes the run cancelled; a job not acquired makes it failure.
            if(run.conclusion!=='failure')return `run conclusion ${run.conclusion}`;
-           if(!Number.isInteger(run.run_attempt)||run.run_attempt>=maxAttempt)return `attempt ${run.run_attempt} is at the limit ${maxAttempt}`;
+           if(!Number.isInteger(run.run_attempt)||run.run_attempt<1)return `attempt ${run.run_attempt} is not a valid number`;
            if(!Array.isArray(jobs.jobs)||jobs.total_count!==jobs.jobs.length)return 'the job list is incomplete';
            const failed=jobs.jobs.filter(job=>!passed.has(job.conclusion));
            if(!failed.some(notAcquired))return 'no job was cancelled before a step ran';
@@ -69,10 +75,32 @@ jobs:
           })();
           // The actor that started this attempt shows whether a rerun by the GITHUB_TOKEN of this workflow raises workflow_run again (#2459).
           console.error(`triggered by ${run.triggering_actor?.login}`);
-          console.error(reason?`skip: ${reason}`:`rerun: run ${run.id} attempt ${run.run_attempt}`);
-          console.log(reason?'skip':'rerun');
+          const decision=reason?'skip':run.run_attempt>=maxAttempt?'exhausted':'rerun';
+          console.error({
+           skip:`skip: ${reason}`,
+           exhausted:`exhausted: run ${run.id} attempt ${run.run_attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`,
+           rerun:`rerun: run ${run.id} attempt ${run.run_attempt}`,
+          }[decision]);
+          // Only pull requests whose base is this repository, compared by valid ids, and only positive integers go into the API path.
+          const repositoryId=run.repository?.id,ofThisRepository=pr=>Number.isInteger(repositoryId)&&Number.isInteger(pr?.base?.repo?.id)&&pr.base.repo.id===repositoryId;
+          const prs=decision==='exhausted'&&Array.isArray(run.pull_requests)?run.pull_requests.filter(ofThisRepository).map(pr=>pr.number).filter(n=>Number.isInteger(n)&&n>0):[];
+          console.log([decision,...prs].join(' '));
           DECIDE
           )
-          if [ "$decision" = rerun ]; then
-            gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
-          fi
+          read -r decision prs <<<"$out"
+          case "$decision" in
+            rerun)
+              gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs";;
+            exhausted)
+              # RUN_IDとRUN_ATTEMPTとPRの番号はscriptが整数と確かめた値。PRはbaseがこのrepositoryのものだけ。branch名等は書かない。
+              message="Run https://github.com/$REPOSITORY/actions/runs/$RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns. If it has not been rerun or replaced by a newer run since, rerun it by hand: \`gh run rerun $RUN_ID --failed\`"
+              echo "::error title=Rerun budget exhausted::$message"
+              printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              # commentの失敗は、そのPRだけをwarningとsummaryに示して次のPRへ進み、jobは落とさない。
+              for pr in $prs; do
+                if ! gh api -X POST "repos/$REPOSITORY/issues/$pr/comments" -f body="$message" > /dev/null; then
+                  echo "::warning title=PR comment failed::Could not comment on pull request #$pr."
+                  printf '%s\n' "Could not comment on pull request #$pr." >> "$GITHUB_STEP_SUMMARY"
+                fi
+              done;;
+          esac

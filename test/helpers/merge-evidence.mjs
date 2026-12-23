@@ -7,6 +7,11 @@ export function passedEvidence(pairs){
  const root=tempDir('asc-merge-evidence-fixture-');
  process.on('exit',()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.mkdirSync(path.join(root,'.git'));
- for(const [pr,head] of pairs){const r=writeEvidence({mode:'before-merge',passed:true,repo:'o/r',pr,head,base:'main',baseSha:'c'.repeat(40)},{cwd:root});if(!r.written)throw Error(r.reason);}
+ const now=Date.now(),startedAt=new Date(now-2000).toISOString(),finishedAt=new Date(now-1000).toISOString();
+ for(const [pr,head] of pairs){
+  const result={mode:'before-merge',passed:true,repo:'o/r',pr,head,base:'main',baseSha:'c'.repeat(40)};
+  // #2437: the read of the PR a pass is bound to (src/merge-check.mjs).
+  const r=writeEvidence({...result,read:{startedAt,finishedAt,content:{repo:'o/r',pr,head,base:'main',baseSha:result.baseSha}}},{cwd:root,now});if(!r.written)throw Error(r.reason);
+ }
  return path.join(root,'.git',EVIDENCE_DIR);
 }

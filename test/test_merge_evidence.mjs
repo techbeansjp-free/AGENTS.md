@@ -7,13 +7,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 import {toolDecision} from '../src/edit-context.mjs';
-import {commonGitDir,writeEvidence,readReviewSettlement,revokeReviewSettlement,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
+import {commonGitDir,writeEvidence,readReviewSettlement,revokeReviewSettlement,revokeEvidence,revokeFailed,EVIDENCE_TTL_MS,EVIDENCE_DIR,FAILURE_DIR} from '../src/merge-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
 const T0=Date.parse('2026-12-15T00:00:00Z');
-const passed=(over={})=>({schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:12,head:H,base:'main',baseSha:'c'.repeat(40),passed:true,...over});
+const iso=ms=>new Date(ms).toISOString();
+// #2437: a pass carries what its check read of the PR (src/merge-check.mjs) and when: by default, read just before T0.
+const readOf=(r,{start=T0-2000,end=T0-1000,content={}}={})=>({startedAt:iso(start),finishedAt:iso(end),content:{repo:r.repo,pr:r.pr,head:r.head,base:r.base,baseSha:r.baseSha,checks:[{context:'linux',state:'pass'}],...content}});
+const passed=(over={},read={})=>{const r={schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:12,head:H,base:'main',baseSha:'c'.repeat(40),passed:true,...over};return {...r,read:readOf(r,read)};};
 
 function repo(t){
  const root=tempDir('asc-merge-evidence-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -147,9 +152,9 @@ test('historical review settlement is bound to the exact successful merge check 
  const entries=['a','b'].map(char=>({statusSha256:char.repeat(64),status:{targetDirectory:root}}));
  const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
  const result=passed({items:[review]});
- assert.equal(writeEvidence({...result,passed:false},{cwd:root,reviewStatus:entries}).reviewSettlement,undefined);
- assert.equal(writeEvidence(result,{cwd:root,reviewStatus:[...entries].reverse()}).reviewSettlement,undefined);
- assert.equal(writeEvidence(result,{cwd:other,reviewStatus:entries}).reviewSettlement,undefined);
+ assert.equal(writeEvidence({...result,passed:false},{cwd:root,now:T0,reviewStatus:entries}).reviewSettlement,undefined);
+ assert.equal(writeEvidence(result,{cwd:root,now:T0,reviewStatus:[...entries].reverse()}).reviewSettlement,undefined);
+ assert.equal(writeEvidence(result,{cwd:other,now:T0,reviewStatus:entries}).reviewSettlement,undefined);
  const outcome=writeEvidence(result,{cwd:root,now:T0,reviewStatus:entries}),id=outcome.reviewSettlement;
  assert.match(id,/^[0-9a-f]{64}$/);
  const receipt=readReviewSettlement(common,id,entries);assert.equal(receipt.repo,'o/r');assert.equal(receipt.pr,12);assert.equal(receipt.head,H);assert.equal(receipt.base,'main');assert.equal(receipt.baseSha,'c'.repeat(40));assert.equal(receipt.mergeBase,OTHER);
@@ -189,4 +194,259 @@ test('supplemental review settlement has the same byte limit as its reader and r
  const fresh=writeEvidence(result,{cwd:root,now:T0+1,reviewStatus:entries});assert.notEqual(fresh.reviewSettlement,initial.reviewSettlement);revokeEvidence(['o/r','12','--head',H],{cwd:root});revokeReviewSettlement({...result,mergeEvidence:fresh});assert(readReviewSettlement(common,fresh.reviewSettlement,entries));
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');assert(readReviewSettlement(common,initial.reviewSettlement,entries));
  fs.appendFileSync(file,'changed');assert.equal(readReviewSettlement(common,initial.reviewSettlement,entries),null,'retention does not accept altered evidence');
+});
+
+// #2437: a failure removes only the passes whose read was not after its own, or that read the same content.
+const MERGE=`gh pr merge 12 --match-head-commit ${H}`,ARGS=['o/r','12','--head',H,'--base','main'];
+const failedRead=(start,end,content={})=>readOf(passed(),{start,end,content:{checks:[{context:'linux',state:'pending'}],...content}});
+const sha=content=>createHash('sha256').update(JSON.stringify(content)).digest('hex');
+// #2466: each pass has a file of its own; evidenceFile is the one pass of PR 12 a test wrote.
+const passFiles=root=>{const dir=path.join(root,'.git',EVIDENCE_DIR);try{return fs.readdirSync(dir).filter(name=>/^o__r__12__.+\.json$/.test(name)).map(name=>path.join(dir,name)).sort();}catch{return [];}};
+const evidenceFile=root=>{const files=passFiles(root);assert.equal(files.length,1,files.join(' '));return files[0];};
+
+// (review r0-Q1) The pass kept is one that began reading after the failure's read ended. A pass saved during the
+// failure's wait between its reads (#2409 CodeRabbit) read before the failure's last read: it is the first counterexample.
+test('#2437 reproduction: a pass that began reading after a failure\'s read ended stays through that failure\'s removal',t=>{
+ const {root}=repo(t);
+ // The failure read the PR (CI pending) until T0-5000, and was slow to end; meanwhile a check began reading at T0-4000
+ // (CI succeeded), passed and wrote its pass at T0. The failure's end then comes.
+ assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,true);
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[]);
+ assert.equal(decide(root,MERGE),null,'the pass read after the failure is used');
+ assert.equal(fs.readdirSync(path.join(root,'.git',EVIDENCE_DIR,FAILURE_DIR)).filter(name=>name.endsWith('.json')).length,1,'the failure is recorded');
+ // A failure of another PR and HEAD stops nothing.
+ assert.deepEqual(revokeFailed(['o/r','13','--head',OTHER],{cwd:root,now:T0+600}),[]);
+ assert.equal(decide(root,MERGE),null);
+});
+
+test('#2437 counterexamples: a pass read before or while the failure read, or of the same content, is removed and not used',t=>{
+ for(const [name,pass,failure] of [
+  // #2409 timeline: saved during the failure's wait, before its last read (r0-Q1). The later read is other content: the
+  // PR changed after the pass, and the hook does not use it (r0-Q2).
+  ['saved during the failure\'s wait, before its last read of changed content',{start:T0-9000,end:T0-6000},failedRead(T0-5500,T0-5000)],
+  // #2410 review M1: began after the failure began, but may have read CI before the failure did.
+  ['overlapping read',{start:T0-6000,end:T0-1000},failedRead(T0-9000,T0-5000)],
+  ['began when the failure read ended',{start:T0-5000,end:T0-1000},failedRead(T0-9000,T0-5000)],
+  ['the same content read later',{start:T0-4000,end:T0-1000},failedRead(T0-9000,T0-5000,{checks:[{context:'linux',state:'pass'}]})],
+  ['an error (content unknown) at its end',{start:T0-4000,end:T0-1000},null],
+ ]){
+  const {root}=repo(t);
+  assert.equal(writeEvidence(passed({},pass),{cwd:root,now:T0}).written,true,name);
+  const file=evidenceFile(root),bytes=fs.readFileSync(file);
+  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failure}),[file],name);
+  assert.match(decide(root,MERGE)?.reason??'',/記録が無い/,name);
+  // A slower check that read as old writes after the failure's removal: it is not written, and put back it is not used.
+  assert.match(writeEvidence(passed({},pass),{cwd:root,now:T0+1000}).reason??'',/failed after or while this one read it/,name);
+  fs.writeFileSync(file,bytes);
+  assert.match(decide(root,MERGE)?.reason??'',/失効した/,name);
+  // A failure record names the PR or the HEAD: one of the same HEAD under another number, or of the same PR at another
+  // HEAD, stops it as the removal did before (#2314 review M2).
+ }
+ for(const args of [['o/r','99','--head',H],['o/r','12','--head',OTHER]]){
+  const {root}=repo(t);writeEvidence(passed({},{start:T0-9000,end:T0-6000}),{cwd:root,now:T0});
+  revokeFailed(args,{cwd:root,now:T0+500,read:failedRead(T0-5500,T0-5000)});
+  assert.equal(decide(root,MERGE)?.decision,'deny',args.join(' '));
+ }
+ // A pass that began reading after an error ended stays: the error knows no content, only its moment.
+ const {root}=repo(t);revokeFailed(ARGS,{cwd:root,now:T0-5000});
+ assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,true);assert.equal(decide(root,MERGE),null);
+ // The same content stops only a pass that began reading by the time the failure was recorded: a rerun after a failure
+ // of a read outside the content (the revocation search, a transient unreadable item) reads it again and is used.
+ const rerun=repo(t).root;
+ revokeFailed(ARGS,{cwd:rerun,now:T0-4500,read:failedRead(T0-9000,T0-5000,{checks:[{context:'linux',state:'pass'}]})});
+ assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:rerun,now:T0}).written,true);assert.equal(decide(rerun,MERGE),null);
+});
+
+test('#2437: a pass record without the binding of its read, or whose content does not match it, is not used',t=>{
+ const {root}=repo(t);
+ writeEvidence(passed(),{cwd:root,now:T0});const file=evidenceFile(root),good=JSON.parse(fs.readFileSync(file,'utf8'));
+ assert.equal(decide(root,MERGE),null);
+ for(const [name,change] of [
+  ['an older ASC wrote it (no binding)',e=>{delete e.readStartedAt;delete e.readFinishedAt;delete e.content;delete e.contentSha256;}],
+  ['the content was changed',e=>{e.content.checks=[{context:'linux',state:'pass',runId:'2'}];}],
+  ['the digest was changed',e=>{e.contentSha256='0'.repeat(64);}],
+  // With a digest that matches the changed content: the content still has to name the record's PR, HEAD and base.
+  ['the content names another HEAD',e=>{e.content.head=OTHER;e.contentSha256=sha(e.content);}],
+  ['the content names another base SHA',e=>{e.content.baseSha='d'.repeat(40);e.contentSha256=sha(e.content);}],
+  ['the content names another PR',e=>{e.content.pr=13;e.contentSha256=sha(e.content);}],
+  ['the read began more than the expiry before the pass',e=>{e.readStartedAt=iso(T0-EVIDENCE_TTL_MS-1);}],
+  ['the read ended after the pass',e=>{e.readFinishedAt=iso(T0+1);}],
+  // Fail closed: a field missing from both the record and its content (undefined===undefined) binds nothing.
+  ['no repository in the record or its content',e=>{delete e.repo;delete e.content.repo;e.contentSha256=sha(e.content);}],
+  ['no PR in the record or its content',e=>{delete e.pr;delete e.content.pr;e.contentSha256=sha(e.content);}],
+  ['no base in the record or its content',e=>{delete e.base;delete e.content.base;e.contentSha256=sha(e.content);}],
+  ['no base SHA in the record or its content',e=>{e.baseSha=null;e.content.baseSha=null;e.contentSha256=sha(e.content);}],
+  ['a PR that is not a number',e=>{e.pr='12';e.content.pr='12';e.contentSha256=sha(e.content);}],
+ ]){
+  const e=structuredClone(good);change(e);fs.writeFileSync(file,JSON.stringify(e));
+  // Without a PR or repository in the command, only the binding decides.
+  assert.match(decide(root,`gh pr merge --match-head-commit ${H}`)?.reason??'',/束縛が無いか、記録の内容と一致しない/,name);
+  assert.equal(decide(root,MERGE)?.decision,'deny',name);
+ }
+ // The writer refuses a result without the read, or with one that does not match its PR.
+ const {read,...unbound}=passed();assert.ok(read);
+ assert.match(writeEvidence(unbound,{cwd:root,now:T0}).reason,/does not record what merge-check read/);
+ assert.match(writeEvidence(passed({},{content:{head:OTHER}}),{cwd:root,now:T0}).reason,/does not match its PR/);
+ assert.match(writeEvidence(passed({},{start:T0-EVIDENCE_TTL_MS-1}),{cwd:root,now:T0}).reason,/does not match its PR/);
+ // A failure that removed it also stops the binding-less record a mixed-version ASC might write later.
+ fs.writeFileSync(file,JSON.stringify({...good,readStartedAt:undefined}));revokeFailed(ARGS,{cwd:root,now:T0+1});assert.equal(fs.existsSync(file),false);
+});
+
+test('#2437: a failure record that cannot be written removes every pass it names, and old records are pruned',t=>{
+ const {root}=repo(t),dir=path.join(root,'.git',EVIDENCE_DIR);
+ const file=writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).path;
+ fs.writeFileSync(path.join(dir,FAILURE_DIR),'not a directory');
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[file],'fail closed as before #2437');
+ fs.rmSync(path.join(dir,FAILURE_DIR));
+ revokeFailed(ARGS,{cwd:root,now:T0-4*EVIDENCE_TTL_MS});
+ revokeFailed(['o/r','13'],{cwd:root,now:T0});
+ const names=fs.readdirSync(path.join(dir,FAILURE_DIR));
+ assert.equal(names.length,1,'a record older than any live pass could have read is removed');assert.match(names[0],new RegExp(`^${T0}-`));
+ // A broken record that cannot be read stops nothing it does not name; one whose end is unreadable stops what it names.
+ fs.writeFileSync(path.join(dir,FAILURE_DIR,'broken.json'),'{');
+ writeEvidence(passed({},{start:T0+100,end:T0+200}),{cwd:root,now:T0+300});assert.equal(decide(root,MERGE,{now:T0+400}),null);
+ fs.writeFileSync(path.join(dir,FAILURE_DIR,'unknown-end.json'),JSON.stringify({schema:'asc-merge-failure/v1',prs:[12],heads:[],readFinishedAt:'later',contentSha256:null,recordedAt:iso(T0)}));
+ assert.match(decide(root,MERGE,{now:T0+400})?.reason??'',/失効した/);
+ // The next failure record removes it, so it does not stop the passes for ever.
+ fs.writeFileSync(path.join(dir,FAILURE_DIR,'unknown-end.json'),JSON.stringify({schema:'asc-merge-failure/v1',prs:[12],heads:[],readFinishedAt:iso(T0),contentSha256:null,recordedAt:'later'}));
+ assert.match(decide(root,MERGE,{now:T0+400})?.reason??'',/失効した/);
+ revokeFailed(['o/r','13'],{cwd:root,now:T0+500});assert.equal(fs.existsSync(path.join(dir,FAILURE_DIR,'unknown-end.json')),false);
+});
+
+test('#2437 review M1: a failed CLI merge-check records what it read, and a pass read after it is used',{skip:process.platform==='win32'},t=>{
+ const {root}=repo(t),bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
+ // A PR whose HEAD is not the expected one: the check reads the PR whole and fails (exit 2).
+ const pr={number:12,state:'OPEN',isDraft:false,merged:false,headRefOid:OTHER,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:'c'.repeat(40),mergeStateStatus:'CLEAN',body:'',comments:{totalCount:0},closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
+ fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nif(process.argv[3]==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
+ const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};delete env.NODE_OPTIONS;
+ const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const run=spawnSync(process.execPath,[cli,'merge-check','o/r','12','--head',H,'--base','main','--reviewed',H],{encoding:'utf8',env,cwd:root});
+ assert.equal(run.status,2,run.stderr);
+ const result=JSON.parse(run.stdout.trim().split('\n').at(-1));assert.equal(result.read.content.head,OTHER);
+ const dir=path.join(root,'.git',EVIDENCE_DIR,FAILURE_DIR),names=fs.readdirSync(dir).filter(name=>name.endsWith('.json'));assert.equal(names.length,1);
+ const record=JSON.parse(fs.readFileSync(path.join(dir,names[0]),'utf8'));
+ assert.equal(record.contentSha256,sha(result.read.content),'the failure is bound to what it read');assert.equal(record.readFinishedAt,result.observedAt);
+ assert.deepEqual([record.prs,record.heads],[[12],[H]]);
+ // A pass that began reading after the failure's read ended is written and used; one that began before is not.
+ const end=Date.parse(result.observedAt),now=Math.max(end,Date.parse(record.recordedAt))+3000;
+ assert.equal(writeEvidence(passed({},{start:end-1,end:end+1}),{cwd:root,now}).written,false);
+ assert.equal(writeEvidence(passed({},{start:end+1,end:end+2}),{cwd:root,now}).written,true);
+ assert.equal(decide(root,MERGE,{now:now+1}),null);
+});
+
+// #2441 CodeRabbit: failure records that cannot be listed or read are not "no failure".
+test('#2437: unreadable failure records stop the writer and the hook, and a failure then removes every pass it names',t=>{
+ for(const [name,spoil] of [
+  ['a record that is not a regular file',dir=>fs.mkdirSync(path.join(dir,FAILURE_DIR,'not-a-file.json'),{recursive:true})],
+  ['a failure directory that cannot be listed',dir=>fs.writeFileSync(path.join(dir,FAILURE_DIR),'not a directory')],
+ ]){
+  const {root}=repo(t),dir=path.join(root,'.git',EVIDENCE_DIR);
+  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,true,name);
+  assert.equal(decide(root,MERGE),null,name);
+  spoil(dir);
+  assert.match(decide(root,MERGE)?.reason??'',/失敗の記録（[^）]*failures）を読めず/,name);
+  const file=evidenceFile(root);
+  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:root,now:T0}).written,false,name);
+  // A failure read after the pass would leave it; its record cannot be read back, so every pass it names goes.
+  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[file],name);
+ }
+});
+
+test('#2437: a pass larger than the hook reads is not written, and passes past their expiry are removed',t=>{
+ const {root}=repo(t);
+ const big=writeEvidence(passed({},{content:{note:'x'.repeat(64*1024)}}),{cwd:root,now:T0});
+ assert.equal(big.written,false);assert.match(big.reason,/exceeds the 64 KiB/);assert.deepEqual(passFiles(root),[]);
+ const old=writeEvidence(passed(),{cwd:root,now:T0});assert.equal(old.written,true);
+ const next=writeEvidence(passed({},{start:T0+EVIDENCE_TTL_MS,end:T0+EVIDENCE_TTL_MS+1}),{cwd:root,now:T0+EVIDENCE_TTL_MS+2});
+ assert.equal(next.written,true,next.reason);assert.deepEqual(passFiles(root),[next.path],'the expired pass is removed');
+});
+
+// #2466 (1): a slower check that began reading before a later one used to leave its pass out for the later one's. A
+// failure recorded after that stopped the later pass (it read the failure's content) and not the slower one (it began
+// reading after the failure's read ended and read other content): no pass was left. Each pass now has its own file.
+test('#2466: a pass that began reading before a later pass is written too, and stays when a failure stops only the later one',t=>{
+ const {root}=repo(t);
+ const later=writeEvidence(passed({},{start:T0-3000,end:T0-1000}),{cwd:root,now:T0});assert.equal(later.written,true);
+ const slower=writeEvidence(passed({},{start:T0-4000,end:T0-500,content:{comments:1}}),{cwd:root,now:T0+100});
+ assert.equal(slower.written,true,slower.reason);assert.notEqual(slower.path,later.path);
+ assert.equal(decide(root,MERGE,{now:T0+200}),null);
+ // The failure read the later pass's content until T0-5000, and is recorded after both passes.
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000,{checks:[{context:'linux',state:'pass'}]})}),[later.path]);
+ assert.deepEqual(passFiles(root),[slower.path]);
+ assert.equal(decide(root,MERGE,{now:T0+600}),null,'the slower pass, which the failure does not stop, is used');
+ // A failure that stops both leaves none.
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+700,read:null}),[slower.path]);
+ assert.match(decide(root,MERGE,{now:T0+800})?.reason??'',/記録が無い/);
+});
+
+// #2466 (2): a failure removes the file it judged only. Another check that writes its pass between that judgement and
+// the removal writes its own file, which stays and is used (before, the removal without the short lock could remove
+// it: the reason given for that removal, an older hook using a stopped pass, no longer held after OLD_HOOK_EXPIRY).
+test('#2466: a pass another check writes between a failure\'s judgement and its removal stays and is used',t=>{
+ const {root}=repo(t);
+ const old=writeEvidence(passed({},{start:T0-9500,end:T0-9400}),{cwd:root,now:T0});assert.equal(old.written,true);
+ const rm=fs.rmSync;let fresh=null,busy=false;
+ fs.rmSync=(target,...rest)=>{
+  if(!busy&&fresh===null&&String(target)===old.path){busy=true;try{fresh=writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+600});}finally{busy=false;}}
+  return rm(target,...rest);
+ };
+ let removed;try{removed=revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)});}finally{fs.rmSync=rm;}
+ assert.equal(fresh?.written,true,JSON.stringify(fresh));assert.deepEqual(removed,[old.path]);
+ assert.deepEqual(passFiles(root),[fresh.path]);
+ assert.equal(decide(root,MERGE,{now:T0+700}),null,'the pass read after the failure stays and is used');
+});
+
+test('#2437 CodeRabbit: a pass stopped by a failure settles its reviews, and loses the settlement on a later error',t=>{
+ const {root}=repo(t),common=commonGitDir(root);
+ const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:root}}];
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ revokeFailed(ARGS,{cwd:root,now:T0-500,read:null});
+ const stopped=passed({items:[review]},{start:T0-2000,end:T0-1000}),e=writeEvidence(stopped,{cwd:root,now:T0,reviewStatus:entries});
+ assert.equal(e.written,false);assert.equal(e.stopped,true);assert(readReviewSettlement(common,e.reviewSettlement,entries),'its own receipt is saved');
+ assert.deepEqual(passFiles(root),[]);
+ revokeReviewSettlement({...stopped,mergeEvidence:e});assert.equal(readReviewSettlement(common,e.reviewSettlement,entries),null);
+});
+
+// The merge hook and the removal of src/merge-evidence.mjs before #2437 (entries, mergeEvidenceDecision, revokeEvidence).
+const OLD_SCHEMA='asc-merge-evidence/v1';
+const oldHookUses=(file,now)=>{try{const e=JSON.parse(fs.readFileSync(file,'utf8'));const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return e?.schema===OLD_SCHEMA&&Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;}catch{return false;}};
+const oldRemove=(dir,pr,head)=>{for(const name of fs.readdirSync(dir).filter(n=>n.endsWith('.json'))){const file=path.join(dir,name);try{const e=JSON.parse(fs.readFileSync(file,'utf8'));if(e?.schema===OLD_SCHEMA&&(e.pr===pr||String(e.head).toLowerCase()===head))fs.rmSync(file,{force:true});}catch{/* as before #2437 */}}};
+
+// (CodeRabbit) A failure recorded while a writer is between its judgement and its rename lists the passes before the
+// writer's is there. The pass in place is used by no hook (a hook before #2437 reads `expiresAt`, which is not a time;
+// this one refuses it by the failure record), and the writer, judging again after its rename, takes it back.
+test('#2437 CodeRabbit: a pass renamed after a failure listed the passes is used by no hook and taken back',t=>{
+ const {root}=repo(t),rename=fs.renameSync;let seen=null;
+ fs.renameSync=(from,to)=>{
+  if(seen!==null||!/__12__.+\.json\.tmp$/.test(String(from)))return rename(from,to);
+  seen={removed:revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-3000,T0-1000)})};
+  const r=rename(from,to);
+  Object.assign(seen,{file:to,format:JSON.parse(fs.readFileSync(to,'utf8')).format,oldHook:oldHookUses(to,T0+600),decision:decide(root,MERGE,{now:T0+600})?.decision});
+  return r;
+ };
+ let r;try{r=writeEvidence(passed({},{start:T0-2000,end:T0-1500}),{cwd:root,now:T0});}finally{fs.renameSync=rename;}
+ assert.deepEqual(seen.removed,[],'nothing was there to remove');
+ assert.equal(seen.format,2,'the pass was in place');
+ assert.equal(seen.oldHook,false,'a hook before #2437 does not use it');
+ assert.equal(seen.decision,'deny','this hook refuses it by the failure record');
+ assert.equal(r.written,false,JSON.stringify(r));assert.equal(r.stopped,true);
+ assert.equal(fs.existsSync(seen.file),false,'no pass is left');
+});
+
+// (review M1) Hooks and merge-checks of both sides of #2437 share the evidence directory: a hook before #2437 does not
+// use a pass this writes; a merge-check before #2437 removes it by PR or HEAD when it runs or fails; this hook does not use
+// a pass a merge-check before #2437 wrote (no binding of its read), and a failure removes it.
+test('#2437 review M1: passes and removals of a merge-check before #2437 and of this one do not let a stopped pass through',t=>{
+ const {root}=repo(t);
+ const file=writeEvidence(passed(),{cwd:root,now:T0}).path,dir=path.dirname(file);
+ assert.equal(decide(root,MERGE,{now:T0+100}),null,'this hook uses it');
+ assert.equal(oldHookUses(file,T0+100),false,'a hook before #2437 does not');
+ oldRemove(dir,12,H);assert.equal(fs.existsSync(file),false,'a merge-check before #2437 removes it');
+ assert.equal(decide(root,MERGE,{now:T0+100})?.decision,'deny');
+ // A pass from before #2437, in the one file per PR it wrote: no format, its expiry in expiresAt.
+ const e=passed(),legacy=path.join(dir,'o__r__12.json');
+ fs.writeFileSync(legacy,JSON.stringify({schema:OLD_SCHEMA,repo:e.repo,pr:e.pr,head:e.head,base:e.base,baseSha:e.baseSha,passedAt:iso(T0),expiresAt:iso(T0+EVIDENCE_TTL_MS)}));
+ assert.equal(oldHookUses(legacy,T0+100),true);
+ assert.match(decide(root,MERGE,{now:T0+100})?.reason??'',/束縛が無い/,'this hook does not use it');
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[legacy],'a failure removes it');
 });
