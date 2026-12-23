@@ -45,7 +45,7 @@ test('#2462 reusing an earlier name of a renamed branch stops, from either name'
  assert.throws(()=>relatedReviewBranches(g.repo,['x']),/previously renamed branch name has been reused/);
 });
 
-test('#2462 after a renamed branch is deleted, a branch made again under either name has no earlier aliases',t=>{
+test('#2462 after a renamed branch is deleted, a branch made again under either name has no earlier aliases from the branch reflogs',t=>{
  const f=fixture(t);
  f.git('branch','a');f.git('branch','-m','a','b');f.git('branch','-D','b');
  f.git('branch','a');assert.deepEqual(relatedReviewBranches(f.repo,['a']),['a']);
@@ -54,10 +54,10 @@ test('#2462 after a renamed branch is deleted, a branch made again under either 
  f.git('branch','-D','a');f.git('branch','-m','b','d');
  assert.deepEqual(sorted(relatedReviewBranches(f.repo,['d'])),['b','d']);
  assert.deepEqual(relatedReviewBranches(f.repo,['a']),['a']);
- // A rename made while checked out also stays in HEAD's reflog. #2462 reads the branch reflogs only, so the deleted
- // branch's aliases do not carry over to the name made again (the earlier `--all` read found them there).
+ // A rename made while checked out also stays in HEAD's reflog, which is read as before #2462 (a branch without a
+ // reflog of its own has the rename only there). After the renamed branch is deleted, that record still names the alias.
  const g=fixture(t);g.git('switch','-qc','x');g.git('branch','-m','x','y');g.git('switch','-q','main');g.git('branch','-D','y');g.git('branch','x');
- assert.deepEqual(relatedReviewBranches(g.repo,['x']),['x']);
+ assert.deepEqual(sorted(relatedReviewBranches(g.repo,['x'])),['x','y']);
 });
 
 test('#2462 the alias reads do not grow with remote-tracking refs and tags, and one judgement reads them once',t=>{
@@ -124,4 +124,16 @@ test('#2462 (CodeRabbit) a branch without its own reflog, renamed while checked 
  f.git('-c','core.logAllRefUpdates=true','branch','x');
  assert.equal(spawnSync('git',['-C',f.repo,'reflog','exists','refs/heads/x']).status,0);
  for(const seed of ['x','y'])assert.throws(()=>relatedReviewBranches(f.repo,[seed],new Map()),/previously renamed branch name has been reused/,seed);
+ // (review Q1) The renamed branch gets a reflog of its own only after the rename: the record is still in HEAD's.
+ const g=fixture(t);
+ g.git('config','core.logAllRefUpdates','false');g.git('switch','-qc','x');g.git('branch','-m','x','y');
+ g.git('-c','core.logAllRefUpdates=true','commit','--allow-empty','-qm','later');
+ assert.equal(spawnSync('git',['-C',g.repo,'reflog','exists','refs/heads/y']).status,0);
+ for(const seed of ['x','y'])assert.deepEqual(sorted(relatedReviewBranches(g.repo,[seed],new Map())),['x','y'],seed);
+ // A rename recorded in a linked worktree's HEAD only.
+ const h=fixture(t),linked=path.join(h.root,'linked');
+ h.git('worktree','add','-q','-b','p',linked);h.git('config','core.logAllRefUpdates','false');
+ const lg=(...args)=>{const r=spawnSync('git',['-C',linked,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);};
+ lg('switch','-qc','r');lg('branch','-m','r','s');
+ for(const seed of ['r','s'])assert.deepEqual(sorted(relatedReviewBranches(h.repo,[seed],new Map())),['r','s'],seed);
 });

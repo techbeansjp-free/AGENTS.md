@@ -798,36 +798,25 @@ function entryProblem(entry,branch,name){
  return null;
 }
 
-/** The rename records and the local branch names, read once per judgement (#2462). Git writes a rename only into the
- * reflog of the new local branch (and of HEAD while it is checked out), so remote-tracking refs and tags are not read:
- * their count does not change the reads. A deleted branch takes its rename records with it. */
+/** The rename records and the local branch names, read once per judgement (#2462). Git writes a rename into the reflog
+ * of the new local branch and, while it is checked out, of that worktree's HEAD (the only place when the branch has no
+ * reflog of its own: core.logAllRefUpdates=false). Those reflogs are read: the remote-tracking refs and tags, which
+ * never hold a rename, are not, so their count does not change the read. */
 const branchAliasReads=new WeakMap();
 const RENAME_RECORD=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s;
 const renameGroup=subject=>{const match=RENAME_RECORD.exec(subject);return match?[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)]:null;};
-/** (CodeRabbit, review M1) A local branch without a reflog of its own (made with core.logAllRefUpdates=false) that was
- * renamed while checked out has the rename only in HEAD's reflog. When any live local branch has no reflog of its own,
- * every reflog is read, as before #2462; otherwise the branch reflogs hold every rename of a live branch. */
-function readBranchAliases(worktree){
- // One read of the branch reflogs: the selector names the branches that have one, the subject carries the renames.
- const log=gitRun(worktree,['reflog','show','--branches','--format=%gD%x00%gs'],{maxBuffer:PATCH_LOG_BYTES});
+function readBranchAliases(worktree,common=commonDirOf(worktree)){
+ let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
+ // Match the exact ref names, preserving significant whitespace.
+ const read=refs=>gitRun(worktree,['reflog','show','--format=%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
+ let log=read(['--branches','main-worktree/HEAD',...ids.map(id=>`worktrees/${id}/HEAD`)]);
+ // A HEAD Git cannot name (unborn, or a worktree removed meanwhile): every reflog, as before #2462.
+ if(log.status!==0||log.error)log=read(['--all']);
  if(log.status!==0||log.error)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
- const groups=[],logged=new Set();
- for(const line of log.stdout.split('\n')){
-  const split=line.indexOf('\0');if(split<0)continue;
-  const selector=line.slice(0,split),name=selector.slice(0,selector.lastIndexOf('@{'));
-  // A short name is `heads/<name>` when a tag or remote-tracking ref has the same name.
-  for(const prefix of [HEADS_PREFIX,'heads/'])if(name.startsWith(prefix))logged.add(name.slice(prefix.length));
-  logged.add(name);
-  const group=renameGroup(line.slice(split+1));if(group)groups.push(group);
- }
+ const groups=log.stdout.split('\n').map(renameGroup).filter(Boolean);
  const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
- const liveNames=new Set(live.stdout.split('\n'));
- if(![...liveNames].some(name=>name&&!logged.has(name)))return {groups,liveNames};
- // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
- const all=gitRun(worktree,['reflog','show','--all','--format=%gs','--grep-reflog=^Branch: renamed ']);
- if(all.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
- return {groups:all.stdout.split('\n').map(renameGroup).filter(Boolean),liveNames};
+ return {groups,liveNames:new Set(live.stdout.split('\n'))};
 }
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
@@ -839,7 +828,7 @@ function branchAliases(worktree,snapshots,pass){
  }
  // The records are the repository's: every worktree of one common directory shares one read.
  const place=`branch aliases place:${worktree}`;if(!reads.has(place))reads.set(place,commonDirOf(worktree));
- const key=`branch aliases:${reads.get(place)}`;if(!reads.has(key))reads.set(key,readBranchAliases(worktree));
+ const common=reads.get(place),key=`branch aliases:${common}`;if(!reads.has(key))reads.set(key,readBranchAliases(worktree,common));
  return reads.get(key);
 }
 
