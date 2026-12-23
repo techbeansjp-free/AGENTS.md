@@ -326,6 +326,11 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
     // caller neither fails nor revokes (that would stop the later pass too, #2441 review M1).
     if(newerPass(file,e,found))return {written:false,superseded:true,path:file,reason:'a merge-check of this PR that began reading later has already recorded its pass',...own};
     fs.writeFileSync(tmp,bytes,{mode:0o600});fs.renameSync(tmp,file);
+    // Judged again after the rename: a failure that did not get the short lock in its wait removes without it
+    // (revokeFailed), maybe before this rename. Its record is written before that removal, so it is seen here and the
+    // pass is taken back; an older hook, which does not read the failure records, then finds none (#2441 CodeRabbit).
+    let late;try{late=stoppingFailure(e,failures(dir));}catch(error){fs.rmSync(file,{force:true});throw error;}
+    if(late){fs.rmSync(file,{force:true});return {written:false,stopped:true,path:file,reason:`a merge-check of this PR or HEAD failed while this one wrote its pass (its read ended ${late.readFinishedAt})`,...own};}
     return {written:true,path:file,expiresAt:e.expiresAt,...own};
    });
   });

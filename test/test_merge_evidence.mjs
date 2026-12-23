@@ -482,6 +482,31 @@ test('#2437 CodeRabbit: a pass is not written between a failure\'s judgement and
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
 });
 
+// (CodeRabbit) A writer stops after its judgement and before its rename, holding the short lock past a failure's wait;
+// the failure removes without it, before the rename. The writer judges again after its rename and takes its pass back,
+// so an older hook (which does not read the failure records) finds no pass.
+test('#2437 CodeRabbit: a pass renamed after a failure removed without the short lock is taken back',{skip:process.platform==='win32'},async t=>{
+ const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-late-rename-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
+ fs.mkdirSync(path.dirname(file),{recursive:true});
+ const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'paused'),go=path.join(sync,'go'),pause=path.join(sync,'pause.mjs');
+ fs.writeFileSync(pause,`import fs from 'node:fs';const original=fs.renameSync;fs.renameSync=(first,...rest)=>{if(String(first).startsWith(${JSON.stringify(file+'.')})&&String(first).endsWith('.tmp')&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return original(first,...rest);};\n`);
+ const p=spawn(process.execPath,['--import',pause,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(passed({},{start:T0-2000,end:T0-1500})),root,String(T0)],{stdio:['ignore','pipe','pipe']});
+ t.after(()=>{if(p.exitCode===null)p.kill();});
+ let out='',err='';p.stdout.on('data',d=>{out+=d;});p.stderr.on('data',d=>{err+=d;});const done=new Promise(resolve=>p.on('close',resolve));
+ for(let i=0;i<3000&&!fs.existsSync(paused);i++)await delay(10);assert(fs.existsSync(paused));
+ assert(fs.existsSync(`${lock}.reclaim`),'the writer holds the short lock before its rename');
+ // The failure read while the writer did (its read ended at T0-1000), and gives up the short lock at once.
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-3000,T0-1000),wait:50}),[]);
+ assert.equal(fs.existsSync(file),false);
+ fs.writeFileSync(go,'');
+ assert.equal(await done,0,err);
+ const r=JSON.parse(out);
+ assert.equal(r.written,false,out);assert.equal(r.stopped,true,out);
+ assert.equal(fs.existsSync(file),false,'an older hook finds no pass to use');
+ assert.equal(decide(root,MERGE,{now:T0+600})?.decision,'deny');
+ assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
+});
+
 // (CodeRabbit) Processes in a controlled order: A stops at a point under the short lock (`.reclaim`); B, which began
 // reading later, comes meanwhile and marks each try for the short lock that finds it held (EEXIST), so the checks run
 // after B has met A's. B changes nothing until A is through, and then writes its pass. A, having taken a lock over,
