@@ -106,7 +106,15 @@ test('liveMembers counts the members of the group that are not zombies, and says
  put(process.pid,`${process.pid} (node) S 1 ${process.pid} ${process.pid} 0 -1`);
  fs.writeFileSync(path.join(dir,'1001','stat'),'1001 (a) Z (b) Z 1 777 777 0 -1');
  put(1002,'1002 (x) Z 1 777 777 0 -1');put(1003,'1003 (y) S 1 778 778 0 -1');fs.mkdirSync(path.join(dir,'self'));
+ // A zombie's task list holds its main thread alone, in Z.
+ put('1001/task/1001','1001 (a) Z (b) Z 1 777 777 0 -1');put('1002/task/1002','1002 (x) Z 1 777 777 0 -1');
  assert.equal(liveMembers(777,dir),false,'zombies only, whatever their command name holds');
+ // A process whose main thread ended while another thread runs shows Z in its own stat but is alive.
+ put('1002/task/1005','1005 (x) S 1 777 777 0 -1');
+ assert.equal(liveMembers(777,dir),true,'a Z main thread with a running thread is alive');
+ fs.rmSync(path.join(dir,'1002','task','1005'),{recursive:true});fs.rmSync(path.join(dir,'1001','task'),{recursive:true});
+ assert.equal(liveMembers(777,dir),true,'a Z process whose threads cannot be read is taken for alive');
+ put('1001/task/1001','1001 (a) Z (b) Z 1 777 777 0 -1');
  put(1004,'1004 (node test) R 1 777 777 0 -1');
  assert.equal(liveMembers(777,dir),true);
  // On Linux the real /proc shows this process's own group as live.

@@ -75,11 +75,15 @@ export function groupSpawnSync(command,args,options){
 export function liveMembers(pgid,procDir='/proc'){
  let names;try{names=fs.readdirSync(procDir);}catch{return null;}
  // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces and parentheses, so it ends at the last ')'.
- const stat=name=>{try{const t=fs.readFileSync(path.join(procDir,name,'stat'),'utf8'),f=t.slice(t.lastIndexOf(')')+2).split(' ');return {state:f[0],pgrp:Number(f[2])};}catch{return null;}};
- if(!stat(String(process.pid)))return null;
+ const stat=file=>{try{const t=fs.readFileSync(file,'utf8'),f=t.slice(t.lastIndexOf(')')+2).split(' ');return {state:f[0],pgrp:Number(f[2])};}catch{return null;}};
+ if(!stat(path.join(procDir,String(process.pid),'stat')))return null;
+ // The process's stat shows its main thread: a process whose main thread ended while others run shows Z there, so a
+ // Z process is a zombie only if none of its threads (task/*/stat) is still running; a task list it cannot read is alive.
+ const running=name=>{let tasks;try{tasks=fs.readdirSync(path.join(procDir,name,'task'));}catch{return true;}
+  return tasks.some(id=>{const s=stat(path.join(procDir,name,'task',id,'stat'));return s&&s.state!=='Z';});};
  for(const name of names){
   if(!/^\d+$/.test(name))continue;
-  const s=stat(name);if(s&&s.pgrp===pgid&&s.state!=='Z')return true;
+  const s=stat(path.join(procDir,name,'stat'));if(s&&s.pgrp===pgid&&(s.state!=='Z'||running(name)))return true;
  }
  return false;
 }
