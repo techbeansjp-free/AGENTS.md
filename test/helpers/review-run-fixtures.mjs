@@ -68,7 +68,7 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify({args,input})+'\\n');
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:fs.readFileSync(${JSON.stringify(review)},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',modelUsage:{}}));
 });`,0o700);
- // #2429: host-session asks the Host `--help` and `auth status` before every launch and renames the session after it (148 times each in 04_ledger). A Node
+ // #2429: host-session asks the Host `--help` and `auth status` before every launch and renames the session after it (148 times each in the former 04_ledger). A Node
  // start costs about 120 ms each (load 8), so on POSIX a /bin/sh front answers those two and the rename (--resume, after
  // reading stdin) with the same text as the module above and hands every other call to it unchanged (exec keeps the pid, stdin, exit status and signals).
  if(process.platform!=='win32')fs.writeFileSync(executable,`#!/bin/sh\nfor a do if [ "$a" = --help ]; then printf '%s\\n' ${shellArg(HELP)}; exit 0; fi; done\nif [ "$1" = auth ]; then printf '%s\\n' ${shellArg(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}))}; exit 0; fi\nfor a do if [ "$a" = --resume ]; then cat >/dev/null; printf '%s\\n' ${shellArg(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}))}; exit 0; fi; done\nexec ${shellArg(process.execPath)} ${shellArg(`${executable}.mjs`)} "$@"\n`,{mode:0o700});
@@ -119,6 +119,8 @@ const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(':
 // #2326: the chain names the worktree in each git (`git -C <wt>`), so it runs from any directory: by default one that is
 // in no Git repository (a git add or commit without -C fails there instead of committing another checkout).
 const MESSAGE_PLACEHOLDER='<commit messageのfile（worktreeの外）>';
+// The chain review-run prints after an edit (#2179 x2179i). (CodeRabbit 5th on cddaf73c3) The paths quoted as the product quotes them (TMPDIR=/tmp/asc space).
+const chainFor=(f,{args='',after=args}={})=>`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${args} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '${MESSAGE_PLACEHOLDER}' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${after}`;
 async function runChain(line,deps,{msg='fix: as printed',cwd=null}={}){
  const out=[],ran=[];
  const away=tempDir('asc-chain-cwd-'),message=path.join(away,'msg.txt');fs.writeFileSync(message,`${msg}\n`);
@@ -214,4 +216,7 @@ const host=args.at(-1);console.log('user git');console.log('hostname '+(host==='
 // another repository (or one that cannot be read, or a worktree whose repository is unknown) stops before gh is asked.
 const startOnly=(text,extra={})=>{const e=(t2,at,uuid)=>({text:t2,at,uuid});return {session:()=>({sessionId:'s',entries:[e(text,2000,'u1')]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42}),ghIssue,...extra};};
 
-export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly};
+// A file mode cannot hide a file from Windows or from root.
+const unreadableSkip=process.platform==='win32'||process.getuid?.()===0;
+
+export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,chainFor,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly,unreadableSkip};
