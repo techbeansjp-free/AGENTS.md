@@ -816,7 +816,7 @@ test('questions: the PR body must record every question id of the reviews as 対
  problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所:  \n',/r0-Q2: 未確認 needs 探した場所: /);
  // The parent does not decide 対象外; any other value fails too.
  for(const value of ['対象外','保留','done'])problem(`asc-question r0-Q1 対象内\nasc-question r0-Q2 ${value}\n`,/r0-Q2: the disposition is .*, not 対象内 or 未確認/);
- problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form; no record of r0-Q1/);
+ problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form "<id> 対象内" \(a note after a colon: "<id> 対象内: <note>"\) or "<id> 未確認 探した場所: <places>"; no record of r0-Q1/);
  // A record inside a code block, in a line's middle, or a decision line in the body is no record.
  problem('```\nasc-question r0-Q1 対象内\n```\nsee asc-question r0-Q2 対象内\nasc-question-decision r0-Q2 対象外\n',/no record of r0-Q1, r0-Q2/);
  problem('Example\n2. item\n   ```text\n    ```\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n```\n',/no record of r0-Q1, r0-Q2/);
@@ -867,12 +867,33 @@ test('questions: a record line that the body hides as HTML is named with the cau
  // An HTML block that closes its tag still hides the rest of the block; an unclosed backtick keeps the line unread.
  assert.match(questions('<div></div>\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it is read as an HTML block; no record of r0-Q1\./);
  assert.match(questions('a ` b\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it follows an unclosed backtick \(`\) on an earlier line; no record of r0-Q1\./);
- // Code (fenced, indented, inline) and block quotes are visible examples: beside complete records they pass, and
- // alone they are only "no record", as before.
+ // Code (fenced, indented, inline) and block quotes are visible examples: beside complete records they pass. Alone,
+ // fenced code and quotes are only "no record"; #2471: indented and inline code are named as examples with the reason.
  for(const example of ['```\nasc-question r0-Q1 対象内\n```','    asc-question r0-Q1 対象内','> asc-question r0-Q1 対象内','``x\nasc-question r0-Q1 対象内\n``','``x\nasc-question r0-Q1 対象内`` <span x></span>']){
   assert.equal(questions(`${records}\n${example}\n`,both).result.passed,true,example);
   const alone=questions(`${example}\n\nasc-question r0-Q2 対象内\n`,both).found.detail;
-  assert.match(alone,/no record of r0-Q1\./,example);assert.doesNotMatch(alone,/is not read as a record/,example);
+  assert.match(alone,/no record of r0-Q1[.;]/,example);
+  if(/^ {4}|^``x/.test(example))assert.match(alone,/line \d+ "asc-question r0-Q1 対象内[^"]*" is not read as a record because it is (?:an indented code block|in inline code)/,example);
+  else assert.doesNotMatch(alone,/is not read as a record/,example);
+ }
+});
+// #2471: the record forms parents write (list items at any depth, blanks before, a note after 対象内:) are read; a
+// record in code (inline or indented) is an example, named only when the records are incomplete, so a body showing the
+// form does not fail for it. A disposition that is not exactly 対象内 or 未確認 is never read as one.
+test('questions: list, indent and a note after 対象内 are read; a record in code is named as an example only when a record is missing (#2471)',()=>{
+ const entries=asking(1),source=verifyEvidenceChain(entries).questions[0].source,src=`asc-question-source r0-Q1 ${source}`;
+ const check=body=>questions(`Relates to #1\n\n${body}\n`,entries,()=>{},{bind:false});
+ for(const body of [`- asc-question r0-Q1 対象内\n- ${src}`,`* asc-question r0-Q1 対象内\n* ${src}`,`  asc-question r0-Q1 対象内\n  ${src}`,`1. asc-question r0-Q1 対象内\n2. ${src}`,
+  `- 質問\n    - asc-question r0-Q1 対象内\n    - ${src}`,`- 質問\n\t- asc-question r0-Q1 対象内\n\t- ${src}`,
+  `  - asc-question r0-Q1 対象内: main threadだけが終わったprocessはstatがZでも生存（#2444）\n  - ${src}`,`asc-question r0-Q1 対象内：注記\n${src}`,
+  `asc-question r0-Q1 対象内\n${src}\n\n書き方の例: \n\`asc-question <id> 対象内\``])assert.equal(check(body).result.passed,true,body);
+ // #2456 before the fix: the source line in backticks was dropped without a reason.
+ const pr2456=check(`- asc-question r0-Q1 対象内\n- \`${src}\``);assert.equal(pr2456.result.passed,false);
+ assert.match(pr2456.found.detail,/line 4 "- `asc-question-source r0-Q1 [0-9a-f]+" is not read as a record because it is in inline code \(backticks\): an example, not a record; write the record as plain text/);
+ const indented=check(`段落\n\n    asc-question r0-Q1 対象内\n\n${src}`);assert.equal(indented.result.passed,false);
+ assert.match(indented.found.detail,/line 5 "asc-question r0-Q1 対象内" is not read as a record because it is an indented code block/);assert.match(indented.found.detail,/no record of r0-Q1/);
+ for(const [rest,why] of [['対象内 ではない',/is not in the form "<id> 対象内" \(a note after a colon: "<id> 対象内: <note>"\) or "<id> 未確認 探した場所: <places>"/],['対象内です',/the disposition is 対象内です, not 対象内 or 未確認/],['未確認: 探した場所: x',/the disposition is 未確認:/]]){
+  const refused=check(`asc-question r0-Q1 ${rest}\n${src}`);assert.equal(refused.result.passed,false,rest);assert.match(refused.found.detail,why,rest);
  }
 });
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
