@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_RUN_NAME,STATE_DIR,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,validDetachedBranches} from './review-ledger.mjs';
+import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,reviewWorktreeLocations,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,validDetachedBranches} from './review-ledger.mjs';
 import {gitPathOutput,readGitOnce,validBranchName} from './source-limits.mjs';
 import {git as sessionGit,sessionLocation} from './session-location.mjs';
 
@@ -426,8 +426,8 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
  if(!legacyOnly){
   const list=gitRun(worktree,['worktree','list','--porcelain','-z']);
   if(list.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE',`the worktrees of ${worktree} cannot be listed`);
-  const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
-  retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const result=gitRun(worktree,['worktree','list','--porcelain','-z']);return result.status===0?locations(result.stdout):null;},locations(list.stdout),{deferred:true});
+  const locations=output=>reviewWorktreeLocations(output,selected);
+  retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify(selected?[...selected].sort():null)}`,()=>{const result=gitRun(worktree,['worktree','list','--porcelain','-z']);return result.status===0?locations(result.stdout):null;},locations(list.stdout),{deferred:true});
   const requestedHead=head??git(worktree,['rev-parse','--verify','HEAD']);
   for(const record of list.stdout.split('\0\0')){
    const location=record.split('\0')[0];
