@@ -1174,6 +1174,8 @@ export function undeclaredQuestions(items,{inScopeIds=[],unreachedIds=[]}={}){
  const {known,groups}=chainQuestions(items),given=new Set(inScopeIds),idError=message=>Object.assign(Error(message),{code:'ASC_QUESTION_ID'});
  const unknown=(flag,id)=>idError(`${flag} ${id} is not a question of the previous reviews (their questions: ${[...known.keys()].join(', ')||'none'})`);
  for(const id of inScopeIds)if(!known.has(id))throw unknown('--in-scope-question',id);
+ // (independent review L4) A repeated id is named as such, before the test of a --pre-commit call.
+ for(const [flag,ids] of [['--in-scope-question',inScopeIds],['--unreached-question',unreachedIds]])if(new Set(ids).size!==ids.length)throw idError(`${flag} gives the same id more than once`);
  for(const id of unreachedIds){
   if(given.has(id))throw idError(`--unreached-question ${id} is also given with --in-scope-question; give each question one disposition`);
   if(!known.has(id))throw unknown('--unreached-question',id);

@@ -7,7 +7,7 @@ import {execFileBounded} from './helpers/load-bounds.mjs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -467,6 +467,9 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q2']}),/no disposition for question\(s\) r0-Q1 /);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q2'],unreachedIds:['r0-Q2','r0-Q1']}),/--unreached-question r0-Q2 is also given with --in-scope-question/);
  assert.throws(()=>previousReviews([initial.dir],{unreachedIds:['r0-Q3']}),/--unreached-question r0-Q3 is not a question of the previous reviews/);
+ // (independent review L4) a repeated id is named as repeated, with the code review-run stops on before its test.
+ for(const [inScopeIds,unreachedIds,flag] of [[['r0-Q2','r0-Q2'],['r0-Q1'],'--in-scope-question'],[['r0-Q2'],['r0-Q1','r0-Q1'],'--unreached-question']])
+  assert.throws(()=>undeclaredQuestions([{outputDir:initial.dir,status:status(first),statusSha256:initial.sha,result:first}],{inScopeIds,unreachedIds}),error=>error.code==='ASC_QUESTION_ID'&&error.message===`${flag} gives the same id more than once`);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q3']}),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r1-Q1']}),/not a question of the previous reviews/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q1','r0-Q1']}),/given more than once/);
