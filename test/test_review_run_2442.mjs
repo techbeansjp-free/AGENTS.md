@@ -6,6 +6,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {importCycles} from '../src/design-warnings.mjs';
 import {sessionOptions} from '../src/host-session.mjs';
 import {runReviewRun,chainBinding,approvedRestart,restartRequestText} from '../src/review-run.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -212,4 +214,18 @@ test('#2442 (review 008 M1): a chain without a binding that a re-check verified 
  f.commit('test/calc.test.mjs','import test from "node:test";test("x",()=>{});\n','tests');
  const tested=await plain(f);
  assert.equal(tested.exitCode,2,tested.stdout);assert.match(tested.stdout,/検証なしで始まったが、今のHEADにはtestがある/);
+});
+
+// #2445: #2442 made host-session import review-run (dynamically) for the place of the record, and review-run imports
+// host-session. The record's place now sits below both (src/review-record.mjs, its name STATE_DIR in
+// src/review-evidence.mjs). The cycle detector review-run runs on a change (importCycles) finds no cycle in src/, and the
+// name of the record's directory is written once, apart from the Codex Stop pre-filter that must not load the record's
+// modules (#2380 D3; project-assets' shell command is a template string, not a quoted name).
+test('#2445: src/ has no import cycle, and the name of the review-run record is written in one module',()=>{
+ const src=fileURLToPath(new URL('../src/',import.meta.url)),files=fs.readdirSync(src).filter(f=>f.endsWith('.mjs'));
+ const found=importCycles(path.dirname(path.resolve(src)),files.map(f=>path.join(src,f)));
+ assert.equal(found.cut,null);
+ assert.deepEqual(found.cycles.map(c=>c.path.map(p=>path.basename(p.file))),[]);
+ const named=files.filter(f=>/(['"])asc-review\1/.test(fs.readFileSync(path.join(src,f),'utf8'))).sort();
+ assert.deepEqual(named,['codex-hook.mjs','review-evidence.mjs']);
 });
