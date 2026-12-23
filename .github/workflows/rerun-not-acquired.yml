@@ -32,15 +32,17 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          # 新しいrunと今のattemptは、POSTの直前に読む（eventが遅れて届いても、古いrun・attemptを再実行しない。#2459）。
           gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=20 > "$RUNNER_TEMP/runs.json"
-          decision=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" <<'DECIDE'
-          // Inputs: the workflow_run event, the jobs of its attempt and the recent runs of its workflow on its branch.
-          // Prints "rerun" or "skip" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs runs this text.
+          gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/current.json"
+          decision=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
+          // Inputs: the workflow_run event, the jobs of its attempt, the recent runs of its workflow on its branch and the
+          // run as it is now. Prints "rerun" or "skip" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs runs this text.
           import fs from 'node:fs';
           const maxAttempt=3;
-          const [eventPath,jobsPath,runsPath]=process.argv.slice(2);
+          const [eventPath,jobsPath,runsPath,currentPath]=process.argv.slice(2);
           const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
-          const run=read(eventPath).workflow_run,jobs=read(jobsPath),runs=read(runsPath);
+          const run=read(eventPath).workflow_run,jobs=read(jobsPath),runs=read(runsPath),current=read(currentPath);
           const passed=new Set(['success','skipped','neutral']);
           // A job never acquired by a runner is cancelled with no step.
           const notAcquired=job=>job.status==='completed'&&job.conclusion==='cancelled'&&Array.isArray(job.steps)&&job.steps.length===0;
@@ -56,8 +58,14 @@ jobs:
            if(!failed.every(notAcquired))return 'another job failed, and a rerun would not make the run pass';
            if(!Array.isArray(runs.workflow_runs))return 'the run list is missing';
            if(runs.workflow_runs.some(other=>other.id!==run.id&&other.run_number>run.run_number))return 'a newer run of this workflow exists for the branch';
+           // The event can arrive late, after the run was rerun: only the latest attempt, completed, is rerun.
+           if(current?.id!==run.id)return 'the current state of the run is missing';
+           if(current.run_attempt!==run.run_attempt)return `the run is now at attempt ${current.run_attempt}`;
+           if(current.status!=='completed')return `the run is now ${current.status}`;
            return '';
           })();
+          // The actor that started this attempt shows whether a rerun by the GITHUB_TOKEN of this workflow raises workflow_run again (#2459).
+          console.error(`triggered by ${run.triggering_actor?.login}`);
           console.error(reason?`skip: ${reason}`:`rerun: run ${run.id} attempt ${run.run_attempt}`);
           console.log(reason?'skip':'rerun');
           DECIDE
