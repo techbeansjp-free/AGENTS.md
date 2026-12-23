@@ -13,7 +13,8 @@
  *   Only `gh pr merge` is checked (#2186); ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
  * - Limits: an Agent with the same rights can write the file itself. This stops a mistaken merge or a rule not read, not a
  *   forgery: that needs a check the server requires. A Host without the hook keeps only the written rule (merge-grant.md).
- *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. */
+ *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. A hook
+ *   before #2437 does not read the failure records; it uses only v1 records, so it refuses the v2 passes (EVIDENCE_SCHEMA). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
@@ -21,7 +22,12 @@ import {mergeCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
 
-export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
+// v2 (#2437): a pass bound to its read. A hook before #2437 uses only v1 records and does not read the failure records,
+// so it never uses a v2 pass, which a failure may stop while it is in place (#2441 CodeRabbit): it refuses the merge
+// until it is updated. v1 records (from a merge-check before #2437) are read here only to be removed: they bind no read.
+export const EVIDENCE_SCHEMA='asc-merge-evidence/v2';
+const LEGACY_SCHEMA='asc-merge-evidence/v1';
+const known=e=>e?.schema===EVIDENCE_SCHEMA||e?.schema===LEGACY_SCHEMA;
 export const EVIDENCE_DIR='asc-merge-check';
 // Long enough to run the merge right after the check; short, since the base and the checks may change after it.
 export const EVIDENCE_TTL_MS=15*60*1000;
@@ -63,7 +69,7 @@ function entries(dir){
  for(const name of names){
   if(!name.endsWith('.json'))continue;
   const file=path.join(dir,name);
-  try{const e=JSON.parse(readSmall(file));if(e?.schema===EVIDENCE_SCHEMA)out.push({file,e});}catch{/* unreadable or broken: no evidence */}
+  try{const e=JSON.parse(readSmall(file));if(known(e))out.push({file,e});}catch{/* unreadable or broken: no evidence */}
  }
  return out;
 }
@@ -110,7 +116,7 @@ function bindingOf(read){
 function bindingProblem(e){
  const start=time(e.readStartedAt),end=time(e.readFinishedAt),passed=time(e.passedAt),c=e.content;
  // Fail closed before comparing: a missing field on both sides (undefined===undefined) binds nothing.
- if(!validRepo(e.repo)||!Number.isSafeInteger(e.pr)||e.pr<1||!SHA.test(e.head??'')||!validBranchName(e.base)||!SHA.test(e.baseSha??''))return 'unbound';
+ if(e.schema!==EVIDENCE_SCHEMA||!validRepo(e.repo)||!Number.isSafeInteger(e.pr)||e.pr<1||!SHA.test(e.head??'')||!validBranchName(e.base)||!SHA.test(e.baseSha??''))return 'unbound';
  if(!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(passed)||start>end||end>passed||passed-start>EVIDENCE_TTL_MS||!c||typeof c!=='object'||Array.isArray(c)||typeof e.contentSha256!=='string')return 'unbound';
  if(contentDigest(c)!==e.contentSha256||c.repo!==e.repo||c.pr!==e.pr||String(c.head).toLowerCase()!==String(e.head).toLowerCase()||c.base!==e.base||c.baseSha!==e.baseSha)return 'unbound';
  return null;
@@ -188,7 +194,7 @@ function withLock(file,fn){
 }
 /** The evidence in file, or null when there is none whole. */
 function evidenceAt(file){
- try{const e=JSON.parse(readSmall(file));return e?.schema===EVIDENCE_SCHEMA?e:null;}catch{return null;}
+ try{const e=JSON.parse(readSmall(file));return known(e)?e:null;}catch{return null;}
 }
 /** Whether file holds a usable pass (bound, not stopped by a failure in found) whose read began after e's. */
 function newerPass(file,e,found){

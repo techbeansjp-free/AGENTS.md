@@ -482,29 +482,47 @@ test('#2437 CodeRabbit: a pass is not written between a failure\'s judgement and
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
 });
 
-// (CodeRabbit) A writer stops after its judgement and before its rename, holding the short lock past a failure's wait;
-// the failure removes without it, before the rename. The writer judges again after its rename and takes its pass back,
-// so an older hook (which does not read the failure records) finds no pass.
-test('#2437 CodeRabbit: a pass renamed after a failure removed without the short lock is taken back',{skip:process.platform==='win32'},async t=>{
+// (CodeRabbit) A writer stops before its rename, holding the short lock past a failure's wait; the failure removes
+// without it (nothing is there yet). The writer renames and stops again before it judges again: a hook before #2437
+// (which does not read the failure records) uses only `asc-merge-evidence/v1` records, so it does not use the v2 pass in
+// place, and this hook refuses it by the failure record. Let go, the writer takes its pass back.
+const oldHookUses=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))?.schema==='asc-merge-evidence/v1';}catch{return false;}}; // entries() before #2437
+test('#2437 CodeRabbit: a pass renamed after a failure removed without the short lock is used by no hook and taken back',{skip:process.platform==='win32'},async t=>{
  const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-late-rename-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
  fs.mkdirSync(path.dirname(file),{recursive:true});
- const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'paused'),go=path.join(sync,'go'),pause=path.join(sync,'pause.mjs');
- fs.writeFileSync(pause,`import fs from 'node:fs';const original=fs.renameSync;fs.renameSync=(first,...rest)=>{if(String(first).startsWith(${JSON.stringify(file+'.')})&&String(first).endsWith('.tmp')&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return original(first,...rest);};\n`);
+ const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,at=name=>path.join(sync,name),pause=at('pause.mjs');
+ const stop=n=>`fs.writeFileSync(${JSON.stringify(at(`paused${n}`))},'');{const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(at(`go${n}`))})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}`;
+ fs.writeFileSync(pause,`import fs from 'node:fs';const original=fs.renameSync;fs.renameSync=(first,...rest)=>{if(!(String(first).startsWith(${JSON.stringify(file+'.')})&&String(first).endsWith('.tmp')))return original(first,...rest);${stop(1)}const r=original(first,...rest);${stop(2)}return r;};\n`);
  const p=spawn(process.execPath,['--import',pause,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(passed({},{start:T0-2000,end:T0-1500})),root,String(T0)],{stdio:['ignore','pipe','pipe']});
  t.after(()=>{if(p.exitCode===null)p.kill();});
  let out='',err='';p.stdout.on('data',d=>{out+=d;});p.stderr.on('data',d=>{err+=d;});const done=new Promise(resolve=>p.on('close',resolve));
- for(let i=0;i<3000&&!fs.existsSync(paused);i++)await delay(10);assert(fs.existsSync(paused));
+ const until=async name=>{for(let i=0;i<3000&&!fs.existsSync(at(name));i++)await delay(10);assert(fs.existsSync(at(name)),name);};
+ await until('paused1');
  assert(fs.existsSync(`${lock}.reclaim`),'the writer holds the short lock before its rename');
  // The failure read while the writer did (its read ended at T0-1000), and gives up the short lock at once.
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-3000,T0-1000),wait:50}),[]);
- assert.equal(fs.existsSync(file),false);
- fs.writeFileSync(go,'');
+ fs.writeFileSync(at('go1'),'');
+ await until('paused2');
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).schema,'asc-merge-evidence/v2','the pass is in place');
+ assert.equal(oldHookUses(file),false,'a hook before #2437 does not use it');
+ assert.equal(decide(root,MERGE,{now:T0+600})?.decision,'deny','this hook refuses it by the failure record');
+ fs.writeFileSync(at('go2'),'');
  assert.equal(await done,0,err);
  const r=JSON.parse(out);
  assert.equal(r.written,false,out);assert.equal(r.stopped,true,out);
- assert.equal(fs.existsSync(file),false,'an older hook finds no pass to use');
- assert.equal(decide(root,MERGE,{now:T0+600})?.decision,'deny');
+ assert.equal(fs.existsSync(file),false,'no pass is left');
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
+});
+
+// A v1 record (a merge-check before #2437) binds no read: this hook does not use it, and a failure or a new check of the
+// PR removes it, so a hook before #2437 does not use it after that failure either.
+test('#2437 CodeRabbit: a v1 pass is not used and is removed by a failure that names it',t=>{
+ const {root}=repo(t),file=evidenceFile(root);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const e=JSON.parse(fs.readFileSync(file,'utf8'));fs.writeFileSync(file,JSON.stringify({...e,schema:'asc-merge-evidence/v1'}));
+ assert.equal(decide(root,MERGE,{now:T0+100})?.decision,'deny');
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[file]);
+ assert.equal(fs.existsSync(file),false);
 });
 
 // (CodeRabbit) Processes in a controlled order: A stops at a point under the short lock (`.reclaim`); B, which began
