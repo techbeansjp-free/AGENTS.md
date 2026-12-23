@@ -28,7 +28,14 @@ test('#2460: unusedTestCommand names the command that runs instead and why, and 
  assert.equal(unusedTestCommand('npm test',{stored:'npm test'}),null,'the recorded command given again');
  assert.equal(unusedTestCommand('npm test',{}),null,'nothing recorded or declared: the given one runs');
  assert.match(unusedTestCommand('node --test a.mjs',{stored:'npm test'}),/（node --test a\.mjs）は実行しない。再確認は初回のreview-runが記録した命令（npm test）で検証する[\s\S]*testCommandを宣言する/);
- assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason even when it equals nothing given');
+ assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason when the given command differs from it');
+ // CodeRabbit on #2464: the declaration given as the words it runs is the command that runs: no notice.
+ assert.equal(unusedTestCommand('npm test',{declared:['npm','test']}),null);
+ assert.equal(unusedTestCommand("node --test 'a b.mjs'",{declared:['node','--test','a b.mjs']}),null,'as review-run shows it');
+ // CodeRabbit on #2464: an unchanged HEAD replays its review and runs no test.
+ assert.match(unusedTestCommand('node --test a.mjs',{stored:'npm test',replay:true}),/このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）/);
+ assert.match(unusedTestCommand('node --test a.mjs',{declared:['npm','test'],replay:true}),/再提示するので/);
+ assert.equal(unusedTestCommand('npm test',{stored:'npm test',replay:true}),null,'the reviewed command given again');
 });
 
 test('#2460: a re-check given another --test-command runs the recorded one and says so; the same command given again says nothing',async t=>{
@@ -104,4 +111,17 @@ test('#2460 (r0-Q2): a docs-only change on the light path runs no test, and a gi
  const none=await runReviewRun([f.repo,'--base','main','--pre-commit','--no-test','文書だけ'],f.deps);
  assert.equal(none.exitCode,0,none.stdout);
  assert.doesNotMatch(none.stdout,/は実行しない/);
+});
+
+test('#2460 (CodeRabbit on #2464): an unchanged HEAD replays its review; another --test-command is said to be unused there, and nothing runs',async t=>{
+ const f=await firstReview(t),o=other(f);
+ const tested=f.testRuns(),launched=f.launches().length,r=await f.run(['--test-command',o.command]);
+ assert.equal(r.exitCode,0,r.stdout);
+ assert.match(r.stdout,/渡した--test-command（[^）]*other\.mjs[^）]*）は実行しない。このHEADはレビュー済みで、その結果を再提示するので、testを実行しない/);
+ assert.equal(f.launches().length,launched,'a replay');
+ assert.equal(f.testRuns(),tested,'no test ran');
+ assert.equal(o.ran(),false);
+ const same=await f.run([]);
+ assert.equal(same.exitCode,0,same.stdout);
+ assert.doesNotMatch(same.stdout,/は実行しない/,'the recorded command given again');
 });
