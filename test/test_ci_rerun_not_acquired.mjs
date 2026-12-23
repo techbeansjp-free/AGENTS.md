@@ -101,9 +101,13 @@ test('a run not acquired again and again is rerun up to attempt 7, and at attemp
   if(attempt<maxAttempt)assert.deepEqual(r,{decision:'rerun',reason:`rerun: run ${run.id} attempt ${attempt}`},String(attempt));
   else assert.deepEqual(r,{decision:'exhausted',reason:`exhausted: run ${run.id} attempt ${attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`,prs:['2467']},String(attempt));
  }
- // Only positive integers go into the comment API path; a run with no pull request is still reported in the summary.
- const last={...run,run_attempt:maxAttempt};
- assert.deepEqual(decide(t,{run:{...last,pull_requests:[{number:'1/../x'},{number:0},null,{number:12}]},jobs,runs}).prs,['12']);
+ // Only a pull request whose base is this repository (by valid ids) and whose number is a positive integer is commented on;
+ // a run with no such pull request is still reported in the summary.
+ const last={...run,run_attempt:maxAttempt},base={repo:{id:run.repository.id}};
+ assert.deepEqual(decide(t,{run:{...last,pull_requests:[{base,number:'1/../x'},{base,number:0},null,{number:7},{base:{repo:{id:run.repository.id+1}},number:5},{base,number:12}]},jobs,runs}).prs,['12']);
+ for(const repository of [{...run.repository,id:undefined},{...run.repository,id:String(run.repository.id)}])
+  assert.equal(decide(t,{run:{...last,repository,pull_requests:[{base:{repo:{id:repository.id}},number:12}]},jobs,runs}).prs,undefined);
+ assert.equal(decide(t,{run:{...last,pull_requests:[{base:{repo:{}},number:12}],repository:{...run.repository,id:undefined}},jobs,runs}).prs,undefined);
  for(const pull_requests of [[],undefined,'2467'])assert.equal(decide(t,{run:{...last,pull_requests},jobs,runs}).decision,'exhausted');
  assert.equal(decide(t,{run:{...last,pull_requests:[]},jobs,runs}).prs,undefined);
 });
@@ -161,7 +165,7 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
  // #2470: at the limit the step does not POST a rerun; it comments on the PR, writes an error annotation and a summary that
  // say to rerun by hand, and ends with 0 (the run of this workflow belongs to the default branch's commit).
  const message=`Run https://github.com/example/repo/actions/runs/${run.id} was not acquired by a runner up to attempt ${maxAttempt}, the limit of automatic reruns. Rerun it by hand: \`gh run rerun ${run.id} --failed\``;
- const last={...run,run_attempt:maxAttempt,pull_requests:[{number:2467}]},exhausted=play('exhausted',last,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
+ const last={...run,run_attempt:maxAttempt,repository:{...run.repository,id:1},pull_requests:[{base:{repo:{id:1}},number:2467}]},exhausted=play('exhausted',last,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
  assert.equal(exhausted.status,0,exhausted.stderr);assert.ok(!exhausted.calls.some(line=>line.includes('rerun-failed-jobs')));
  assert.deepEqual(exhausted.calls.slice(3),[`api -X POST repos/example/repo/issues/2467/comments -f body=${message}`]);
  assert.equal(exhausted.stdout,`::error title=Rerun budget exhausted::${message}\n`);assert.equal(exhausted.summary,`${message}\n`);

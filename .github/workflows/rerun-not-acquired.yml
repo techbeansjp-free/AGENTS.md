@@ -81,8 +81,9 @@ jobs:
            exhausted:`exhausted: run ${run.id} attempt ${run.run_attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`,
            rerun:`rerun: run ${run.id} attempt ${run.run_attempt}`,
           }[decision]);
-          // Only positive integers are written into the API path.
-          const prs=decision==='exhausted'&&Array.isArray(run.pull_requests)?run.pull_requests.map(pr=>pr?.number).filter(n=>Number.isInteger(n)&&n>0):[];
+          // Only pull requests whose base is this repository, compared by valid ids, and only positive integers go into the API path.
+          const repositoryId=run.repository?.id,ofThisRepository=pr=>Number.isInteger(repositoryId)&&Number.isInteger(pr?.base?.repo?.id)&&pr.base.repo.id===repositoryId;
+          const prs=decision==='exhausted'&&Array.isArray(run.pull_requests)?run.pull_requests.filter(ofThisRepository).map(pr=>pr.number).filter(n=>Number.isInteger(n)&&n>0):[];
           console.log([decision,...prs].join(' '));
           DECIDE
           )
@@ -91,7 +92,7 @@ jobs:
             rerun)
               gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs";;
             exhausted)
-              # RUN_IDとRUN_ATTEMPTとPRの番号はscriptが整数と確かめた値。branch名等は書かない。
+              # RUN_IDとRUN_ATTEMPTとPRの番号はscriptが整数と確かめた値。PRはbaseがこのrepositoryのものだけ。branch名等は書かない。
               message="Run https://github.com/$REPOSITORY/actions/runs/$RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns. Rerun it by hand: \`gh run rerun $RUN_ID --failed\`"
               echo "::error title=Rerun budget exhausted::$message"
               printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
