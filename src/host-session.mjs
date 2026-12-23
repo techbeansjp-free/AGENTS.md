@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitReadPass} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitReadPass,gitQuoted} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -252,18 +252,6 @@ export function segmentDiffText(text,limit){
  }
  if(current.length)pieces.push(current.join(''));
  return pieces.filter(piece=>piece.length);
-}
-// Git's C-style quoting of a path in a diff header (core.quotePath on): a name with a quote, a backslash, a control
-// character or a non-ASCII byte is quoted, other names are written as they are.
-function gitQuoted(name){
- const named={0x07:'\\a',0x08:'\\b',0x09:'\\t',0x0a:'\\n',0x0b:'\\v',0x0c:'\\f',0x0d:'\\r',0x22:'\\"',0x5c:'\\\\'};
- let out='',quote=false;
- for(const byte of Buffer.from(name,'utf8')){
-  if(named[byte]){out+=named[byte];quote=true;}
-  else if(byte<0x20||byte>=0x7f){out+=`\\${byte.toString(8).padStart(3,'0')}`;quote=true;}
-  else out+=String.fromCharCode(byte);
- }
- return quote?`"${out}"`:out;
 }
 /**
  * The parts of a review whose diff is over `maxBytes`: the changed paths in their sorted order, filled into parts of at
@@ -1962,7 +1950,11 @@ function partTokens(dir){
 const UNPUBLISHED_STATUS=/^status\.json\.\d+\.tmp$/;
 /** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
  * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
-export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
+export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots){
+ // #2429: given the caller's captures, the Git relationships among them (deferred) are checked again at the caller's outer
+ // boundary, which comes after this read, as every other inner reader leaves them (splitReview); checking them here too
+ // read the same branch, aliases and worktree list once more each time. Alone, it checks them itself.
+ const standalone=!snapshots;snapshots??=new Map();
  try{
   root=fs.realpathSync(root);
   const record=readSplitPlan(root,entries,{required:true,snapshots});
@@ -1986,7 +1978,7 @@ export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=ne
   }
   const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
   if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
-  verifyRetainedSplitSnapshots(snapshots);
+  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return record;
  }catch{return null;}
 }

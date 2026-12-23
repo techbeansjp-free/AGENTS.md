@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.m
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
@@ -168,16 +168,48 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
   if(m[1]==='120000'||m[2]==='120000')f.symlink=true;
   if(m[1]!==m[2]&&m[1]!=='000000'&&m[2]!=='000000')f.modeChange=true;
  }
- for(const f of files.values()){
+ // #2429: the lines of every text file come from one diff and their texts from one cat-file, not 3 Git children a file.
+ // Both are read with the same range and options as each file's own diff and show; a file they do not give is read alone.
+ const text=[...files.values()].filter(f=>!f.binary&&!f.submodule);
+ const blocks=text.length?lineBlocks(worktree,mb,ref,only,text.map(f=>f.path)):new Map();
+ const blobs=blobTexts(worktree,text.filter(f=>f.status==='added'||f.status==='modified').flatMap(f=>[...(f.status==='added'?[]:[`${mb}:${f.path}`]),`${ref}:${f.path}`]));
+ const show=spec=>blobs.get(spec)??mustIsolated(worktree,['show',spec]);
+ for(const f of text){
   // A removed text file's lines are read too: removing a line that names authorization or a test declaration counts
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
-  if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=(blocks.get(f.path)??mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`])).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textFacts(f.status==='added'?'':mustIsolated(worktree,['show',`${mb}:${f.path}`]),mustIsolated(worktree,['show',`${ref}:${f.path}`])));
+  if(plain)Object.assign(f,textFacts(f.status==='added'?'':show(`${mb}:${f.path}`),show(`${ref}:${f.path}`)));
  }
  return [...files.values()];
+}
+/** #2429: the -U0 diff of each of `paths` in mb..ref (limited by `only` as the file list was), from one Git child.
+ * Renames are off and the prefixes fixed, as in the diff of one path alone; a failed read gives nothing (each file is then
+ * read alone). */
+function lineBlocks(worktree,mb,ref,only,paths){
+ const r=git(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','--no-renames','--src-prefix=a/','--dst-prefix=b/','-U0',mb,ref,...only],false,true);
+ return r.ok?diffBlocksByPath(r.out,paths):new Map();
+}
+/** #2429: the text of each blob `<commit>:<path>` of `specs` (what `git show` of it prints), from one `git cat-file --batch`.
+ * A name a line cannot carry, an object that is missing or not a blob, or a failed read is left out: the caller shows it
+ * alone, so a failure stops as it did. */
+function blobTexts(worktree,specs){
+ const out=new Map(),asked=specs.filter(spec=>!/[\r\n]/.test(spec));
+ if(!asked.length)return out;
+ const p=withStdinFile(asked.join('\n')+'\n',stdin=>spawnSync('git',[...ISOLATED_GIT_ARGS,'cat-file','--batch'],{cwd:worktree,env:isolatedGitEnv(),stdio:[stdin,'pipe','pipe'],maxBuffer:256*1024*1024}));
+ if(p.error||p.status!==0)return out;
+ const bytes=p.stdout;let at=0;
+ for(const spec of asked){
+  const end=bytes.indexOf(0x0a,at);if(end<0)break;
+  const header=bytes.subarray(at,end).toString('utf8'),match=/^[0-9a-f]{40,64} (\S+) (\d+)$/.exec(header);
+  if(!match){at=end+1;if(/ (?:missing|ambiguous)$/.test(header))continue;break;}
+  const size=Number(match[2]),body=bytes.subarray(end+1,end+1+size);
+  if(body.length!==size||bytes[end+1+size]!==0x0a)break;
+  if(match[1]==='blob')out.set(spec,body.toString('utf8'));
+  at=end+2+size;
+ }
+ return out;
 }
 
 /** M3 of the #2323 consultation: the paths whose committed change (merge-base(base, HEAD)..`ref`) touches authorization by
