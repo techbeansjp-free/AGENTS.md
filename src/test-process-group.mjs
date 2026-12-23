@@ -1,0 +1,142 @@
+/**
+ * A test command that review-run runs, in a process group of its own and with a time limit (#2430).
+ *
+ * spawnSync's time-out sends SIGTERM to its direct child only. A command run through /bin/sh (a --test-command, or any
+ * compound command) then loses the shell alone: the test runner does not print which files were still running, and it
+ * and its workers are left behind. Here the command is started with an asynchronous spawn as the leader of a new process
+ * group; at the limit the whole group gets SIGTERM, so the runner reports and ends its workers, and what is still there
+ * after a grace period gets SIGKILL. The result is read only once the group is empty, so the runner's last output is in
+ * the log. Members left in the group after a normal exit are killed too (as probe's runOnce does).
+ *
+ * review-run's test is synchronous, so groupSpawnSync runs this file as a short-lived Node process (spawnSync) and returns
+ * what spawnSync would: {status, signal, error}, with error.code ETIMEDOUT at the limit. The helper stays in the caller's
+ * own group, so a Ctrl-C reaches it and it kills the test's group (and waits, bounded, for it to be empty) before it ends.
+ * The helper's result goes to a file of its own in a private directory, not to its stdout: a preload in NODE_OPTIONS
+ * runs in the helper too and may print there, and the command does not know the file (CodeRabbit on #2444).
+ * A group still not empty KILL_WAIT_MS after SIGKILL is reported (groupLeft; after a normal exit an error), so a test whose
+ * processes could not be stopped is not taken for a passed one.
+ * The group is signalled only until it is first seen empty: while it has members its number cannot be reused (POSIX), and
+ * once it is empty the number may name someone else's group.
+ * On Linux a group whose members are all unreaped zombies (under a PID 1 or a subreaper that does not reap them) still
+ * answers kill(-pgid, 0); there the members are read from /proc and zombies are not counted (liveMembers). Where /proc
+ * cannot tell (macOS, or a /proc that does not show this process), the signal's answer stands: such a group is reported as
+ * left, a false alarm and never a false pass.
+ * Once its result is written the helper exits, so a direct child that is still there does not keep it to the outer limit.
+ * A descendant that leaves the group (setsid, a detached child) is outside this cleanup.
+ * Windows has no process groups here: spawnSync runs the command directly, as before.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {setTimeout,clearTimeout} from 'node:timers';
+
+/** How long the group has after SIGTERM, before SIGKILL. */
+export const TERM_GRACE_MS=10000;
+// After SIGKILL the group is waited on for at most this long; the members are then being reaped.
+const KILL_WAIT_MS=5000,POLL_MS=50;
+const SELF=fileURLToPath(import.meta.url);
+
+/**
+ * spawnSync(command, [args], options) with the command leading its own process group (off Windows). Options used:
+ * cwd, env, stdio (each of the three 'ignore', 'inherit' or a file descriptor), shell, timeout, and graceMs (the time
+ * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default).
+ */
+export function groupSpawnSync(command,args,options){
+ if(!Array.isArray(args)){options=args;args=[];}
+ const {graceMs=TERM_GRACE_MS,...o}=options??{};
+ if(process.platform==='win32')return spawnSync(command,args,o);
+ const stdio=o.stdio??['ignore','ignore','ignore'],passed=[];
+ // The descriptors the command writes to are handed to the helper as its 3, 4, …, and from it to the command.
+ const slots=[0,1,2].map(i=>{const s=Array.isArray(stdio)?stdio[i]:stdio;if(typeof s==='number'||s==='inherit'){passed.push(s==='inherit'?i:s);return 2+passed.length;}return 'ignore';});
+ const timeout=Number.isFinite(o.timeout)&&o.timeout>0?o.timeout:null;
+ // Absolute: a relative TMPDIR would name another place from the helper's cwd (CodeRabbit on #2444).
+ const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-'))),resultFile=path.join(dir,'result.json');
+ let r,text=null;
+ try{
+  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile}),
+   // The helper's own stdout is not read (a preload may print there); its stderr is kept for a helper that fails.
+   stdio:['pipe','ignore','pipe',...passed],encoding:'utf8',maxBuffer:1024*1024,
+   // A last bound only: the helper itself ends the group at the limit and after the grace period.
+   ...(timeout&&{timeout:timeout+graceMs+KILL_WAIT_MS+30000})});
+  try{text=fs.readFileSync(resultFile,'utf8');}catch{/* no result */}
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+ if(r.error)return {status:null,signal:r.signal??null,error:r.error};
+ let out;try{out=JSON.parse(text);}catch{out=null;}
+ if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
+ return {pid:out.pid,status:out.status,signal:out.signal,...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+}
+
+/**
+ * Whether the process group pgid has a member that is not a zombie, read from procDir (Linux /proc): true or false, or
+ * null when procDir cannot tell (not readable, or it does not show this process: another pid namespace or no /proc).
+ */
+export function liveMembers(pgid,procDir='/proc'){
+ let names;try{names=fs.readdirSync(procDir);}catch{return null;}
+ // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces and parentheses, so it ends at the last ')'.
+ const stat=file=>{try{const t=fs.readFileSync(file,'utf8'),f=t.slice(t.lastIndexOf(')')+2).split(' ');return {state:f[0],pgrp:Number(f[2])};}catch{return null;}};
+ if(!stat(path.join(procDir,String(process.pid),'stat')))return null;
+ // The process's stat shows its main thread: a process whose main thread ended while others run shows Z there, so a
+ // Z process is a zombie only if none of its threads (task/*/stat) is still running; a task list it cannot read is alive.
+ const running=name=>{let tasks;try{tasks=fs.readdirSync(path.join(procDir,name,'task'));}catch{return true;}
+  return tasks.some(id=>{const s=stat(path.join(procDir,name,'task',id,'stat'));return s&&s.state!=='Z';});};
+ for(const name of names){
+  if(!/^\d+$/.test(name))continue;
+  const s=stat(path.join(procDir,name,'stat'));if(s&&s.pgrp===pgid&&(s.state!=='Z'||running(name)))return true;
+ }
+ return false;
+}
+
+/** The helper: reads its order on stdin, writes one JSON result to the file the order names. */
+function main(){
+ const {command,args,shell,timeout,graceMs,slots,resultFile}=JSON.parse(fs.readFileSync(0,'utf8'));
+ const report=result=>fs.writeFileSync(resultFile,JSON.stringify(result),{flag:'wx',mode:0o600});
+ let child;
+ try{child=spawn(command,args,{shell,stdio:slots,detached:true});}
+ catch(error){report({status:null,signal:null,error:{code:error.code,message:error.message}});return;}
+ // A group number must name the child's own group: never 0, 1 or a negative value, which would reach other processes.
+ const pgid=Number.isSafeInteger(child.pid)&&child.pid>1?child.pid:null;
+ let exit=null,timedOut=false,finished=false,stopping=false,gone=false;const timers=new Set();
+ const later=(ms,fn)=>{const t=setTimeout(()=>{timers.delete(t);fn();},ms);timers.add(t);};
+ // Once the group is seen empty (ESRCH) it is never signalled again: its number may then be reused by another group.
+ const signalGroup=signal=>{if(pgid&&!gone)try{process.kill(-pgid,signal);}catch(error){if(error.code==='ESRCH')gone=true;}};
+ // EPERM is seen for a moment while members are reaped (measured on macOS, src/host-process.mjs); it never means empty.
+ // A group of zombies only is not alive (Linux, liveMembers); the group number is still held then, so gone stays false.
+ const groupAlive=()=>{if(!pgid||gone)return false;try{process.kill(-pgid,0);return !(process.platform==='linux'&&liveMembers(pgid)===false);}catch(error){if(error.code==='EPERM')return true;gone=true;return false;}};
+ // Calls done() once the group is empty, or after `ms` (the members are then left to the caller's next step).
+ const waitGone=(ms,done)=>{const until=Date.now()+ms;const check=()=>{if(!groupAlive()||Date.now()>=until)return done();later(POLL_MS,check);};check();};
+ // A signal to the helper ends the group and waits for it, bounded, as the other paths do; a second signal adds nothing.
+ const onSignal=signal=>{
+  if(stopping)return;stopping=true;finished=true;for(const t of timers)clearTimeout(t);timers.clear();
+  signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>process.exit(signal==='SIGINT'?130:signal==='SIGHUP'?129:143));
+ };
+ for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
+ // groupLeft: the group still had members when the wait after SIGKILL ended (its stop is not confirmed).
+ const finish=extra=>{
+  if(finished)return;finished=true;for(const t of timers)clearTimeout(t);
+  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.off(name,onSignal);
+  report({pid:child.pid,status:exit?.code??null,signal:exit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
+  // The result is written: a direct child still there (groupLeft) must not hold the helper to the outer limit.
+  process.exit(0);
+ };
+ const timedOutError={code:'ETIMEDOUT',message:`spawn ${shell?'/bin/sh':command} ETIMEDOUT`};
+ const leftError={code:'ASC_TEST_GROUP_LEFT',message:`試験のprocess group（${pgid}）がSIGKILLの${KILL_WAIT_MS/1000}秒後にも残っている（停止を確認できない）`};
+ const cut=()=>{
+  timedOut=true;signalGroup('SIGTERM');
+  // The runner prints the files it was running after SIGTERM; the leader (a shell) may end before it, so wait on the group.
+  waitGone(graceMs,()=>{if(!groupAlive())return finish({error:timedOutError});signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish({error:timedOutError}));});
+ };
+ if(timeout)later(timeout,cut);
+ child.on('error',error=>{if(!finished&&!timedOut&&exit===null)finish({error:{code:error.code,message:error.message}});});
+ child.on('exit',(code,signal)=>{
+  exit={code,signal};if(timedOut||stopping)return;
+  // A command that ended within the limit can leave members behind: they do not outlive it, and if they cannot be
+  // stopped the run is not a pass. SIGKILL goes whatever groupAlive says: a /proc listing can miss a member forked after
+  // it (CodeRabbit on #2444); signalGroup does not signal a group already seen empty.
+  for(const t of timers)clearTimeout(t);timers.clear();
+  signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(groupAlive()?{error:leftError}:{}));
+ });
+}
+
+if(process.argv[1]===SELF)main();
