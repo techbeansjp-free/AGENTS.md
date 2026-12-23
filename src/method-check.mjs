@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DOCS} from './authz-line.mjs';
-import {readGitOnce} from './source-limits.mjs';
+import {readGitOnce,diffBlocksByPath} from './source-limits.mjs';
 import {IMPLEMENTATION,TEST_PATH,defaultPackageRoot,sectionText,skillFile} from './guidance-section.mjs';
 
 /**
@@ -62,10 +62,14 @@ export function methodRecord(worktree,base){
   const top=git(worktree,['rev-parse','--show-toplevel']).trim(),mb=git(top,['merge-base',base,'HEAD']).trim();
   const files=[],nu=git(top,['diff','--no-ext-diff','--no-color','--no-renames','--numstat','-z',mb,'HEAD']).split('\0').filter(Boolean);
   for(const rec of nu){
-   const [a,,...rest]=rec.split('\t'),p=rest.join('\t'),f={path:p,additions:a==='-'?0:Number(a),addedLines:[]};
-   if(isTestFile(p)&&f.additions>0)f.addedLines=git(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${p}`]).split('\n').filter(l=>l.startsWith('+')&&!l.startsWith('+++')).map(l=>l.slice(1));
-   files.push(f);
+   const [a,,...rest]=rec.split('\t'),p=rest.join('\t');
+   files.push({path:p,additions:a==='-'?0:Number(a),addedLines:[]});
   }
+  // #2429: the added lines of every test file come from one diff of those files, not one Git child a file; a file the
+  // diff does not give (a header written otherwise), or every file when that diff fails, is read alone, as before.
+  const tests=files.filter(f=>isTestFile(f.path)&&f.additions>0),lines=text=>text.split('\n').filter(l=>l.startsWith('+')&&!l.startsWith('+++')).map(l=>l.slice(1));
+  const batch=()=>{try{return diffBlocksByPath(git(top,['diff','--no-ext-diff','--no-color','--no-textconv','--no-renames','--src-prefix=a/','--dst-prefix=b/','-U0',mb,'HEAD','--',...tests.map(f=>`:(literal)${f.path}`)]),tests.map(f=>f.path));}catch{return new Map();}},blocks=tests.length?batch():new Map();
+  for(const f of tests)f.addedLines=lines(blocks.get(f.path)??git(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]));
   return methodRecordOf(files);
  }catch{return null;}
 }
