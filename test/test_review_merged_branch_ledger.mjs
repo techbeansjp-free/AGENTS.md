@@ -421,6 +421,13 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
   'an excluded branch that loses its upstream elsewhere':{
    setup:f=>{f.findings('pushed-topic',f.head);f.git('branch','-q','pushed-topic',f.head);f.git('config','branch.pushed-topic.remote','origin');f.git('config','branch.pushed-topic.merge','refs/heads/pushed-topic');},
    change:({f})=>{f.git('config','--unset','branch.pushed-topic.remote');f.git('config','--unset','branch.pushed-topic.merge');}},
+  // Review questions (review M1): their records are retained, the state that excluded their owner is checked again.
+  'a question owner that loses its upstream elsewhere':{
+   setup:f=>{f.question('asked-topic',f.head);f.git('branch','-q','asked-topic',f.head);f.git('config','branch.asked-topic.remote','origin');f.git('config','branch.asked-topic.merge','refs/heads/asked-topic');},
+   change:({f})=>{f.git('config','--unset','branch.asked-topic.remote');f.git('config','--unset','branch.asked-topic.merge');},questions:true},
+  'a question owner in the merge target moved onto this PR':{
+   setup:f=>{f.question('asked-topic',f.merged);f.git('branch','-q','asked-topic',f.merged);},
+   change:({f,head})=>f.git('branch','-q','-f','asked-topic',head),questions:true},
   // Already stopped before #2475: the PR branch's own aliases are retained (#2462).
   'this PR branch renamed through another name (an alias)':{change:({f})=>{f.git('branch','-q','-m','published-topic','renamed-topic');f.git('branch','-q','-m','renamed-topic','published-topic');}},
  };
@@ -428,7 +435,7 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
   const scan=scanned(setup);change(scan);
   assert.throws(()=>verifyRetainedSplitSnapshots(scan.snapshots),/changed during validation/,name);
   // The next run judges the same state at its scan (the alias of the PR branch, with no records, then passes there).
-  if(!name.includes('alias'))assert.throws(()=>scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()),scan.f.unknown('open findings'),`${name}: the next run stops at its scan`);
+  if(!name.includes('alias'))assert.throws(()=>scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()),scan.f.unknown(reaches[name].questions?'review questions':'open findings'),`${name}: the next run stops at its scan`);
  }
  const unrelated={
   'another branch records findings in the merge target':({f})=>f.findings('elsewhere',f.merged),
@@ -436,8 +443,9 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
   'an excluded branch moves within the merge target':({f})=>f.git('branch','-q','-f','merged-topic',f.base),
   'an excluded branch records more findings in the merge target':({f})=>f.findings('merged-topic',f.tip),
  };
+ unrelated['a question owner in the merge target moves within it']=({f})=>f.git('branch','-q','-f','asked-topic',f.base);
  for(const [name,change] of Object.entries(unrelated)){
-  const scan=scanned();change(scan);
+  const scan=scanned(name.startsWith('a question owner')?f=>{f.question('asked-topic',f.merged);f.git('branch','-q','asked-topic',f.merged);}:undefined);change(scan);
   verifyRetainedSplitSnapshots(scan.snapshots);
   assert.deepEqual(scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()).branches,['published-topic'],`${name}: the next run passes as well`);
  }
@@ -446,11 +454,12 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
 test('#2475: a boundary starts the same Git commands, whatever the number of other branches with records',t=>{
  if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
  const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0];
- const count=others=>{
+ const count=(others,change=()=>{})=>{
   const f=fixture(t),bin=path.join(f.repo,'.git','count-bin'),log=path.join(f.repo,'.git','git.log');fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
   for(let i=0;i<others;i++){f.findings(`other-${i}`,f.merged);if(i%2)f.git('branch','-q',`other-${i}`,f.merged);}
   const snapshots=new Map();assert.deepEqual(f.map(f.head,f.base,f.tip,undefined,snapshots).branches,['published-topic']);
+  change(f);
   const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
   try{verifyRetainedSplitSnapshots(snapshots);}finally{process.env.PATH=before;}
   // Every Git child of the boundary, with the temporary paths taken out.
@@ -462,4 +471,10 @@ test('#2475: a boundary starts the same Git commands, whatever the number of oth
  // alias reads); the recheck adds none. Each read is made once.
  assert.equal(one.length,8,one.join('\n'));
  assert.equal(new Set(one).size,one.length,one.join('\n'));
+ // (review Q1) Only a branch whose basis changed is judged again, with the Git commands of its judgement: their number
+ // grows with the changed branches, not with the unchanged ones.
+ const changed=f=>{f.findings('later-topic',f.merged);f.git('branch','-q','later-topic',f.merged);};
+ const oneChanged=count(1,changed),manyChanged=count(40,changed);
+ assert.deepEqual(manyChanged,oneChanged);
+ assert.deepEqual(oneChanged.slice(0,one.length),one,'the reads of the boundary come first, as without a change');
 });

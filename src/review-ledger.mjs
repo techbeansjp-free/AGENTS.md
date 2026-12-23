@@ -1083,7 +1083,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // What the judgement of one other branch depends on in a read: its open findings (a resolution that is lost reopens
  // one), its aliases and their rows (upstream, push destination, tip). The merge target tip and this PR's HEAD are the
  // judgement's own.
- const basisOf=(name,open,v)=>{const aliases=[...v.aliasesOf(name)].sort();return JSON.stringify([name,open.map(record=>[record.statusSha256,record.targetHead,record.committedOnly,record.recordedAt]),aliases,v.branches.filter(([ref])=>aliases.includes(ref.slice(HEADS_PREFIX.length))).sort()]);};
+ const ownerBasisOf=(name,v)=>{const aliases=[...v.aliasesOf(name)].sort();return JSON.stringify([name,aliases,v.branches.filter(([ref])=>aliases.includes(ref.slice(HEADS_PREFIX.length))).sort()]);};
+ const basisOf=(name,open,v)=>JSON.stringify([ownerBasisOf(name,v),open.map(record=>[record.statusSha256,record.targetHead,record.committedOnly,record.recordedAt])]);
  // Throws when the branch's open findings reach this PR.
  const judgeOther=(name,open,v)=>{
   if(independentBranch(name,v))return;
@@ -1093,45 +1094,57 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  };
  const basis=new Map();
  for(const [key,name] of others(view,selected,scan)){const open=readLedger(worktree,[name],{snapshots:scan});basis.set(key,basisOf(name,open,view));judgeOther(name,open,view);}
+ // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
+ // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
+ const questions=questionLedger(common,null,snapshots);
+ // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
+ const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
+ // Throws when the question of these owners (none of them this PR's) reaches this PR.
+ const judgeQuestion=(record,owners,v)=>{
+  const unknown=owners.filter(name=>!independentBranch(name,v));
+  if(!unknown.length)return;
+  if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))return;
+  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
+  // merged; an older record without either keeps stopping.
+  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown,v))return;
+  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>v.aliasesOf(name).filter(alias=>v.localBranches.includes(alias)).some(alias=>{
+   const tip=v.branchTip(alias);
+   return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
+  }))||shallow();
+  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
+ };
+ // The question records themselves are retained (their inventory, repository-wide); what excluded their owners is not.
+ const questionOwners=record=>emptyQuestionRecord(record)?null:record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
+ const ownerBasis=new Map();
+ for(const record of questions.records){
+  // (CodeRabbit) A record with no question under the current rule is no question debt (#2378), as questionRecordsInRange skips it.
+  const owners=questionOwners(record);
+  if(!owners||owners.some(name=>selected.includes(name)))continue;
+  for(const name of owners)ownerBasis.set(name,ownerBasisOf(name,view));
+  judgeQuestion(record,owners,view);
+ }
  // #2475: the final boundary asks again, from its own read of the branches (the same Git reads as the mapping's and the
- // aliases' keys, shared through its pass), whether another branch now reaches this PR. A branch whose basis is as the
- // scan read it is still excluded, at no Git read; only one whose records, aliases or rows changed is judged again. A
- // change that does not make it reach this PR (another session's work) passes.
+ // aliases' keys, shared through its pass), whether another branch now reaches this PR, by its findings or its questions.
+ // A branch whose basis is as the scan read it is still excluded, at no Git read; only one whose records, aliases or rows
+ // (upstream, push destination, tip) changed is judged again, as the scan judges it. A change that does not make it reach
+ // this PR (another session's work) passes.
  const REACHING=`other branches reaching this PR:${worktree}:${repo}:${prBranch}`;
  retainReviewInventory(snapshots,REACHING,pass=>{
   const fresh=prReviewBranchMapping(worktree,repo,prBranch,undefined,pass),known=new Map();
   const aliasesNow=name=>{if(!known.has(name))known.set(name,relatedReviewBranches(worktree,[name],undefined,pass));return known.get(name);};
   const tipNow=alias=>{const tip=read(['rev-parse','--verify',`${HEADS_PREFIX}${alias}`]);if(!validHead(tip))throw stop('ASC_CHAIN_UNREADABLE','A local branch with review records cannot be read');return tip;};
   const now={branches:fresh.branches,localBranches:fresh.localBranches,aliasesOf:aliasesNow,branchTip:tipNow},reaching=[];
+  const judged=(name,judge)=>{try{judge();}catch(error){if(error?.code!=='ASC_CHAIN_UNREADABLE'&&error?.code!=='ASC_CHAIN_BROKEN')throw error;reaching.push([name,error.message]);}};
   for(const [key,name] of others(now,fresh.selected,undefined)){
    const open=readLedger(worktree,[name]);
-   if(basis.get(key)===basisOf(name,open,now))continue;
-   try{judgeOther(name,open,now);}catch(error){if(error?.code!=='ASC_CHAIN_UNREADABLE'&&error?.code!=='ASC_CHAIN_BROKEN')throw error;reaching.push([name,error.message]);}
+   if(basis.get(key)!==basisOf(name,open,now))judged(name,()=>judgeOther(name,open,now));
+  }
+  for(const record of questions.records){
+   const owners=questionOwners(record);
+   if(owners&&!owners.some(name=>fresh.selected.includes(name))&&owners.some(name=>ownerBasis.get(name)!==ownerBasisOf(name,now)))judged(owners.join(', '),()=>judgeQuestion(record,owners,now));
   }
   return JSON.stringify(reaching);
  },'[]',{deferred:true});
- // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
- // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
- const questions=questionLedger(common,null,snapshots);
- // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
- const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
- for(const record of questions.records){
-  // (CodeRabbit) A record with no question under the current rule is no question debt (#2378), as questionRecordsInRange skips it.
-  if(emptyQuestionRecord(record))continue;
-  const owners=record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
-  if(owners.some(name=>selected.includes(name)))continue;
-  const unknown=owners.filter(name=>!independentBranch(name));
-  if(!unknown.length)continue;
-  if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
-  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
-  // merged; an older record without either keeps stopping.
-  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown))continue;
-  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>aliasesOf(name).filter(alias=>localBranches.includes(alias)).some(alias=>{
-   const tip=branchTip(alias);
-   return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
-  }))||shallow();
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
- }
  if(ledgerInventory(common,own)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
