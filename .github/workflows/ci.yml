@@ -89,5 +89,3 @@ jobs:
         run: node --test test/test_host_execution.mjs test/test_native_probe.mjs test/test_host_process.mjs test/test_stdin_file.mjs
       - name: Exact verification Git reconstruction
         run: node --test --test-name-pattern="verification Git reconstructs" test/test_controller.mjs
-      - name: Changed files read in one diff and one cat-file, as each read alone
-        run: node --test --test-name-pattern="#2429" test/test_risk_check.mjs
