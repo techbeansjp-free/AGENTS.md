@@ -9,6 +9,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
+import {settlesWithin,spawnBounded,CHILD_BOUND_MS,TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry,embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -116,10 +117,11 @@ async function simultaneous(t,worktrees,pkg){
   const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',code=>{try{assert.equal(code,0,stderr);resolve(JSON.parse(stdout));}catch(e){reject(e);}});});
   return {child,ready,done};
  });
- await Promise.all(jobs.map(j=>j.ready));for(const job of jobs)job.child.send('start');
- return Promise.all(jobs.map(j=>j.done));
+ // #2438: the children are stopped only at the bound for a stuck run, which says so apart from a failed result.
+ await settlesWithin(Promise.all(jobs.map(j=>j.ready)),'the projectAssets children getting ready',CHILD_BOUND_MS);for(const job of jobs)job.child.send('start');
+ return settlesWithin(Promise.all(jobs.map(j=>j.done)),'the simultaneous projectAssets children',CHILD_BOUND_MS);
 }
-test('concurrent worktrees update independently and one conflict does not block another',{timeout:15000},async t=>{
+test('concurrent worktrees update independently and one conflict does not block another',{timeout:TEST_BOUND_MS},async t=>{
  const f=fixture(t),other=path.join(f.root,'other');f.git('worktree','add','-qb','other-task',other);
  f.write('.agent-skill-chain/project/rules.md','First owner');
  fs.mkdirSync(path.join(other,'.agent-skill-chain/project'),{recursive:true});fs.writeFileSync(path.join(other,'.agent-skill-chain/project/rules.md'),'Second owner');
@@ -1052,7 +1054,7 @@ test('Codex hooks are previewed, registered, reused and removed without touching
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,file))),installed);
  assert.equal(fs.existsSync(path.join(f.work,'.agents/skills/asc/SKILL.md')),true);
  assert.equal(fs.existsSync(path.join(f.work,'.claude/settings.json')),false);
- const invoke=(command,input)=>spawnSync(command,{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8',timeout:15000});
+ const invoke=(command,input)=>spawnBounded(command,[],{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8'});
  const hook=hooks.PreToolUse[0].hooks[0].command;
  for(const [tool,expected] of [['git status --short',undefined],['terraform apply','deny']]){
   const r=invoke(hook,{hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:tool},cwd:f.work,session_id:'11111111-1111-1111-1111-111111111111'});
