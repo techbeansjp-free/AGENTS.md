@@ -9,8 +9,7 @@ import {projectLocation} from './project-location.mjs';
 import {editHookRegistered} from './project-assets.mjs';
 import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
-import {localConfig} from './risk-check.mjs';
-import {hasTestCommand} from './probe.mjs';
+import {localConfig,hasTestCommand} from './risk-check.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -86,7 +85,7 @@ export function guidanceView(g,{where=p=>p,delivery=true}={}){
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared,issue=null,skipped=null}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
  // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
@@ -99,8 +98,9 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // #2179 (x2179all, N=5): with the record, the command has no request argument at all. The line used to add
  // 「Issueがあれば--issue <N>を足す」; 5 of 5 parents did, gh was not there, and each lost 2 turns (about 65k tokens) on the
  // way back to this same command. The CLI holds the state of the work: the request is already in the record.
- // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/review-run.mjs, the reading
- // review-run does later): only a Host without a record (Codex, no record file) is shown --request-file and --issue.
+ // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/session-request.mjs, the reading
+ // review-run does later): only a Host without a record (Codex, no record file), or a record whose prompt before the
+ // worktree-create is not tied to this work (#2448), is shown --issue (the recorded Issue) or --request-file.
  // #2179 (astra A-H5, C-H2): review-run starts Claude Code as the Reviewer, so it is the next command only inside
  // Claude Code (`claude`: CLAUDECODE=1 where the CLI ran). Another Host gets its own route: risk-check, whose output names
  // the host-session launch of the Host in use.
@@ -119,12 +119,15 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  const commit=`cd ${q(repo)} && git add -A && git commit -m '<msg>'`,rest='以後の`cd`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
  if(testDeclared===undefined){const c=localConfig(repo,base);testDeclared=c?.invalid?true:hasTestCommand(c);}
  const test=testDeclared?'':TEST_PLACEHOLDER;
+ // #2448: where the record gives no request and the worktree was made for an Issue, the line names that Issue itself.
+ const known=Number.isSafeInteger(issue)&&issue>0;
  if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
   `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
- return `編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}`+
+ return `編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:`${captured?'':known?` --issue ${issue}`:" --request-file '<原文の絶対path>'"}${test}`})}`+
   `（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
   (test?TEST_PLACEHOLDER_NOTE:'')+
-  (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
+  (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:`このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped??'会話の記録が無いか読めない'}）。`+
+   (known?`元要求はこのworktreeのIssue #${issue} の本文として渡す。取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileを--request-file <file>で--issue ${issue}に足す。Issueを読めない（ghが無い等）なら、--issueを外して利用者の依頼の原文のfileだけを渡す。`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>。'))+
   `出力に従い再確認まで省かない。${rest}`;
 }
 // The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare

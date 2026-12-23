@@ -843,7 +843,7 @@ test('questions: the PR body must record every question id of the reviews as 対
  problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所:  \n',/r0-Q2: 未確認 needs 探した場所: /);
  // The parent does not decide 対象外; any other value fails too.
  for(const value of ['対象外','保留','done'])problem(`asc-question r0-Q1 対象内\nasc-question r0-Q2 ${value}\n`,/r0-Q2: the disposition is .*, not 対象内 or 未確認/);
- problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form; no record of r0-Q1/);
+ problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form "<id> 対象内" \(a note after a colon: "<id> 対象内: <note>"\) or "<id> 未確認 探した場所: <places>"; no record of r0-Q1/);
  // A record inside a code block, in a line's middle, or a decision line in the body is no record.
  problem('```\nasc-question r0-Q1 対象内\n```\nsee asc-question r0-Q2 対象内\nasc-question-decision r0-Q2 対象外\n',/no record of r0-Q1, r0-Q2/);
  problem('Example\n2. item\n   ```text\n    ```\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n```\n',/no record of r0-Q1, r0-Q2/);
@@ -894,12 +894,33 @@ test('questions: a record line that the body hides as HTML is named with the cau
  // An HTML block that closes its tag still hides the rest of the block; an unclosed backtick keeps the line unread.
  assert.match(questions('<div></div>\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it is read as an HTML block; no record of r0-Q1\./);
  assert.match(questions('a ` b\nasc-question r0-Q1 対象内\n\nasc-question r0-Q2 対象内\n',both).found.detail,/line 2 "asc-question r0-Q1 対象内" is not read as a record because it follows an unclosed backtick \(`\) on an earlier line; no record of r0-Q1\./);
- // Code (fenced, indented, inline) and block quotes are visible examples: beside complete records they pass, and
- // alone they are only "no record", as before.
+ // Code (fenced, indented, inline) and block quotes are visible examples: beside complete records they pass. Alone,
+ // fenced code and quotes are only "no record"; #2471: indented and inline code are named as examples with the reason.
  for(const example of ['```\nasc-question r0-Q1 対象内\n```','    asc-question r0-Q1 対象内','> asc-question r0-Q1 対象内','``x\nasc-question r0-Q1 対象内\n``','``x\nasc-question r0-Q1 対象内`` <span x></span>']){
   assert.equal(questions(`${records}\n${example}\n`,both).result.passed,true,example);
   const alone=questions(`${example}\n\nasc-question r0-Q2 対象内\n`,both).found.detail;
-  assert.match(alone,/no record of r0-Q1\./,example);assert.doesNotMatch(alone,/is not read as a record/,example);
+  assert.match(alone,/no record of r0-Q1[.;]/,example);
+  if(/^ {4}|^``x/.test(example))assert.match(alone,/line \d+ "asc-question r0-Q1 対象内[^"]*" is not read as a record because it is (?:an indented code block|in inline code)/,example);
+  else assert.doesNotMatch(alone,/is not read as a record/,example);
+ }
+});
+// #2471: the record forms parents write (list items at any depth, blanks before, a note after 対象内:) are read; a
+// record in code (inline or indented) is an example, named only when the records are incomplete, so a body showing the
+// form does not fail for it. A disposition that is not exactly 対象内 or 未確認 is never read as one.
+test('questions: list, indent and a note after 対象内 are read; a record in code is named as an example only when a record is missing (#2471)',()=>{
+ const entries=asking(1),source=verifyEvidenceChain(entries).questions[0].source,src=`asc-question-source r0-Q1 ${source}`;
+ const check=body=>questions(`Relates to #1\n\n${body}\n`,entries,()=>{},{bind:false});
+ for(const body of [`- asc-question r0-Q1 対象内\n- ${src}`,`* asc-question r0-Q1 対象内\n* ${src}`,`  asc-question r0-Q1 対象内\n  ${src}`,`1. asc-question r0-Q1 対象内\n2. ${src}`,
+  `- 質問\n    - asc-question r0-Q1 対象内\n    - ${src}`,`- 質問\n\t- asc-question r0-Q1 対象内\n\t- ${src}`,
+  `  - asc-question r0-Q1 対象内: main threadだけが終わったprocessはstatがZでも生存（#2444）\n  - ${src}`,`asc-question r0-Q1 対象内：注記\n${src}`,
+  `asc-question r0-Q1 対象内\n${src}\n\n書き方の例: \n\`asc-question <id> 対象内\``])assert.equal(check(body).result.passed,true,body);
+ // #2456 before the fix: the source line in backticks was dropped without a reason.
+ const pr2456=check(`- asc-question r0-Q1 対象内\n- \`${src}\``);assert.equal(pr2456.result.passed,false);
+ assert.match(pr2456.found.detail,/line 4 "- `asc-question-source r0-Q1 [0-9a-f]+" is not read as a record because it is in inline code \(backticks\): an example, not a record; write the record as plain text/);
+ const indented=check(`段落\n\n    asc-question r0-Q1 対象内\n\n${src}`);assert.equal(indented.result.passed,false);
+ assert.match(indented.found.detail,/line 5 "asc-question r0-Q1 対象内" is not read as a record because it is an indented code block/);assert.match(indented.found.detail,/no record of r0-Q1/);
+ for(const [rest,why] of [['対象内 ではない',/is not in the form "<id> 対象内" \(a note after a colon: "<id> 対象内: <note>"\) or "<id> 未確認 探した場所: <places>"/],['対象内です',/the disposition is 対象内です, not 対象内 or 未確認/],['未確認: 探した場所: x',/the disposition is 未確認:/]]){
+  const refused=check(`asc-question r0-Q1 ${rest}\n${src}`);assert.equal(refused.result.passed,false,rest);assert.match(refused.found.detail,why,rest);
  }
 });
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
@@ -1140,6 +1161,48 @@ test('#2416: a first review that answered a carried question resolved lets 対�
   const stopped=questions(body,restart(answer),baseMerge);
   assert.equal(stopped.result.passed,false,answer);assert.equal(stopped.found.status,'fail',answer);
   assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`),answer);
+ }
+});
+// #2461: the chain of PR #2455. Re-check 1 was run again at the same HEAD after ASC invalidated it and carries its
+// question; a fix and a re-check of later commits follow, then only a clean merge of the base. The carried question is
+// still counted; its 対象内 passes only with the re-check asked about it on the merged HEAD (host-session runs it there).
+test('#2461: a carried question of an invalidated re-check passes 対象内 with its re-check after a re-check of later commits and a clean base merge',()=>{
+ const H0='1'.repeat(40),H1='2'.repeat(40),source=sha256('invalidated re-check'),id=`r0-${source}-Q1`;
+ const rewrite=entry=>{const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);entry.statusSha256=sha256(bytes);return entry;};
+ const link=entry=>[{outputDir:path.dirname(entry.file),statusSha256:entry.statusSha256,targetHead:entry.status.targetHead}];
+ const chain=answer=>{
+  const [first,redo]=reviewChain([{head:H0,mergeBase:MB,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:H1,mergeBase:H0,inScope:[[0,1,'r0-Q1']],result:'ASC-REVIEW high=0 medium=0 low=0 question=0\n'}]);
+  redo.status.review.carriedQuestions=[{source,count:1,result:'## ASC questions\nQ1 can a slow caller still reach this?\nASC-REVIEW high=0 medium=2 low=1 question=1\n',raisedAt:'2026-12-08T00:00:00Z'}];rewrite(redo);
+  const [delta]=reviewChain([{head:REVIEWED,mergeBase:H1,kind:'delta',round:0,previous:link(redo)}]);
+  const later=answer===null?[]:reviewChain([{head:HEAD,mergeBase:REVIEWED,kind:'remediation',round:1,previous:link(delta),inScopeRaw:[{id,statusSha256:source,question:1}],answers:false,result:`${answer}ASC-REVIEW high=0 medium=0 low=0 question=0\n`,covered:[],changedPaths:0}]);
+  return [first,redo,delta,...later];
+ };
+ const baseMerge=w=>{
+  Object.assign(w.compare,{[`main...${H0}`]:{status:'ahead',files:[],merge_base_commit:{sha:MB}},[`${H0}...${H1}`]:{status:'ahead',files:[],merge_base_commit:{sha:H0}},[`${H1}...${REVIEWED}`]:{status:'ahead',files:[],merge_base_commit:{sha:H1}}});
+  w.commitInfo[HEAD]={parents:[{sha:REVIEWED},{sha:MAIN}],commit:{tree:{sha:'th'}}};w.commitInfo[REVIEWED]={commit:{tree:{sha:'tr'}}};
+  Object.assign(w.compare,{[`${MAIN}...main`]:'identical',
+   [`${MAIN}...${REVIEWED}`]:{status:'diverged',files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]},
+   [`${REVIEWED}...${MAIN}`]:{status:'diverged',files:[{filename:'README.md',sha:'3',status:'modified'}]},
+   [`${MAIN}...${HEAD}`]:{status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'a',sha:'1',status:'modified'},{filename:'b',sha:'2',status:'modified'}]}});
+ };
+ const body=`Relates to #1\n\n- asc-question r0-Q1 対象内\n- asc-question ${id} 対象内\n`;
+ // The question of the invalidated review is counted: the chain ends in the re-check of later commits, and 対象内 has no
+ // re-check that was asked about it (the record of PR #2455 before host-session could run one on the merged HEAD).
+ const stopped=questions(body,chain(null),baseMerge);
+ assert.equal(stopped.result.passed,false);assert.equal(stopped.found.status,'fail');
+ assert.equal(stopped.result.items.find(i=>i.name==='reviewEvidence').status,'pass',detail(stopped.result,'reviewEvidence'));
+ assert.match(stopped.found.detail,new RegExp(`${id} is 対象内, a Medium, and no re-check that was asked about it`));
+ assert.match(stopped.found.detail,/also after clean merges of the base/,'the way out after a clean base merge is shown');
+ // The re-check asked about it on the merged HEAD confirms it, and merge-check passes.
+ const passed=questions(body,chain(`- ${id}: resolved\n`),baseMerge);
+ assert.equal(passed.found.status,'pass',passed.found.detail);
+ assert.equal(passed.result.items.find(i=>i.name==='reviewEvidence').status,'pass',detail(passed.result,'reviewEvidence'));
+ assert.equal(passed.result.items.find(i=>i.name==='reviewedHead').status,'pass',JSON.stringify(passed.result.items.find(i=>i.name==='reviewedHead')));
+ assert.equal(passed.result.passed,true,JSON.stringify(passed.result.items.filter(i=>i.status!=='pass')));
+ // A re-check that leaves it unresolved, or answers nothing, does not.
+ for(const answer of ['',`- ${id}: unresolved (a:1)\n`]){
+  const open=questions(body,chain(answer),baseMerge);
+  assert.equal(open.result.passed,false,answer);assert.equal(open.found.status,'fail',answer);
  }
 });
 // #2428 (CodeRabbit): a first review that carried a failure whose only question line was 0 件。 (taken for a question

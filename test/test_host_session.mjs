@@ -1520,7 +1520,7 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  assert.deepEqual(first.status.review.questions.ids,['r0-Q1','r0-Q2']);
  f.commit('marker.txt','FIXED\n');
  await assert.rejects(f.review('x',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q3']}),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
- const second=await f.review('- M1 x: resolved\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q2']});
+ const second=await f.review('- M1 x: resolved\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q2'],unreachedQuestions:['r0-Q1']});
  assert.equal(second.result.status,'completed',second.result.error);
  const firstSha=sha(fs.readFileSync(path.join(first.outputDir,'status.json')));
  assert.deepEqual(second.status.review.inScopeQuestions,[{id:'r0-Q2',statusSha256:firstSha,question:2}]);
@@ -1545,7 +1545,9 @@ test('claude: --in-scope-question asks the re-check to confirm a reached questio
  const g=recheckFixture(t);
  const raised=await g.review('## ASC questions\nQ1 a\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:g.branch});
  g.commit('marker.txt','FIXED\n');
- const forgot=await g.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[raised.outputDir]});
+ // #2471: a re-check that names no disposition for r0-Q1 is not launched; one that names it 未確認 runs without asking.
+ await assert.rejects(g.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[raised.outputDir]}),error=>error.code==='ASC_QUESTION_UNDECLARED'&&error.pending.join()==='r0-Q1');
+ const forgot=await g.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[raised.outputDir],unreachedQuestions:['r0-Q1']});
  assert.equal('inScopeQuestions' in forgot.status.review,false);
  const same=await g.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[forgot.outputDir],inScopeQuestions:['r0-Q1']});
  assert.equal(same.status.targetHead,forgot.status.targetHead);assert.equal(same.status.review.round,2);assert.equal(verifyEvidenceChain(loadReviewStatus([raised.outputDir,forgot.outputDir,same.outputDir])).ok,true);
@@ -1595,6 +1597,47 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  const checked=await f.review(`- r0-${source}-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[`r0-${source}-Q1`]});
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
+});
+// #2461: the four steps of PR #2455. A re-check whose question evidence was invalid is run again at the same HEAD and
+// carries its question; a fix and a re-check of later commits follow; then only a clean merge of the base. The carried
+// question still counts, and its 対象内 re-check (--in-scope-question) can be launched on the merged HEAD.
+test('#2461: a carried question of an invalidated re-check is confirmed by a reached-question re-check after a clean base merge',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('M1 shared.txt\n## ASC questions\nQ1 does the first caller reach this?\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:f.branch});
+ f.commit('shared.txt','PR VERSION FIXED\n');
+ // Step 1: the re-check counts no question but lists one, so ASC invalidates it (review-question-evidence).
+ const invalid=await f.review('- M1 shared.txt: resolved\n- r0-Q1: resolved\n## ASC questions\nQ1 can a slow caller still reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(invalid.result.failure?.cause,'review-question-evidence',invalid.result.error);
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`;
+ const redo=await f.review('- M1 shared.txt: resolved\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(redo.result.status,'completed',redo.result.error);
+ assert(redo.sent.includes('can a slow caller still reach this?'),'the redo is shown the invalidated question');
+ // Step 2: the carried question still counts (it is not dropped because its review was invalidated).
+ assert.deepEqual(verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir])).questions.map(q=>q.id),['r0-Q1',id]);
+ f.commit('marker.txt','FIXED SLOW CALLER\n');
+ const delta=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[redo.outputDir]});
+ assert.deepEqual([delta.status.review.kind,delta.status.review.round],['delta',0]);
+ // Step 4: only a clean merge of the base follows.
+ fs.writeFileSync(path.join(f.primary,'clean.txt'),'CLEAN BASE\n');git(f.primary,'add','clean.txt');git(f.primary,'commit','-m','base clean');
+ git(f.target,'merge','--no-edit',f.branch);const merged=git(f.target,'rev-parse','HEAD');
+ // Without a reached question there is still nothing to re-check (merge-check accepts the clean merge).
+ await assert.rejects(f.review('x',{previousReviews:[delta.outputDir]}),/there is nothing to re-check/);
+ // Step 3: the 対象内 record asks for the re-check; it now runs on the merged HEAD.
+ const checked=await f.review(`- ${id}: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,{previousReviews:[delta.outputDir],inScopeQuestions:[id]});
+ assert.equal(checked.result.status,'completed',checked.result.error);
+ assert.deepEqual([checked.status.targetHead,checked.status.review.kind,checked.status.review.round],[merged,'remediation',1]);
+ assert.equal(checked.status.diff.mergeBase,delta.status.targetHead,'the diff starts at the previous review\'s HEAD');
+ assert.deepEqual(checked.status.diff.coveredPathList,[],'the clean base change clean.txt is not shown as the remediation');
+ assert(checked.sent.includes('can a slow caller still reach this?')&&checked.sent.includes('clean merge(s) of')&&!checked.sent.includes('CLEAN BASE'),checked.sent.slice(0,600));
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir,delta.outputDir,checked.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,merged);
+ const carried=chain.questions.find(q=>q.id===id);
+ assert.equal(carried.askedBy.at(-1).clean,true,JSON.stringify(carried));
+ // A re-check that reports a Medium does not confirm it.
+ const open=await f.review(`- ${id}: unresolved (shared.txt)\nM1 shared.txt\nASC-REVIEW high=0 medium=1 low=0 question=0\n`,{previousReviews:[delta.outputDir],inScopeQuestions:[id]});
+ const stillOpen=verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir,delta.outputDir,open.outputDir]),{allowOpenLast:true});
+ assert.notEqual(stillOpen.questions?.find(q=>q.id===id)?.askedBy.at(-1)?.clean,true);
 });
 test('#2400: a re-check answers a carried question by its alias or a shortened id; the chain and the record keep the original id',async t=>{
  const f=recheckFixture(t);
@@ -2288,7 +2331,14 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
   if(round===0&&verdict.includes('medium=0')){assert(with_.includes(questionNote(round,n))&&with_.includes('質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し')&&with_.includes('通常のLowだけなら再確認は不要'),with_);}
-  else assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
+  else{
+   // #2471: before the second re-check the command is given for each disposition of this review's questions, with their ids.
+   const at=without.lastIndexOf(': node '),command=without.slice(at+2),ids=Array.from({length:n},(_,i)=>`r${round}-Q${i+1}`);
+   const flagged=flag=>command.replace(' --prompt-file ',`${ids.map(id=>` ${flag} ${id}`).join('')} --prompt-file `);
+   const choice=`質問${ids.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: ${flagged('--in-scope-question')} ／ 届かなければ（未確認）: ${flagged('--unreached-question')}`;
+   const expected=(round<2?without.slice(0,at+2)+choice:without).replace(MARK,MARK+questionNote(round,n));
+   assert.equal(with_,expected,`${round} ${verdict}: the question words and, before the last re-check, each disposition are added`);
+  }
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
  // Questions alone get the line too (merge-check stops on them): a first review with the re-check command for a question
@@ -2296,14 +2346,14 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  const inherited=[{source:'a'.repeat(64),count:1,result:'Q1 Reach'}];
  for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),round===2,note);if(round===1)assert(note.includes('最後の再確認をする'),note);}
  const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
- assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて1回だけ再確認をする: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review ')&&!alone.includes('probe '),alone);
+ assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて1回だけ再確認をする: 質問r0-Q1、r0-Q2ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review --in-scope-question r0-Q1 --in-scope-question r0-Q2 --prompt-file ')&&alone.includes(' ／ 届かなければ（未確認）: node /cli.mjs host-session claude /w ')&&alone.includes('--previous-review /o/review --unreached-question r0-Q1 --unreached-question r0-Q2 --prompt-file ')&&!alone.includes('probe '),alone);
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with
  // --in-scope-question); after re-check 2 it goes to the decision owner.
  const mixed=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
  assert(mixed.includes('認可の過剰な許可の指摘は重要度の表記によらず直す。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。'),mixed);
  assert(mixed.includes('既に是正済みなら同じHEADのまま'),mixed);
  const one=remediationNote(state(1,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
- assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて最後の再確認をする: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --prompt-file'),one);
+ assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて最後の再確認をする: 質問r1-Q1ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --in-scope-question r1-Q1 --prompt-file')&&one.includes('--previous-review /o/review --unreached-question r1-Q1 --prompt-file'),one);
  assert.equal(remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs'),`${MARK}${questionNote(2,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts
  // only an asked re-check without them); after a clean one, none is carried.

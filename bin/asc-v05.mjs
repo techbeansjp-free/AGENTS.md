@@ -6,7 +6,7 @@ import {mergeCheck} from '../src/merge-check.mjs';
 import {revokeEvidence,revokeFailed,writeEvidence,revokeReviewSettlement} from '../src/merge-evidence.mjs';
 import {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
-import {runReviewRun,recordOrigin,requestCaptured,reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement} from '../src/review-run.mjs';
+import {runReviewRun,recordOrigin,requestCapture,reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
@@ -423,7 +423,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // (CodeRabbit 5th on cddaf73c3) Not recorded: the worktree is there (its path stays in the JSON), the failure is said,
     // and no next command is given (it takes the recorded base and request), exit 2.
     const origin=recordOrigin(created.repo,{base:args[4],issue});
-    const view=createdWithOrigin(created,start,origin,()=>nextCommand(created.repo,args[4],{captured:requestCaptured(created.repo),claude:process.env.CLAUDECODE==='1'}),{base:args[4],issue:issue??'none'});
+    const view=createdWithOrigin(created,start,origin,()=>{const capture=requestCapture(created.repo);return nextCommand(created.repo,args[4],{captured:capture.ok,skipped:capture.reason,claude:process.env.CLAUDECODE==='1',issue});},{base:args[4],issue:issue??'none'});
     if(view.originError)process.exitCode=2;
     // #2179: one line of what the model acts on (createdView); `start <worktree>` prints the whole start.
     console.log(JSON.stringify(view));

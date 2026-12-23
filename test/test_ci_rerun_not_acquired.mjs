@@ -23,12 +23,13 @@ const decideSource=(()=>{
  const match=/<<'DECIDE'\n([\s\S]*?)\nDECIDE\n/.exec(runBlock);assert.ok(match,'DECIDE script');return match[1];
 })();
 
-function decide(t,{run,jobs,runs={workflow_runs:[]}}){
+// current is the run as read just before the POST; by default it is the run of the event, still at the same attempt.
+function decide(t,{run,jobs,runs={workflow_runs:[]},current=run}){
  const dir=tempDir('asc-rerun-decide-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const files=['event.json','jobs.json','runs.json'].map(name=>path.join(dir,name));
- [{workflow_run:run},jobs,runs].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
+ const files=['event.json','jobs.json','runs.json','current.json'].map(name=>path.join(dir,name));
+ [{workflow_run:run},jobs,runs,current].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
  const r=spawnSync(process.execPath,['--input-type=module','-',...files],{input:decideSource,encoding:'utf8'});
- assert.equal(r.status,0,r.stderr);return {decision:r.stdout.trim(),reason:r.stderr.trim()};
+ assert.equal(r.status,0,r.stderr);return {decision:r.stdout.trim(),reason:r.stderr.trim().split('\n').at(-1)};
 }
 const notAcquired={run:fixture('51189840859-run.json'),jobs:fixture('51189840859-jobs.json')};
 
@@ -63,9 +64,29 @@ test('the rerun is skipped at the attempt limit, for a fork, for other events, a
   // A job cancelled after its steps started is a timeout or a cancel, not a missing runner.
   [{run,jobs:{...jobs,jobs:jobs.jobs.map(job=>job.conclusion==='cancelled'?{...job,steps:[{name:'Set up job',status:'completed',conclusion:'success'}]}:job)}},/no job was cancelled before a step ran/],
   [{run,jobs:{...jobs,total_count:jobs.total_count+1}},/the job list is incomplete/],
+  // #2459: the event of an old attempt arrives after the run was rerun, or while the rerun runs: the old attempt is not rerun.
+  [{run,jobs,current:{...run,run_attempt:2,status:'completed'}},/the run is now at attempt 2/],
+  [{run,jobs,current:{...run,run_attempt:2,status:'queued',conclusion:null}},/the run is now at attempt 2/],
+  [{run,jobs,current:{...run,status:'in_progress'}},/the run is now in_progress/],
+  [{run,jobs,current:{}},/the current state of the run is missing/],
+  // Fail closed: a missing id or number must not equal a missing one in the current run or the run list.
+  [{run:{...run,id:undefined},jobs,current:{}},/the run has no valid id or number/],
+  [{run:{...run,run_number:null},jobs,runs:{workflow_runs:[{id:run.id+1}]}},/the run has no valid id or number/],
+  // M1: an entry of the run list without a valid id or number cannot be told apart from a newer run.
+  [{run,jobs,runs:{workflow_runs:[{id:run.id+1}]}},/the run list has a run with no valid id or number/],
+  [{run,jobs,runs:{workflow_runs:[{id:run.id,run_number:run.run_number},{id:'x',run_number:run.run_number+1}]}},/the run list has a run with no valid id or number/],
+  [{run,jobs,runs:{workflow_runs:[{id:run.id},null]}},/the run list has a run with no valid id or number/],
  ];
  for(const [input,reason] of cases){const r=decide(t,input);assert.equal(r.decision,'skip',reason.source);assert.match(r.reason,reason);}
  assert.equal(decide(t,{run:{...run,run_attempt:2},jobs}).decision,'rerun','the second attempt may still be rerun once');
+});
+
+test('the decision names the actor that started the attempt, to observe whether a GITHUB_TOKEN rerun raises workflow_run again',t=>{
+ const {run,jobs}=notAcquired,dir=tempDir('asc-rerun-actor-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const files=['event.json','jobs.json','runs.json','current.json'].map(name=>path.join(dir,name)),attempt={...run,run_attempt:2,triggering_actor:{login:'github-actions[bot]'}};
+ [{workflow_run:attempt},jobs,{workflow_runs:[]},attempt].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
+ const r=spawnSync(process.execPath,['--input-type=module','-',...files],{input:decideSource,encoding:'utf8'});
+ assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'rerun');assert.match(r.stderr,/^triggered by github-actions\[bot\]$/m);
 });
 
 test('the workflow triggers on the pull_request workflows by name, with only actions: write and no checkout',()=>{
@@ -87,12 +108,12 @@ test('the run: block calls the rerun API only when the decision is rerun',{skip:
  const dir=tempDir('asc-rerun-block-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const bin=path.join(dir,'bin');fs.mkdirSync(bin);
  // A stand-in for gh: logs its arguments and answers the two reads from files.
- fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n *) exit 9;;\nesac\n',{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
  const script=path.join(dir,'run.sh');fs.writeFileSync(script,runBlock);
- const play=(name,run,jobs,runs)=>{
-  const log=path.join(dir,`${name}.log`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`);
-  fs.writeFileSync(event,JSON.stringify({workflow_run:run}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));
-  const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,
+ const play=(name,run,jobs,runs,current=run)=>{
+  const log=path.join(dir,`${name}.log`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`),currentFile=path.join(dir,`${name}-current.json`);
+  fs.writeFileSync(event,JSON.stringify({workflow_run:run}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));fs.writeFileSync(currentFile,JSON.stringify(current));
+  const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,FIX_CURRENT:currentFile,
    GITHUB_EVENT_PATH:event,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:'fix/1-branch;$(exit 7)'}});
   assert.equal(r.status,0,r.stderr);return fs.readFileSync(log,'utf8').trim().split('\n');
  };
@@ -101,8 +122,12 @@ test('the run: block calls the rerun API only when the decision is rerun',{skip:
  assert.deepEqual(rerun,[
   `api repos/example/repo/actions/runs/${run.id}/attempts/1/jobs?per_page=100`,
   `api -X GET repos/example/repo/actions/workflows/${run.workflow_id}/runs -f branch=fix/1-branch;$(exit 7) -f event=pull_request -f per_page=20`,
+  `api repos/example/repo/actions/runs/${run.id}`,
   `api -X POST repos/example/repo/actions/runs/${run.id}/rerun-failed-jobs`]);
  const cancelled=fixture('51179138062-run.json');
  const skipped=play('skip',cancelled,fixture('51179138062-jobs.json'),{workflow_runs:[]});
- assert.equal(skipped.length,2);assert.ok(!skipped.some(line=>line.includes('rerun-failed-jobs')));
+ assert.equal(skipped.length,3);assert.ok(!skipped.some(line=>line.includes('rerun-failed-jobs')));
+ // #2459: the run was rerun after its event was sent, so the run read just before the POST is at a later attempt.
+ const stale=play('stale',run,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]},{...run,run_attempt:2,status:'queued'});
+ assert.equal(stale.length,3);assert.ok(!stale.some(line=>line.includes('rerun-failed-jobs')));
 });

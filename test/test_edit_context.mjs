@@ -852,7 +852,10 @@ test('worktree-create names the exact next command, through the project launcher
   assert(!next.includes('--issue'),'no --issue: the request is in the record');
   // Without a session record to take it from, the request is still named by the parent.
   const other=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...OUT});
-  assert(other.includes(` review-run ${repo} --request-file '<原文の絶対path>' --pre-commit && git -C ${repo} add -A && git -C ${repo} commit -F '<commit messageのfile（worktreeの外）>' && node ${c} review-run ${repo} --request-file '<原文の絶対path>'（`)&&other.includes('このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。'),other);
+  assert(other.includes(` review-run ${repo} --request-file '<原文の絶対path>' --pre-commit && git -C ${repo} add -A && git -C ${repo} commit -F '<commit messageのfile（worktreeの外）>' && node ${c} review-run ${repo} --request-file '<原文の絶対path>'（`)&&other.includes('このworktreeでは会話の記録から依頼の原文を取り込めない（会話の記録が無いか読めない）。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>。'),other);
+  // #2448: a worktree made for an Issue, whose record gives no request, names that Issue and the reason.
+  const issued=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...OUT,issue:45,skipped:'直前の発話は質問だけ'});
+  assert(issued.includes(` review-run ${repo} --issue 45 --pre-commit && `)&&issued.includes('（直前の発話は質問だけ）。元要求はこのworktreeのIssue #45 の本文として渡す。')&&!issued.includes('<原文の絶対path>'),issued);
   assert.match(other,/`\.worktrees\/\*`のglobを使わない）$/);
   assert.match(next,/以後の`cd`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
   assert(!/(?:cd|git -C) [^\s]*\*/.test(next),'no command of the line holds a glob');
@@ -881,7 +884,7 @@ test('worktree-create names the exact next command, through the project launcher
   const created=JSON.parse(out.stdout),keys=Object.keys(created);
   // The CLI decides by the record itself, not by the session id alone: without a session id, and with a session id whose
   // record is not there (or holds no prompt before this call), the request is named by the parent.
-  assert.equal(created.next,nextCommand(created.repo,'main',{captured:false}),'no record of this session: the request is named by the parent');
+  assert.equal(created.next,nextCommand(created.repo,'main',{captured:false,issue:7}),'no record of this session: the request is named by the parent');
   // worktree-create leaves where the work started (the session and the base) in the worktree's Git directory.
   const origin=JSON.parse(fs.readFileSync(path.join(execFileSync('git',['-C',created.repo,'rev-parse','--absolute-git-dir'],{encoding:'utf8',env}).trim(),'asc-review','origin.json'),'utf8'));
   assert.deepEqual([origin.schema,origin.base,origin.issue,origin.sessionId],['asc-review-origin/v1','main',7,null]);
@@ -889,14 +892,14 @@ test('worktree-create names the exact next command, through the project launcher
   const sid='0123abcd-next-session',project=path.join(config,'projects','-repo');
   const create=(slug,e)=>{const o=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature',slug,'main'],{encoding:'utf8',env:{...env,...e}});assert.equal(o.status,0,o.stderr);return JSON.parse(o.stdout);};
   const noFile=create('norecord',{CLAUDE_CODE_SESSION_ID:sid});
-  assert.equal(noFile.next,nextCommand(noFile.repo,'main',{captured:false}),'a session id without a record file');
+  assert.equal(noFile.next,nextCommand(noFile.repo,'main',{captured:false,issue:7}),'a session id without a record file');
   fs.mkdirSync(project,{recursive:true});
   fs.writeFileSync(path.join(project,`${sid}.jsonl`),JSON.stringify({type:'user',uuid:'u1',timestamp:new Date(Date.now()+3600e3).toISOString(),origin:{kind:'human'},message:{content:'この後に書かれた発話。作業の開始ではない。'}})+'\n');
   const later=create('later',{CLAUDE_CODE_SESSION_ID:sid});
-  assert.equal(later.next,nextCommand(later.repo,'main',{captured:false}),'no prompt before worktree-create in the record');
+  assert.equal(later.next,nextCommand(later.repo,'main',{captured:false,issue:7,skipped:'worktree-createより前の利用者の発話が記録に無い'}),'no prompt before worktree-create in the record');
   fs.writeFileSync(path.join(project,`${sid}.jsonl`),JSON.stringify({type:'user',uuid:'u1',timestamp:new Date(Date.now()-1000).toISOString(),origin:{kind:'human'},message:{content:'Issue #7 の最大公約数を足してください。'}})+'\n');
   const inRecord=create('recorded',{CLAUDE_CODE_SESSION_ID:sid});
-  assert.equal(inRecord.next,nextCommand(inRecord.repo,'main',{captured:true}),'the start of the work is in the record');
+  assert.equal(inRecord.next,nextCommand(inRecord.repo,'main',{captured:true,issue:7}),'the start of the work is in the record');
   assert(!/--issue|--request-file/.test(inRecord.next),inRecord.next);
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
@@ -1078,7 +1081,7 @@ test('the first read or write in a worktree this session made gets the one next 
  const state2=path.join(root,'state2'),uncaptured={session_id:'sess-0001',cwd:top,tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}};
  const without=reviewNextGuidance(uncaptured,{git,packageRoot:'/pkg',platform:'linux',captured:false,once:onceGiven(uncaptured,state2)});
  assert(without.includes(`review-run ${q(top)} --request-file '<原文の絶対path>' --pre-commit && git -C ${q(top)} add -A && git -C ${q(top)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${q(top)} --request-file '<原文の絶対path>'（`),without);
- assert.match(without,/会話の記録から依頼の原文を取り込めない。.*代わりに--issue <N>）$/,without);
+ assert.match(without,/会話の記録から依頼の原文を取り込めない（会話の記録が無いか、直前の発話をこの作業の依頼と決められない）。.*代わりに--issue <N>）$/,without);
  // Once: the next write, by Bash or by the Edit tool, gets nothing, and Git is not asked again.
  const before=asked;
  assert.equal(call({tool_name:'Edit',tool_input:{file_path:path.join(top,'src','a.mjs')}}),'');assert.equal(call({tool_name:'Bash',tool_input:{command:'echo x >> src/a.mjs'}}),'');assert.equal(asked,before);
