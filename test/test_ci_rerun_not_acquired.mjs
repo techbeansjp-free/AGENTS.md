@@ -30,7 +30,8 @@ function decide(t,{run,jobs,runs={workflow_runs:[]},current=run}){
  const files=['event.json','jobs.json','runs.json','current.json'].map(name=>path.join(dir,name));
  [{workflow_run:run},jobs,runs,current].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
  const r=spawnSync(process.execPath,['--input-type=module','-',...files],{input:decideSource,encoding:'utf8'});
- assert.equal(r.status,0,r.stderr);return {decision:r.stdout.trim(),reason:r.stderr.trim().split('\n').at(-1)};
+ assert.equal(r.status,0,r.stderr);const [decision,...prs]=r.stdout.trim().split(' ');
+ return {decision,reason:r.stderr.trim().split('\n').at(-1),...(prs.length?{prs}:{})};
 }
 const notAcquired={run:fixture('51189840859-run.json'),jobs:fixture('51189840859-jobs.json')};
 // #2470: runs were not acquired 3 and 4 times in a row (51283249060, 51366226620), so a budget of 3 attempts ran out.
@@ -53,7 +54,7 @@ test('a run cancelled by a newer push is not rerun, though its job also has no s
  }
 });
 
-test('the rerun is skipped at the attempt limit, for a fork, for other events, after a newer run and on a real failure',t=>{
+test('the rerun is skipped for an invalid attempt, a fork, other events, a newer run and a real failure, also at the limit',t=>{
  const {run,jobs}=notAcquired;
  const cases=[
   [{run:{...run,run_attempt:'2'},jobs},/attempt 2 is not a valid number/],
@@ -92,14 +93,19 @@ test('the rerun is skipped at the attempt limit, for a fork, for other events, a
  ]){const r=decide(t,input);assert.equal(r.decision,'skip',reason.source);assert.match(r.reason,reason);}
 });
 
-test('a run not acquired again and again is rerun up to attempt 7, and at attempt 8 the exhausted budget is reported',t=>{
+test('a run not acquired again and again is rerun up to attempt 7, and at attempt 8 the exhausted budget is reported to its PR',t=>{
  const run=fixture('51366226620-run.json'),jobs=fixture('51366226620-jobs.json'),runs={workflow_runs:[{id:run.id,run_number:run.run_number}]};
  assert.equal(run.run_attempt,4);assert.equal(decide(t,{run,jobs,runs}).decision,'rerun','the 4th attempt of 51366226620');
  for(let attempt=1;attempt<=maxAttempt+1;attempt++){
   const r=decide(t,{run:{...run,run_attempt:attempt},jobs,runs});
   if(attempt<maxAttempt)assert.deepEqual(r,{decision:'rerun',reason:`rerun: run ${run.id} attempt ${attempt}`},String(attempt));
-  else assert.deepEqual(r,{decision:'exhausted',reason:`exhausted: run ${run.id} attempt ${attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`},String(attempt));
+  else assert.deepEqual(r,{decision:'exhausted',reason:`exhausted: run ${run.id} attempt ${attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`,prs:['2467']},String(attempt));
  }
+ // Only positive integers go into the comment API path; a run with no pull request is still reported in the summary.
+ const last={...run,run_attempt:maxAttempt};
+ assert.deepEqual(decide(t,{run:{...last,pull_requests:[{number:'1/../x'},{number:0},null,{number:12}]},jobs,runs}).prs,['12']);
+ for(const pull_requests of [[],undefined,'2467'])assert.equal(decide(t,{run:{...last,pull_requests},jobs,runs}).decision,'exhausted');
+ assert.equal(decide(t,{run:{...last,pull_requests:[]},jobs,runs}).prs,undefined);
 });
 
 test('the decision names the actor that started the attempt, to observe whether a GITHUB_TOKEN rerun raises workflow_run again',t=>{
@@ -110,14 +116,14 @@ test('the decision names the actor that started the attempt, to observe whether 
  assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'rerun');assert.match(r.stderr,/^triggered by github-actions\[bot\]$/m);
 });
 
-test('the workflow triggers on the pull_request workflows by name, with only actions: write and no checkout',()=>{
+test('the workflow triggers on the pull_request workflows by name, with only actions: write and pull-requests: write and no checkout',()=>{
  const names=fs.readdirSync(workflows).filter(file=>file.endsWith('.yml')&&file!=='rerun-not-acquired.yml').map(file=>fs.readFileSync(new URL(file,workflows),'utf8'))
   .filter(text=>/^on:\n {2}pull_request:\n/m.test(text)&&/\b(?:macos|windows)-latest\b/.test(text)).map(text=>/^name: (.+)$/m.exec(text)[1]).sort();
  assert.deepEqual(names,['Current Host worktree execution','macOS verification','v0.5 Linux品質検証']);
  const listed=JSON.parse(/^ {4}workflows: (\[.*\])$/m.exec(workflowText)[1]).sort();
  assert.deepEqual(listed,names);
  assert.match(workflowText,/^ {4}types: \[completed\]$/m);
- assert.match(workflowText,/^permissions:\n {2}actions: write\njobs:/m);
+ assert.match(workflowText,/^permissions:\n {2}actions: write\n {2}pull-requests: write\njobs:/m);
  assert.doesNotMatch(workflowText,/actions\/checkout|uses:/);
  // The run: block reads values only from env; no expression is expanded into the script.
  assert.doesNotMatch(runBlock,/\$\{\{/);
@@ -125,11 +131,11 @@ test('the workflow triggers on the pull_request workflows by name, with only act
  assert.doesNotMatch(workflowText,/run_attempt </);assert.match(decideSource,new RegExp(`const maxAttempt=${maxAttempt};`));
 });
 
-test('the run: block calls the rerun API only when the decision is rerun, and fails with an error when the budget is exhausted',{skip:process.platform==='win32'&&'needs bash'},t=>{
+test('the run: block calls the rerun API only when the decision is rerun, and reports an exhausted budget to the PR without failing',{skip:process.platform==='win32'&&'needs bash'},t=>{
  const dir=tempDir('asc-rerun-block-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const bin=path.join(dir,'bin');fs.mkdirSync(bin);
  // A stand-in for gh: logs its arguments and answers the two reads from files.
- fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n *"/issues/"*"/comments"*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
  const script=path.join(dir,'run.sh');fs.writeFileSync(script,runBlock);
  const play=(name,run,jobs,runs,current=run)=>{
   const log=path.join(dir,`${name}.log`),summary=path.join(dir,`${name}-summary.md`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`),currentFile=path.join(dir,`${name}-current.json`);
@@ -152,9 +158,13 @@ test('the run: block calls the rerun API only when the decision is rerun, and fa
  // #2459: the run was rerun after its event was sent, so the run read just before the POST is at a later attempt.
  const stale=play('stale',run,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]},{...run,run_attempt:2,status:'queued'});
  assert.equal(stale.status,0,stale.stderr);assert.equal(stale.calls.length,3);assert.ok(!stale.calls.some(line=>line.includes('rerun-failed-jobs')));
- // #2470: at the limit the step fails, with an error annotation and a summary that say to rerun by hand, and does not POST.
- const last={...run,run_attempt:maxAttempt},exhausted=play('exhausted',last,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
- assert.equal(exhausted.status,1,exhausted.stderr);assert.equal(exhausted.calls.length,3);assert.ok(!exhausted.calls.some(line=>line.includes('rerun-failed-jobs')));
- assert.match(exhausted.stdout,new RegExp(`^::error title=Rerun budget exhausted::Run ${run.id} attempt ${maxAttempt} was not acquired by a runner.*gh run rerun ${run.id} --failed`,'m'));
- assert.match(exhausted.summary,new RegExp(`gh run rerun ${run.id} --failed`));
+ // #2470: at the limit the step does not POST a rerun; it comments on the PR, writes an error annotation and a summary that
+ // say to rerun by hand, and ends with 0 (the run of this workflow belongs to the default branch's commit).
+ const message=`Run https://github.com/example/repo/actions/runs/${run.id} was not acquired by a runner up to attempt ${maxAttempt}, the limit of automatic reruns. Rerun it by hand: \`gh run rerun ${run.id} --failed\``;
+ const last={...run,run_attempt:maxAttempt,pull_requests:[{number:2467}]},exhausted=play('exhausted',last,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
+ assert.equal(exhausted.status,0,exhausted.stderr);assert.ok(!exhausted.calls.some(line=>line.includes('rerun-failed-jobs')));
+ assert.deepEqual(exhausted.calls.slice(3),[`api -X POST repos/example/repo/issues/2467/comments -f body=${message}`]);
+ assert.equal(exhausted.stdout,`::error title=Rerun budget exhausted::${message}\n`);assert.equal(exhausted.summary,`${message}\n`);
+ const noPr=play('exhausted-no-pr',{...last,pull_requests:[]},jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
+ assert.equal(noPr.status,0,noPr.stderr);assert.equal(noPr.calls.length,3);assert.equal(noPr.summary,`${message}\n`);
 });

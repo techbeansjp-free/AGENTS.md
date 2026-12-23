@@ -1,15 +1,17 @@
 name: Rerun jobs not acquired by a runner
 # runnerが割り当てられないまま取り消されたjob（stepが0）だけを、回数に上限を付けて自動で再実行する（#2450）。
 # 上限は8回目のattemptまで（#2470）。runnerを待つ1回は約15分で、macOSの時間は使わない。実測では4回続けて割り当てられないrunがあった。
-# 上限に達したら再実行せず、このjobをerrorで落として、手で流し直す命令をsummaryに書く。
+# 上限に達したら再実行せず、手で流し直す命令を、PRへのcomment・errorのannotation・summaryに書く。
+# jobは落とさない（このworkflowのrunはdefault branchのcommitに付くので、落とすとそのcommitが失敗に見える）。
 # workflow_runはdefault branchにあるこのfileで動く。workflowsにはfile名でなく各workflowのname:を書く。
 on:
   workflow_run:
     workflows: ["v0.5 Linux品質検証", "Current Host worktree execution", "macOS verification"]
     types: [completed]
-# 再実行のAPIを呼ぶ権限だけを持つ。repositoryのcodeはcheckoutせず、PRのcodeを実行しない。
+# 再実行のAPIを呼ぶ権限と、上限に達したことをPRへcommentする権限だけを持つ。repositoryのcodeはcheckoutせず、PRのcodeを実行しない。
 permissions:
   actions: write
+  pull-requests: write
 jobs:
   rerun:
     # 安く弾ける条件だけをここで見て、runnerを取らずに終える。判定の正本は下のDECIDEのscript（同じ条件も見る）。
@@ -37,10 +39,11 @@ jobs:
           # 新しいrunと今のattemptは、POSTの直前に読む（eventが遅れて届いても、古いrun・attemptを再実行しない。#2459）。
           gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=20 > "$RUNNER_TEMP/runs.json"
           gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/current.json"
-          decision=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
+          out=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
           // Inputs: the workflow_run event, the jobs of its attempt, the recent runs of its workflow on its branch and the
           // run as it is now. Prints "rerun", "skip" or "exhausted" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs
-          // runs this text. "exhausted" is a run that would be rerun, but whose attempt is at the limit.
+          // runs this text. "exhausted" is a run that would be rerun, but whose attempt is at the limit; the numbers of its pull
+          // requests follow it, so that the step can comment there.
           import fs from 'node:fs';
           const maxAttempt=8;
           const [eventPath,jobsPath,runsPath,currentPath]=process.argv.slice(2);
@@ -78,15 +81,21 @@ jobs:
            exhausted:`exhausted: run ${run.id} attempt ${run.run_attempt} was not acquired by a runner, and ${maxAttempt} attempts is the limit`,
            rerun:`rerun: run ${run.id} attempt ${run.run_attempt}`,
           }[decision]);
-          console.log(decision);
+          // Only positive integers are written into the API path.
+          const prs=decision==='exhausted'&&Array.isArray(run.pull_requests)?run.pull_requests.map(pr=>pr?.number).filter(n=>Number.isInteger(n)&&n>0):[];
+          console.log([decision,...prs].join(' '));
           DECIDE
           )
+          read -r decision prs <<<"$out"
           case "$decision" in
             rerun)
               gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs";;
             exhausted)
-              # RUN_IDとRUN_ATTEMPTはscriptが整数と確かめた値。branch名等はannotationに書かない。
-              echo "::error title=Rerun budget exhausted::Run $RUN_ID attempt $RUN_ATTEMPT was not acquired by a runner, and no rerun is left. Rerun it by hand: gh run rerun $RUN_ID --failed"
-              printf '%s\n' "Run $RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns." "Rerun it by hand: \`gh run rerun $RUN_ID --failed\`" >> "$GITHUB_STEP_SUMMARY"
-              exit 1;;
+              # RUN_IDとRUN_ATTEMPTとPRの番号はscriptが整数と確かめた値。branch名等は書かない。
+              message="Run https://github.com/$REPOSITORY/actions/runs/$RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns. Rerun it by hand: \`gh run rerun $RUN_ID --failed\`"
+              echo "::error title=Rerun budget exhausted::$message"
+              printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              for pr in $prs; do
+                gh api -X POST "repos/$REPOSITORY/issues/$pr/comments" -f body="$message" > /dev/null
+              done;;
           esac
