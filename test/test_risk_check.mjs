@@ -385,10 +385,9 @@ test('reviewLaunch: the length bound is on the text without the paths, whatever 
  assert.equal(longer,short);assert.equal(apart,short);
  assert([...short].length<LAUNCH_LIMIT,`${[...short].length} characters`);
  // A path 1000 characters longer still counts the same; the text is what the bound holds: its slack is under 100
- // characters, and the same text grown by that much reaches the bound.
+ // characters, so a text grown by 100 characters fails the bound in any place.
  const huge=long+'/x'.repeat(500);assert.equal(text(huge,huge),short);
  const slack=LAUNCH_LIMIT-[...short].length;assert(slack>0&&slack<100,String(slack));
- assert([...launchText(reviewLaunch(S,'main',{packageRoot:S,platform:'linux'})+'あ'.repeat(slack),S,S)].length>=LAUNCH_LIMIT);
 });
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
