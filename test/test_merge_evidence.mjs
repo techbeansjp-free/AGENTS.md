@@ -417,20 +417,69 @@ test('#2437 CodeRabbit: a stopped later pass does not supersede, a lock not had 
 
 // (CodeRabbit) A failure whose short lock is held by a live holder waits for it, and judges what the holder wrote: the
 // holder's new pass, read after the failure, is not removed.
-test('#2437 CodeRabbit: a failure waits for a live holder of the short lock and keeps the pass it wrote',{skip:process.platform==='win32'},async t=>{
+test('#2437 CodeRabbit: a failure waits past LOCK_WAIT_MS for a live holder of the short lock and keeps the pass it wrote',{skip:process.platform==='win32'},async t=>{
  const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,side=tempDir('asc-merge-guard-holder-');t.after(()=>fs.rmSync(side,{recursive:true,force:true}));
  assert.equal(writeEvidence(passed({},{start:T0-9500,end:T0-9400}),{cwd:root,now:T0}).written,true);const stoppedBytes=fs.readFileSync(file);
  assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+50}).written,true);const newer=path.join(side,'newer.json');fs.copyFileSync(file,newer);
  fs.writeFileSync(file,stoppedBytes);
- // The holder: takes the short lock, writes its id, waits a second, puts its new pass in place and lets the lock go.
+ // The holder: takes the short lock, writes its id, waits 6 seconds (past the 5 of LOCK_WAIT_MS), puts its new pass in
+ // place and lets the lock go.
  const guard=`${lock}.reclaim`,ready=path.join(side,'ready');
- const holder=spawn(process.execPath,['-e',`const fs=require('node:fs'),path=require('node:path');fs.mkdirSync(${JSON.stringify(guard)});fs.writeFileSync(path.join(${JSON.stringify(guard)},'pid'),String(process.pid));fs.writeFileSync(${JSON.stringify(ready)},'');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000);fs.copyFileSync(${JSON.stringify(newer)},${JSON.stringify(file)});fs.rmSync(${JSON.stringify(guard)},{recursive:true,force:true});`],{stdio:'ignore'});
+ const holder=spawn(process.execPath,['-e',`const fs=require('node:fs'),path=require('node:path');fs.mkdirSync(${JSON.stringify(guard)});fs.writeFileSync(path.join(${JSON.stringify(guard)},'pid'),String(process.pid));fs.writeFileSync(${JSON.stringify(ready)},'');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,6000);fs.copyFileSync(${JSON.stringify(newer)},${JSON.stringify(file)});fs.rmSync(${JSON.stringify(guard)},{recursive:true,force:true});`],{stdio:'ignore'});
  t.after(()=>{if(holder.exitCode===null)holder.kill();});
  const done=new Promise(resolve=>holder.on('close',resolve));
  for(let i=0;i<3000&&!fs.existsSync(ready);i++)await delay(10);assert(fs.existsSync(ready));
+ const began=Date.now();
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[],'the new pass is not removed');
+ assert(Date.now()-began>5000,'the failure waited past LOCK_WAIT_MS');
  await done;
  assert.deepEqual(fs.readFileSync(file),fs.readFileSync(newer));assert.equal(decide(root,MERGE,{now:T0+600}),null);
+});
+
+// (CodeRabbit) An older hook does not read the failure records: a failure that does not get the short lock in its wait
+// (a live holder that keeps it) judges and removes the stopped pass without it, and leaves a pass it does not stop.
+test('#2437 CodeRabbit: a failure that does not get the short lock in its wait still removes the pass it stops',t=>{
+ const {root}=repo(t),file=evidenceFile(root),guard=`${file}.lock.reclaim`;
+ assert.equal(writeEvidence(passed({},{start:T0-9500,end:T0-9400}),{cwd:root,now:T0}).written,true);
+ fs.mkdirSync(guard);fs.writeFileSync(path.join(guard,'pid'),String(process.pid)); // a live holder
+ t.after(()=>fs.rmSync(guard,{recursive:true,force:true}));
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000),wait:50}),[file]);
+ assert.equal(fs.existsSync(file),false,'an older hook finds no pass to use');
+ fs.rmSync(guard,{recursive:true});
+ assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+600}).written,true);
+ fs.mkdirSync(guard);fs.writeFileSync(path.join(guard,'pid'),String(process.pid));
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+700,read:failedRead(T0-9000,T0-5000),wait:50}),[],'a pass read after the failure stays');
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).readStartedAt,iso(T0-1000));
+});
+
+// (CodeRabbit) A failure stops after judging a pass and before removing it, holding the short lock; a check that began
+// reading after the failure comes meanwhile. It writes nothing until the removal is done, and then writes its pass.
+test('#2437 CodeRabbit: a pass is not written between a failure\'s judgement and its removal',{skip:process.platform==='win32'},async t=>{
+ const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-revoke-order-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
+ assert.equal(writeEvidence(passed({},{start:T0-9500,end:T0-9400}),{cwd:root,now:T0}).written,true);const stoppedBytes=fs.readFileSync(file);
+ const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'paused'),go=path.join(sync,'go'),tried=path.join(sync,'tried');
+ const pause=path.join(sync,'pause.mjs'),mark=path.join(sync,'mark.mjs');
+ fs.writeFileSync(pause,`import fs from 'node:fs';const original=fs.rmSync;fs.rmSync=(first,...rest)=>{if(String(first)===${JSON.stringify(file)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return original(first,...rest);};\n`);
+ fs.writeFileSync(mark,`import fs from 'node:fs';const mkdir=fs.mkdirSync;fs.mkdirSync=(p,...rest)=>{try{return mkdir(p,...rest);}catch(error){if(String(p)===${JSON.stringify(lock+'.reclaim')}&&error.code==='EEXIST')fs.writeFileSync(${JSON.stringify(tried)},'');throw error;}};\n`);
+ const procs=[];t.after(()=>{for(const p of procs)if(p.exitCode===null)p.kill();});
+ const child=(name,preload,code,args)=>new Promise(resolve=>{
+  const p=spawn(process.execPath,['--import',preload,'--input-type=module','-e',`import {writeEvidence,revokeFailed} from ${JSON.stringify(module)};const a=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify(${code}));`,JSON.stringify(args)],{stdio:['ignore','pipe','pipe']});procs.push(p);
+  let out='',err='';p.stdout.on('data',d=>{out+=d;});p.stderr.on('data',d=>{err+=d;});p.on('close',status=>resolve({name,status,out,err}));
+ });
+ const until=async check=>{for(let i=0;i<3000&&!check();i++)await delay(10);assert(check());};
+ const failure=child('failure',pause,'revokeFailed(a.args,{cwd:a.root,now:a.now,read:a.read})',{args:ARGS,root,now:T0+500,read:failedRead(T0-9000,T0-5000)});
+ await until(()=>fs.existsSync(paused));
+ assert(fs.existsSync(`${lock}.reclaim`),'the failure holds the short lock between its judgement and its removal');
+ const writer=child('writer',mark,'writeEvidence(a.result,{cwd:a.root,now:a.now})',{result:passed({},{start:T0-1000,end:T0-900}),root,now:T0+600});
+ await until(()=>fs.existsSync(tried));
+ assert.deepEqual(fs.readFileSync(file),stoppedBytes,'the writer has written nothing yet');
+ fs.writeFileSync(go,'');
+ const [rf,rw]=await Promise.all([failure,writer]);
+ for(const r of [rf,rw])assert.equal(r.status,0,`${r.name}: ${r.err}`);
+ assert.deepEqual(JSON.parse(rf.out),[file]);assert.equal(JSON.parse(rw.out).written,true,rw.out);
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).readStartedAt,iso(T0-1000),'the later read\'s pass is written after the removal');
+ assert.equal(decide(root,MERGE,{now:T0+700}),null);
+ assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
 });
 
 // (CodeRabbit) Processes in a controlled order: A stops at a point under the short lock (`.reclaim`); B, which began

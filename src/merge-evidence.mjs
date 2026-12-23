@@ -209,7 +209,7 @@ function stoppingFailure(e,found){
 /** Records a failed (or erroring) merge-check of the PRs and HEADs among its raw arguments, then removes the passes it
  * stops. read: the failed result's read (src/merge-check.mjs), or null when the content is unknown. Returns the removed
  * files. Without a written record every pass they name is removed, as before #2437. */
-export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={}){
+export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now(),wait=LOCK_STALE_MS}={}){
  const dir=dirOf(cwd);if(!dir)return [];
  const binding=bindingOf(read),targets=targetsOf(args);let found;
  try{
@@ -230,11 +230,13 @@ export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={
   const stopped=pass=>!!pass&&names(targets,pass)&&(!!bindingProblem(pass)||!!stoppingFailure(pass,found));
   let gone=false;
   // Judged again under the short lock: the file may hold another check's pass by now, which is removed only if it is
-  // stopped too. A live holder is waited for up to LOCK_STALE_MS. One that died leaves the short lock, and then no writer
-  // can rename into the file either: judged and removed so (an older hook does not read the failure records). Past the
-  // wait nothing is removed: the hook judges by the failure record.
+  // stopped too. A live holder is waited for up to `wait` (LOCK_STALE_MS; a test passes less). When the short lock is
+  // not had (its holder died, or a live one held it past the wait, or it cannot be made), the pass is judged and removed
+  // without it, since an older hook does not read the failure records and would use it (#2441 CodeRabbit). Then a pass
+  // another check renames in between the judgement and the removal may be removed too: that only asks for merge-check
+  // again (r0-Q1: safety first), and no stopped pass is left.
   const judge=()=>{if(!stopped(evidenceAt(file)))return false;fs.rmSync(file,{force:true});return true;};
-  try{gone=underGuard(`${file}.lock`,judge,{wait:LOCK_STALE_MS});}catch(error){if(error.guardDead){try{gone=judge();}catch{/* left: the hook judges by the failure record */}}}
+  try{gone=underGuard(`${file}.lock`,judge,{wait});}catch{try{gone=judge();}catch{/* left: the hook judges by the failure record */}}
   if(gone)removed.push(file);
  }
  return removed;
