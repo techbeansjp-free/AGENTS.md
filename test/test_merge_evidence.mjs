@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync,spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import {toolDecision} from '../src/edit-context.mjs';
@@ -317,7 +318,7 @@ test('#2437 review M1: a failed CLI merge-check records what it read, and a pass
  const pr={number:12,state:'OPEN',isDraft:false,merged:false,headRefOid:OTHER,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:'c'.repeat(40),mergeStateStatus:'CLEAN',body:'',comments:{totalCount:0},closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
  fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nif(process.argv[3]==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
  const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};delete env.NODE_OPTIONS;
- const cli=new URL('../bin/asc-v05.mjs',import.meta.url).pathname;
+ const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
  const run=spawnSync(process.execPath,[cli,'merge-check','o/r','12','--head',H,'--base','main','--reviewed',H],{encoding:'utf8',env,cwd:root});
  assert.equal(run.status,2,run.stderr);
  const result=JSON.parse(run.stdout.trim().split('\n').at(-1));assert.equal(result.read.content.head,OTHER);
@@ -397,13 +398,19 @@ test('#2437 CodeRabbit: a stopped later pass does not supersede, a lock not had 
  // A pass that began reading before it, after the failure's read ended, of other content, is written and used.
  const earlier=writeEvidence(passed({},{start:T0-3000,end:T0-400}),{cwd:root,now:T0+700});
  assert.equal(earlier.written,true,earlier.reason);assert.equal(decide(root,MERGE,{now:T0+800}),null);
- // A live lock held by another check: a failure that stops this pass removes nothing without it (the hook judges by the
- // record), and does not take or remove that lock.
+ // A live lock held by another check: a failure judges and removes under the short lock, which the holder also takes
+ // for its write, and neither takes nor removes that lock.
  fs.mkdirSync(lock);fs.writeFileSync(path.join(lock,'owner'),'another');
- assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+900,read:null}),[]);
- assert.equal(fs.existsSync(file),true);assert.match(decide(root,MERGE,{now:T0+1000})?.reason??'',/失効した/);
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+900,read:null}),[file]);
+ assert.match(decide(root,MERGE,{now:T0+1000})?.reason??'',/記録が無い/);
  assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'another');
  fs.rmSync(lock,{recursive:true});
+ // (CodeRabbit) The short lock left by a process that died: no writer can rename into the file, so a failure judges the
+ // file as it is and removes a pass it stops (an older hook does not read the failure records).
+ assert.equal(writeEvidence(passed({},{start:T0+950,end:T0+960}),{cwd:root,now:T0+970}).written,true);
+ fs.mkdirSync(`${lock}.reclaim`);
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+980,read:null}),[file]);
+ fs.rmSync(`${lock}.reclaim`,{recursive:true});
 });
 
 // (CodeRabbit) Processes in a controlled order: A has judged a stale lock and holds `.reclaim` up to its rename; B, which
@@ -439,4 +446,25 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  assert.equal(rb.written,true,JSON.stringify(rb));assert(ra.written===true||ra.superseded===true,JSON.stringify(ra));
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).readStartedAt,iso(T0-1000),'the pass of the later read is the one kept');
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);assert.equal(decide(root,MERGE,{now:T0+200}),null);
+});
+
+test('#2437 CodeRabbit: a lock whose owner cannot be written is not left, a holder that lost its lock changes nothing, and a stopped pass settles its reviews',t=>{
+ const {root}=repo(t),common=commonGitDir(root),file=evidenceFile(root),lock=`${file}.lock`;
+ const write=fs.writeFileSync,mkdir=fs.mkdirSync;
+ fs.writeFileSync=(target,...rest)=>{if(String(target)===path.join(lock,'owner'))throw Object.assign(Error('synthetic EIO'),{code:'EIO'});return write(target,...rest);};
+ try{const r=writeEvidence(passed(),{cwd:root,now:T0});assert.equal(r.written,false);assert.match(r.reason,/synthetic EIO/);}finally{fs.writeFileSync=write;}
+ assert.equal(fs.existsSync(lock),false,'the lock this made is not left');
+ // The holder stopped past LOCK_STALE_MS and another took its lock over before its write: it writes nothing.
+ let taken=false;
+ fs.mkdirSync=(target,...rest)=>{if(!taken&&String(target)===`${lock}.reclaim`){taken=true;write(path.join(lock,'owner'),'another',{flag:'w'});}return mkdir(target,...rest);};
+ try{const r=writeEvidence(passed(),{cwd:root,now:T0});assert.equal(r.written,false);assert.match(r.reason,/taken over: nothing is changed/);}finally{fs.mkdirSync=mkdir;}
+ assert.equal(fs.existsSync(file),false);assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'another','the other holder\'s lock is left');
+ fs.rmSync(lock,{recursive:true});
+ // A pass stopped by a failure still saves its own review settlement, and loses it on a later error.
+ const entries=[{statusSha256:'a'.repeat(64),status:{targetDirectory:root}}];
+ const review={name:'reviewEvidence',status:'pass',repo:'o/r',prBranch:'feature',reviewed:H,mergeBase:OTHER,statusSha256:entries.map(entry=>entry.statusSha256)};
+ revokeFailed(ARGS,{cwd:root,now:T0-500,read:null});
+ const stopped=passed({items:[review]},{start:T0-2000,end:T0-1000}),e=writeEvidence(stopped,{cwd:root,now:T0,reviewStatus:entries});
+ assert.equal(e.written,false);assert.equal(e.stopped,true);assert(readReviewSettlement(common,e.reviewSettlement,entries),'its own receipt is saved');
+ revokeReviewSettlement({...stopped,mergeEvidence:e});assert.equal(readReviewSettlement(common,e.reviewSettlement,entries),null);
 });
