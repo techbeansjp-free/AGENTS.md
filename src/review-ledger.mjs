@@ -802,9 +802,9 @@ function entryProblem(entry,branch,name){
  * reflog of the new local branch (and of HEAD while it is checked out), so remote-tracking refs and tags are not read:
  * their count does not change the reads. A deleted branch takes its rename records with it. */
 const branchAliasReads=new WeakMap();
-function readBranchAliases(worktree){
+function readBranchAliases(worktree,{all=false}={}){
  // Git records branch renames in the branch reflog. Match the exact ref names, preserving significant whitespace.
- const log=gitRun(worktree,['reflog','show','--branches','--format=%gs','--grep-reflog=^Branch: renamed ']);
+ const log=gitRun(worktree,['reflog','show',all?'--all':'--branches','--format=%gs','--grep-reflog=^Branch: renamed ']);
  if(log.status!==0)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
  const groups=[];
  for(const line of log.stdout.split('\n')){
@@ -815,25 +815,31 @@ function readBranchAliases(worktree){
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
  return {groups,liveNames:new Set(live.stdout.split('\n'))};
 }
+function branchReflogMissing(worktree,branch){
+ const r=gitRun(worktree,['reflog','exists',`${HEADS_PREFIX}${branch}`]);
+ if(r.status!==0&&r.status!==1)throw stop('ASC_CHAIN_UNREADABLE','Git could not tell whether a local branch has its rename records');
+ return r.status===1;
+}
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
- * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
-function branchAliases(worktree,snapshots,pass){
+ * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read.
+ * (CodeRabbit) A local branch made without a reflog (core.logAllRefUpdates=false) and renamed while checked out has the
+ * rename only in HEAD's reflog: for such a branch every reflog is read, as before #2462. */
+function branchAliases(worktree,snapshots,pass,seeds){
  let reads=pass;
- if(!reads){
-  if(!snapshots)return readBranchAliases(worktree);
-  reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
- }
+ if(!reads&&snapshots){reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());}
+ const once=(key,read)=>{if(!reads)return read();if(!reads.has(key))reads.set(key,read());return reads.get(key);};
  // The records are the repository's: every worktree of one common directory shares one read.
- const place=`branch aliases place:${worktree}`;if(!reads.has(place))reads.set(place,commonDirOf(worktree));
- const key=`branch aliases:${reads.get(place)}`;if(!reads.has(key))reads.set(key,readBranchAliases(worktree));
- return reads.get(key);
+ const common=reads?once(`branch aliases place:${worktree}`,()=>commonDirOf(worktree)):worktree;
+ const state=once(`branch aliases:${common}`,()=>readBranchAliases(worktree));
+ const missing=seeds.filter(seed=>state.liveNames.has(seed)).some(seed=>once(`branch reflog missing:${common}:${seed}`,()=>branchReflogMissing(worktree,seed)));
+ return missing?once(`branch aliases all:${common}`,()=>readBranchAliases(worktree,{all:true})):state;
 }
 
 /** Resolve local aliases recorded by Git, without using commit equality as branch identity. */
 export function relatedReviewBranches(worktree,branches,snapshots,pass){
  const selected=new Set(branches.filter(validBranchName));
  if(!selected.size)return [...branches];
- const {groups,liveNames}=branchAliases(worktree,snapshots,pass);
+ const {groups,liveNames}=branchAliases(worktree,snapshots,pass,[...selected]);
  // Renames may be chained. Follow the entire known alias group, including currently absent old names.
  let size;
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);

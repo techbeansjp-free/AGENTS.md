@@ -26,7 +26,7 @@ function countGit(t,root){
  fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;t.after(()=>{process.env.PATH=before;});
  // The alias reads only: where the common directory is (rev-parse) is answered once per checkout (source-limits).
- return ()=>{const lines=fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(line=>/ (reflog|for-each-ref) /.test(` ${line} `)):[];fs.rmSync(log,{force:true});return lines;};
+ return ()=>{const lines=fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(line=>/ (reflog show|for-each-ref) /.test(` ${line} `)):[];fs.rmSync(log,{force:true});return lines;};
 }
 
 test('#2462 a chained rename A→B→C is followed from the current name and from each earlier name',t=>{
@@ -110,4 +110,14 @@ test('#2462 the retained worktree identity names the worktrees of the judged bra
   assert.notEqual(reviewWorktreeLocations(own,['topic']),same);
  // Branches not known: every worktree.
  assert.notEqual(reviewWorktreeLocations(list(['/r','main'],['/r/w1','topic'],['/r/w2',null],['/r/w3','other'])),reviewWorktreeLocations(base));
+});
+
+test('#2462 (CodeRabbit) a branch without its own reflog, renamed while checked out, keeps its earlier name',t=>{
+ const f=fixture(t);
+ f.git('config','core.logAllRefUpdates','false');f.git('switch','-qc','x');f.git('branch','-m','x','y');
+ assert.equal(spawnSync('git',['-C',f.repo,'reflog','exists','refs/heads/y']).status,1,'the branch has no reflog of its own');
+ assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'],new Map())),['x','y']);
+ assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y']);
+ // A branch without a reflog that was never renamed has no aliases and does not stop.
+ f.git('branch','z');assert.deepEqual(relatedReviewBranches(f.repo,['z'],new Map()),['z']);
 });
