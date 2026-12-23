@@ -61,6 +61,10 @@ export const DELTA_KIND='delta';
 /** The name of a run directory of a worktree's review-run record (<git-dir>/asc-review/<NNN>): the one shape review-run
  * numbers and host-session recognizes (#2442). */
 export const REVIEW_RUN_NAME=/^\d{3,9}$/;
+/** The directory of a worktree's review-run record under its Git directory (<git-dir>/asc-review). Here, beside
+ * REVIEW_RUN_NAME, so that every reader of the record (review-record, review-ledger, merge-check, delegation-stop and the
+ * edit guidance) takes the name from the one module they all already import (#2445). */
+export const STATE_DIR='asc-review';
 /** The kinds that start their own part of a chain at round 0 after a closed review: their questions get new ids. */
 export const startsPhase=kind=>kind===MERGE_RESOLUTION_KIND||kind===DELTA_KIND;
 /** The kinds a review record may have. */
@@ -977,7 +981,7 @@ export function fillQuestionAnswers(result,review,reply){
  return text===null?null:{text,lines:added};
 }
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
- * (openChain in review-run.mjs): the earlier results as data, each judged again at this HEAD. */
+ * (openChain in review-record.mjs): the earlier results as data, each judged again at this HEAD. */
 // (CodeRabbit 4th on 4098d42f9) The earlier results go into the request whole: a cut one would drop the findings past the
 // cut, and the record they are kept in is under the shared Git directory, which a Reviewer of a linked worktree cannot
 // read (host-session.md). Over this bound the launch stops instead (fail closed); the bound is the review diff's.
