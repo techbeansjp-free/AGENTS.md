@@ -133,17 +133,23 @@ const pause=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
 /** Runs fn under the short lock (`<lock>.reclaim`, a directory) that every change of an evidence file and every removal
  * of its lock takes. Within it the evidence file and the lock change only by fn: a new lock is made only where none is,
  * and the writer's rename, a failure's removal, a release and a take-over of a stale lock each run in it, so what fn
- * judged is what it changes (#2441 CodeRabbit). It is held for a few file reads and a rename; one left by a process that
- * died in that moment is reported with its path, not taken over. */
-function underGuard(lock,fn){
- const guard=`${lock}.reclaim`,until=Date.now()+LOCK_WAIT_MS;
+ * judged is what it changes (#2441 CodeRabbit). It is held for a few file reads and a rename, and holds its holder's
+ * process id; one left by a process that died in that moment is reported with its path, not taken over. */
+function underGuard(lock,fn,{wait=LOCK_WAIT_MS}={}){
+ const guard=`${lock}.reclaim`,until=Date.now()+wait;
  for(;;){
   try{fs.mkdirSync(guard,{mode:0o700});break;}catch(error){
    if(error.code!=='EEXIST')throw error;
-   if(Date.now()>until)throw Error(`${guard} is left by a merge-check that stopped while changing the merge evidence: remove it if no merge-check is running`,{cause:error});
+   // The holder's process id (written just after the directory): a holder known to have died is reported at once. An
+   // unknown one (no id yet) is waited for as live.
+   let pid=NaN;try{pid=Number(fs.readFileSync(path.join(guard,'pid'),'utf8'));}catch{/* not written yet */}
+   let dead=false;if(Number.isSafeInteger(pid)&&pid>0){try{process.kill(pid,0);}catch(probe){dead=probe.code==='ESRCH';}}
+   if(dead)throw Object.assign(Error(`${guard} is left by a merge-check that stopped while changing the merge evidence: remove it if no merge-check is running`,{cause:error}),{guardDead:true});
+   if(Date.now()>until)throw Error(`${guard} is held by another merge-check`,{cause:error});
    pause(5);
   }
  }
+ try{fs.writeFileSync(path.join(guard,'pid'),String(process.pid),{mode:0o600});}catch{/* waited for as live */}
  try{return fn();}finally{fs.rmSync(guard,{recursive:true,force:true});}
 }
 const ownerOf=lock=>{try{return fs.readFileSync(path.join(lock,'owner'),'utf8');}catch{return null;}}; // null: being made, or left without one
@@ -162,13 +168,16 @@ function removeLock(lock,decide){
 function withLock(file,fn){
  const lock=`${file}.lock`,token=randomBytes(12).toString('hex'),until=Date.now()+LOCK_WAIT_MS;
  for(;;){
-  let error,made=false;
-  try{fs.mkdirSync(lock,{mode:0o700});made=true;fs.writeFileSync(path.join(lock,'owner'),token,{flag:'wx',mode:0o600});break;}catch(caught){error=caught;}
-  // The lock this made without its owner: removed, so it does not wait for LOCK_STALE_MS (no one else took a new one).
-  if(made){fs.rmSync(lock,{recursive:true,force:true});throw error;}
-  if(error.code!=='EEXIST'&&error.code!=='ENOENT')throw error;
+  // Made with its owner under the short lock, so no take-over comes between (#2441 CodeRabbit); a lock this made whose
+  // owner cannot be written is removed there, while it is still this one's.
+  const got=underGuard(lock,()=>{
+   try{fs.mkdirSync(lock,{mode:0o700});}catch(error){if(error.code==='EEXIST')return false;throw error;}
+   try{fs.writeFileSync(path.join(lock,'owner'),token,{flag:'wx',mode:0o600});}catch(error){fs.rmSync(lock,{recursive:true,force:true});throw error;}
+   return true;
+  });
+  if(got)break;
   if(removeLock(lock,st=>Date.now()-st.mtimeMs>LOCK_STALE_MS))continue; // taken over: try at once
-  if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`,{cause:error});
+  if(Date.now()>until)throw Error(`the merge evidence ${file} is locked by another merge-check`);
   pause(20);
  }
  const owned=action=>underGuard(lock,()=>{
@@ -221,10 +230,11 @@ export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={
   const stopped=pass=>!!pass&&names(targets,pass)&&(!!bindingProblem(pass)||!!stoppingFailure(pass,found));
   let gone=false;
   // Judged again under the short lock: the file may hold another check's pass by now, which is removed only if it is
-  // stopped too. If the short lock cannot be had, no writer can rename into the file either: judged and removed so (an
-  // older hook does not read the failure records).
+  // stopped too. A live holder is waited for up to LOCK_STALE_MS. One that died leaves the short lock, and then no writer
+  // can rename into the file either: judged and removed so (an older hook does not read the failure records). Past the
+  // wait nothing is removed: the hook judges by the failure record.
   const judge=()=>{if(!stopped(evidenceAt(file)))return false;fs.rmSync(file,{force:true});return true;};
-  try{gone=underGuard(`${file}.lock`,judge);}catch{try{gone=judge();}catch{/* left: the hook judges by the failure record */}}
+  try{gone=underGuard(`${file}.lock`,judge,{wait:LOCK_STALE_MS});}catch(error){if(error.guardDead){try{gone=judge();}catch{/* left: the hook judges by the failure record */}}}
   if(gone)removed.push(file);
  }
  return removed;

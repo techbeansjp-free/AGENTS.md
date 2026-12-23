@@ -367,7 +367,7 @@ test('#2437: a pass larger than the hook reads is not written, and a slower chec
  // the rename: while another holds it, the stale lock is neither taken over nor replaced, and the writer writes nothing.
  fs.mkdirSync(`${lock}.reclaim`);const before=fs.statSync(lock);
  const blocked=writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200});
- assert.equal(blocked.written,false);assert.match(blocked.reason,/\.reclaim is left by a merge-check/);const after=fs.statSync(lock);assert.deepEqual([after.ino,after.mtimeMs],[before.ino,before.mtimeMs],'the stale lock is left as it was');
+ assert.equal(blocked.written,false);assert.match(blocked.reason,/\.reclaim is held by another merge-check/);const after=fs.statSync(lock);assert.deepEqual([after.ino,after.mtimeMs],[before.ino,before.mtimeMs],'the stale lock is left as it was');
  fs.rmSync(`${lock}.reclaim`,{recursive:true});
  assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+200}).written,true);assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
  // A failure judges the pass in the file under its lock: the pass now there, read after the failure, stays.
@@ -405,25 +405,45 @@ test('#2437 CodeRabbit: a stopped later pass does not supersede, a lock not had 
  assert.match(decide(root,MERGE,{now:T0+1000})?.reason??'',/記録が無い/);
  assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'another');
  fs.rmSync(lock,{recursive:true});
- // (CodeRabbit) The short lock left by a process that died: no writer can rename into the file, so a failure judges the
- // file as it is and removes a pass it stops (an older hook does not read the failure records).
+ // (CodeRabbit) The short lock left by a process that died (its id names no process): no writer can rename into the
+ // file, so a failure judges the file as it is and removes a pass it stops (an older hook does not read the failure
+ // records). A writer is told so at once.
  assert.equal(writeEvidence(passed({},{start:T0+950,end:T0+960}),{cwd:root,now:T0+970}).written,true);
- fs.mkdirSync(`${lock}.reclaim`);
+ const deadPid=spawnSync(process.execPath,['-e','']).pid;fs.mkdirSync(`${lock}.reclaim`);fs.writeFileSync(path.join(`${lock}.reclaim`,'pid'),String(deadPid));
+ assert.match(writeEvidence(passed({},{start:T0+975,end:T0+976}),{cwd:root,now:T0+977}).reason??'',/is left by a merge-check that stopped/);
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+980,read:null}),[file]);
  fs.rmSync(`${lock}.reclaim`,{recursive:true});
 });
 
-// (CodeRabbit) Processes in a controlled order: A has judged a stale lock and holds `.reclaim` up to its rename; B, which
-// began reading later, comes meanwhile. B neither takes nor replaces the lock until A is through, and then writes its pass.
-// A, having taken the lock over, tries at once whatever its wait (src/merge-evidence.mjs withLock); B waits up to
-// LOCK_WAIT_MS from its first try, and the test lets A go as soon as B has come.
-test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-over do not interleave',{skip:process.platform==='win32'},async t=>{
+// (CodeRabbit) A failure whose short lock is held by a live holder waits for it, and judges what the holder wrote: the
+// holder's new pass, read after the failure, is not removed.
+test('#2437 CodeRabbit: a failure waits for a live holder of the short lock and keeps the pass it wrote',{skip:process.platform==='win32'},async t=>{
+ const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,side=tempDir('asc-merge-guard-holder-');t.after(()=>fs.rmSync(side,{recursive:true,force:true}));
+ assert.equal(writeEvidence(passed({},{start:T0-9500,end:T0-9400}),{cwd:root,now:T0}).written,true);const stoppedBytes=fs.readFileSync(file);
+ assert.equal(writeEvidence(passed({},{start:T0-1000,end:T0-900}),{cwd:root,now:T0+50}).written,true);const newer=path.join(side,'newer.json');fs.copyFileSync(file,newer);
+ fs.writeFileSync(file,stoppedBytes);
+ // The holder: takes the short lock, writes its id, waits a second, puts its new pass in place and lets the lock go.
+ const guard=`${lock}.reclaim`,ready=path.join(side,'ready');
+ const holder=spawn(process.execPath,['-e',`const fs=require('node:fs'),path=require('node:path');fs.mkdirSync(${JSON.stringify(guard)});fs.writeFileSync(path.join(${JSON.stringify(guard)},'pid'),String(process.pid));fs.writeFileSync(${JSON.stringify(ready)},'');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000);fs.copyFileSync(${JSON.stringify(newer)},${JSON.stringify(file)});fs.rmSync(${JSON.stringify(guard)},{recursive:true,force:true});`],{stdio:'ignore'});
+ t.after(()=>{if(holder.exitCode===null)holder.kill();});
+ const done=new Promise(resolve=>holder.on('close',resolve));
+ for(let i=0;i<3000&&!fs.existsSync(ready);i++)await delay(10);assert(fs.existsSync(ready));
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)}),[],'the new pass is not removed');
+ await done;
+ assert.deepEqual(fs.readFileSync(file),fs.readFileSync(newer));assert.equal(decide(root,MERGE,{now:T0+600}),null);
+});
+
+// (CodeRabbit) Processes in a controlled order: A stops at a point under the short lock (`.reclaim`); B, which began
+// reading later, comes meanwhile and marks each try for the short lock that finds it held (EEXIST), so the checks run
+// after B has met A's. B changes nothing until A is through, and then writes its pass. A, having taken a lock over,
+// tries at once whatever its wait (src/merge-evidence.mjs withLock); B waits up to LOCK_WAIT_MS from its first try, and
+// the test lets A go as soon as B has come.
+async function ordered(t,{stopIn,stopAt,before=()=>{},whileStopped}){
  const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-lock-order-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
- fs.mkdirSync(lock,{recursive:true});fs.writeFileSync(path.join(lock,'owner'),'dead');const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);
- const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'a-paused'),go=path.join(sync,'go');
- // A stops in its rename of the lock (after its judgement under `.reclaim`) until the test lets it go.
+ before({root,file,lock});
+ const module=new URL('../src/merge-evidence.mjs',import.meta.url).href,paused=path.join(sync,'a-paused'),go=path.join(sync,'go'),target=stopAt({file,lock});
  const preload=path.join(sync,'pause.mjs');
- fs.writeFileSync(preload,`import fs from 'node:fs';const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(String(from)===${JSON.stringify(lock)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};\n`);
+ fs.writeFileSync(preload,`import fs from 'node:fs';const original=fs.${stopIn};fs.${stopIn}=(first,...rest)=>{if(String(first)===${JSON.stringify(target)}&&!fs.existsSync(${JSON.stringify(paused)})){fs.writeFileSync(${JSON.stringify(paused)},'');const until=Date.now()+40000;while(!fs.existsSync(${JSON.stringify(go)})&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return original(first,...rest);};\n`);
  const procs=[];t.after(()=>{for(const p of procs)if(p.exitCode===null)p.kill();}); // not left paused on a failure
  const child=(name,result,now,extra=[])=>new Promise(resolve=>{
   const p=spawn(process.execPath,[...extra,'--input-type=module','-e',`import {writeEvidence} from ${JSON.stringify(module)};process.stdout.write(JSON.stringify(writeEvidence(JSON.parse(process.argv[1]),{cwd:process.argv[2],now:Number(process.argv[3])})));`,JSON.stringify(result),root,String(now)],{stdio:['ignore','pipe','pipe']});procs.push(p);
@@ -432,13 +452,13 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  const until=async check=>{for(let i=0;i<3000&&!check();i++)await delay(10);assert(check());};
  const a=child('A',passed({},{start:T0-2000,end:T0-1500}),T0,['--import',preload]);
  await until(()=>fs.existsSync(paused));
- assert(fs.existsSync(`${lock}.reclaim`),'A holds the short lock from its judgement to its rename');
- // B marks each try for the short lock that finds it held (EEXIST), so the check below runs after B has met A's.
+ assert(fs.existsSync(`${lock}.reclaim`),'A holds the short lock where it stopped');
+ const state=whileStopped.prepare?.({lock});
  const tried=path.join(sync,'b-tried'),mark=path.join(sync,'mark.mjs');
  fs.writeFileSync(mark,`import fs from 'node:fs';const mkdir=fs.mkdirSync;fs.mkdirSync=(p,...rest)=>{try{return mkdir(p,...rest);}catch(error){if(String(p)===${JSON.stringify(lock+'.reclaim')}&&error.code==='EEXIST')fs.writeFileSync(${JSON.stringify(tried)},'');throw error;}};\n`);
  const b=child('B',passed({},{start:T0-1000,end:T0-900}),T0+100,['--import',mark]);
  await until(()=>fs.existsSync(tried));
- assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'dead','B neither took over nor replaced the stale lock A judged');assert.equal(fs.existsSync(file),false);
+ whileStopped.check({lock,state});assert.equal(fs.existsSync(file),false,'B wrote nothing');
  fs.writeFileSync(go,'');
  const results=await Promise.all([a,b]);
  for(const r of results)assert.equal(r.code,0,`${r.name}: ${r.err}`);
@@ -446,7 +466,22 @@ test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-
  assert.equal(rb.written,true,JSON.stringify(rb));assert(ra.written===true||ra.superseded===true,JSON.stringify(ra));
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).readStartedAt,iso(T0-1000),'the pass of the later read is the one kept');
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);assert.equal(decide(root,MERGE,{now:T0+200}),null);
-});
+}
+test('#2437 CodeRabbit: a take-over of a stale lock and another process\'s take-over do not interleave',{skip:process.platform==='win32'},t=>ordered(t,{
+ // A has judged a stale lock and stops in its rename of it.
+ before:({lock})=>{fs.mkdirSync(lock,{recursive:true});fs.writeFileSync(path.join(lock,'owner'),'dead');const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);},
+ stopIn:'renameSync',stopAt:({lock})=>lock,
+ whileStopped:{check:({lock})=>assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'dead','B neither took over nor replaced the stale lock A judged')},
+}));
+test('#2437 CodeRabbit: a lock made but not yet owned is not taken over, even past LOCK_STALE_MS',{skip:process.platform==='win32'},t=>ordered(t,{
+ // A has made the lock and stops before writing its owner; meanwhile the lock looks stale.
+ before:({file})=>fs.mkdirSync(path.dirname(file),{recursive:true}),
+ stopIn:'writeFileSync',stopAt:({lock})=>path.join(lock,'owner'),
+ whileStopped:{
+  prepare:({lock})=>{const old=new Date(Date.now()-60000);fs.utimesSync(lock,old,old);return fs.statSync(lock).ino;},
+  check:({lock,state})=>{assert.equal(fs.statSync(lock).ino,state,'B did not take A\'s lock over');assert.equal(fs.existsSync(path.join(lock,'owner')),false);},
+ },
+}));
 
 test('#2437 CodeRabbit: a lock whose owner cannot be written is not left, a holder that lost its lock changes nothing, and a stopped pass settles its reviews',t=>{
  const {root}=repo(t),common=commonGitDir(root),file=evidenceFile(root),lock=`${file}.lock`;
@@ -455,8 +490,9 @@ test('#2437 CodeRabbit: a lock whose owner cannot be written is not left, a hold
  try{const r=writeEvidence(passed(),{cwd:root,now:T0});assert.equal(r.written,false);assert.match(r.reason,/synthetic EIO/);}finally{fs.writeFileSync=write;}
  assert.equal(fs.existsSync(lock),false,'the lock this made is not left');
  // The holder stopped past LOCK_STALE_MS and another took its lock over before its write: it writes nothing.
- let taken=false;
- fs.mkdirSync=(target,...rest)=>{if(!taken&&String(target)===`${lock}.reclaim`){taken=true;write(path.join(lock,'owner'),'another',{flag:'w'});}return mkdir(target,...rest);};
+ // The short lock is taken first to make the lock, then for the write: the owner changes before the second.
+ let guards=0;
+ fs.mkdirSync=(target,...rest)=>{if(String(target)===`${lock}.reclaim`&&++guards===2)write(path.join(lock,'owner'),'another',{flag:'w'});return mkdir(target,...rest);};
  try{const r=writeEvidence(passed(),{cwd:root,now:T0});assert.equal(r.written,false);assert.match(r.reason,/taken over: nothing is changed/);}finally{fs.mkdirSync=mkdir;}
  assert.equal(fs.existsSync(file),false);assert.equal(fs.readFileSync(path.join(lock,'owner'),'utf8'),'another','the other holder\'s lock is left');
  fs.rmSync(lock,{recursive:true});
