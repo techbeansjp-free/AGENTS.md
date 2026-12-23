@@ -1057,8 +1057,11 @@ export function reviewNextGuidance(input,options={}){
  const sed=(options.platform??process.platform)==='darwin'&&(options.once?.('bsd-sed',BSD_SED_NOTE)??true)?`\n${BSD_SED_NOTE}`:'';
  // (CodeRabbit 5th on cddaf73c3) The same branch as worktree-create's next: where review-run cannot take the request from
  // the conversation's record, the command has the request file and says the Issue may stand in for it.
- const captured=options.captured??requestCaptured(top);
- const request=captured?'':'。このworktreeでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>';
+ // #2448: the reason is in worktree-create's own next line; this note (for an output that was cut) names both kinds.
+ const captured=options.captured??requestCaptured(top),skipped='会話の記録が無いか、直前の発話をこの作業の依頼と決められない';
+ // #2448: the Issue the worktree was made for (origin.issue) is named where the record gives no request.
+ const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?origin.issue:null;
+ const request=captured?'':`。このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped}）。`+(issue?`元要求はこのworktreeのIssue #${issue} の本文として渡す。Issueを読めない（ghが無い等）か、Issueに無い依頼があれば（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）、--issueの代わりに--request-file <利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile>`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>');
  // #2313: the chain has no `cd`; #2326: nor a `cd` before it (each git of the chain names the worktree with -C, so a
  // subagent, whose shell returns to its start directory, gets the same note).
  // (PR #2313 initial review part-02 L1) As worktree-create's next: the --test-command placeholder where the base the
@@ -1066,7 +1069,7 @@ export function reviewNextGuidance(input,options={}){
  let testDeclared=options.testDeclared;
  if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?origin.base:'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
  const test=testDeclared?'':TEST_PLACEHOLDER;
- return `${REVIEW_NEXT_START}、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
+ return `${REVIEW_NEXT_START}、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':issue?` --issue ${issue}`:" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
