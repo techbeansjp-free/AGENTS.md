@@ -69,10 +69,11 @@ jobs:
         run: npm pack --dry-run --json
   host-protocol:
     name: Host protocol (${{ matrix.os }})
+    # macOSの同じ検査は native-verification.yml の macos job で流す（macOS runnerを1台にまとめる。#2450）。
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
