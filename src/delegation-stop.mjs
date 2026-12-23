@@ -24,8 +24,9 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {REVIEW_RUN_NAME,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewQuestionsAtHead} from './review-run.mjs';
+import {ORIGIN_FILE,ORIGIN_SCHEMA} from './session-request.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
 import {stopMark,defaultStateDir} from './edit-context.mjs';
@@ -117,8 +118,8 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
 // stop. A user who forbade the review, a Host that refused the call and a review made by other means cost one more
 // turn now (the reason says to report it and go on with the remaining work then); ASC_REVIEW_STOP=0 switches the check off.
 // Every other path (an unreadable state, a failing Git call, the second stop) prints nothing: fail open.
-const REVIEW_STATE='asc-review',ORIGIN_SCHEMA='asc-review-origin/v1',MAX_WORKTREES=32,MAX_RUNS=200;
-export const REVIEW_STOP_FILES={light:'light.json',failed:'launch-failed.json',origin:'origin.json'};
+const MAX_WORKTREES=32,MAX_RUNS=200;
+export const REVIEW_STOP_FILES={light:'light.json',failed:'launch-failed.json',origin:ORIGIN_FILE};
 const NO_PERMISSION=new Set(['authentication','unsupported-version','host-not-found','permission-profile']);
 const json=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 const SHA=/^[0-9a-f]{40,64}$/;
@@ -133,12 +134,12 @@ export function sessionWorktrees(dir,sid,git){
  const found=[];
  for(const name of names){
   if(found.length>=MAX_WORKTREES)break;
-  const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
+  const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,STATE_DIR,REVIEW_STOP_FILES.origin));
   if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
   let gitdir;try{gitdir=gitPathFile(fs.readFileSync(path.join(admin,'gitdir'),'utf8'));}catch{continue;}
   // (CodeRabbit 2nd on #2313) With worktree.useRelativePaths Git writes this path relative to the admin directory.
   gitdir=path.resolve(admin,gitdir);
-  if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
+  if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,STATE_DIR),origin});
  }
  return found;
 }
