@@ -1087,7 +1087,8 @@ export function remediationNote(state,cli=ascCli()){
  const reached=(found?(review.inScopeQuestions??[]).map(x=>` --in-scope-question ${q(x.id)}`).join(''):'')+(state.unreachedQuestions??[]).map(id=>` --unreached-question ${q(id)}`).join('');
  // #2471: this review's own questions get their disposition in the printed command: the re-check is not launched without
  // one (requireQuestionDispositions), and ASC does not choose it, so the line gives the command for each choice with the ids.
- const ownIds=state.split?.questionIds??ids,choose=!split&&ownIds.length&&!ownIds.some(id=>id.includes('<'))?ownIds:[];
+ const ownIds=state.split?.questionIds??ids,ownChoice=!split&&!ownIds.some(id=>id.includes('<'))?ownIds:[];
+ const choose=[...new Set([...(state.chainPending??[]),...ownChoice])];
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  // #2179: --model only where it changes the model: Codex needs it, a stronger Claude alias (fable) must be repeated, and
  // the Claude default (opus) is what a launch without it gets (reviewModelChoice). A parent that copied `--model opus`
@@ -1101,7 +1102,7 @@ export function remediationNote(state,cli=ascCli()){
  const rule=(review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}`)+
   '、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し';
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
- if(viaReviewRun&&!hasQuestions&&!reached){
+ if(viaReviewRun&&!hasQuestions&&!reached&&!choose.length){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
   if(lowOnly)return `${head}${hasQuestions?'通常の':''}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
@@ -1807,6 +1808,9 @@ export async function runHostSession(options){
  if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  // #2471: the questions this re-check was told were not reached stay without a confirmation: the next command names them again.
  if(review&&options.unreachedQuestions?.length)state.unreachedQuestions=[...options.unreachedQuestions];
+ // #2471 (independent review M1): after a route that spent no round (a delta, a check of base merge resolutions), the
+ // chain's questions still without a disposition get their choice in the next command, with this review's own.
+ if(review&&previous?.pendingQuestions?.length)state.chainPending=[...previous.pendingQuestions];
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;

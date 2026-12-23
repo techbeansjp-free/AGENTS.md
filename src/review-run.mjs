@@ -1187,10 +1187,11 @@ export async function runReviewRun(args,deps={}){
  if(recheck&&o.preCommit){
   const lv=last.status.review.verdict,round=last.status.review.round??0;
   const refused=reviewTransitions({kind:last.status.review.kind,round,open:lv?lv.high+lv.medium:0}).recheck.refused;
-  if(!refused||refused==='closed'&&o.inScopeQuestions?.length&&round<MAX_RECHECKS){
-   let pending=[];try{pending=undeclaredQuestionsOf([last.outputDir],{inScopeIds:o.inScopeQuestions??[],unreachedIds:o.unreachedQuestions??[]});}catch{/* host-session reads the chain itself and names its problem */}
-   if(pending.length){stdout.push(...questionChoiceLines(pending,cmdWith,'commit'));return done(2);}
-  }
+  let pending=[];
+  // (independent review L1) A question id the chain does not have stops here too, before the test and the commit.
+  try{pending=undeclaredQuestionsOf([last.outputDir],{inScopeIds:o.inScopeQuestions??[],unreachedIds:o.unreachedQuestions??[]});}
+  catch(error){if(error?.code==='ASC_QUESTION_ID'){stdout.push(`ASC review-run: ${oneLine(error.message,600)}。Reviewerを起動していない（testもcommitもしていない）。idを直して同じ命令を実行する。`);return done(2);}/* host-session reads the chain itself and names its problem */}
+  if(pending.length&&(!refused||refused==='closed'&&o.inScopeQuestions?.length&&round<MAX_RECHECKS)){stdout.push(...questionChoiceLines(pending,cmdWith,'commit'));return done(2);}
  }
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  // #2442: read in the whole record (history): the chain a new first review carried may be settled by it (activeReviewRuns).

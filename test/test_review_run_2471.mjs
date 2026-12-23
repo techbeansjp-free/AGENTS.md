@@ -90,3 +90,35 @@ test('#2471: host-session refuses a re-check without a disposition before the la
  f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');const state=await launch(['--unreached-question','r0-Q1'],'c');
  assert.equal(state.status,'completed');assert.equal(state.review.round,1);assert.equal(f.launches().length,launches+1);
 });
+
+test('#2471 (independent review M1): after a delta that leaves a Medium, the printed re-check names the chain\'s question still without a disposition',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(MEDIUM_AND_QUESTION);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
+ f.review('## ASC findings\n- M1 add ignores strings: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const closed=await runChain(lineOf(first.stdout,/質問 r0-Q1 が届かない（未確認）なら: node /),f.deps);assert.equal(closed.exitCode,0,closed.stdout);
+ // A later commit gets the re-check of its diff alone (no round, no disposition needed); it finds a Medium.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+b;\n','later');f.review('## ASC findings\n- M1 b stays a string\nASC-REVIEW high=0 medium=1 low=0\n');
+ const delta=await runReviewRun([f.repo],f.deps);assert.equal(delta.exitCode,0,delta.stdout);assert.equal(statusOf(f,'003').review.kind,'delta');
+ const result=fs.readFileSync(path.join(stateOf(f),'003','review','result.txt'),'utf8');
+ assert.match(result,/届いたら（対象内）: node \S+ host-session claude .* --in-scope-question r0-Q1 --prompt-file /);assert.match(result,/届かなければ（未確認）: node \S+ host-session claude .* --unreached-question r0-Q1 --prompt-file /);
+ const unreached=lineOf(delta.stdout,/質問 r0-Q1 が届かない（未確認）なら: node /);
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review('## ASC findings\n- M1 b stays a string: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const fixed=await runChain(unreached,f.deps);assert.equal(fixed.exitCode,0,fixed.stdout);assert.equal(statusOf(f,'004').review.round,1);
+});
+
+test('#2471 (independent review L1, L2): an id the chain does not have stops a --pre-commit call before its test, and a delta of host-session before its launch',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(QUESTION_ONLY);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
+ const tests=f.testRuns(),before=head(f),stopped=await runReviewRun([f.repo,'--pre-commit','--unreached-question','r0-Q2'],f.deps);
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.testRuns(),tests);assert.equal(head(f),before);
+ assert.match(stopped.stdout,/--unreached-question r0-Q2 is not a question of the previous reviews \(their questions: r0-Q1\).*testもcommitもしていない/);
+ // A re-check that closes the loop (r0-Q1 未確認), then a later commit: the delta checks the ids it is given as well.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');
+ assert.equal((await runReviewRun([f.repo,'--unreached-question','r0-Q1'],f.deps)).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n','later');
+ const previous=path.join(stateOf(f),'002','review'),prompt=path.join(stateOf(f),'001','request.md'),launches=f.launches().length;
+ await assert.rejects(runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',prompt,'--previous-review',previous,'--unreached-question','r9-Q9','--output-dir',path.join(f.root,'d')]),executable:path.join(f.root,'claude')}),error=>error.code==='ASC_QUESTION_ID'&&/--unreached-question r9-Q9 is not a question of the previous reviews/.test(error.message));
+ assert.equal(f.launches().length,launches);
+});
