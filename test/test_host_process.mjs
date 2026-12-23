@@ -1,18 +1,22 @@
 import {test} from 'node:test';import {setTimeout,clearTimeout} from 'node:timers';import assert from 'node:assert/strict';
 import {runHostProcess} from '../src/host-process.mjs';
+// #2438: a child expected to end by itself gets the bound for a stuck run as its deadline (not a few seconds a loaded
+// machine can pass); the deadline error then fails as a timeout, apart from the result under test. A test of the
+// deadline itself passes its own short value.
+const bounded=(args,options)=>beforeBound(runHostProcess(process.execPath,args,{...options,timeout:CHILD_BOUND_MS}),'ASC_HOST_TRANSPORT_TIMEOUT','the Host child');
 test('native Host transport handles output, failure and timeout without a shell',async()=>{
- const run=(code,timeout=3000)=>runHostProcess(process.execPath,['-e',code],{env:{},input:'',timeout});
+ const run=(code,timeout)=>timeout===undefined?bounded(['-e',code],{env:{},input:''}):runHostProcess(process.execPath,['-e',code],{env:{},input:'',timeout});
  assert.equal((await run("process.stdout.write('日本語')")).stdout,'日本語');
  await assert.rejects(run('process.exit(3)'),/failed: 3/);
  await assert.rejects(run('setInterval(()=>{},1000)',100),error=>{assert.match(error.message,/deadline/);assert.equal(error.code,'ASC_HOST_TRANSPORT_TIMEOUT');return true;});
 });
 test('a child that exits without reading its input reports its exit status, and lost input still fails a success',async()=>{
  // A megabyte cannot fit in the pipe, so the write fails with EPIPE every time; before #1725 that error won the race.
- const input='x'.repeat(1024*1024),run=code=>runHostProcess(process.execPath,['-e',code],{env:{},input,timeout:10000});
+ const input='x'.repeat(1024*1024),run=code=>bounded(['-e',code],{env:{},input});
  await assert.rejects(run('process.exit(3)'),error=>{assert.match(error.message,/failed: 3/,`${error.message} (cause ${error.cause?.code})`);assert.equal(error.code,'ASC_PROVIDER_EXIT');assert.match(String(error.cause?.code),/EPIPE|ECONNRESET|EOF/);return true;});
  await assert.rejects(run('process.exit(0)'),error=>{assert.equal(error.message,'Host input failed');assert.match(String(error.cause?.code),/EPIPE|ECONNRESET|EOF/);return true;});
  // A child that reads all of it succeeds.
- const read=await runHostProcess(process.execPath,['-e',"let n=0;process.stdin.on('data',d=>{n+=d.length;}).on('end',()=>process.stdout.write(String(n)))"],{env:{},input,timeout:10000});
+ const read=await bounded(['-e',"let n=0;process.stdin.on('data',d=>{n+=d.length;}).on('end',()=>process.stdout.write(String(n)))"],{env:{},input});
  assert.equal(read.stdout,String(input.length));
 });
 
@@ -23,7 +27,7 @@ test('unspecified Host time budget does not create an immediate deadline',async(
 });
 
 // #1703: leftovers that stay in the Host child's process group stop with it; a setsid child is outside the cleanup.
-import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';import {settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';import {beforeBound,settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
 const posix={skip:process.platform==='win32'};
 // A Host stand-in runs as its own process; its stderr is kept so that a failure says why it ended (#1720).
@@ -269,8 +273,10 @@ const call=async(name,...a)=>{const started=Date.now();try{const r=await runHost
 const inject=code=>(...a)=>{const child=spawn(...a);process.nextTick(()=>child.stdin.emit('error',Object.assign(Error(code),{code})));return child;};
 const input='x'.repeat(1024*1024),keep="require('node:fs').closeSync(0);setInterval(()=>{},1000)";
 await call('alive',process.execPath,['-e',keep],{env:{},input},{inputExitMilliseconds:200});
-// The deadline comes after the child closed stdin, so the EPIPE is the input error, not a result of the stop.
-await call('deadline',process.execPath,['-e',keep],{env:{},input,timeout:1500},{inputExitMilliseconds:60000});
+// The input error comes before the deadline, so the EPIPE is the input error, not a result of the stop. #2438: it is
+// injected at once (the order, not the child closing its stdin within the 1.5 s deadline on a loaded machine); 'alive'
+// above keeps the EPIPE of a real pipe.
+await call('deadline',process.execPath,['-e',keep],{env:{},input,timeout:1500},{spawnChild:inject('EPIPE'),inputExitMilliseconds:60000});
 await call('eio',process.execPath,['-e','setInterval(()=>{},1000)'],{env:{},input:'x'},{spawnChild:inject('EIO')});
 await call('empty3',process.execPath,['-e','process.exit(3)'],{env:{},input:''},{spawnChild:inject('EPIPE')});
 await call('empty0',process.execPath,['-e','setTimeout(()=>process.stdout.write("ok"),300)'],{env:{},input:''},{spawnChild:inject('EPIPE'),inputExitMilliseconds:50});

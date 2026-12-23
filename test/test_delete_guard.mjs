@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import {fileURLToPath} from 'node:url';
 import {deleteDecision,judgePath,repositoryRoots} from '../src/delete-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
@@ -449,7 +450,7 @@ test('#2186: outside any Git repository a non-POSIX cwd still ends (a child proc
  const dir=tempDir('asc-delete-roots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const mod=new URL('../src/delete-guard.mjs',import.meta.url).href;
  const code=`import {repositoryRoots} from ${JSON.stringify(mod)};for(const c of ['C:\\\\Users\\\\me\\\\proj','C:/Users/me/proj','relative/dir','.'])process.stdout.write(JSON.stringify(repositoryRoots(c))+'\\n');`;
- const r=spawnSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8',timeout:10000});
+ const r=spawnBounded(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8'});
  assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
  assert.deepEqual(r.stdout.trim().split('\n').map(l=>JSON.parse(l)),[[],[],[],[]]);
 });

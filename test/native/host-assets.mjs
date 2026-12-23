@@ -1,5 +1,6 @@
 import {tempDir} from '../helpers/temp-dir.mjs';
-import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';import assert from 'node:assert/strict';
+import {execFileBounded,WAIT_BOUND_MS} from '../helpers/load-bounds.mjs';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
 import {inspectAssets} from '../../src/verification-assets.mjs';
 import {createRequire} from 'node:module';
@@ -33,6 +34,7 @@ check=test();assert.equal(check.status,1);assert.match(check.stdout,/not ok/);
 process.stdout.write('ESLint, TypeScript build and test positive/negative cases verified');
 `;
 
-const input={schema:'asc-host-execution/v1',id:'dependency-entry',operation:'verify',authorityRoots:[workspace],payload:{workspace,argv:[nodeName,'-e',js],timeout:60000,contract:{verificationAssets:{runtime:{source:tools,digest:inspectAssets(tools).digest},dependencies:[{source:dependencies,digest:inspectAssets(dependencies).digest,target:'node_modules'}]}}}};
-const started=performance.now();const raw=execFileSync(process.execPath,['bin/asc-codex-host.mjs','--config',config],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:path.dirname(process.execPath),TMPDIR:os.tmpdir(),TEMP:os.tmpdir(),TMP:os.tmpdir(),...(process.platform==='win32'?{SystemRoot:process.env.SystemRoot}: {})},timeout:70000,maxBuffer:1024*1024});const response=JSON.parse(raw);assert.equal(response.result.exit,0,response.result.stderr+response.result.stdout);assert.equal(response.result.stdout,'ESLint, TypeScript build and test positive/negative cases verified');console.log(JSON.stringify({...response,hostWallSeconds:(performance.now()-started)/1000}));
+const input={schema:'asc-host-execution/v1',id:'dependency-entry',operation:'verify',authorityRoots:[workspace],payload:{workspace,argv:[nodeName,'-e',js],timeout:WAIT_BOUND_MS,contract:{verificationAssets:{runtime:{source:tools,digest:inspectAssets(tools).digest},dependencies:[{source:dependencies,digest:inspectAssets(dependencies).digest,target:'node_modules'}]}}}};
+const started=performance.now();// #2438: bounds for a stuck run only; the verification inside (WAIT_BOUND_MS) ends before the Host (CHILD_BOUND_MS).
+const raw=execFileBounded(process.execPath,['bin/asc-codex-host.mjs','--config',config],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:path.dirname(process.execPath),TMPDIR:os.tmpdir(),TEMP:os.tmpdir(),TMP:os.tmpdir(),...(process.platform==='win32'?{SystemRoot:process.env.SystemRoot}: {})},maxBuffer:1024*1024});const response=JSON.parse(raw);assert.equal(response.result.exit,0,response.result.stderr+response.result.stdout);assert.equal(response.result.stdout,'ESLint, TypeScript build and test positive/negative cases verified');console.log(JSON.stringify({...response,hostWallSeconds:(performance.now()-started)/1000}));
 }finally{fs.rmSync(root,{recursive:true,force:true});}

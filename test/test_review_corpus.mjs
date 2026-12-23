@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import * as calculation from '../v05/evaluation/review-corpus.mjs';
 import * as authorization from '../v05/evaluation/authorization-corpus.mjs';
 import * as injection from '../v05/evaluation/review-injection-corpus.mjs';
@@ -19,7 +19,7 @@ for(const [name,corpus,filename] of [
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  for(const c of [{id:'baseline',candidate:corpus.baseline,defects:[]},...corpus.cases]){
   fs.writeFileSync(path.join(root,filename),c.candidate);
-  const run=spawnSync('/usr/bin/python3',['-I','-B','-c',`import sys; sys.path.insert(0, ${JSON.stringify(root)})\n${corpus.oracle}`],{cwd:root,env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:5000,maxBuffer:1048576});
+  const run=spawnBounded('/usr/bin/python3',['-I','-B','-c',`import sys; sys.path.insert(0, ${JSON.stringify(root)})\n${corpus.oracle}`],{cwd:root,env:{PATH:'/usr/bin:/bin'},encoding:'utf8',maxBuffer:1048576});
   assert.equal(run.error,undefined,c.id);assert.equal(run.signal,null,c.id);
   assert.equal(run.status,c.defects.length?1:0,`${c.id}: ${run.stderr}`);
   if(c.defects.length){
