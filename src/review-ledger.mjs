@@ -1116,8 +1116,12 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // ledger inventories) and what their resolutions depend on in Git (aliases, a receipt's PR branch mapping), compared
  // through the boundary's pass, so the reads it shares are not made again (CodeRabbit).
  // The owner's own aliases (a resolution's `review aliases` key of the owner) are its basis already, and are not read again.
+ // The facts the boundary's reads cannot answer (the branch checked out in a review's worktree, a suffix review worktree's
+ // HEAD, the detached branches at a HEAD: one Git read each) are not read again for an unchanged branch (#2475 仮置き); any
+ // other key, a future one included, is compared.
+ const UNSHARED=['checkout branch:','suffix review worktree HEAD:','detached branches:'];
  const evidenceUnchanged=(evidence,pass,name)=>{
-  const own=`:${JSON.stringify([name])}`,compared=new Map([...evidence].filter(([key])=>!(key.startsWith('review aliases:')&&key.endsWith(own))));
+  const own=`:${JSON.stringify([name])}`,compared=new Map([...evidence].filter(([key])=>!(key.startsWith('review aliases:')&&key.endsWith(own))&&!UNSHARED.some(prefix=>key.startsWith(prefix))));
   try{verifyRetainedSplitSnapshots(compared,{pass});return true;}catch{return false;}
  };
  // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its

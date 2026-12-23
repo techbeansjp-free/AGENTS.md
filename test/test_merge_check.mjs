@@ -8,7 +8,7 @@ import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
-import {recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
+import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -1794,6 +1794,26 @@ test('#2432: settlement after a base-advance pass retires the earlier record onl
  const receipt=path.join(common,'asc-merge-check','review-settlements',result.mergeEvidence.reviewSettlement+'.json');
  fs.renameSync(receipt,receipt+'.missing');assert.equal(readLedger(repo,['feature']).length,1,'without the receipt the earlier record is open again');
  fs.renameSync(receipt+'.missing',receipt);assert.equal(readLedger(repo,['feature']).length,0);
+ // #2475 (CodeRabbit, review M1): another PR's check excludes feature, whose record the receipt retires. The retirement
+ // depends on the receipt's PR branch mapping (feature ↔ the PR branch feature), compared at the final boundary from the
+ // boundary's reads: a change of that mapping alone reopens the record, which this PR contains, and stops the boundary.
+ git('branch','-q','other-pr',head);
+ const scanned=()=>{const snapshots=new Map();assert.deepEqual(prReviewBranches(repo,REPO,'other-pr',{head,base:advanced,baseTip:advanced,snapshots}).branches,['other-pr']);return snapshots;};
+ const unrelated=scanned();git('branch','-q','unrelated',scope);verifyRetainedSplitSnapshots(unrelated);
+ if(process.platform!=='win32'){
+  // The boundary's Git children: the mapping's and the aliases' reads only, each once, with the receipt's mapping compared.
+  const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0],bin=path.join(common,'count-bin'),log=path.join(common,'git.log');
+  fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+  const snapshots=scanned(),before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+  try{verifyRetainedSplitSnapshots(snapshots);}finally{process.env.PATH=before;}
+  const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(line=>line.split(repo).join('<repo>'));
+  assert(calls.every(line=>/^-C <repo> (remote|config --get-all|for-each-ref|reflog show) /.test(`${line} `)),calls.join('\n'));
+  assert.equal(new Set(calls).size,calls.length,calls.join('\n'));
+ }
+ const reopened=scanned();
+ git('branch','-q','receipt-owner',head);git('config','branch.receipt-owner.remote','origin');git('config','branch.receipt-owner.merge','refs/heads/feature');
+ assert.equal(readLedger(repo,['feature']).length,1,'the receipt no longer maps to feature');
+ assert.throws(()=>verifyRetainedSplitSnapshots(reopened),/changed during validation/);
 });
 
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
