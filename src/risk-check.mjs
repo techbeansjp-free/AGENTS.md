@@ -32,6 +32,12 @@ const TEST_INFRA=[...TEST_FILE,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]
 const TEST_DECL=/\b(?:it|test|describe|context)\s*\(|\bdef test_|\bfunc Test|@Test\b|#\[test\]/;
 const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\b|\bx(?:it|describe|context)\s+['"]|^\s*(?:skip|pending)\s+['"]|\bf(?:it|describe)\s*\(|\.fixme\s*\(|\[Ignore\b|\bSkip\s*=\s*"|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
 export const CONFIG_FILE='.agent-skill-chain/light-path.json';
+/** Whether the light-path configuration declares a test command (testCommand, a non-empty argv). Only the declaration is
+ * needed for host-session guidance and the edit guidance; probe checks the script and runner. */
+export function hasTestCommand(cfg){
+ const argv=cfg?.testCommand;
+ return Array.isArray(argv)&&argv.length>0&&argv.every(s=>typeof s==='string'&&s.length>0);
+}
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 /** #2179 (design C, replaces #2323): a document the light path takes without reading its words. An executed document

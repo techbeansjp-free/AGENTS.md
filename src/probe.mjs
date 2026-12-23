@@ -13,7 +13,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as later,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {localConfig} from './risk-check.mjs';
+import {localConfig,hasTestCommand} from './risk-check.mjs';
+// The guards' judgement of a command probe starts (the same as a Bash command of the Host).
+import {startedCommandDecision} from './edit-context.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 
 export const CLOSURES_FILE='closures.json';
@@ -27,12 +29,6 @@ function git(cwd,args){
  return {ok:true,out:p.stdout.toString('utf8')};
 }
 function must(cwd,args){const r=git(cwd,args);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
-
-/** Only the declaration is needed for host-session guidance. Probe checks the script and runner. */
-export function hasTestCommand(cfg){
- const argv=cfg?.testCommand;
- return Array.isArray(argv)&&argv.length>0&&argv.every(s=>typeof s==='string'&&s.length>0);
-}
 
 /** The declared test command at a commit: {argv, source, configSha256} or {reason} (not declared, or not usable). */
 export function declaredCommand(worktree,commit='HEAD'){
@@ -242,10 +238,6 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false}){
  });
 }
 
-// The guards' judgement of a command probe starts (src/edit-context.mjs startedCommandDecision), imported when first
-// needed: edit-context imports this module.
-let guardOf=null;
-const startedGuard=async()=>guardOf??=(await import('./edit-context.mjs')).startedCommandDecision;
 const refusedLine=(argv,d)=>`the command ${JSON.stringify(argv)} is not run: the ASC guards would ${d.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(d.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside probe`;
 /** Run the selected test RUNS times; flaky when the runs differ. */
 export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEOUT_MS}={}){
@@ -256,7 +248,7 @@ export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEO
    const report=path.join(dir,'report'),inv=runnerInvocation(command.argv,test,report);
    if(inv.reason)return {unsupported:inv.reason};
    // It runs here and not through the Bash tool: a deny or an ask stops before anything starts.
-   const guard=(await startedGuard())(inv.argv,worktree);
+   const guard=startedCommandDecision(inv.argv,worktree);
    if(guard)return {unsupported:refusedLine(inv.argv,guard)};
    kind=inv.kind;
    const r=await runOnce(worktree,inv.argv,{binPath:command.binPath,timeoutMs});
@@ -466,7 +458,7 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs,notApplic
     const r=await runSelected(worktree,command,test,{timeoutMs});
     if(r.unsupported)entry.reason=r.unsupported;
     else{
-     entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv,await startedGuard())};
+     entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv,startedCommandDecision)};
      entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fileBytesOf(fs.readFileSync(abs))),fileBytes:fileBytesOf(fs.readFileSync(abs)).length,addedHunks:hunks,runs:r.runs,outcome:r.outcome};
      entry.status=r.outcome==='assertion-failure'?'pre-recorded':'not-machine';
      if(r.outcome!=='assertion-failure')entry.reason=r.outcome==='pass'?'the test passes before the fix: it does not reproduce the finding':`pre outcome is ${r.outcome}, not an assertion failure`;

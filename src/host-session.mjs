@@ -8,21 +8,24 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitReadPass,gitQuoted} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
-import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
+import {probeNotApplicable,runOnce} from './probe.mjs';
+import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {startedCommandDecision} from './edit-context.mjs';
+import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
+import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -99,41 +102,6 @@ export function sessionOptions(args){
  if(options.previousReviews.length&&options.diffBase!==undefined){options.ignoredDiffBase=options.diffBase;delete options.diffBase;}
  if(!subagent)options.executable??=options.host;
  return options;
-}
-
-/**
- * Git without inherited routing/config overrides, hooks, global or system attributes, or the user's home (as in
- * project-assets). Repository-local configuration and .gitattributes still apply, so a clean filter of the target
- * repository can run when the working tree is diffed.
- */
-function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000,encoding='utf8'}={}){
- const result=readGitOnce(cwd,args,{isolated:true,encoding,maxBuffer},()=>spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding,timeout,maxBuffer}));
- if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
- if(result.error||!codes.includes(result.status))throw Error('Git command failed');
- return result.stdout;
-}
-
-/** Resolve the primary checkout (Codex listing directory) separately from the exact checkout being reviewed. */
-function sessionLocation(directory){
- const target=fs.realpathSync(directory);if(!fs.statSync(target).isDirectory())throw Error('Expected project directory');
- let gitManaged=false;
- for(let current=target;;current=path.dirname(current)){
-  try{fs.lstatSync(path.join(current,'.git'));gitManaged=true;break;}catch(error){if(error.code!=='ENOENT')throw error;}
-  if(fs.existsSync(path.join(current,'HEAD'))&&fs.existsSync(path.join(current,'objects')))throw Error('Bare Git repository is not a session workspace');
-  if(path.dirname(current)===current)break;
- }
- if(!gitManaged)return {cwd:target,targetDirectory:target,targetHead:null,gitCommonDir:null};
- const resolve=(cwd,args)=>{try{return git(cwd,args);}catch{throw Error('Cannot resolve session repository; check the target and primary checkout');}};
- const first=resolve(target,['worktree','list','--porcelain','-z']).split('\0\0')[0].split('\0');
- if(!first[0]?.startsWith('worktree ')||first.includes('bare'))throw Error('A primary working checkout is required for session listing');
- const cwd=fs.realpathSync(first[0].slice('worktree '.length));
- const common=dir=>fs.realpathSync(gitPathOutput(resolve(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));
- const gitCommonDir=common(target);
- if(common(cwd)!==gitCommonDir)throw Error('Session root and target must belong to the same repository');
- const readHead=()=>resolve(target,['rev-parse','--verify','HEAD']).trim();
- const targetHead=readHead();
- if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(targetHead))throw Error('Invalid target HEAD');
- return {cwd,targetDirectory:target,targetHead,readHead,gitCommonDir};
 }
 
 /**
@@ -461,7 +429,6 @@ function sameNamedDefinitions(directory,except){
  };
  walk(directory,0);return found;
 }
-export function claudeConfigDirectory(){return process.env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');}
 /** The project root a Claude Code session in `directory` uses: the Git top level, or the directory itself. */
 export function claudeProjectRoot(directory){
  const real=fs.realpathSync(directory);
@@ -1020,7 +987,7 @@ const worktreeTop=targetDirectory=>gitPathOutput(git(targetDirectory,['rev-parse
 function reviewRunDirectory(target,outputDir){
  if(typeof target!=='string'||typeof outputDir!=='string')return false;
  try{
-  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),'asc-review'));
+  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),REVIEW_STATE_DIR));
   return path.basename(out)==='review'&&REVIEW_RUN_NAME.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
@@ -1268,9 +1235,9 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    if(typeof file!=='string'||path.basename(file)!=='status.json')continue;
    const commonParts=path.relative(first.gitCommonDir,file).split(path.sep);
    const gitDir=commonParts[0]==='worktrees'&&commonParts[1]?path.join(first.gitCommonDir,...commonParts.slice(0,2)):first.gitCommonDir;
-   const relative=path.relative(path.join(gitDir,'asc-review'),file).split(path.sep);
+   const relative=path.relative(path.join(gitDir,REVIEW_STATE_DIR),file).split(path.sep);
    if(REVIEW_RUN_NAME.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
-    roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
+    roots.set(path.join(gitDir,REVIEW_STATE_DIR,...relative.slice(0,2)),gitDir);
   }
   const branches=relatedReviewBranches(first.targetDirectory,[first.branch],snapshots);
   const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256,snapshots):null);
@@ -1351,7 +1318,6 @@ function assertInitialRetry(options,target,base){
  if(head!==options.expectHead||currentBranch(target)!==options.retryBranch||git(target,['merge-base',base,head]).trim()!==options.retryInitialBase)throw Error('The HEAD, branch or merge base of the incomplete review changed. Nothing was launched');
 }
 async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
- const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
 /** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
@@ -1549,8 +1515,6 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
- // edit-context is imported here, when needed: a static import would close a cycle (edit-context → review-run → here).
- const {startedCommandDecision}=await import('./edit-context.mjs');
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
@@ -1602,7 +1566,6 @@ function realPathAhead(file){
  * (the run's directory name), or null (another place, or no Git). Used by the detached HEAD stop and the claim of a
  * guided review; the shape of a run's name is REVIEW_RUN_NAME, as everywhere a run is recognized (#2442). */
 async function recordRunOf(targetDirectory,outputDir){
- const {reviewStateDir}=await import('./review-run.mjs');
  const stateDir=outputDir===undefined?null:reviewStateDir(targetDirectory);if(!stateDir)return null;
  const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
  return parts.length===2&&REVIEW_RUN_NAME.test(parts[0])&&parts[1]==='review'?{stateDir,run:parts[0]}:null;
@@ -1613,7 +1576,7 @@ async function recordRunOf(targetDirectory,outputDir){
  */
 async function detachedOutsideRecord(targetDirectory,outputDir,part){
  const root=part?part.root:outputDir;
- const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
+ const stateDir=reviewStateDir(targetDirectory);
  const inside=Boolean(await recordRunOf(targetDirectory,root));
  if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
  throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${shellArg(targetDirectory)} switch <branch> (or git -C ${shellArg(targetDirectory)} checkout <branch>); or run it through review-run, which writes inside the record`);
@@ -1969,43 +1932,6 @@ function partTokens(dir){
  }
  return null;
 }
-// The temporary file of an unpublished status.json (review-evidence publishingFile, of any process).
-const UNPUBLISHED_STATUS=/^status\.json\.\d+\.tmp$/;
-/** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
- * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
-export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots){
- // #2429: given the caller's captures, the Git relationships among them (deferred) are checked again at the caller's outer
- // boundary, which comes after this read, as every other inner reader leaves them (splitReview); checking them here too
- // read the same branch, aliases and worktree list once more each time. Alone, it checks them itself.
- const standalone=!snapshots;snapshots??=new Map();
- try{
-  root=fs.realpathSync(root);
-  const record=readSplitPlan(root,entries,{required:true,snapshots});
-  const {targetDirectory,gitDir,gitCommonDir,parts}=record;
-  const location=sessionLocation(targetDirectory);
-  if(location.targetDirectory!==targetDirectory||location.gitCommonDir!==gitCommonDir||fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))!==gitDir)return null;
-  const names=parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`),nameOf=value=>path.basename(path.basename(value)==='status.json'?path.dirname(value):value);
-  const selected=new Set(entries.map(({file})=>nameOf(file)));
-  for(const value of blankParts){
-   const name=nameOf(value),dir=path.join(root,name);
-   if(!names.includes(name)||selected.has(name)||fs.realpathSync(dir)!==dir||fs.lstatSync(path.join(dir,'status.json'),{throwIfNoEntry:false}))return null;
-   for(const child of fs.readdirSync(dir)){
-    const info=fs.lstatSync(path.join(dir,child));
-    // #2410: the first status.json written to its temporary file (publishRecord) and not published (the Host stopped
-    // in between) leaves the part as one that never started a review; the reader leaves the file where it is.
-    if(UNPUBLISHED_STATUS.test(child)&&info.isFile())continue;
-    if(!['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr','request.md'].includes(child))return null;
-    if(!info.isFile()||info.size!==0)return null;
-   }
-   selected.add(name);
-  }
-  const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
-  if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
-  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
-  return record;
- }catch{return null;}
-}
-
 async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
