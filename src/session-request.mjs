@@ -216,26 +216,34 @@ export function nextStartOf(entries,{origin,until=Infinity}={}){
  * naming this worktree's Issue is this one's. A prompt of another session (resumed: the work went on there) is not
  * bounded by the origin session's next worktree. What is left out is counted by reason, never dropped in silence:
  * {kept, left:{before, other, next, later}}. Without an origin nothing can be placed and all are kept.
+ * (CodeRabbit on 42963e18) A prompt of several text blocks (one uuid) is one prompt: the Issues it names are those of all
+ * its blocks in `all` (the record before any other filter), so a block is never judged apart from the rest. A reference
+ * naming a repository is this work's only where isOwn(ref) says so (the worktree's repository: an Issue of another
+ * repository with the same number is another work's); by default only #N is.
  */
-export function recheckScope(entries,{origin,until=Infinity,next=null}={}){
+export function recheckScope(entries,{origin,until=Infinity,next=null,all=entries,isOwn=ref=>ref.repository===null}={}){
  const left={before:0,other:0,next:0,later:0};
  const isNext=e=>next!==null&&!e.resumed&&(e.uuid!=null&&next.uuid!=null?e.uuid===next.uuid:e.at===next.at&&e.text===next.text);
  if(!origin||!Number.isFinite(origin.createdAt))return {kept:[...entries],left};
  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?String(origin.issue):null,kept=[];
+ const blocks=e=>e.uuid!=null?[e,...all.filter(x=>x!==e&&x.uuid===e.uuid)]:[e];
  for(const e of entries){
-  const named=[...new Set(issueRefs(e.text).map(r=>r.number))];
-  if(issue!==null&&named.includes(issue)){kept.push(e);continue;}
-  const why=e.at<=origin.createdAt?'before':named.length&&issue!==null?'other':isNext(e)?'next':!e.resumed&&e.at>until?'later':null;
+  const refs=blocks(e).flatMap(x=>issueRefs(x.text));
+  if(issue!==null&&refs.some(r=>r.number===issue&&isOwn(r))){kept.push(e);continue;}
+  const why=e.at<=origin.createdAt?'before':refs.length&&issue!==null?'other':isNext(e)?'next':!e.resumed&&e.at>until?'later':null;
   if(why)left[why]++;else kept.push(e);
  }
  return {kept,left};
 }
 /** The line that says how many prompts recheckScope left out and why ('' when none), naming the request file the next
  * re-check reads (this run's): a prompt left out is not read again, so an addition among them goes in that file. */
+/** The heading the user puts a left-out original back under: a heading the request of a new first review carries
+ * (restartRequestText), so the original is not lost there (CodeRabbit on 42963e18). */
+export const RESTORED_HEADING='### 初回のレビューの後の利用者の発話（利用者が戻した原文）';
 export function recheckLeftLine({before=0,other=0,next=0,later=0},requestFile){
  const n=before+other+next+later;if(!n)return '';
  const why=[before&&`このworktreeを作る前の発話${before}件`,other&&`別のIssueだけを挙げる発話${other}件`,next&&`同じsessionの次のworktreeの開始の発話${next}件`,later&&`同じsessionが次のworktreeを作った後の発話${later}件`].filter(Boolean).join('、');
- return `ASC review-run: 前回の依頼の後の利用者の発話のうち${n}件は、この作業の追記と決められないため再確認の依頼に入れなかった（${why}）。この作業への追記なら、その原文を次の再確認が読む依頼file（${requestFile}）の末尾に足してから、次の再確認を実行する。`;
+ return `ASC review-run: 前回の依頼の後の利用者の発話のうち${n}件は、この作業の追記と決められないため再確認の依頼に入れなかった（${why}）。この作業への追記なら、その原文を、次の再確認が読む依頼file（${requestFile}）の末尾に「${RESTORED_HEADING}」の見出しを付けて足し、commitを足した次の再確認で読ませる（同じHEADで同じ命令を実行し直しても、前回の判定を再提示するだけで足した原文を読まない）。`;
 }
 /** The sections of the user's later prompts: this work's own under `heading`, the unsure ones under UNSURE_HEADING. */
 export function additionParts(additions,heading){
