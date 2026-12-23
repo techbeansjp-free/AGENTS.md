@@ -193,7 +193,7 @@ export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed
  // After the start: this work's additions up to the start prompt of the session's next worktree (that prompt is the other
  // work's request and is left out); what comes after it, and what another session said (a resumed work), cannot be told
  // apart from another matter and is given under its own heading, never dropped.
- const after=timed.filter(e=>e.at>origin.createdAt),nextStart=Number.isFinite(until)?after.filter(e=>e.at<=until).at(-1)??null:null;
+ const after=timed.filter(e=>e.at>origin.createdAt),nextStart=nextStartOf(timed,{origin,until});
  const sameAs=(e,x)=>x!==null&&(e.uuid!==null?e.uuid===x.uuid:e===x);
  const own=after.filter(e=>e.at<=until&&!sameAs(e,nextStart));
  const unsure=[...after.filter(e=>e.at>until),...resumed.filter(e=>Number.isFinite(e.at)&&e.at>origin.createdAt).map(e=>({...e,resumed:true}))].map(e=>({...e,unsure:true}));
@@ -201,33 +201,41 @@ export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed
  const parts=['### 作業開始の発話（worktree-createの直前の利用者の発話）','',start,''];
  if(earlier.length)parts.push(`### それより前の発話（同じ会話で、この作業場所を作る前のもの。別の件を含み得る。古い順${dropped>0?`。さらに古い${dropped}件は省いた`:''}）`,'',earlier.join('\n\n---\n\n'),'');
  parts.push(...additionParts(additions,'### その後の利用者の発話（追記。古い順）'));
- return {ok:true,text:parts.join('\n'),start,startDigest:digest(start),additions,earlier,dropped,lastAt:Math.max(origin.createdAt,...additions.map(e=>e.at))};
+ return {ok:true,text:parts.join('\n'),start,startDigest:digest(start),additions,earlier,dropped,nextStart,lastAt:Math.max(origin.createdAt,...additions.map(e=>e.at))};
+}
+/** The start prompt of the session's next worktree: its last prompt after this worktree was made, up to that one (null when none). */
+export function nextStartOf(entries,{origin,until=Infinity}={}){
+ if(!origin||!Number.isFinite(origin.createdAt)||!Number.isFinite(until))return null;
+ return entries.filter(e=>Number.isFinite(e.at)&&e.at>origin.createdAt&&e.at<=until).at(-1)??null;
 }
 /**
  * #2474: which of the user's prompts after the last request a re-check adds to it. The record a subagent's call reads is
  * the parent's, so the same line as the start's (#2448) is drawn: a prompt from before this worktree was made, a prompt
- * naming other Issues and not this one, and a prompt of the origin session after it made its next worktree (until) are
- * another work's; a prompt naming this worktree's Issue is this one's. A prompt of another session (resumed: the work
- * went on there) is not bounded by the origin session's next worktree. What is left out is counted by reason, never
- * dropped in silence: {kept, left:{before, other, later}}. Without an origin nothing can be placed and all are kept.
+ * naming other Issues and not this one, the start prompt of the origin session's next worktree (next, as sessionRequest
+ * leaves it out) and a prompt of the origin session after it made that worktree (until) are another work's; a prompt
+ * naming this worktree's Issue is this one's. A prompt of another session (resumed: the work went on there) is not
+ * bounded by the origin session's next worktree. What is left out is counted by reason, never dropped in silence:
+ * {kept, left:{before, other, next, later}}. Without an origin nothing can be placed and all are kept.
  */
-export function recheckScope(entries,{origin,until=Infinity}={}){
- const left={before:0,other:0,later:0};
+export function recheckScope(entries,{origin,until=Infinity,next=null}={}){
+ const left={before:0,other:0,next:0,later:0};
+ const isNext=e=>next!==null&&!e.resumed&&(e.uuid!=null&&next.uuid!=null?e.uuid===next.uuid:e.at===next.at&&e.text===next.text);
  if(!origin||!Number.isFinite(origin.createdAt))return {kept:[...entries],left};
  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?String(origin.issue):null,kept=[];
  for(const e of entries){
   const named=[...new Set(issueRefs(e.text).map(r=>r.number))];
   if(issue!==null&&named.includes(issue)){kept.push(e);continue;}
-  const why=e.at<=origin.createdAt?'before':named.length&&issue!==null?'other':!e.resumed&&e.at>until?'later':null;
+  const why=e.at<=origin.createdAt?'before':named.length&&issue!==null?'other':isNext(e)?'next':!e.resumed&&e.at>until?'later':null;
   if(why)left[why]++;else kept.push(e);
  }
  return {kept,left};
 }
-/** The line that says how many prompts recheckScope left out and why ('' when none). */
-export function recheckLeftLine({before,other,later}){
- const n=before+other+later;if(!n)return '';
- const why=[before&&`このworktreeを作る前の発話${before}件`,other&&`別のIssueだけを挙げる発話${other}件`,later&&`同じsessionが別のworktreeを作った後の発話${later}件`].filter(Boolean).join('、');
- return `ASC review-run: 前回の依頼の後の利用者の発話のうち${n}件は、この作業の追記と決められないため再確認の依頼に入れなかった（${why}）。この作業への追記なら、初回の依頼fileに足してから同じ命令を実行する。`;
+/** The line that says how many prompts recheckScope left out and why ('' when none), naming the request file the next
+ * re-check reads (this run's): a prompt left out is not read again, so an addition among them goes in that file. */
+export function recheckLeftLine({before=0,other=0,next=0,later=0},requestFile){
+ const n=before+other+next+later;if(!n)return '';
+ const why=[before&&`このworktreeを作る前の発話${before}件`,other&&`別のIssueだけを挙げる発話${other}件`,next&&`同じsessionの次のworktreeの開始の発話${next}件`,later&&`同じsessionが次のworktreeを作った後の発話${later}件`].filter(Boolean).join('、');
+ return `ASC review-run: 前回の依頼の後の利用者の発話のうち${n}件は、この作業の追記と決められないため再確認の依頼に入れなかった（${why}）。この作業への追記なら、その原文を次の再確認が読む依頼file（${requestFile}）の末尾に足してから、次の再確認を実行する。`;
 }
 /** The sections of the user's later prompts: this work's own under `heading`, the unsure ones under UNSURE_HEADING. */
 export function additionParts(additions,heading){
