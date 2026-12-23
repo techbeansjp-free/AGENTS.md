@@ -237,14 +237,15 @@ test('#2301 M12: earlier questions remain visible when a later review has zero n
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0);assert.match(first.stdout,/各1回だけ到達を確かめる/);
  const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
- const second=await f.run([]);assert.equal(second.exitCode,0,second.stdout);
+ // #2471: the re-check names r0-Q1 未確認 (its reach not found); the same-HEAD replay below needs no flag.
+ const second=await f.run(['--unreached-question','r0-Q1']);assert.equal(second.exitCode,0,second.stdout);
  const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
  for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
 });
 test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');
  f.review('## ASC questions\nQ1 First reach\nQ2 Second reach\nASC-REVIEW high=0 medium=0 low=0 question=2\n');assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
- f.commit('src/api/route.mjs','export const route=2;\n');f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');assert.equal((await f.run(['--in-scope-question','r0-Q1'])).exitCode,0);
+ f.commit('src/api/route.mjs','export const route=2;\n');f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');assert.equal((await f.run(['--in-scope-question','r0-Q1','--unreached-question','r0-Q2'])).exitCode,0);
  f.commit('src/api/route.mjs','export const route=3;\n');const head=git(f.repo,'rev-parse','HEAD'),before=f.launches().length;f.failTests(true);
  const stopped=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(stopped.exitCode,0,stopped.stdout);assert.equal(f.launches().length,before);assert.doesNotMatch(stopped.stdout,/そのcommitを取り除く/);
  const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
@@ -384,7 +385,8 @@ test('#2301 M11: an automatic split predecessor with an unanswered reached quest
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
  const prior=loadReviewStatus([path.join(stateOf(f),'001','review')]);assert(prior.length>1);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
- const args=['--in-scope-question','r0.1-Q1'],head=git(f.repo,'rev-parse','HEAD'),bad=await f.run(args);assert.equal(bad.exitCode,2,bad.stdout);
+ // #2471: each part asked the same question; the others are named 未確認 so the re-check is launched.
+ const args=['--in-scope-question','r0.1-Q1',...prior.slice(1).flatMap((_,i)=>['--unreached-question',`r0.${i+2}-Q1`])],head=git(f.repo,'rev-parse','HEAD'),bad=await f.run(args);assert.equal(bad.exitCode,2,bad.stdout);
  const file=statusFile(f,'002'),original=fs.readFileSync(file,'utf8'),last=JSON.parse(original);assert.equal(last.review.previous.length,prior.length);assert.equal(reviewRuns(stateOf(f))[1].state,'failed');
  const retry=bad.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,bad.stdout);
  const count=f.launches().length;
@@ -497,7 +499,9 @@ test('light: risk-check says light, nothing is launched',async t=>{
  const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});
  const result=await f.run([]);
  assert.equal(result.exitCode,0);assert.equal(f.launches().length,0);
- assert.match(result.stdout,/^ASC risk-check: path=light head=[0-9a-f]{9} /);assert.equal(result.stdout.split('\n').length,1);
+ assert.match(result.stdout,/^ASC risk-check: path=light head=[0-9a-f]{9} /);
+ // #2460: the --test-command the fixture gives is not run there, and the line after the verdict says so.
+ assert.deepEqual(result.stdout.split('\n').slice(1).map(l=>/^ASC review-run: 渡した--test-command（.*）は実行しない。risk-checkが軽い道とする文書だけの変更なので/.test(l)),[true]);
  assert.match(result.stderr,/許可されたDraft PR提出とCI確認を行い/);
  // The light verdict of this HEAD is kept in the Git directory: the Stop hook reads it (src/delegation-stop.mjs, astra H2).
  const light=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),LIGHT_FILE),'utf8'));

@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -458,7 +458,8 @@ export const stopArea=file=>{
 export function markedLines(text,marker){
  const hits=[];
  for(const line of questionRecordLines(text)){
-  const match=/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
+  // #2471: questionLines already keeps code blocks out, so any indent is a visible line here (a nested list item).
+  const match=/^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
   if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
  }
  return hits;
@@ -523,15 +524,16 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  // #2401: a record line hidden as HTML etc. is still not counted; name it so the cause is visible.
  for(const {line,text,reason} of hiddenQuestionRecords(prData.body))problems.push(`line ${line} "${text.trim().slice(0,80)}" is not read as a record because ${reason}`);
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
-  const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
-  if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
+  // #2471 (#2444): a note may follow 対象内 after a colon ("対象内: <note>"); 未確認 keeps its 探した場所.
+  const match=/^(\S+)\s+(?:(対象内)(?:\s*[:：].*)?|(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?)$/.exec(rest),id=match?.[1],disposition=match?.[2]??match?.[3],searched=match?.[4];
+  if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form "<id> 対象内" (a note after a colon: "<id> 対象内: <note>") or "<id> 未確認 探した場所: <places>"`);continue;}
   // #2428: a record of a carried question that holds none under the current rule is allowed and not required.
   if(settled.has(id))continue;
   if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
   if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
-  records.set(id,{id,disposition:match[2],searched:(match[3]??'').trim()});
-  if(!DISPOSITIONS.includes(match[2]))problems.push(`${id}: the disposition is ${match[2].slice(0,40)}, not ${DISPOSITIONS.join(' or ')} (the parent does not decide 対象外; the decision owner does, in a PR comment)`);
-  else if(match[2]==='未確認'&&!records.get(id).searched)problems.push(`${id}: 未確認 needs 探した場所: <where you looked>`);
+  records.set(id,{id,disposition,searched:(searched??'').trim()});
+  if(!DISPOSITIONS.includes(disposition))problems.push(`${id}: the disposition is ${disposition.slice(0,40)}, not ${DISPOSITIONS.join(' or ')} (the parent does not decide 対象外; the decision owner does, in a PR comment)`);
+  else if(disposition==='未確認'&&!records.get(id).searched)problems.push(`${id}: 未確認 needs 探した場所: <where you looked>`);
  }
  const missing=expected.filter(id=>!records.has(id));
  if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
@@ -541,6 +543,8 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  if(!problems.length)for(const {id,source} of questions){
   if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
  }
+ // #2471: an example line (code) that looks like a record is named only here, where a record is missing or wrong.
+ if(problems.length)for(const {line,text,reason} of exampleQuestionRecords(prData.body))problems.push(`line ${line} "${text.trim().slice(0,80)}" is not read as a record because ${reason}; write the record as plain text`);
  if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
  const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認');
  const {decisions,conflicts,ignored}=expected.length?questionDecisions(gh,repo,pr,prData,byId):{decisions:new Map(),conflicts:new Set(),ignored:[]};
