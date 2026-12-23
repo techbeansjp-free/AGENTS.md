@@ -1,4 +1,4 @@
-name: Native verification assets
+name: macOS verification
 on:
   pull_request:
 permissions:
@@ -9,23 +9,51 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
-  mac-native-verification:
-    name: Mac native sandbox and dependencies
+  # macOSの検査（Host protocol・worktree・Mac native sandbox）を1つのjobで流し、macOS runnerを1台だけ取る（#2450）。
+  # check名「macos」はrulesetの必須checkとscripts/release.mjsにあるので、変えるときは両方も変える。
+  # 落ちた検査はstep名の接頭辞（Host protocol:・worktree:・Mac native:）で分かる。前の検査が落ちても、準備が済んでいれば後の検査も流す。
+  macos:
+    name: macos
     runs-on: macos-latest
-    timeout-minutes: 10
+    # 以前の3つのjobの上限（各10分）の合計。各検査のstepにも以前と同じ10分の上限を付ける。
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
+        id: node
         with:
           node-version: 24
-      - name: Install pinned test dependencies
+      - name: Record actual platform
+        run: node -e "console.log(JSON.stringify({platform:process.platform,arch:process.arch,release:require('node:os').release()}))"
+      # Host protocolとworktreeの検査は、以前と同じく依存を導入する前に流す。
+      - name: "Host protocol: host transport, native diagnostic result validation and real Git"
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node --test test/test_host_execution.mjs test/test_native_probe.mjs test/test_host_process.mjs test/test_stdin_file.mjs
+      - name: "Host protocol: exact verification Git reconstruction"
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node --test --test-name-pattern="verification Git reconstructs" test/test_controller.mjs
+      - name: "worktree: verify real worktree with existing dependencies and commit binding"
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node --test test/test_worktree_execution.mjs
+      - name: "Mac native: install pinned test dependencies"
+        id: dependencies
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         run: npm ci --ignore-scripts
-      - name: Install explicit Codex sandbox runtime (no model calls)
+      - name: "Mac native: install explicit Codex sandbox runtime (no model calls)"
+        id: codex
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm install --prefix "$RUNNER_TEMP/asc-native-codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.156.0
-      - name: Verify tracked control files and actual dependencies inside sandbox
+      - name: "Mac native: verify tracked control files and actual dependencies inside sandbox"
+        if: ${{ !cancelled() && steps.codex.outcome == 'success' }}
+        timeout-minutes: 10
         run: ASC_TEST_CODEX="$RUNNER_TEMP/asc-native-codex/node_modules/@openai/codex/bin/codex.js" node test/native/host-assets.mjs
-      - name: Keep Controller temporary files out of the sandbox without TMPDIR
+      - name: "Mac native: keep Controller temporary files out of the sandbox without TMPDIR"
+        if: ${{ !cancelled() && steps.codex.outcome == 'success' }}
+        timeout-minutes: 10
         run: env -u TMPDIR ASC_TEST_CODEX="$RUNNER_TEMP/asc-native-codex/node_modules/@openai/codex/bin/codex.js" node test/native/temp-isolation.mjs
