@@ -182,6 +182,34 @@ export function withStdinFile(input,run){
  }
 }
 
+// Git's C-style quoting of a path in a diff header (core.quotePath on): a name with a quote, a backslash, a control
+// character or a non-ASCII byte is quoted, other names are written as they are.
+export function gitQuoted(name){
+ const named={0x07:'\\a',0x08:'\\b',0x09:'\\t',0x0a:'\\n',0x0b:'\\v',0x0c:'\\f',0x0d:'\\r',0x22:'\\"',0x5c:'\\\\'};
+ let out='',quote=false;
+ for(const byte of Buffer.from(name,'utf8')){
+  if(named[byte]){out+=named[byte];quote=true;}
+  else if(byte<0x20||byte>=0x7f){out+=`\\${byte.toString(8).padStart(3,'0')}`;quote=true;}
+  else out+=String.fromCharCode(byte);
+ }
+ return quote?`"${out}"`:out;
+}
+/** #2429: the block of each of `paths` in the output of one `git diff --src-prefix=a/ --dst-prefix=b/ --no-renames` of many
+ * paths, as the same diff of that path alone gives it. A path whose header is not there exactly once is left out, and the
+ * caller reads it alone (a configuration that writes the header otherwise costs time, never another answer). */
+export function diffBlocksByPath(text,paths){
+ const header=new Map(paths.map(file=>[`diff --git ${gitQuoted(`a/${file}`)} ${gitQuoted(`b/${file}`)}`,file]));
+ const found=new Map(),twice=new Set();
+ for(const block of String(text).split(/(?=^diff --git )/m)){
+  const file=header.get(block.split('\n',1)[0]);
+  if(file===undefined)continue;
+  if(found.has(file))twice.add(file);
+  found.set(file,block);
+ }
+ for(const file of twice)found.delete(file);
+ return found;
+}
+
 /** Validate a branch name without Git's shorthand expansion (which depends on the current worktree).
  * Ref names may contain non-ASCII whitespace. Git excludes ASCII controls, spaces and ref syntax characters. */
 export function validBranchName(value){

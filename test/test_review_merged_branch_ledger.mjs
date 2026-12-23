@@ -385,3 +385,18 @@ test('#2434: recomputing a merge of the target runs no merge driver of the user 
  assert.deepEqual(f.map(f.head,f.base,conflicting).branches,['published-topic']);
  assert.equal(fs.existsSync(marker),false,'the merge driver of the user configuration did not run');
 });
+
+// #2462: the check retains only what decides this PR: its branch and that branch's aliases. A change elsewhere while it
+// runs (another session's review, a new or renamed local branch) does not stop it; a change of this PR's branch does.
+test('#2462: changes outside the PR branch and its aliases during the check do not stop it; a change of the PR branch does',t=>{
+ const f=fixture(t);
+ f.findings('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
+ // mergedPrBranch is read in the middle of the ledger scan: the change is made there, once.
+ const during=change=>{let done=false;return ()=>{if(!done){done=true;change();}return [{headSha:f.merged,mergedAt:'2099-01-01T00:00:00Z'}];};};
+ const elsewhere=()=>{f.findings('elsewhere',f.merged);f.question('elsewhere',f.merged);f.git('branch','-q','elsewhere',f.base);f.git('branch','-q','-m','elsewhere','elsewhere-renamed');f.git('branch','-q','unrelated',f.base);};
+ assert.deepEqual(f.map(f.head,f.base,f.tip,during(elsewhere)).branches,['published-topic']);
+ assert.deepEqual(f.map(f.head,f.base,f.tip,during(()=>{})).branches,['published-topic'],'the same check run again after the change passes');
+ const own=[()=>f.findings('published-topic',f.head),()=>{f.git('branch','-q','old-name',f.base);f.git('branch','-q','-m','old-name','gone');f.git('branch','-q','-D','gone');f.git('branch','-q','-m','published-topic','renamed-topic');f.git('branch','-q','-m','renamed-topic','published-topic');}];
+ assert.throws(()=>f.map(f.head,f.base,f.tip,during(own[0])),/changed/,'a record added to the PR branch during the check stops it');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,during(own[1])),/changed/,'a rename of the PR branch during the check stops it');
+});

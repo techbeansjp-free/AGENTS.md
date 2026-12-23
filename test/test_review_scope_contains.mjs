@@ -414,7 +414,10 @@ test('resolution markers keep findings open when split evidence changes during s
  try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(finalVisit,scans);}
  finally{mapping.mock.restore();save(index);}
  const mappingSnapshots=new Map();assert.deepEqual(prReviewBranches(f.repo,'o/r','pr-target',{snapshots:mappingSnapshots}).branches,['pr-target']);
- fs.unlinkSync(indexFile);assert.throws(()=>verifyRetainedSplitSnapshots(mappingSnapshots),/index changed during validation/);save(index);
+ // #2462: the other branch's evidence is not retained by this PR's judgement. A change after the scan is seen by the next
+ // check, which stops while the other branch's record reaches this PR.
+ fs.unlinkSync(indexFile);verifyRetainedSplitSnapshots(mappingSnapshots);
+ try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/feature/.test(error.message));}finally{save(index);}
 });
 
 test('a consistent ledger read refuses a publication that changes its inventory',t=>{

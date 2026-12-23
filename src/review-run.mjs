@@ -41,11 +41,11 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_SCHEMA,SESSION_ID,additionParts,digest,flat,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
-export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured} from './session-request.mjs';
+export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs} from './session-request.mjs';
 
 function failedAttemptEntries(run){
  const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];
@@ -342,6 +342,11 @@ export function recordOrigin(worktree,{base=null,issue=null,sessionId=process.en
   fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
   const record={schema:ORIGIN_SCHEMA,sessionId:typeof sessionId==='string'&&SESSION_ID.test(sessionId)?sessionId:null,createdAt:now,base,issue:Number.isSafeInteger(issue)?issue:null};
   fs.writeFileSync(path.join(stateDir,ORIGIN_FILE),JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});
+  // #2448: the session and time also go to the repository's common log, so a worktree removed after its merge still
+  // bounds the start of the session's next work (originBoundary). A log not written leaves only the worktrees there.
+  try{const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+   if(common&&record.sessionId){const dir=path.join(common,STATE_DIR);fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.appendFileSync(path.join(dir,ORIGIN_LOG),JSON.stringify({sessionId:record.sessionId,createdAt:record.createdAt})+'\n',{mode:0o600});}}
+  catch{/* the origin itself is written */}
   return record;
  }catch{return null;}
 }
@@ -349,10 +354,7 @@ export function recordOrigin(worktree,{base=null,issue=null,sessionId=process.en
  * prompts after it are not plainly this work's (astra A-H6). */
 export function originNext(worktree,origin){
  if(!origin?.sessionId)return Infinity;
- const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return Infinity;
- let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
- const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
- return Math.min(Infinity,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt>origin.createdAt).map(x=>x.createdAt));
+ return Math.min(Infinity,...sessionOrigins(worktree,origin.sessionId).filter(at=>at>origin.createdAt));
 }
 /**
  * A --request-file against the record. Where the start is identified, the file holds it in full (whitespace aside) or
@@ -739,23 +741,7 @@ export function issueReference(start){
 export const ownRequest=text=>[...unreferenced(text)].length>=MIN_TEXT;
 /** (CodeRabbit 3rd on 970122229) The heading under which a parent without gh writes the Issue's body into the file. */
 export const BODY_HEADING=number=>`## Issue #${number} の本文`;
-/**
- * The Issue references of a text, in order: {text, number, repository}. repository is null for #N (no repository named:
- * the worktree's), {host:null, repo} for owner/repo#N (the same host), {host, repo} for a URL …/owner/repo/issues/N, and
- * false where a repository is named in a form not read here (a URL inside another, a path before #N, …/issues/N with
- * no host): such a reference is never taken for the worktree's.
- */
-// Every part has a bound (a name, a host, user information, what comes before #N): no run of characters with no space
-// is read again from each position (linear time).
-const ISSUE_REF=/(\S{0,256}?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]{1,100}';
-const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
-const namedRepository=(before,hash)=>{
- if(hash){if(!before.includes('/'))return null;const m=OWNER_REPO.exec(before);return m?{host:null,repo:`${m[1]}/${m[2]}`}:false;}
- const scheme=before.search(/https?:\/\//i),url=scheme>=0?before.slice(scheme):before.replace(/^[^A-Za-z0-9]+/,'');
- // A URL with a port names a service the worktree's host and repository cannot be matched against (false).
- const m=ISSUE_URL.exec(url);return m&&m[1].includes('.')&&!m[2]?{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4]}`}:false;
-};
-export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text:m[0],number:m[3],repository:namedRepository(m[1],Boolean(m[2]))}));
+// #2448: issueRefs (the Issue references of a text) is in src/session-request.mjs, which sessionRequest reads it from.
 const bareHost=host=>String(host).toLowerCase().replace(/^www\./,'');
 /** Whether a repository a reference names (issueRefs) is `own` ({host, repo} of the worktree); null names none (#N). */
 export const sameRepository=(named,own)=>named===null||Boolean(named&&own?.repo&&named.repo.toLowerCase()===String(own.repo).toLowerCase()&&(named.host===null||bareHost(named.host)===bareHost(own.host)));
@@ -842,7 +828,7 @@ export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,r
  return parts.join('\n');
 }
 
-const oneLine=(text,max=LINE_MAX)=>{const s=String(text??'').replace(/\s+/g,' ').trim();return [...s].length>max?[...s].slice(0,max-1).join('')+'…':s;};
+const oneLine=(text,max=LINE_MAX)=>clip(text,max);
 /** The asc-findings catalogue of a first review (the last such fenced block), or null when it is absent or unreadable. */
 export function findingsCatalogue(text){
  const re=new RegExp(`^(\`{3,}|~{3,})[ \\t]*${FINDINGS_BLOCK}[ \\t]*\\r?\\n([\\s\\S]*?)^\\1[ \\t]*$`,'gm');
@@ -1395,7 +1381,14 @@ export async function runReviewRun(args,deps={}){
   }else if(o.issue===undefined){
    // Neither the record nor an Issue nor a file: never launched (a review without the request cannot find what is missing).
    stdout.push(`ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（${identified.reason}）。原文なしではReviewerを起動しない。次のどちらかで元要求を渡す。`);
-   stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${cmd('issue')}`,`ASC review-run: 無ければ、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
+   // #2448: the Issue this worktree was made for (worktree-create recorded it) is filled in, so the parent copies the line.
+   // Where a prompt was not taken (it names another Issue, or is a question), it may still be this work's request (「#2434で
+   // 見つけた問題を起票して直して」): the line that gives it in a file beside the Issue comes before the file alone.
+   const recorded=originOf()?.issue,known=Number.isSafeInteger(recorded)&&recorded>0,skipped=/直前の利用者の発話「/.test(identified.reason);
+   const issueLine=(line=>known?line.replace(/<N>$/,String(recorded)):line)(cmd('issue'));
+   stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${issueLine}`);
+   if(skipped&&known)stdout.push(`ASC review-run: 取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileをIssueと併せて渡す: ${issueLine} --request-file '<原文の絶対path>'`);
+   stdout.push(`ASC review-run: 無ければ${skipped&&!known?'（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）':''}、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
    return done(2);
   }
   // #2179 (astra C-H3, CodeRabbit on #2313): a start that only points at an Issue (「#42を実装して」) is not the request: the
