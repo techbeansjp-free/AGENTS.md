@@ -5,12 +5,20 @@ import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,textFac
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
-import {ascCli,shellArg} from '../src/guidance-section.mjs';
+import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
 const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
 const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
+// #2468: the review guidance without its paths (the CLI, the review.md link and the worktree, each as reviewLaunch writes it,
+// replaced by a fixed short word), so its length bound is on the text and not on where the package or worktree sits.
+// The CLI and review.md come first: in real use the worktree is the package root, and both start with it.
+// The bound was 1400 with the review.md link counted: 89 characters in the main checkout, now '/review.md' (10), so
+// 1400-89+10=1321 keeps the slack the main checkout had (about 60), and a text grown by 100 characters fails in any place.
+const LAUNCH_LIMIT=1321;
+const launchText=(text,worktree,packageRoot)=>{const wt=path.resolve(worktree);return text.replaceAll(shellArg(ascCli(packageRoot)),'/cli')
+ .replaceAll(skillFile('skills/asc/references/review.md',packageRoot),'/review.md').replaceAll(shellArg(wt),'/w').replaceAll(wt,'/w');};
 
 test('a small change to a plain document is light; code is normal (#2179 re-check M3)',()=>{
  const r=riskGate([file('docs/util.md')],CFG);
@@ -360,10 +368,28 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
  // so a long temporary directory neither fails the test nor hides a longer text.
  // (CodeRabbit) The known CLI path is quoted as reviewLaunch quotes it and replaced as written, so a path with spaces is replaced too.
- const body=o.review.replaceAll(shellArg(ascCli()),'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
- assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
- assert([...body].length<1400,`${[...body].length} characters`);
+ // #2468: the review.md link is the package's path too (1403 characters in a worktree of 119), so it is replaced as well.
+ const body=launchText(o.review,r.dir);
+ assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs')&&!body.includes(skillFile('')),body);
+ assert([...body].length<LAUNCH_LIMIT,`${[...body].length} characters`);
 }));
+// #2468: the bound does not move with the paths. A package root and a worktree of over 100 characters give the same text
+// as short ones (every path is replaced), and the text still names each path in full, as an absolute path to run or read.
+test('reviewLaunch: the length bound is on the text without the paths, whatever their length (#2468)',()=>{
+ const long='/'+'deep-directory-name/'.repeat(6)+'.worktrees/20261223_202958-2468-risk-check-path-length';
+ assert(long.length>100,String(long.length));
+ const text=(root,wt)=>{const raw=reviewLaunch(wt,'main',{packageRoot:root,platform:'linux'});
+  for(const p of [ascCli(root),skillFile('skills/asc/references/review.md',root),wt])assert(raw.includes(p),p);
+  const t=launchText(raw,wt,root);assert(!t.includes(root)&&!t.includes(wt),t);return t;};
+ const S='/s/pkg',short=text(S,S),longer=text(long,long),apart=text(long,long+'-other');
+ assert.equal(longer,short);assert.equal(apart,short);
+ assert([...short].length<LAUNCH_LIMIT,`${[...short].length} characters`);
+ // A path 1000 characters longer still counts the same; the text is what the bound holds: its slack is under 100
+ // characters, and the same text grown by that much reaches the bound.
+ const huge=long+'/x'.repeat(500);assert.equal(text(huge,huge),short);
+ const slack=LAUNCH_LIMIT-[...short].length;assert(slack>0&&slack<100,String(slack));
+ assert([...launchText(reviewLaunch(S,'main',{packageRoot:S,platform:'linux'})+'あ'.repeat(slack),S,S)].length>=LAUNCH_LIMIT);
+});
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
 test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
