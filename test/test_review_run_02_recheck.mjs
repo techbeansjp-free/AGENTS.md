@@ -546,28 +546,42 @@ test('#2421: a test command cut at its time limit is reported as a time-out with
  assert.equal(conv.stop,true);const convLine=conv.lines.at(-1);
  assert.match(convLine,/baseの\.agent-skill-chain\/light-path\.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する/,convLine);
  assert.doesNotMatch(convLine,/light-path\.jsonのtestCommandを見直して/,convLine);
- // r0-Q1, #2430: a real node:test run stopped at the limit (here after 15 s and not 30 minutes) prints the section read
+ // r0-Q1, #2430: a real node:test run stopped at the limit (here after seconds and not 30 minutes) prints the section read
  // above, so the file still running is named from the runner's own output and not from a written log. The command runs
  // as the leader of its own process group and the whole group gets SIGTERM, so the runner gets it through a shell too,
  // on Linux and macOS.
- // #2421 review 002 L2: 15 s and not 4 s, so a loaded machine still starts node and finishes quick.test.mjs before the
- // cut (stuck.test.mjs waits 120 s, far past it).
+ // #2446: the cut is read only after quick.test.mjs has finished. stuck.test.mjs writes the marker its environment names
+ // as it starts (with --test-concurrency=1 the runner starts it only after quick.test.mjs ended); a run cut before that
+ // (a loaded machine that had not got so far; #2421 review 002 L2) is run again with a longer time-out and its own
+ // marker. A run that has not got so far even at the last time-out is stopped at the bound, apart from a failure of the
+ // report under test, in the words test_delegation_check.mjs uses for its own longer time-outs (#2427). stuck.test.mjs
+ // waits far past every time-out.
  const real=tempDir('asc-review-run-cut-');t.after(()=>fs.rmSync(real,{recursive:true,force:true}));
  fs.writeFileSync(path.join(real,'quick.test.mjs'),"import {test} from 'node:test';test('quick',()=>{});\n");
- fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';test('stuck',()=>new Promise(r=>setTimeout(r,120000)));\n");
+ fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';import fs from 'node:fs';test('stuck',()=>{fs.writeFileSync(process.env.ASC_STUCK_MARKER,'');return new Promise(r=>setTimeout(r,180000));});\n");
  // NODE_TEST_CONTEXT is dropped: with it the inner runner reports to this test runner instead of to its log.
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='NODE_TEST_CONTEXT'));
- const short=(command,args,options)=>Array.isArray(args)?groupSpawnSync(command,args,{...options,cwd:real,env,timeout:15000}):groupSpawnSync(command,{...args,cwd:real,env,timeout:15000});
- const g=setup(t);
+ const g=setup(t),cuts=[15000,45000,120000];
  // Node 22.13 (the engines floor) prints no such section off a TTY (its default reporter is TAP; CodeRabbit on #2423), so
  // below 24 the explicit fallback is accepted. Either way the time-out is told apart and the finished quick.test.mjs is
  // never named as the file that ran out of time. Windows has no process group here (spawnSync, as before).
  const strict=Number(process.versions.node.split('.')[0])>=24&&process.platform!=='win32';
  const running=strict?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
  const runner=`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`;
- // A compound command: the shell does not run the runner as itself, so only the group's SIGTERM reaches the runner.
- const stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`cd . && ${runner}`},run:short});
- assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過0分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
+ let stopped,marker,started=false;
+ for(const [i,cut] of cuts.entries()){
+  marker=path.join(real,`stuck-started-${i}`);
+  // CodeRabbit on #2454: the marker is read as soon as the cut returns, before the log is read.
+  const short=(command,args,options)=>{
+   const o={...(Array.isArray(args)?options:args),cwd:real,env:{...env,ASC_STUCK_MARKER:marker},timeout:cut};
+   const r=Array.isArray(args)?groupSpawnSync(command,args,o):groupSpawnSync(command,o);started=fs.existsSync(marker);return r;
+  };
+  // A compound command: the shell does not run the runner as itself, so only the group's SIGTERM reaches the runner.
+  stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`cd . && ${runner}`},run:short});
+  if(started)break;
+ }
+ assert.ok(started,`stuck.test.mjs did not start within the longest time-out of ${cuts.at(-1)} ms, so quick.test.mjs had not finished (a loaded machine, not the result under test)\n${stopped.message??JSON.stringify(stopped)}`);
+ assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
  // Any other error is still a failed test.
  const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});
  assert.match(failed.message,/が失敗した（exit 1）/,failed.message);
