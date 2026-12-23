@@ -77,9 +77,10 @@ test('#2460: a declared testCommand runs instead of a given --test-command, and 
 test('#2460: the way the notice names to change a re-check\'s command, a testCommand declared at HEAD, is run by the re-check',async t=>{
  const f=await firstReview(t),o=other(f,'declared');
  f.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[process.execPath,o.script]}),'declare the test');
- // The path of the declaration is taken for an authorization line: review-run shows the rules once, then takes --authorization-read.
- assert.equal((await f.run([])).exitCode,2);
- const r=await f.run(['--authorization-read']);
+ // The declaration holds absolute paths. Where a path reads as an authorization word (a macOS home under /Users), review-run
+ // shows the rules once and then takes --authorization-read; elsewhere it goes on at once.
+ let r=await f.run([]);
+ if(r.exitCode===2&&/認可の判断を書いた行を変える差分/.test(r.stdout))r=await f.run(['--authorization-read']);
  assert.equal(r.exitCode,0,r.stdout);
  assert.equal(o.ran(),true,'the declaration at HEAD ran in the re-check');
  assert.match(r.stdout,/渡した--test-command（[^）]*project-test\.mjs[^）]*）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（[^）]*declared\.mjs[^）]*）を実行する/,'the fixture\'s --test-command is said to be unused');
