@@ -145,7 +145,7 @@ function underGuard(lock,fn,{wait=LOCK_WAIT_MS}={}){
    let pid=NaN;try{pid=Number(fs.readFileSync(path.join(guard,'pid'),'utf8'));}catch{/* not written yet */}
    let dead=false;if(Number.isSafeInteger(pid)&&pid>0){try{process.kill(pid,0);}catch(probe){dead=probe.code==='ESRCH';}}
    if(dead)throw Object.assign(Error(`${guard} is left by a merge-check that stopped while changing the merge evidence: remove it if no merge-check is running`,{cause:error}),{guardDead:true});
-   if(Date.now()>until)throw Error(`${guard} is held by another merge-check`,{cause:error});
+   if(Date.now()>until)throw Error(`${guard} is held by another merge-check (or left by one that stopped before writing its id): remove it if no merge-check is running`,{cause:error});
    pause(5);
   }
  }
