@@ -32,7 +32,7 @@ import {spawnSync} from 'node:child_process';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
+import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -78,7 +78,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--authorization-read] [--restart] [--host claude]';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
@@ -96,13 +96,19 @@ export function reviewRunArgs(args){
   if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git -C <worktree> commit\` in the Bash call (its permission rules and hooks judge it; no cd in that call): ${COMMIT_CHAIN_SHAPE}. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
-  if(!(a in once)&&a!=='--uncertain'&&a!=='--in-scope-question')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
+  if(!(a in once)&&a!=='--uncertain'&&a!=='--in-scope-question'&&a!=='--unreached-question')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
   if(v===undefined||v.startsWith('--')||!v.trim())throw Error(`review-run option ${a} needs a value. ${REVIEW_RUN_USAGE}`);
   i++;
   if(a==='--uncertain'){o.uncertain.push(v);continue;}
   if(a==='--in-scope-question'){
    if(!QUESTION_ID.test(v)||o.inScopeQuestions?.includes(v))throw Error(`Invalid or repeated --in-scope-question ${JSON.stringify(v)}`);
    (o.inScopeQuestions??=[]).push(v);
+   continue;
+  }
+  // #2471: a question of the chain whose reach was not found (未確認), so a re-check is not launched without its disposition.
+  if(a==='--unreached-question'){
+   if(!QUESTION_ID.test(v)||o.unreachedQuestions?.includes(v))throw Error(`Invalid or repeated --unreached-question ${JSON.stringify(v)}`);
+   (o.unreachedQuestions??=[]).push(v);
    continue;
   }
   const k=once[a];if(o[k]!==undefined)throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);
@@ -115,6 +121,8 @@ export function reviewRunArgs(args){
  if(o.host!==undefined&&o.host!=='claude')throw Error(`review-run --host takes claude (this command starts Claude Code as the Reviewer; for another Host use risk-check and host-session). ${REVIEW_RUN_USAGE}`);
  if(o.testCommand!==undefined&&o.noTest!==undefined)throw Error(`review-run takes --test-command or --no-test, not both. ${REVIEW_RUN_USAGE}`);
  if(o.restart&&o.inScopeQuestions?.length)throw Error('--in-scope-question continues an existing review and cannot be used with --restart');
+ if(o.restart&&o.unreachedQuestions?.length)throw Error('--unreached-question continues an existing review and cannot be used with --restart');
+ if(o.unreachedQuestions?.some(id=>o.inScopeQuestions?.includes(id)))throw Error('a question is given with both --in-scope-question and --unreached-question; give each question one disposition');
  return o;
 }
 
@@ -915,7 +923,7 @@ export function reviewRunCommands({cli,worktree,args}){
  // (CodeRabbit 5th on cddaf73c3) The Host chosen with --host is kept in every command of the chain (next, fix, dispute):
  // outside Claude Code a call without it stops (exit 2), the --pre-commit call before the commit too.
  const hostArg=words.includes('--host')?' --host claude':'';
- const questionArgs=words.flatMap((word,index)=>word==='--in-scope-question'?[word,shellArg(words[index+1])]:[]).join(' ');
+ const questionArgs=words.flatMap((word,index)=>word==='--in-scope-question'||word==='--unreached-question'?[word,shellArg(words[index+1])]:[]).join(' ');
  const nextArgs=hostArg+(questionArgs?` ${questionArgs}`:'');
  const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${nextArgs}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
   // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
@@ -970,7 +978,19 @@ function questionReportLines(status,questions){
  return out;
 }
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null}){
+/**
+ * #2471: the lines of a re-check that names no disposition for questions of its chain (`pending`): the same command
+ * (`kind`) with each choice filled in with the ids. ASC does not choose: 対象内 is the parent's finding of a reach.
+ */
+export function questionChoiceLines(pending,cmdWith,kind){
+ const flags=flag=>pending.flatMap(id=>[flag,id]);
+ return [`ASC review-run: 再確認の命令に、質問 ${pending.join('、')} の処置が無い。Reviewerを起動していない（${kind==='commit'?'testもcommitもしていない':'再確認の回数は使っていない'}）。質問ごとに到達を1回確かめ、その結果で次のどちらかを実行する（ASCは選ばない。処置なしの再確認は回数を使っても質問を確かめず、merge-checkが対象内の質問を止める）。`,
+  `ASC review-run: 届いた（対象内。Mediumとして是正し、PR本文に「asc-question <id> 対象内」）: ${cmdWith(flags('--in-scope-question'))(kind)}`,
+  `ASC review-run: 届かない（未確認。PR本文に「asc-question <id> 未確認 探した場所: <場所>」）: ${cmdWith(flags('--unreached-question'))(kind)}`];
+}
+/** #2471: the questions of the chain the next re-check must name (not carried, not confirmed, not named by this call). */
+const choiceQuestions=(questions,declared)=>questions.filter(q=>!q.carried&&!q.askedBy.at(-1)?.clean&&!declared.includes(q.id)).map(q=>q.id);
+export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null,cmdWith=null,declared=[]}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -989,6 +1009,18 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  const design=verified?designEscalationGroup(verified.entries):status.parts?runDesignEscalation(run):designEscalationOf(status.review,text);
  if(design?.kind==='invalid')out.push(designEscalationLine(design));
  out.push(nextStep(status,questions,design));
+ const round=status.review.round??0,choice=cmdWith&&round<MAX_RECHECKS&&design?.kind!=='escalate'?choiceQuestions(questions,declared):[];
+ const withFlag=flag=>cmdWith(choice.flatMap(id=>[flag,id]));
+ // #2471: a question-only result: the re-check of a reached question is the command with its id; an unreached one needs none.
+ // Each line ends with its one command, as every printed command of review-run does.
+ const asked=choice.join('、');
+ if(choice.length&&v.high+v.medium===0){
+  const closed=Boolean(reviewTransitions({kind:status.review.kind,round,open:0}).recheck.refused);
+  out.push(`ASC review-run: 質問 ${asked} の到達を1回確かめ、処置で再確認の命令を選ぶ（ASCは選ばない）。届かない（未確認）なら${closed||!v.low?'再確認は要らない（PR本文に記録する）':'、Lowを直さなければ再確認は要らない（PR本文に記録する）'}。`,
+   `ASC review-run: 届いた（対象内）質問を是正してcommitするなら: ${withFlag('--in-scope-question')('fix')}`,
+   `ASC review-run: 届いた（対象内）質問が既に是正済みなら、同じHEADのまま: ${withFlag('--in-scope-question')('next')}`);
+  if(!closed&&v.low)out.push(`ASC review-run: 届かない（未確認）質問を残してLowを直してcommitするなら: ${withFlag('--unreached-question')('fix')}`);
+ }
  out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${(verified?.files??chainStatusFiles(run)).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
  // #2179 (CodeRabbit on #2313): the notes of this review (an unconfirmed verification) come before the lines below, so the
@@ -999,7 +1031,10 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
   if(!capped&&design?.kind!=='escalate')out.push(disputeLine(cmd('dispute')));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':cmd('fix')}`);
+  // #2471: with a question of the chain still without a disposition, the one command is given for each choice, with its ids.
+  const fix=choice.length&&!capped&&design?.kind!=='escalate'?`質問 ${asked} の到達を1回確かめ、上の2行の命令のどちらかを実行する（ASCは選ばない）`:cmd('fix');
+  if(choice.length&&!capped&&design?.kind!=='escalate')out.push(`ASC review-run: 質問 ${asked} が届いた（対象内。Mediumとして是正に含める）なら: ${withFlag('--in-scope-question')('fix')}`,`ASC review-run: 質問 ${asked} が届かない（未確認）なら: ${withFlag('--unreached-question')('fix')}`);
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':fix}`);
  }
  return out;
 }
@@ -1032,6 +1067,8 @@ export async function runReviewRun(args,deps={}){
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw Error(`review-run needs a Git worktree: ${worktree} is not one (for a target without Git use host-session)`);
  const cmd=reviewRunCommands({cli,worktree,args});
+ // #2471: this call's commands with more question dispositions (the choice the parent makes for a question of the chain).
+ const cmdWith=extra=>reviewRunCommands({cli,worktree,args:[...args,...extra]});
  // #2179 (astra A-H5, C-H2): this command starts Claude Code as the Reviewer. It does so where Claude Code is the Host in
  // use (CLAUDECODE=1 in the environment of its Bash tool) or the user chose it (--host claude); another Host is not made
  // to start it, and gets the route of its own (risk-check names the host-session launch of the current Host).
@@ -1144,6 +1181,17 @@ export async function runReviewRun(args,deps={}){
  const recheck=Boolean(last);
  if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
+ if(o.unreachedQuestions?.length&&!recheck){stdout.push('ASC review-run: --unreached-question を確かめる前回のレビューが無い。');return done(2);}
+ // #2471: a re-check that spends a round names a disposition for each question of its chain; host-session stops one
+ // without (requireQuestionDispositions). The --pre-commit call stops it here, before the test and the commit.
+ if(recheck&&o.preCommit){
+  const lv=last.status.review.verdict,round=last.status.review.round??0;
+  const refused=reviewTransitions({kind:last.status.review.kind,round,open:lv?lv.high+lv.medium:0}).recheck.refused;
+  if(!refused||refused==='closed'&&o.inScopeQuestions?.length&&round<MAX_RECHECKS){
+   let pending=[];try{pending=undeclaredQuestionsOf([last.outputDir],{inScopeIds:o.inScopeQuestions??[],unreachedIds:o.unreachedQuestions??[]});}catch{/* host-session reads the chain itself and names its problem */}
+   if(pending.length){stdout.push(...questionChoiceLines(pending,cmdWith,'commit'));return done(2);}
+  }
+ }
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  // #2442: read in the whole record (history): the chain a new first review carried may be settled by it (activeReviewRuns).
  const inherited=recheck?chainBinding(history,history.indexOf(runs[Math.max(0,chainStart)])):null;
@@ -1261,8 +1309,9 @@ export async function runReviewRun(args,deps={}){
   const evidence=reviewChain(last);
   if(!evidence.ok){stdout.push(`ASC review-run: 前回のレビューの証跡鎖を再提示できない（${oneLine(evidence.reason,600)}）。`);return stopped();}
   const remembered=(last.status.review.inScopeQuestions??[]).map(q=>q.id).filter(id=>!(o.inScopeQuestions??[]).includes(id));
-  const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:[...args,...remembered.flatMap(id=>['--in-scope-question',id])]}):cmd;
-  const options={cmd:nextCmd,again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
+  const nextArgs=[...args,...remembered.flatMap(id=>['--in-scope-question',id])];
+  const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:nextArgs}):cmd;
+  const options={cmd:nextCmd,cmdWith:extra=>reviewRunCommands({cli,worktree,args:[...nextArgs,...extra]}),declared:[...(o.inScopeQuestions??[]),...remembered,...(o.unreachedQuestions??[])],again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
   if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
   stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
@@ -1582,6 +1631,7 @@ export async function runReviewRun(args,deps={}){
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
  const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
   ...(o.inScopeQuestions??[]).flatMap(id=>['--in-scope-question',id]),
+  ...(o.unreachedQuestions??[]).flatMap(id=>['--unreached-question',id]),
   // (CodeRabbit 2nd on #2313) host-session starts only at the HEAD verified here (its own reading of HEAD is compared).
   // (CodeRabbit 5th on cddaf73c3) and only on a clean tree: an untracked file made after the check below is not reviewed.
   '--expect-head',r.head,'--expect-clean'];
@@ -1629,6 +1679,7 @@ export async function runReviewRun(args,deps={}){
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   if(error?.code==='ASC_DESIGN_ESCALATION'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
+  if(error?.code==='ASC_QUESTION_UNDECLARED'&&Array.isArray(error.pending)&&error.pending.length){stdout.push(...questionChoiceLines(error.pending,cmdWith,'retry'));return done(2);}
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
@@ -1660,7 +1711,7 @@ export async function runReviewRun(args,deps={}){
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
- const options={notes:notesOf(verified)},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
+ const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])]},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
  stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli})));
  if(submission?.approved)stderr.push(actionRules('reviewed'));
