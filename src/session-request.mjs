@@ -106,6 +106,25 @@ export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,con
 // A line break between two non-ASCII characters is a wrapped line of Japanese text (no space belongs there) and is dropped.
 export const norm=s=>String(s).replace(/\s+/g,' ').trim(),flat=s=>norm(String(s).replace(/([^\x00-\x7f])[ \t]*\r?\n\s*(?=[^\x00-\x7f])/g,'$1')),bare=flat;
 export const sentences=s=>String(s).split(/(?<=[。．.!?！？])\s*|\n+/).map(norm).filter(x=>x.length>=4);
+/** A text on one line within max characters (… where cut). */
+export const clip=(text,max)=>{const s=String(text??'').replace(/\s+/g,' ').trim();return [...s].length>max?[...s].slice(0,max-1).join('')+'…':s;};
+/**
+ * The Issue references of a text, in order: {text, number, repository}. repository is null for #N (no repository named:
+ * the worktree's), {host:null, repo} for owner/repo#N (the same host), {host, repo} for a URL …/owner/repo/issues/N, and
+ * false where a repository is named in a form not read here (a URL inside another, a path before #N, …/issues/N with
+ * no host): such a reference is never taken for the worktree's.
+ */
+// Every part has a bound (a name, a host, user information, what comes before #N): no run of characters with no space
+// is read again from each position (linear time).
+const ISSUE_REF=/(\S{0,256}?)(?:(#)|\/issues\/)([1-9]\d{0,9})\b/g,NAME='[A-Za-z0-9_.-]{1,100}';
+const OWNER_REPO=new RegExp(`(?:^|[^A-Za-z0-9_./-])(${NAME})\\/(${NAME})$`),ISSUE_URL=new RegExp(`^(?:https?:\\/\\/)?(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})$`,'i');
+const namedRepository=(before,hash)=>{
+ if(hash){if(!before.includes('/'))return null;const m=OWNER_REPO.exec(before);return m?{host:null,repo:`${m[1]}/${m[2]}`}:false;}
+ const scheme=before.search(/https?:\/\//i),url=scheme>=0?before.slice(scheme):before.replace(/^[^A-Za-z0-9]+/,'');
+ // A URL with a port names a service the worktree's host and repository cannot be matched against (false).
+ const m=ISSUE_URL.exec(url);return m&&m[1].includes('.')&&!m[2]?{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4]}`}:false;
+};
+export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text:m[0],number:m[3],repository:namedRepository(m[1],Boolean(m[2]))}));
 /**
  * #2179 (astra H7, H6): where the work of a worktree started. worktree-create writes `<git-dir>/asc-review/origin.json`
  * (the session that ran it, the time, the base and the Issue), so review-run takes the request from the conversation's
@@ -114,15 +133,22 @@ export const sentences=s=>String(s).split(/(?<=[。．.!?！？])\s*|\n+/).map(n
  * and not a file the parent writes (2 of 3 measured sessions lost a turn to a file that lacked a sentence).
  * Written once (wx): a later call never moves the start.
  */
-export const ORIGIN_FILE='origin.json',ORIGIN_SCHEMA='asc-review-origin/v1';
+export const ORIGIN_FILE='origin.json',ORIGIN_SCHEMA='asc-review-origin/v1',ORIGIN_LOG='origins.jsonl';
 export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_FILE));return o?.schema===ORIGIN_SCHEMA&&Number.isFinite(o.createdAt)?o:null;}
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
- const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return 0;
+ return Math.max(0,...sessionOrigins(worktree,origin.sessionId).filter(at=>at<origin.createdAt));
+}
+/** The times the session made a worktree of this repository: the worktrees there (origin.json) and, #2448, the common
+ * log recordOrigin appends to (worktrees removed since). [] when the repository cannot be read. */
+export function sessionOrigins(worktree,sessionId){
+ const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);if(!common)return [];
  let names;try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{names=[];}
  const others=[readOrigin(path.join(common,STATE_DIR)),...names.map(n=>readOrigin(path.join(common,'worktrees',n,STATE_DIR)))];
- return Math.max(0,...others.filter(x=>x&&x.sessionId===origin.sessionId&&x.createdAt<origin.createdAt).map(x=>x.createdAt));
+ let lines;try{lines=fs.readFileSync(path.join(common,STATE_DIR,ORIGIN_LOG),'utf8').split('\n').map(l=>l.trim()).filter(Boolean);}catch{lines=[];}
+ const logged=lines.map(l=>{try{return JSON.parse(l);}catch{return null;}});
+ return [...others,...logged].filter(x=>x&&x.sessionId===sessionId&&Number.isFinite(x.createdAt)).map(x=>x.createdAt);
 }
 export const EARLIER_MAX=8000,CAPTURED='この会話の記録からreview-runが取り込んだ。親は書いていない';
 /**
@@ -132,6 +158,8 @@ export const EARLIER_MAX=8000,CAPTURED='この会話の記録からreview-runが
  * The prompts between the session's previous worktree (boundary) and the start are kept as context, the newest within
  * EARLIER_MAX characters: an answer such as 「はい、進めて」 starts a work whose requirement is the prompt before it.
  */
+/** #2448: a prompt whose every sentence is a question (「あとどれくらいで終わりそう？」「進捗は？」). */
+export const questionsOnly=text=>{const parts=String(text).split(/(?<=[。．.!?！？])\s*|\n+/).map(x=>x.trim()).filter(Boolean);return parts.length>0&&parts.every(x=>/[?？]$/.test(x));};
 export const UNSURE_HEADING='### 別の作業場所を作った後・別のsessionでの利用者の発話（この作業への追記か別の件かを記録から決められない。古い順）';
 export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed=[]}){
  if(!session?.entries)return {ok:false,kind:'no-record',reason:session?.reason??'記録が無い'};
@@ -144,6 +172,19 @@ export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed
  const last=before.at(-1),same=e=>e.uuid!==null?e.uuid===last.uuid:e===last;
  const start=before.filter(same).map(e=>e.text).join('\n\n');
  if(!norm(start))return no('作業開始の発話が空');
+ // #2448: the prompt before worktree-create is this work's start only where the record ties it to this work; where it
+ // does not, the start is not identified (never another prompt in its place, never the text the parent gave a subagent:
+ // that is the parent's, not the user's). Not tied: the session made another worktree after the prompt and the user said
+ // nothing since (the agent began this work itself: a parent that delegates, an Issue it filed), unless the prompt names
+ // this worktree's Issue; the prompt names Issues and not this one; the prompt is questions only (a progress question).
+ // A request said as a question stops too: the parent passes --issue, or the prompt itself in --request-file.
+ // A reference of the worktree's Issue number counts whatever repository it names: which repository is judged later
+ // (foreignIssue, with the worktree's remote), not here.
+ const named=Number.isSafeInteger(origin.issue)&&origin.issue>0?[...new Set(issueRefs(start).map(r=>r.number))]:[];
+ const ownIssue=named.includes(String(origin.issue)),head=`「${clip(start,40)}」`;
+ if(last.at<=boundary&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は、同じsessionが前のworktreeを作るより前のもので、その後に利用者の発話が無い（この作業の依頼と決められない）`);
+ if(named.length&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は別のIssue（${named.map(n=>`#${n}`).join('、')}）を挙げ、このworktreeのIssue #${origin.issue} を挙げない（この作業の依頼と決められない）`);
+ if(!ownIssue&&questionsOnly(start))return no(`worktree-createの直前の利用者の発話${head}は質問だけで、この作業の依頼と決められない`);
  // The prompt just before the start is always kept whole (a long request, then 「はい、進めて」: the request is that one);
  // older ones while they fit, and the number left out is said.
  let room=EARLIER_MAX;const earlier=[],older=before.filter(e=>!same(e)&&e.at>boundary).reverse();
@@ -175,11 +216,15 @@ export function additionParts(additions,heading){
  * the same rule as review-run's own (sessionRequest), so the line and the later call agree: a session id alone is not a
  * record (a Host that sets none, a record file that is not there, no prompt of the user before this call).
  */
-export function requestCaptured(worktree,{session=sessionEntries}={}){
+export function requestCaptured(worktree,options){return requestCapture(worktree,options).ok;}
+/** requestCaptured with the reason when not: {ok, reason} (#2448: the next line says which prompt was not taken). */
+export function requestCapture(worktree,{session=sessionEntries}={}){
  try{
   const stateDir=reviewStateDir(worktree),origin=stateDir?readOrigin(stateDir):null;
-  return Boolean(origin?.sessionId)&&sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin)}).ok;
- }catch{return false;}
+  if(!origin?.sessionId)return {ok:false,reason:null};
+  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin)});
+  return r.ok?{ok:true,reason:null}:{ok:false,reason:r.kind==='unidentified'?r.reason:null};
+ }catch{return {ok:false,reason:null};}
 }
 export const digest=text=>createHash('sha256').update(bare(text)).digest('hex');
 
