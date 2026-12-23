@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
 import {runHostSession} from '../src/host-session.mjs';
-import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,expandReviewDirs,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {readInterruptedSplitPlan} from '../src/review-record.mjs';
+import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,expandReviewDirs,loadReviewStatus,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {git,setup,splitSetup,INITIAL,CLEAN,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -346,4 +347,23 @@ test('#2410 (5): a split review published by host-session writes no record in pl
  assert.equal(state.status,'completed');assert(state.split?.count>=2,'the review was split');
  for(const name of [SPLIT_INDEX_FILE,SPLIT_PLAN_FILE,'result.txt'])assert(fs.existsSync(path.join(state.outputDir,name)),name);
  assert.deepEqual(inPlace,[]);
+});
+
+// #2429: an interrupted split's plan read inside a judgement (openChain, review-run's runs) no longer reads the Git
+// relationships of that judgement (branch, aliases, worktree list: deferred captures) again: the judgement's own outer
+// boundary does, after it. Old-new and fault: a deferred capture that changed is no longer refused by the inner read,
+// and the caller's outer check still stops on it; a record capture (not deferred) that changed is still refused inside;
+// read alone, the plan read checks everything it captured.
+test('#2429: given the captures of a judgement, when an interrupted split plan is read in it, then a changed Git relationship is left to the outer boundary, which still stops on it',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const bad=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'missing-host'),diffMaxBytes:12000})});assert.equal(bad.exitCode,2,bad.stdout);
+ const root=path.join(stateOf(f),'001','review');fs.unlinkSync(path.join(root,'split.json'));
+ const parts=fs.readdirSync(root).filter(name=>/^part-\d{2}$/.test(name)).map(name=>path.join(root,name));
+ const entries=loadReviewStatus(parts,{allowIncompleteSplit:true}).filter(entry=>entry.status);
+ assert(readInterruptedSplitPlan(root,entries),'read alone: the plan of the interrupted split');
+ let branch='feature';const changed=new Map();retainReviewInventory(changed,'checkout branch:test',()=>branch,'feature',{deferred:true});branch='other';
+ assert(readInterruptedSplitPlan(root,entries,[],changed),'the deferred capture is not read again inside the judgement');
+ assert.throws(()=>verifyRetainedSplitSnapshots(changed),/checkout branch:test: the review inventory changed during validation/,'the outer boundary stops on it');
+ let names='["001"]';const records=new Map();retainReviewInventory(records,'review runs:test',()=>names,'["001"]');names='["001","002"]';
+ assert.equal(readInterruptedSplitPlan(root,entries,[],records),null,'a changed record capture is still refused inside');
 });
