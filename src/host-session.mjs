@@ -8,29 +8,32 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitReadPass} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
-import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
+import {probeNotApplicable,runOnce} from './probe.mjs';
+import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,readSplitPlan,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {startedCommandDecision} from './edit-context.mjs';
+import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
+import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
@@ -43,7 +46,7 @@ export function sessionOptions(args){
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
- const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],inScopeQuestions:[],legacyClaims:[]},seen=new Set();
+ const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],inScopeQuestions:[],unreachedQuestions:[],legacyClaims:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
@@ -54,10 +57,12 @@ export function sessionOptions(args){
   // file made since its check (untracked: HEAD does not change) is not reviewed as verified. A direct launch that reviews
   // uncommitted changes on purpose does not give it.
   if(args[i]==='--expect-clean'){if(options.expectClean)throw Error(`host-session option --expect-clean is a duplicate: give it once. ${usage(options.host)}`);options.expectClean=true;continue;}
-  if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--in-scope-question'||args[i]==='--claim-legacy-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
+  if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--in-scope-question'||args[i]==='--unreached-question'||args[i]==='--claim-legacy-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
   // #2179 independent review M1: a previous question found reached (対象内), which this re-check confirms like a finding.
   if(args[i]==='--in-scope-question'){options.inScopeQuestions.push(args[++i]);continue;}
+  // #2471: a previous question whose reach was not found (未確認): named so that the re-check is not launched without a disposition.
+  if(args[i]==='--unreached-question'){options.unreachedQuestions.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
   if(args[i]==='--previous-review'){options.previousReviews.push(args[++i]);continue;}
   if(args[i]==='--claim-legacy-review'){options.legacyClaims.push(args[++i]);continue;}
@@ -90,6 +95,10 @@ export function sessionOptions(args){
  if(options.inScopeQuestions.length&&!options.previousReviews.length)throw Error('--in-scope-question names a question of a previous review: give it with --previous-review <that review\'s output-dir>');
  for(const id of options.inScopeQuestions)if(!QUESTION_ID.test(id))throw Error(`Invalid in-scope-question ${JSON.stringify(id.slice(0,40))}: an id is r<round>-Q<n> (r0.<part>-Q<n> for a part of a split first review)`);
  if(new Set(options.inScopeQuestions).size!==options.inScopeQuestions.length)throw Error('--in-scope-question gives the same id more than once');
+ if(options.unreachedQuestions.length&&!options.previousReviews.length)throw Error('--unreached-question names a question of a previous review: give it with --previous-review <that review\'s output-dir>');
+ for(const id of options.unreachedQuestions)if(!QUESTION_ID.test(id))throw Error(`Invalid unreached-question ${JSON.stringify(id.slice(0,40))}: an id is r<round>-Q<n> (r0.<part>-Q<n> for a part of a split first review)`);
+ if(new Set(options.unreachedQuestions).size!==options.unreachedQuestions.length)throw Error('--unreached-question gives the same id more than once');
+ if(options.unreachedQuestions.some(id=>options.inScopeQuestions.includes(id)))throw Error('a question is given with both --in-scope-question and --unreached-question; give each question one disposition');
  if(options.legacyClaims.some(hash=>!/^[a-f0-9]{64}$/.test(hash))||new Set(options.legacyClaims).size!==options.legacyClaims.length)throw Error('Invalid or repeated claim-legacy-review status hash');
  if(options.legacyClaims.length&&options.previousReviews.length)throw Error('--claim-legacy-review requires a new full review, not --previous-review');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
@@ -99,41 +108,6 @@ export function sessionOptions(args){
  if(options.previousReviews.length&&options.diffBase!==undefined){options.ignoredDiffBase=options.diffBase;delete options.diffBase;}
  if(!subagent)options.executable??=options.host;
  return options;
-}
-
-/**
- * Git without inherited routing/config overrides, hooks, global or system attributes, or the user's home (as in
- * project-assets). Repository-local configuration and .gitattributes still apply, so a clean filter of the target
- * repository can run when the working tree is diffed.
- */
-function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000,encoding='utf8'}={}){
- const result=readGitOnce(cwd,args,{isolated:true,encoding,maxBuffer},()=>spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding,timeout,maxBuffer}));
- if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
- if(result.error||!codes.includes(result.status))throw Error('Git command failed');
- return result.stdout;
-}
-
-/** Resolve the primary checkout (Codex listing directory) separately from the exact checkout being reviewed. */
-function sessionLocation(directory){
- const target=fs.realpathSync(directory);if(!fs.statSync(target).isDirectory())throw Error('Expected project directory');
- let gitManaged=false;
- for(let current=target;;current=path.dirname(current)){
-  try{fs.lstatSync(path.join(current,'.git'));gitManaged=true;break;}catch(error){if(error.code!=='ENOENT')throw error;}
-  if(fs.existsSync(path.join(current,'HEAD'))&&fs.existsSync(path.join(current,'objects')))throw Error('Bare Git repository is not a session workspace');
-  if(path.dirname(current)===current)break;
- }
- if(!gitManaged)return {cwd:target,targetDirectory:target,targetHead:null,gitCommonDir:null};
- const resolve=(cwd,args)=>{try{return git(cwd,args);}catch{throw Error('Cannot resolve session repository; check the target and primary checkout');}};
- const first=resolve(target,['worktree','list','--porcelain','-z']).split('\0\0')[0].split('\0');
- if(!first[0]?.startsWith('worktree ')||first.includes('bare'))throw Error('A primary working checkout is required for session listing');
- const cwd=fs.realpathSync(first[0].slice('worktree '.length));
- const common=dir=>fs.realpathSync(gitPathOutput(resolve(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));
- const gitCommonDir=common(target);
- if(common(cwd)!==gitCommonDir)throw Error('Session root and target must belong to the same repository');
- const readHead=()=>resolve(target,['rev-parse','--verify','HEAD']).trim();
- const targetHead=readHead();
- if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(targetHead))throw Error('Invalid target HEAD');
- return {cwd,targetDirectory:target,targetHead,readHead,gitCommonDir};
 }
 
 /**
@@ -252,18 +226,6 @@ export function segmentDiffText(text,limit){
  }
  if(current.length)pieces.push(current.join(''));
  return pieces.filter(piece=>piece.length);
-}
-// Git's C-style quoting of a path in a diff header (core.quotePath on): a name with a quote, a backslash, a control
-// character or a non-ASCII byte is quoted, other names are written as they are.
-function gitQuoted(name){
- const named={0x07:'\\a',0x08:'\\b',0x09:'\\t',0x0a:'\\n',0x0b:'\\v',0x0c:'\\f',0x0d:'\\r',0x22:'\\"',0x5c:'\\\\'};
- let out='',quote=false;
- for(const byte of Buffer.from(name,'utf8')){
-  if(named[byte]){out+=named[byte];quote=true;}
-  else if(byte<0x20||byte>=0x7f){out+=`\\${byte.toString(8).padStart(3,'0')}`;quote=true;}
-  else out+=String.fromCharCode(byte);
- }
- return quote?`"${out}"`:out;
 }
 /**
  * The parts of a review whose diff is over `maxBytes`: the changed paths in their sorted order, filled into parts of at
@@ -391,6 +353,15 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
   baseSide.set(`${parent}\0${file}`,{parent,file});
  }
+ // #2461: a question found reached is still re-checked when only clean base merges follow (as on the same HEAD): the
+ // diff since the previous HEAD is limited to the paths this change makes against the base, and the evidence is bound
+ // to the merged HEAD. The base's changes stay out of it: a path both sides changed is never clean here (the loop above
+ // adds it to paths, as baseMergeVerdict does), so these merges changed none of those paths. Without a reached question
+ // nothing changes.
+ if(!paths.size&&sameHeadQuestion){
+  const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
+ }
  if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
@@ -473,7 +444,6 @@ function sameNamedDefinitions(directory,except){
  };
  walk(directory,0);return found;
 }
-export function claudeConfigDirectory(){return process.env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');}
 /** The project root a Claude Code session in `directory` uses: the Git top level, or the directory itself. */
 export function claudeProjectRoot(directory){
  const real=fs.realpathSync(directory);
@@ -1032,7 +1002,7 @@ const worktreeTop=targetDirectory=>gitPathOutput(git(targetDirectory,['rev-parse
 function reviewRunDirectory(target,outputDir){
  if(typeof target!=='string'||typeof outputDir!=='string')return false;
  try{
-  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),'asc-review'));
+  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(gitPathOutput(git(target,['rev-parse','--absolute-git-dir'])),REVIEW_STATE_DIR));
   return path.basename(out)==='review'&&REVIEW_RUN_NAME.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
  }catch{return false;}
 }
@@ -1114,7 +1084,11 @@ export function remediationNote(state,cli=ascCli()){
  const splitNote=option=>split?`（--diff-pathで分けた他の範囲の出力先も${option}で続けて渡す）`:'';
  // #2179 independent review M1: a question this re-check was asked about is confirmed only by a re-check without High or
  // Medium, so after one with High or Medium the next re-check is asked again (merge-check matches the last one asked).
- const reached=found?(review.inScopeQuestions??[]).map(x=>` --in-scope-question ${q(x.id)}`).join(''):'';
+ const reached=(found?(review.inScopeQuestions??[]).map(x=>` --in-scope-question ${q(x.id)}`).join(''):'')+(state.unreachedQuestions??[]).map(id=>` --unreached-question ${q(id)}`).join('');
+ // #2471: this review's own questions get their disposition in the printed command: the re-check is not launched without
+ // one (requireQuestionDispositions), and ASC does not choose it, so the line gives the command for each choice with the ids.
+ const ownIds=state.split?.questionIds??ids,ownChoice=!split&&!ownIds.some(id=>id.includes('<'))?ownIds:[];
+ const choose=[...new Set([...(state.chainPending??[]),...ownChoice])];
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  // #2179: --model only where it changes the model: Codex needs it, a stronger Claude alias (fable) must be repeated, and
  // the Claude default (opus) is what a launch without it gets (reviewModelChoice). A parent that copied `--model opus`
@@ -1128,13 +1102,16 @@ export function remediationNote(state,cli=ascCli()){
  const rule=(review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}`)+
   '、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し';
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
- if(viaReviewRun&&!hasQuestions&&!reached){
+ if(viaReviewRun&&!hasQuestions&&!reached&&!choose.length){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
   if(lowOnly)return `${head}${hasQuestions?'通常の':''}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
   return `${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
  }
- const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const commandWith=flags=>`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached}${flags} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const flagsOf=flag=>choose.map(id=>` ${flag} ${q(id)}`).join('');
+ // The line still ends with a command that pastes as is (#2247 CodeRabbit); ASC does not choose which.
+ const command=choose.length?`質問${choose.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: ${commandWith(flagsOf('--in-scope-question'))} ／ 届かなければ（未確認）: ${commandWith(flagsOf('--unreached-question'))}`:commandWith('');
  const branchNote=state.branch===null?'同じworktreeでこの修正のブランチをチェックアウトしてから、':'';
  const root=state.split?null:probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
@@ -1280,9 +1257,9 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
    if(typeof file!=='string'||path.basename(file)!=='status.json')continue;
    const commonParts=path.relative(first.gitCommonDir,file).split(path.sep);
    const gitDir=commonParts[0]==='worktrees'&&commonParts[1]?path.join(first.gitCommonDir,...commonParts.slice(0,2)):first.gitCommonDir;
-   const relative=path.relative(path.join(gitDir,'asc-review'),file).split(path.sep);
+   const relative=path.relative(path.join(gitDir,REVIEW_STATE_DIR),file).split(path.sep);
    if(REVIEW_RUN_NAME.test(relative[0]??'')&&relative[1]==='review'&&(relative.length===3||(relative.length===4&&/^part-\d{2,}$/.test(relative[2]))))
-    roots.set(path.join(gitDir,'asc-review',...relative.slice(0,2)),gitDir);
+    roots.set(path.join(gitDir,REVIEW_STATE_DIR,...relative.slice(0,2)),gitDir);
   }
   const branches=relatedReviewBranches(first.targetDirectory,[first.branch],snapshots);
   const ownedBranch=entry=>entry.status.branch??(entry.status.branch===undefined?legacyReviewClaim(first.targetDirectory,entry.statusSha256,snapshots):null);
@@ -1363,7 +1340,6 @@ function assertInitialRetry(options,target,base){
  if(head!==options.expectHead||currentBranch(target)!==options.retryBranch||git(target,['merge-base',base,head]).trim()!==options.retryInitialBase)throw Error('The HEAD, branch or merge base of the incomplete review changed. Nothing was launched');
 }
 async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
- const {openChain,additionalBranchFindings}=await import('./review-run.mjs');
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
 }
 /** #2389: status.json is rewritten while a review runs (prepared, running, completed) and other worktrees read it meanwhile.
@@ -1561,8 +1537,6 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
- // edit-context is imported here, when needed: a static import would close a cycle (edit-context → review-run → here).
- const {startedCommandDecision}=await import('./edit-context.mjs');
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
@@ -1614,7 +1588,6 @@ function realPathAhead(file){
  * (the run's directory name), or null (another place, or no Git). Used by the detached HEAD stop and the claim of a
  * guided review; the shape of a run's name is REVIEW_RUN_NAME, as everywhere a run is recognized (#2442). */
 async function recordRunOf(targetDirectory,outputDir){
- const {reviewStateDir}=await import('./review-run.mjs');
  const stateDir=outputDir===undefined?null:reviewStateDir(targetDirectory);if(!stateDir)return null;
  const rel=path.relative(realPathAhead(stateDir),realPathAhead(outputDir)),parts=path.isAbsolute(rel)?[]:rel.split(path.sep);
  return parts.length===2&&REVIEW_RUN_NAME.test(parts[0])&&parts[1]==='review'?{stateDir,run:parts[0]}:null;
@@ -1625,7 +1598,7 @@ async function recordRunOf(targetDirectory,outputDir){
  */
 async function detachedOutsideRecord(targetDirectory,outputDir,part){
  const root=part?part.root:outputDir;
- const stateDir=(await import('./review-run.mjs')).reviewStateDir(targetDirectory);
+ const stateDir=reviewStateDir(targetDirectory);
  const inside=Boolean(await recordRunOf(targetDirectory,root));
  if(inside&&(!part||(path.dirname(realPathAhead(outputDir))===realPathAhead(root)&&/^part-\d{2,}$/.test(path.basename(outputDir)))))return;
  throw Error(`The target ${targetDirectory} is on a detached HEAD (no branch is checked out), and the output directory ${outputDir===undefined?'(a new directory, no --output-dir)':path.resolve(outputDir)} is outside its review-run record (${stateDir}). The High and Medium this review leaves would be kept where neither a later review nor merge-check reads them (only a branch has a record of open findings shared by its worktrees), so it is refused. Nothing was launched. Check out the branch of this work and run the same command again: git -C ${shellArg(targetDirectory)} switch <branch> (or git -C ${shellArg(targetDirectory)} checkout <branch>); or run it through review-run, which writes inside the record`);
@@ -1688,7 +1661,7 @@ export async function runHostSession(options){
  if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
- const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
+ const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
  if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
@@ -1833,6 +1806,11 @@ export async function runHostSession(options){
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
  if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
+ // #2471: the questions this re-check was told were not reached stay without a confirmation: the next command names them again.
+ if(review&&options.unreachedQuestions?.length)state.unreachedQuestions=[...options.unreachedQuestions];
+ // #2471 (independent review M1): after a route that spent no round (a delta, a check of base merge resolutions), the
+ // chain's questions still without a disposition get their choice in the next command, with this review's own.
+ if(review&&previous?.pendingQuestions?.length)state.chainPending=[...previous.pendingQuestions];
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;
@@ -1981,39 +1959,6 @@ function partTokens(dir){
  }
  return null;
 }
-// The temporary file of an unpublished status.json (review-evidence publishingFile, of any process).
-const UNPUBLISHED_STATUS=/^status\.json\.\d+\.tmp$/;
-/** An interrupted plan may establish that a blank, status-less directory never started a review. It cannot
- * establish findings or authorize a complete review. The retained statuses must belong to exactly this plan. */
-export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots=new Map()){
- try{
-  root=fs.realpathSync(root);
-  const record=readSplitPlan(root,entries,{required:true,snapshots});
-  const {targetDirectory,gitDir,gitCommonDir,parts}=record;
-  const location=sessionLocation(targetDirectory);
-  if(location.targetDirectory!==targetDirectory||location.gitCommonDir!==gitCommonDir||fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir'])))!==gitDir)return null;
-  const names=parts.map((_,index)=>`part-${String(index+1).padStart(2,'0')}`),nameOf=value=>path.basename(path.basename(value)==='status.json'?path.dirname(value):value);
-  const selected=new Set(entries.map(({file})=>nameOf(file)));
-  for(const value of blankParts){
-   const name=nameOf(value),dir=path.join(root,name);
-   if(!names.includes(name)||selected.has(name)||fs.realpathSync(dir)!==dir||fs.lstatSync(path.join(dir,'status.json'),{throwIfNoEntry:false}))return null;
-   for(const child of fs.readdirSync(dir)){
-    const info=fs.lstatSync(path.join(dir,child));
-    // #2410: the first status.json written to its temporary file (publishRecord) and not published (the Host stopped
-    // in between) leaves the part as one that never started a review; the reader leaves the file where it is.
-    if(UNPUBLISHED_STATUS.test(child)&&info.isFile())continue;
-    if(!['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr','request.md'].includes(child))return null;
-    if(!info.isFile()||info.size!==0)return null;
-   }
-   selected.add(name);
-  }
-  const actual=fs.readdirSync(root).filter(name=>/^part-\d{2,3}$/.test(name));
-  if(actual.some(name=>!selected.has(name))||selected.size!==actual.length)return null;
-  verifyRetainedSplitSnapshots(snapshots);
-  return record;
- }catch{return null;}
-}
-
 async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);

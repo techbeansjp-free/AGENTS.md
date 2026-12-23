@@ -72,7 +72,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2326 adds the native Git commit guard: 361 (same reserve).
 // #2348 adds the pinned design parser bundle and its license inventory: 363 (same reserve).
 // #2380 adds the opt-in hook trace module src/hook-trace.mjs: 364 (same reserve).
-const maxAssets=364;
+// The review record, the captured request and the session location, moved below review-run and host-session, add
+// src/review-record.mjs, src/session-request.mjs and src/session-location.mjs: 367 (same reserve).
+// review-run's test in its own process group, src/test-process-group.mjs: 368 (same reserve).
+const maxAssets=368;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
@@ -480,6 +483,8 @@ export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicit
 // and `C:/…` (Git for Windows) is absolute: CodeRabbit 2nd on #2313). ASC_REVIEW_STOP=0 turns that
 // part off for one person; ASC_DELEGATION_STOP=0 still turns off the filing part only. The command registered before
 // this is kept as LEGACY_…: an adopted entry that still equals it is offered the update (upgradePlan).
+// The glob spells STATE_DIR (src/review-evidence.mjs) and ORIGIN_FILE (src/session-request.mjs) as text (#2445): the
+// command is registered as these words, and test/test_delegation_stop.mjs runs it against a record written by recordOrigin.
 const GITDIR_CR_SUFFIX="g=${g%\"$(printf '\\r')\"}; ";
 export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then IFS= read -r g < "$g" || :; ${GITDIR_CR_SUFFIX}g=\${g#gitdir: }; case "$g" in /*|[A-Za-z]:/*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 export const LEGACY_DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;

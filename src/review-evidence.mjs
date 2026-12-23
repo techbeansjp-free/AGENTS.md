@@ -61,6 +61,10 @@ export const DELTA_KIND='delta';
 /** The name of a run directory of a worktree's review-run record (<git-dir>/asc-review/<NNN>): the one shape review-run
  * numbers and host-session recognizes (#2442). */
 export const REVIEW_RUN_NAME=/^\d{3,9}$/;
+/** The directory of a worktree's review-run record under its Git directory (<git-dir>/asc-review). Here, beside
+ * REVIEW_RUN_NAME, so that every reader of the record (review-record, review-ledger, merge-check, delegation-stop and the
+ * edit guidance) takes the name from the one module they all already import (#2445). */
+export const STATE_DIR='asc-review';
 /** The kinds that start their own part of a chain at round 0 after a closed review: their questions get new ids. */
 export const startsPhase=kind=>kind===MERGE_RESOLUTION_KIND||kind===DELTA_KIND;
 /** The kinds a review record may have. */
@@ -466,13 +470,17 @@ function questionHeadingStarts(markdown){
  * When `why` is a Map, it receives the reason each line that starts with a question record mark is not read (#2401).
  * Code (fenced, indented, inline) and block quotes are visible examples, so they are not reported; only lines that
  * HTML hides from the rendered body, or that visible markup or an unclosed backtick keeps from being read, are. */
-function questionLines(text,why=null){
+function questionLines(text,why=null,examples=null){
  if(typeof text!=='string')return [];
  const markdown=markdownSource(text,{htmlPolicy:true}),{lines,source,starts,entryStarts,paragraphEnds,itemAt}=markdown;
  // #2428 CodeRabbit: the last line of each top-level paragraph or list item, so a line that says "no questions" is
  // judged with the rest of its entry (0 件。 followed by a question on the next line is not "no questions").
  const itemEnds=new Map();for(const [index,item] of itemAt.entries())if(item>=0)itemEnds.set(item,index);
  const containers=coveredLines(markdown,['blockQuote','codeFenced','codeIndented']),lists=coveredLines(markdown,['listOrdered','listUnordered']);
+ const indentedCode=examples?coveredLines(markdown,['codeIndented']):[];
+ // #2471: a record-like line in inline code or an indented code block is an example, never a record; merge-check names it
+ // only when the records are incomplete, so a PR that shows the form does not fail for it.
+ const example=(index,reason)=>{if(examples&&EXAMPLE_MARK.test(lines[index]))examples.set(index,{line:index+1,text:lines[index],reason});};
  const htmlFlow=coveredLines(markdown,['htmlFlow']);
  const boundary=coveredLines(markdown,['atxHeading','setextHeading','thematicBreak']),headings=questionHeadingStarts(markdown);
  const inline=coveredLines(markdown,['codeText'],token=>{
@@ -488,7 +496,7 @@ function questionLines(text,why=null){
  const hide=(index,reason)=>{if(why&&RECORD_MARK.test(lines[index]))why.set(index,{line:index+1,text:lines[index],reason});};
  for(const [index,line] of lines.entries()){
   if(/^[ \t]*$/.test(line)||boundary[index]||containers[index]||htmlFlow[index])unmatched=0;
-  if(containers[index])continue;
+  if(containers[index]){if(indentedCode[index])example(index,'it is an indented code block (4 or more spaces outside a list): an example, not a record');continue;}
   const hiddenAtStart=insideHtml(state);let excluded=hiddenAtStart;
   // The earliest construct still open at the line start is what hides it.
   const opener=hiddenAtStart?Math.min(...[state.opened[0],state.pending?.line,state.hidden?state.hiddenAt:undefined].filter(Number.isInteger)):-1;
@@ -506,7 +514,7 @@ function questionLines(text,why=null){
   const questionRecord=!hiddenAtStart&&!htmlFlow[index]&&!inline[index]&&visible[index]&&(item>=0||!lists[index]&&(entryKind||heading||!/^\s/.test(line)));
   if(excluded||insideHtml(state)||htmlFlow[index]||inline[index]){
    // A line inside inline code is a visible example, as code blocks are (CodeRabbit on #2404).
-   if(inline[index]);
+   if(inline[index])example(index,'it is in inline code (backticks): an example, not a record');
    else if(hiddenAtStart)hide(index,`it is read as HTML: line ${opener+1} (${lines[opener].trim().slice(0,80)}) opens an HTML tag or comment that is not closed before it`);
    else if(htmlFlow[index])hide(index,'it is read as an HTML block');
    else if(excluded||insideHtml(state))hide(index,'it is read as HTML (the line has an HTML tag)');
@@ -532,6 +540,10 @@ const RECORD_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?asc-question
 /** Lines outside code and block quotes that look like question records but are not read as records, with the reason.
  * They stay unread (a record hidden from the rendered body must not count); merge-check names them instead (#2401). */
 export function hiddenQuestionRecords(text){const why=new Map();questionLines(text,why);return [...why.values()];}
+// #2471: a record mark that code wraps (`asc-question …`) or that follows blanks: the start of an example line.
+const EXAMPLE_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?`*\s*asc-question(?:-source)?(?![\w-])/;
+/** #2471: lines outside fenced code that look like a PR-body record but are code (inline or indented), with the reason. */
+export function exampleQuestionRecords(text){const examples=new Map();questionLines(text,null,examples);return [...examples.values()];}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
@@ -977,7 +989,7 @@ export function fillQuestionAnswers(result,review,reply){
  return text===null?null:{text,lines:added};
 }
 /** (astra・Fable on 970122229) The request section of a new first review that replaces a chain with High or Medium open
- * (openChain in review-run.mjs): the earlier results as data, each judged again at this HEAD. */
+ * (openChain in review-record.mjs): the earlier results as data, each judged again at this HEAD. */
 // (CodeRabbit 4th on 4098d42f9) The earlier results go into the request whole: a cut one would drop the findings past the
 // cut, and the record they are kept in is under the shared Git directory, which a Reviewer of a linked worktree cannot
 // read (host-session.md). Over this bound the launch stops instead (fail closed); the bound is the review diff's.
@@ -1094,7 +1106,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  * baseCommit}; host-session reads it from Git). It is asked only when the previous review left no High or Medium; then
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
-export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=new Map()}={}){
+export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds=[],snapshots=new Map()}={}){
  const items=loadReviewStatus(dirs,{snapshots}).map(entry=>{
   if(entry.error)throw Error(entry.error);
   const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
@@ -1125,20 +1137,67 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=ne
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
  // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
+ // #2471: the ids given are checked on every route; a route that spends no round (a check of base merge resolutions,
+ // a re-check of later commits) passes the questions still without a disposition on, for the command it prints.
+ // A route without ids reads the chain only for the command it prints: a chain it cannot follow is left to the checks
+ // of that route (host-session's chain record) and passes nothing on.
+ const disposition=()=>undeclaredQuestions(items,{inScopeIds,unreachedIds});
+ const carried=()=>{try{const left=disposition();return left.length?{pendingQuestions:left}:{};}catch(error){if(inScopeIds.length||unreachedIds.length)throw error;return {};}};
  const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
- if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
+ if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
  // A first review that left none still gets one re-check (a fixed Low); after any other review that left none, the
  // commits after it get a re-check of their diff (below).
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){
-  return {items,round:first.status.review.round+1,base,...inScopeQuestions(items,inScopeIds)};
+  const asked=inScopeQuestions(items,inScopeIds),pending=disposition();if(pending.length)throw undeclaredQuestionError(pending);
+  return {items,round:first.status.review.round+1,base,...asked};
  }
  // #2411: commits after a review that left none get a re-check of their diff alone (DELTA_KIND, round 0), not a new
  // first review of the whole change. A question found reached after the last re-check still goes to the decision owner.
- if(next.recheck.refused==='closed'&&!inScopeIds.length)return {items,round:next.delta.round,base,delta:true};
+ if(next.recheck.refused==='closed'&&!inScopeIds.length)return {items,round:next.delta.round,base,delta:true,...carried()};
  if(next.recheck.refused==='closed')throw Error(`The previous review left no High or Medium finding, and the ${MAX_RECHECKS} re-checks have been run: report the questions found reached to the decision owner (review.md). Without --in-scope-question, this same command re-checks the commits after it`);
  if(next.recheck.refused)throw Error(`${MAX_RECHECKS} re-checks have been run. Stop and report the remaining High or Medium findings to the decision owner; a new full review without --previous-review starts over (review.md)`);
- return {items,round:next.recheck.round,base,...(inScopeIds.length?inScopeQuestions(items,inScopeIds):{})};
+ const asked=inScopeIds.length?inScopeQuestions(items,inScopeIds):{},pending=disposition();if(pending.length)throw undeclaredQuestionError(pending);
+ return {items,round:next.recheck.round,base,...asked};
+}
+
+/**
+ * #2471: a re-check that spends a round names every question of its chain that no clean re-check has confirmed: with
+ * --in-scope-question <id> (reached, fixed as a Medium) or --unreached-question <id> (its reach not found: 未確認 in the
+ * PR body). Before, a parent that ran the printed command without the flag spent both rounds, and merge-check refused
+ * the 対象内 question only then (#2441, #2455, #2452). Nothing is chosen for the parent: a question is never made 対象内
+ * by default (the PR body and the decision owner decide it), and a re-check asked about an unreached question would ask
+ * its Reviewer to confirm a fix that was not made. Questions carried from an earlier chain (#2416, #2428) keep their own
+ * rule and are not asked for here. Returns the ids without a disposition, in the order merge-check numbers them.
+ */
+export function undeclaredQuestions(items,{inScopeIds=[],unreachedIds=[]}={}){
+ const {known,groups}=chainQuestions(items),given=new Set(inScopeIds),idError=message=>Object.assign(Error(message),{code:'ASC_QUESTION_ID'});
+ const unknown=(flag,id)=>idError(`${flag} ${id} is not a question of the previous reviews (their questions: ${[...known.keys()].join(', ')||'none'})`);
+ for(const id of inScopeIds)if(!known.has(id))throw unknown('--in-scope-question',id);
+ // (independent review L4, L5) A repeated id is named as such for a direct caller of this function or previousReviews;
+ // the CLIs refuse one when they read their arguments (reviewRunArgs, sessionOptions).
+ for(const [flag,ids] of [['--in-scope-question',inScopeIds],['--unreached-question',unreachedIds]])if(new Set(ids).size!==ids.length)throw idError(`${flag} gives the same id more than once`);
+ for(const id of unreachedIds){
+  if(given.has(id))throw idError(`--unreached-question ${id} is also given with --in-scope-question; give each question one disposition`);
+  if(!known.has(id))throw unknown('--unreached-question',id);
+  given.add(id);
+ }
+ // merge-check counts the last re-check asked about a question (askedBy.at(-1)); one without High or Medium confirms it.
+ const lastAsked=new Map();
+ for(const group of groups){
+  const clean=openOf(group.map(item=>item.status.review.verdict))===0;
+  for(const item of group)for(const entry of item.status.review.inScopeQuestions??[])lastAsked.set(entry.id,clean);
+ }
+ return [...known.values()].filter(q=>!q.carriedOccurrence&&lastAsked.get(q.id)!==true&&!given.has(q.id)).map(q=>q.id);
+}
+/** #2471: undeclaredQuestions of the review in `dirs` (review-run's check before the test of a --pre-commit call). */
+export function undeclaredQuestionsOf(dirs,options){
+ const items=loadReviewStatus(dirs).map(entry=>{if(entry.error)throw Error(entry.error);return {outputDir:resolveReviewLocation(path.dirname(entry.file)),status:entry.status,statusSha256:entry.statusSha256,result:entry.result,targetHead:entry.status.targetHead};});
+ return undeclaredQuestions(items,options);
+}
+/** #2471: the stop before a re-check launch when undeclaredQuestions names any; code ASC_QUESTION_UNDECLARED, ids in `pending`. */
+function undeclaredQuestionError(pending){
+ return Object.assign(Error(`#2471: this re-check names no disposition for question(s) ${pending.join(', ')} of its chain, so it would spend a round without confirming them and merge-check would refuse a 対象内 one later. Nothing was launched. Add to the same command, for each: --in-scope-question <id> when its reach was found (fix it as a Medium; PR body "asc-question <id> 対象内") or --unreached-question <id> when it was not (PR body "asc-question <id> 未確認 探した場所: <places>")`),{code:'ASC_QUESTION_UNDECLARED',pending});
 }
 
 /**
@@ -1147,6 +1206,19 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],snapshots=ne
  * numbered as merge-check numbers them. Unknown or repeated ids stop the re-check before it runs.
  */
 function inScopeQuestions(items,ids){
+ const {known}=chainQuestions(items);
+ const chosen=[];
+ for(const id of ids){
+  if(chosen.some(q=>q.id===id))throw Error(`--in-scope-question ${id} is given more than once`);
+  const q=known.get(id);
+  if(!q)throw Error(`--in-scope-question ${id} is not a question of the previous reviews (their questions: ${[...known.keys()].join(', ')||'none'})`);
+  chosen.push(q);
+ }
+ const earlier=[...new Map(chosen.filter(q=>q.earlier).map(q=>[q.outputDir,q.item])).values()];
+ return {inScope:chosen.map(({id,statusSha256,question,outputDir,carriedOccurrence})=>({id,statusSha256,question,outputDir,...(carriedOccurrence?{carriedOccurrence}:{})})),earlier};
+}
+/** The questions of a chain by id (its groups from the first review on), numbered as merge-check numbers them. */
+function chainQuestions(items){
  const known=new Map(),groups=[];
  let group=items;
  for(let step=0;;step++){
@@ -1173,15 +1245,7 @@ function inScopeQuestions(items,ids){
    }
   }
  }
- const chosen=[];
- for(const id of ids){
-  if(chosen.some(q=>q.id===id))throw Error(`--in-scope-question ${id} is given more than once`);
-  const q=known.get(id);
-  if(!q)throw Error(`--in-scope-question ${id} is not a question of the previous reviews (their questions: ${[...known.keys()].join(', ')||'none'})`);
-  chosen.push(q);
- }
- const earlier=[...new Map(chosen.filter(q=>q.earlier).map(q=>[q.outputDir,q.item])).values()];
- return {inScope:chosen.map(({id,statusSha256,question,outputDir,carriedOccurrence})=>({id,statusSha256,question,outputDir,...(carriedOccurrence?{carriedOccurrence}:{})})),earlier};
+ return {known,groups};
 }
 
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */
@@ -1599,11 +1663,13 @@ export function retainReviewInventory(snapshots,key,readInventory,inventory,{def
  snapshots.set(key,{inventory,readInventory,deferred});
 }
 export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}){
+ // One boundary reads each source again once: readInventory(pass) may share a fresh read with the others of this call (#2462).
+ const pass=new Map();
  for(const [location,snapshot] of snapshots){
   if('readInventory' in snapshot){
    // Git relationship checks are repeated at the outer acceptance boundary, not for every evidence file read.
    if(snapshot.deferred&&!includeDeferred)continue;
-   if(snapshot.readInventory()!==snapshot.inventory)throw changedDuringValidation(`${location}: the review inventory changed during validation`);
+   if(snapshot.readInventory(pass)!==snapshot.inventory)throw changedDuringValidation(`${location}: the review inventory changed during validation`);
    continue;
   }
   if('fileHash' in snapshot){

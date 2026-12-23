@@ -10,10 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   worktree:
+    # macOSの同じ検査は native-verification.yml の macos job で流す（macOS runnerを1台にまとめる。#2450）。
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     # 成功時は最大でも約90秒（#1732 の実測）。止まったときに既定の6時間を待たない。
     timeout-minutes: 10

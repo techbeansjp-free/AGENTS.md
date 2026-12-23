@@ -1,15 +1,24 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
-import {ascCli,shellArg} from '../src/guidance-section.mjs';
+import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
 const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
 const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
+// #2468: the review guidance without its paths (the CLI, the review.md link and the worktree, each as reviewLaunch writes it,
+// replaced by a fixed short word), so its length bound is on the text and not on where the package or worktree sits.
+// The CLI and review.md come first: in real use the worktree is the package root, and both start with it.
+// The bound was 1400 with the review.md link counted: 89 characters in the main checkout, now '/review.md' (10), so
+// 1400-89+10=1321 keeps the slack the main checkout had (about 60), and a text grown by 100 characters fails in any place.
+const LAUNCH_LIMIT=1321;
+const launchText=(text,worktree,packageRoot)=>{const wt=path.resolve(worktree);return text.replaceAll(shellArg(ascCli(packageRoot)),'/cli')
+ .replaceAll(skillFile('skills/asc/references/review.md',packageRoot),'/review.md').replaceAll(shellArg(wt),'/w').replaceAll(wt,'/w');};
 
 test('a small change to a plain document is light; code is normal (#2179 re-check M3)',()=>{
  const r=riskGate([file('docs/util.md')],CFG);
@@ -359,10 +368,27 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
  // so a long temporary directory neither fails the test nor hides a longer text.
  // (CodeRabbit) The known CLI path is quoted as reviewLaunch quotes it and replaced as written, so a path with spaces is replaced too.
- const body=o.review.replaceAll(shellArg(ascCli()),'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
- assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
- assert([...body].length<1400,`${[...body].length} characters`);
+ // #2468: the review.md link is the package's path too (1403 characters in a worktree of 119), so it is replaced as well.
+ const body=launchText(o.review,r.dir);
+ assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs')&&!body.includes(skillFile('')),body);
+ assert([...body].length<LAUNCH_LIMIT,`${[...body].length} characters`);
 }));
+// #2468: the bound does not move with the paths. A package root and a worktree of over 100 characters give the same text
+// as short ones (every path is replaced), and the text still names each path in full, as an absolute path to run or read.
+test('reviewLaunch: the length bound is on the text without the paths, whatever their length (#2468)',()=>{
+ const long='/'+'deep-directory-name/'.repeat(6)+'.worktrees/20261223_202958-2468-risk-check-path-length';
+ assert(long.length>100,String(long.length));
+ const text=(root,wt)=>{const raw=reviewLaunch(wt,'main',{packageRoot:root,platform:'linux'});
+  for(const p of [ascCli(root),skillFile('skills/asc/references/review.md',root),wt])assert(raw.includes(p),p);
+  const t=launchText(raw,wt,root);assert(!t.includes(root)&&!t.includes(wt),t);return t;};
+ const S='/s/pkg',short=text(S,S),longer=text(long,long),apart=text(long,long+'-other');
+ assert.equal(longer,short);assert.equal(apart,short);
+ assert([...short].length<LAUNCH_LIMIT,`${[...short].length} characters`);
+ // A path 1000 characters longer still counts the same; the text is what the bound holds: its slack is under 100
+ // characters, so a text grown by 100 characters fails the bound in any place.
+ const huge=long+'/x'.repeat(500);assert.equal(text(huge,huge),short);
+ const slack=LAUNCH_LIMIT-[...short].length;assert(slack>0&&slack<100,String(slack));
+});
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
 test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
@@ -524,3 +550,58 @@ test('risk-check CLI: an authorization diff still carries both authorization sec
  assert.equal(o.authorization.guidance[1],`skills/asc/references/review.md#認可を変える差分\n${section('skills/asc/references/review.md','認可を変える差分')}`);
  assert.match(o.authorization.note,/before the independent review, follow these rules/);
 }));
+
+// #2429: localFiles read each text file with its own diff and 2 shows (3 Git children a file). It now reads every file's
+// lines from one diff and the texts from one cat-file. Old-new: the files are what each file's own diff and show give,
+// for every kind of change and name, and under configurations that write the diff header otherwise (those files are
+// then read alone).
+// Windows has no tab or quote in a file name, no symlink without a privilege, no mode bit and no sh to count the Git
+// children: there the comparison runs with the other names and changes (review r0-Q1 of #2429).
+test('#2429: localFiles reads all lines and texts in 2 Git children and gives what each file read alone gives',()=>{
+ const posix=process.platform!=='win32';
+ const own=(dir,args)=>{const p=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd:dir,env:isolatedGitEnv(),maxBuffer:64*1024*1024});assert.equal(p.status,0,String(p.stderr));return p.stdout.toString('utf8');};
+ // The files as localFiles gave them before #2429: the lines and both texts of each text file read alone.
+ const alone=(dir,ref='HEAD',paths)=>localFiles(dir,'main',ref,{paths}).map(f=>{
+  if(f.binary||f.submodule)return f;
+  const mb=own(dir,['merge-base','main','HEAD']).trim(),lines=own(dir,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const plain=f.status==='added'||f.status==='modified';
+  return {...f,addedLines:body.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:body.filter(l=>l.startsWith('-')).map(l=>l.slice(1)),...(plain?textFacts(f.status==='added'?'':own(dir,['show',`${mb}:${f.path}`]),own(dir,['show',`${ref}:${f.path}`])):{})};
+ });
+ const names=['src/a.mjs','src/sp ace.mjs',...(posix?['src/tab\tx.mjs','src/quo"te.mjs']:[]),'src/ü.mjs','src/deep/er/b.mjs','test/a.test.mjs'];
+ withRepo(r=>{
+  for(const name of names)r.put(name,`export const a=1;\nit('x',()=>{});\n${name}\n`);
+  r.put('src/gone.mjs','x\n');r.put('src/moved.mjs','one\ntwo\nthree\nfour\n');r.put('src/mode.sh','echo\n');r.put('src/type.mjs','t\n');
+ },r=>{
+  for(const name of names)r.put(name,`export const a=2;\nit.skip('x',()=>{});\n${name}\nadded\n`);
+  r.put('src/new.mjs','fresh\n');r.put('src/bin.dat',Buffer.from([0,1,2,0,3]));fs.rmSync(path.join(r.dir,'src/gone.mjs'));
+  r.git('mv','src/moved.mjs','src/renamed.mjs');r.put('src/renamed.mjs','one\ntwo\nthree\nfour\nfive\n');
+  if(posix){fs.chmodSync(path.join(r.dir,'src/mode.sh'),0o755);fs.rmSync(path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/link.mjs'));}
+  r.commit('c');
+ },r=>{
+  const bin=tempDir('asc-git-count-'),log=path.join(bin,'calls');
+  if(posix){const real=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellArg(log)}\nexec ${shellArg(real)} "$@"\n`,{mode:0o755});}
+  const counted=read=>{if(!posix){read();return null;}fs.writeFileSync(log,'');const was=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${was}`;try{read();}finally{process.env.PATH=was;}return fs.readFileSync(log,'utf8').split('\n').filter(Boolean);};
+  try{
+   const tree=r.git('rev-parse','HEAD^{tree}').trim();
+   for(const config of [[],['diff.noprefix','true'],['diff.mnemonicPrefix','true'],['core.quotePath','false'],['diff.renames','copies']]){
+    if(config.length)r.git('config',...config);
+    const label=config.join('=')||'default';
+    let files;const calls=counted(()=>{files=localFiles(r.dir,'main');});
+    assert.deepEqual(files,alone(r.dir),label);
+    assert(files.length>=(posix?14:9)&&files.some(f=>f.path==='src/ü.mjs'&&f.addedLines.includes('added')),label);
+    if(!config.length&&posix){
+     // 3 lists of the files, the lines of all of them, their texts: no Git child a file. Only the type change, which Git
+     // writes as 2 blocks under one header, is read alone.
+     assert.deepEqual(calls.filter(c=>/ -U0 /.test(c)).map(c=>c.split(' -- ')[1]??'all'),['all',':(literal)src/type.mjs'],calls.join('\n'));assert.equal(calls.filter(c=>/ show /.test(c)).length,0,calls.join('\n'));
+     assert.equal(calls.filter(c=>/ cat-file --batch$/.test(c)).length,1,calls.join('\n'));
+    }
+    if(!config.length){
+     assert.deepEqual(localFiles(r.dir,'main',tree),alone(r.dir,tree),'a tree');
+     const some=['src/a.mjs','src/ü.mjs','src/renamed.mjs'];
+     assert.deepEqual(localFiles(r.dir,'main','HEAD',{paths:some}),alone(r.dir,'HEAD',some),'some paths');
+    }
+    if(config.length)r.git('config','--unset',config[0]);
+   }
+  }finally{fs.rmSync(bin,{recursive:true,force:true});}
+ });
+});
