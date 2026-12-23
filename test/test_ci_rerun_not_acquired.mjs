@@ -72,6 +72,10 @@ test('the rerun is skipped at the attempt limit, for a fork, for other events, a
   // Fail closed: a missing id or number must not equal a missing one in the current run or the run list.
   [{run:{...run,id:undefined},jobs,current:{}},/the run has no valid id or number/],
   [{run:{...run,run_number:null},jobs,runs:{workflow_runs:[{id:run.id+1}]}},/the run has no valid id or number/],
+  // M1: an entry of the run list without a valid id or number cannot be told apart from a newer run.
+  [{run,jobs,runs:{workflow_runs:[{id:run.id+1}]}},/the run list has a run with no valid id or number/],
+  [{run,jobs,runs:{workflow_runs:[{id:run.id,run_number:run.run_number},{id:'x',run_number:run.run_number+1}]}},/the run list has a run with no valid id or number/],
+  [{run,jobs,runs:{workflow_runs:[{id:run.id},null]}},/the run list has a run with no valid id or number/],
  ];
  for(const [input,reason] of cases){const r=decide(t,input);assert.equal(r.decision,'skip',reason.source);assert.match(r.reason,reason);}
  assert.equal(decide(t,{run:{...run,run_attempt:2},jobs}).decision,'rerun','the second attempt may still be rerun once');
