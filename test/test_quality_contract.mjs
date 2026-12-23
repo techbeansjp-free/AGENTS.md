@@ -120,6 +120,30 @@ test('a candidate that drops the macOS Host protocol check from native-verificat
  // f.check returns nothing when the checker throws; require a JSON rejection that names the missing registration.
  fs.writeFileSync(file,dropped);const result=f.check(false,/事前登録済み/);assert.ok(result,'the checker must reject with a result, not throw');
 });
+// #2469: a registered proposal stays in the registry for good, so a target later dropped from protection (a registered
+// rollback) is still named there. Only new proposals must target what is protected now; the removal itself needs registration.
+test('registered proposals may name targets no longer protected, while new proposals and unregistered removals are rejected',t=>{
+ const f=fixture(t),hash=v=>createHash('sha256').update(v).digest('hex'),registryPath='.github/trusted-quality-proposals.json';
+ const version=JSON.parse(fs.readFileSync(path.join(f.base,'package.json'))).qualityContractVersion;assert.ok(Number.isInteger(version));
+ const registry=JSON.parse(fs.readFileSync(path.join(f.base,registryPath)));
+ const proposal=(proposalId,from,targets)=>({proposalId,status:'staged',fromVersion:from,toVersion:from+1,owner:'synthetic owner',rationale:'Synthetic proposal for #2469',rollback:'Register reverse bytes',targets:[...targets,{kind:'packageField',name:'agentSkillChain.qualityContractVersion',beforeSha256:hash(String(from)),afterSha256:hash(String(from+1))}]});
+ const write=(side,value)=>fs.writeFileSync(path.join(side,registryPath),JSON.stringify(value));
+ // Given a historical proposal (in base and candidate) whose file and package field are no longer protected.
+ const historical={...registry,proposals:[...registry.proposals,proposal('TQP-RETIRED-TARGET-TEST',1,[{kind:'file',name:'scripts/retired-protected.ts',beforeSha256:hash('a'),afterSha256:hash('b')},{kind:'packageField',name:'retiredField',beforeSha256:hash('a'),afterSha256:hash('b')}])]};
+ write(f.base,historical);write(f.candidate,historical);
+ // Then the checker accepts it with a result instead of throwing.
+ assert.ok(f.check(true),'the checker must return a result, not throw');
+ // When a new proposal names an unprotected file, it is rejected with a result.
+ const unprotected=hash(fs.readFileSync(path.join(f.base,'src/project-assets.mjs')));
+ write(f.candidate,{...historical,proposals:[...historical.proposals,proposal('TQP-UNPROTECTED-TARGET-TEST',version,[{kind:'file',name:'src/project-assets.mjs',beforeSha256:unprotected,afterSha256:hash('b')}])]});
+ assert.ok(f.check(false,/TQP-UNPROTECTED-TARGET-TEST\.file:src\/project-assets\.mjsは現在の保護対象ではありません/));write(f.candidate,historical);
+ // When a candidate drops a file from protection without a registered proposal, it is rejected (guard, unchanged by #2469).
+ const checkerFile=path.join(f.candidate,'scripts/check_project_quality.ts'),text=fs.readFileSync(checkerFile,'utf8');
+ const dropped=text.replace('  "scripts/quality-support/lib/version.ts",\n','');assert.notEqual(dropped,text);
+ fs.writeFileSync(checkerFile,dropped);assert.ok(f.check(false,/事前登録済み/));
+ // A malformed historical target name still fails closed.
+ f.reset();const malformed=structuredClone(historical);malformed.proposals.at(-1).targets[0].name='../outside.ts';write(f.base,malformed);write(f.candidate,malformed);f.check(false);
+});
 test('strict JSON parser preserves special keys and rejects duplicate authority keys',()=>{
  const script=`import assert from 'node:assert/strict';import {parseJsonStrict,stableJson} from './scripts/quality-support/lib/security.ts';
  for(const text of ['{"__proto__":{"polluted":true}}','{"__proto__":null}','{"constructor":1,"prototype":2}']){const parsed=parseJsonStrict(text);assert.deepEqual(parsed,JSON.parse(text));assert.equal(Object.getPrototypeOf(parsed),Object.prototype);assert.deepEqual(JSON.parse(stableJson(parsed)),JSON.parse(text));}
