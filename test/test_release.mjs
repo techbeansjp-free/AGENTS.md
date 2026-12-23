@@ -11,7 +11,7 @@ function verification(overrides={}){
   if(route.includes('/contents/.github/workflows/'))return content(('\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - uses: actions/setup-node@v4').repeat(route.includes('/ci.yml')?2:1));
   if(route.includes('/pulls?'))return [{number:12,merged_at:'date',merge_commit_sha:sha,base:{ref:'main'},head:{sha:head,repo:{full_name:repo}}}];
   if(route.endsWith(`/commits/${head}`))return {commit:{tree:{sha:'tree'}}};
-  if(route.includes('/actions/runs/')){const i=Number(route.split('/').at(-1));const name=checks[i];const file=name.startsWith('worktree (')?'worktree-execution.yml':name.startsWith('Mac native')?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';return {path:`.github/workflows/${file}`,head_sha:head,event:file==='trusted-quality.yml'?'pull_request_target':'pull_request',status:'completed',conclusion:'success'};}
+  if(route.includes('/actions/runs/')){const i=Number(route.split('/').at(-1));const name=checks[i];const file=name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';return {path:`.github/workflows/${file}`,head_sha:head,event:file==='trusted-quality.yml'?'pull_request_target':'pull_request',status:'completed',conclusion:'success'};}
   if(route.includes('/check-runs?'))return {check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:head,status:'completed',conclusion:'success'}))};
   throw Error(`Unexpected route ${route}`);
  };
@@ -153,4 +153,15 @@ test('release requires every ci.yml linux check, including the engines lower bou
  // Without this, matrix check runs are named like "linux (linux, 24, false)" and no longer match.
  assert.match(ci,/^ {2}linux:\n(?: {4}#.*\n)* {4}name: \$\{\{ matrix\.check \}\}$/m);
  for(const name of linux)assert.ok(checks.includes(name),`release.mjs does not require ${name}`);
+});
+test('every required check is a job of the workflow release binds it to, and macOS takes one runner',async()=>{
+ const fs=await import('node:fs');const {workflowFor}=await import('../scripts/release.mjs');
+ const text=file=>fs.readFileSync(new URL(`../.github/workflows/${file}`,import.meta.url),'utf8');
+ for(const name of checks){
+  const workflow=text(workflowFor(name)),matrix=/^(.*) \((.+)\)$/.exec(name);
+  // A matrix leg is named by its os (Host protocol, worktree) or by its check field (linux).
+  const named=workflow.includes(`name: ${name}\n`)||workflow.includes(`- check: ${name}\n`)||Boolean(matrix&&workflow.includes(`name: ${matrix[1]} (\${{ matrix.os }})`)&&new RegExp(`os: \\[[^\\]]*\\b${matrix[2]}\\b`).test(workflow))||Boolean(matrix&&matrix[1]==='worktree'&&/^ {2}worktree:\n/m.test(workflow)&&new RegExp(`os: \\[[^\\]]*\\b${matrix[2]}\\b`).test(workflow));
+  assert.ok(named,`${name} is not a job of ${workflowFor(name)}`);
+ }
+ for(const file of ['ci.yml','worktree-execution.yml','native-verification.yml'])assert.equal((text(file).match(/macos-latest/g)??[]).length,file==='native-verification.yml'?1:0,file);
 });

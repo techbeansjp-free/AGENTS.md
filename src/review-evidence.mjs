@@ -58,6 +58,9 @@ export const MERGE_RESOLUTION_KIND='merge-resolution';
  * request holds the previous review's result as data and the diff since that HEAD alone, not the whole change.
  */
 export const DELTA_KIND='delta';
+/** The name of a run directory of a worktree's review-run record (<git-dir>/asc-review/<NNN>): the one shape review-run
+ * numbers and host-session recognizes (#2442). */
+export const REVIEW_RUN_NAME=/^\d{3,9}$/;
 /** The kinds that start their own part of a chain at round 0 after a closed review: their questions get new ids. */
 export const startsPhase=kind=>kind===MERGE_RESOLUTION_KIND||kind===DELTA_KIND;
 /** The kinds a review record may have. */

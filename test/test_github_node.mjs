@@ -1,5 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {execFileSync,spawnSync} from 'node:child_process';import {Github} from '../src/github.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {execFileSync,spawnSync} from 'node:child_process';import {Github} from '../src/github.mjs';import {beforeBound,notAtBound,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+// #2438: an observation expected to settle by itself gets the bound for a stuck run as its deadline (not 1 s a loaded
+// machine can pass); running into it fails as a timeout, apart from the result under test. timeout:0 tests the deadline.
+const observe=(provider,options)=>beforeBound(provider.observe(1,{...options,timeout:WAIT_BOUND_MS}),/deadline exceeded/,'a CI observation');
 const head='a'.repeat(40),base='b'.repeat(40),repository='owner/dummy';
 function setup(overrides={}){
  const calls=[];const data={state:'open',draft:true,merged:false,head:{repo:{full_name:repository},ref:'trial',sha:head},base:{repo:{full_name:repository},ref:'main',sha:base},...overrides};
@@ -41,17 +44,17 @@ test('only transient read transport failures retry within deadline without mutat
  const {provider,data,calls}=setup();provider.expectedHead=head;let reads=0;
  const run={id:10,head_sha:head,event:'pull_request',path:'.github/workflows/safety.yml',repository:{full_name:repository},pull_requests:[{number:1,head:{sha:head},base:{sha:base}}],status:'completed',conclusion:'success',html_url:'fixture-run'};
  provider.api=route=>{reads++;if(reads===2)throw Object.assign(Error('network'),{stderr:'dial tcp 127.0.0.1:443: i/o timeout'});return route.includes('/actions/runs?')?{workflow_runs:[run]}:route.includes('/jobs?')?{total_count:1,jobs:[{name:'check',status:'completed',conclusion:'success'}]}:data;};
- const result=await provider.observe(1,{timeout:1000,interval:0});assert.equal(result.transportFailures.length,1);assert.equal(result.checks.check,'success');assert.equal(calls.length,0);
- for(const failure of [Error('PR identity changed'),Object.assign(Error('auth'),{stderr:'HTTP 401: Bad credentials'}),new SyntaxError('invalid JSON')]){reads=0;provider.api=()=>{reads++;throw failure;};await assert.rejects(provider.observe(1,{timeout:1000,interval:0}));assert.equal(reads,1);}
+ const result=await observe(provider,{interval:0});assert.equal(result.transportFailures.length,1);assert.equal(result.checks.check,'success');assert.equal(calls.length,0);
+ for(const failure of [Error('PR identity changed'),Object.assign(Error('auth'),{stderr:'HTTP 401: Bad credentials'}),new SyntaxError('invalid JSON')]){reads=0;provider.api=()=>{reads++;throw failure;};await assert.rejects(observe(provider,{interval:0}),notAtBound);assert.equal(reads,1);}
  reads=0;provider.api=()=>{reads++;throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});};
- await assert.rejects(provider.observe(1,{timeout:1000,interval:0}));assert.equal(reads,3);
+ await assert.rejects(observe(provider,{interval:0}),notAtBound);assert.equal(reads,3);
  reads=0;await assert.rejects(provider.observe(1,{timeout:0,interval:0}));assert.equal(reads,1);
 });
 
 test('identity is checked again after a transient observation failure',async()=>{
  const {provider,data}=setup();provider.expectedHead=head;let reads=0;
  provider.api=()=>{reads++;if(reads===1)throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});return {...data,draft:false};};
- await assert.rejects(provider.observe(1,{timeout:1000,interval:0}),/identity/);assert.equal(reads,2);
+ await assert.rejects(observe(provider,{interval:0}),/identity/);assert.equal(reads,2);
 });
 
 
@@ -77,10 +80,10 @@ test('completed run waits for job completion without accepting incomplete eviden
  const {provider,data}=setup();provider.expectedHead=head;let reads=0;
  const run={id:10,head_sha:head,event:'pull_request',path:'.github/workflows/safety.yml',repository:{full_name:repository},pull_requests:[{number:1,head:{sha:head},base:{sha:base}}],status:'completed',conclusion:'success'};
  provider.api=route=>route.includes('/actions/runs?')?{workflow_runs:[run]}:route.includes('/jobs?')?{total_count:1,jobs:[{name:'check',status:++reads===1?'in_progress':'completed',conclusion:reads===1?null:'success'}]}:data;
- assert.equal((await provider.observe(1,{timeout:1000,interval:0})).checks.check,'success');assert.equal(reads,2);
+ assert.equal((await observe(provider,{interval:0})).checks.check,'success');assert.equal(reads,2);
  reads=0;await assert.rejects(provider.observe(1,{timeout:0}),/deadline/);
  provider.api=route=>route.includes('/actions/runs?')?{workflow_runs:[run]}:route.includes('/jobs?')?{total_count:2,jobs:[{name:'check',status:'completed'},{name:'check',status:'completed'}]}:data;
- await assert.rejects(provider.observe(1,{timeout:1000,interval:0}),/Ambiguous jobs/);
+ await assert.rejects(observe(provider,{interval:0}),/Ambiguous jobs/);
 });
 
 test('empty and partial job indexes are reobserved; all pages are required',async()=>{
@@ -93,7 +96,7 @@ test('empty and partial job indexes are reobserved; all pages are required',asyn
   if(route.includes('/jobs?')){observations++;return observations===1?{total_count:0,jobs:[]}:observations===2?{total_count:1,jobs:[]}:{total_count:101,jobs:jobs.slice(0,100)};}
   return data;
  };
- const result=await provider.observe(1,{timeout:1000,interval:0});assert.equal(Object.keys(result.checks).length,101);assert.equal(observations,3);assert.equal(calls.length,0);
+ const result=await observe(provider,{interval:0});assert.equal(Object.keys(result.checks).length,101);assert.equal(observations,3);assert.equal(calls.length,0);
  observations=0;await assert.rejects(provider.observe(1,{timeout:0}),/deadline/);
 });
 
@@ -145,7 +148,7 @@ test('new Draft binds the submitted commit without claiming synthetic or Control
   }
   return route.includes('/jobs?')?{total_count:1,jobs:[{name:'check',status:'completed',conclusion:'success'}]}:data;
  };
- const result=await provider.observe(1,{timeout:1000,interval:0});
+ const result=await observe(provider,{interval:0});
  assert.equal(result.checks.check,'success');assert.equal(result.transportFailures.length,3);assert.equal(observations,6);assert.equal(calls.length,0);
 });
 

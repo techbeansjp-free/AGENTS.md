@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
+import {spawnBounded} from './helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
 import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 import {detectSecrets,runSecretGuardHook,secretGuardOff} from '../src/secret-guard.mjs';
@@ -36,7 +37,7 @@ const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
-const sh=(command,input,env)=>spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:20000,env});
+const sh=(command,input,env)=>spawnBounded('/bin/sh',['-c',command],{input,encoding:'utf8',env});
 // Secret-shaped test values are assembled at run time so the repository holds no such literal.
 const aws=['AK','IA',''.padEnd(16,'Q7')].join('');
 const gh=['ghp','_',''.padEnd(36,'a1B2')].join('');
