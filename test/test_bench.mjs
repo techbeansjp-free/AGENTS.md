@@ -938,7 +938,13 @@ test('claudeShimSource: signal・本物の無い起動・大きな出力・stdou
       assert.notEqual(pg.error?.code, 'ETIMEDOUT', `shimが${WAIT_BOUND_MS}msの上限までに終わらない（試験の結果ではない）`);
       assert.equal(pg.stdout, 'done\n');
       assert.equal(alive(Number(fs.readFileSync(grandPid, 'utf8'))), true, '孫の終わりを待たない（shimが返った時に孫はまだ動いている）');
-    } finally { try { process.kill(Number(fs.readFileSync(grandPid, 'utf8')), 'SIGKILL'); } catch { /* 起動していないか、止まっている。 */ } }
+    } finally {
+      // 公開（rename）の前に止まった場合も、一時ファイル（grand.pid.<pid>.tmp）のpidで孫を止める。孫は自分では終わらない。
+      for (const name of fs.readdirSync(d).filter(n => n === 'grand.pid' || /^grand\.pid\.\d+\.tmp$/.test(n))) {
+        const pid = Number(fs.readFileSync(path.join(d, name), 'utf8'));
+        if (Number.isSafeInteger(pid) && pid > 1) try { process.kill(pid, 'SIGKILL'); } catch { /* 止まっている。 */ }
+      }
+    }
     assert.equal(readLedger(grand.ledger)[0].meta.finished, true);
     // SIGTERMは本物へ渡し、本物がsignalで終われば、shimも同じsignalで終わる。
     const sig = shim(make('sig', "process.stdout.write('ready\\n'); setTimeout(() => {}, 30000);"), 'sig');

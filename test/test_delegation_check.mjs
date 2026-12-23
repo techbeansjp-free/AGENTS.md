@@ -110,6 +110,9 @@ test('a call that times out returns at its timeout even when a grandchild keeps 
  // which creates the file empty, and the write, and an empty pid would read as 0, which kill() takes for the own group.
  // The pid is read before the directory is removed (the after hooks run in the order they were added).
  const pid=()=>fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;
+ // A run cut before its mv leaves the grandchild's pid in holder.tmp only (CodeRabbit on #2455): it is stopped then, as
+ // the next run overwrites that file. An empty or partial pid is not one (0 would stop the own group).
+ const stopUnpublished=()=>{try{const p=Number(fs.readFileSync(`${holder}.tmp`,'utf8'));if(Number.isSafeInteger(p)&&p>1)process.kill(p,'SIGKILL');}catch{ /* None, or already stopped. */ }};
  const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
  try{
   // The first run of a new script can take a second or more (measured on macOS), so it is run once before. A loaded
@@ -118,10 +121,11 @@ test('a call that times out returns at its timeout even when a grandchild keeps 
   for(const timeout of [500,5000,60000]){
    assert.equal(defaultGh(['api','x'],timeout).error?.code,'ETIMEDOUT');
    if(fs.existsSync(holder))break;
+   stopUnpublished();
   }
   assert.ok(fs.existsSync(holder),'the grandchild did not start within the longest timeout (not the result under test)');
   assert.equal(alive(pid()),true,'the call returned while the grandchild still held its pipes');
- }finally{process.env.PATH=saved;try{process.kill(pid(),'SIGKILL');}catch{ /* Not started or already stopped. */ }}
+ }finally{process.env.PATH=saved;stopUnpublished();try{const p=pid();if(Number.isSafeInteger(p)&&p>1)process.kill(p,'SIGKILL');}catch{ /* Not started or already stopped. */ }}
 });
 
 test('a gh call gets what is left of the check deadline (below its own 15 s limit) and is cut there',{skip:process.platform==='win32'},t=>{
