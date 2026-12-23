@@ -7,8 +7,9 @@ import {tempDir} from './helpers/temp-dir.mjs';
 
 // The workflow cannot check out the repository, so its decision is the script text inside the workflow. These tests run
 // that text (and the whole run: block) against job lists recorded from real runs of this repository (fixtures named
-// by run id): 51189840859 and 51173240349 were not acquired by a runner (annotation "The job was not acquired by Runner
-// of type hosted even after multiple attempts"); 51186463115 and 51179138062 were cancelled by a newer push
+// by run id): 51189840859, 51173240349 and 51189840605 (a run with one job, as the macos job is) were not acquired by a
+// runner (annotation "The job was not acquired by Runner of type hosted even after multiple attempts"); 51186463115 and
+// 51179138062 (one job) were cancelled by a newer push
 // ("Canceling since a higher priority waiting request ... exists").
 const workflows=new URL('../.github/workflows/',import.meta.url);
 const workflowText=fs.readFileSync(new URL('rerun-not-acquired.yml',workflows),'utf8');
@@ -31,8 +32,8 @@ function decide(t,{run,jobs,runs={workflow_runs:[]}}){
 }
 const notAcquired={run:fixture('51189840859-run.json'),jobs:fixture('51189840859-jobs.json')};
 
-test('a run whose only failed job was not acquired by a runner is rerun',t=>{
- for(const id of ['51189840859','51173240349']){
+test('a run whose only failed job was not acquired by a runner is rerun, also when it is the only job of the run',t=>{
+ for(const id of ['51189840859','51173240349','51189840605']){
   const run=fixture(`${id}-run.json`),jobs=fixture(`${id}-jobs.json`);
   assert.equal(run.conclusion,'failure');assert.ok(jobs.jobs.some(job=>job.conclusion==='cancelled'&&job.steps.length===0));
   assert.equal(decide(t,{run,jobs,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'rerun',id);
