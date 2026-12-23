@@ -97,7 +97,7 @@ function checkCount(out,expected,route,total){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -149,7 +149,9 @@ function baseRules(gh,repo,base,extra){
  if(!settingsKnown)throw Error(`cannot confirm the required checks and the strict setting of ${base}: its rulesets or branch protection could not be read in full`);
  // Plan-limited and no strict classic setting: whether GitHub requires up to date is left to mergeStateStatus (null).
  const strict=rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict;
- return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited};
+ // #2488: the base's merge queue settings from its rulesets (a queue set in classic branch protection has none here).
+ const queue=allRules.find(r=>r?.type==='merge_queue')?.parameters??null;
+ return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited,queue};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
@@ -877,6 +879,57 @@ function readContent(repo,pr,head,prData,items){
   reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
+/** #2488: how a HEAD that passed is merged: directly, or added to the base's merge queue, which merges it. */
+function queueItem(repo,pr,head,base,queue,settings){
+ const merge=`gh pr merge ${pr} --merge --match-head-commit ${head} --repo ${repo}`,after=`merge-check ${repo} ${pr} --head ${head} --base ${base} --after-merge`;
+ if(!queue)return item('mergeQueue','info',`${base} does not require a merge queue: ${merge} merges this HEAD directly`,{queue:false});
+ const timeout=Number.isSafeInteger(settings?.check_response_timeout_minutes)?settings.check_response_timeout_minutes:null;
+ const method=typeof settings?.merge_method==='string'?settings.merge_method:null;
+ return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''}: ${merge} adds this HEAD to the queue (gh enables auto-merge bound to it, which queues it), and the queue merges it after its required checks pass on the merged result; it is not merged when the command returns`,
+  {queue:true,...(method?{mergeMethod:method}:{}),...(timeout!==null?{checkTimeoutMinutes:timeout}:{}),next:[merge,`${after} (again every minute or two while it reports pending, for at most ${timeout!==null?`${timeout+10} minutes (the queue's check timeout ${timeout} plus 10)`:'the queue\'s check timeout plus 10 minutes'}; then follow what it reports)`]});
+}
+
+/** #2488: a merge commit merges the checked HEAD: with the merge method its second parent is that HEAD. */
+function mergeParent(gh,repo,oid,head){
+ const parents=(gh(['api',`repos/${repo}/commits/${oid}`]).parents??[]).map(p=>p?.sha);
+ if(parents.length===2&&parents.every(sha=>SHA.test(sha??'')))return parents[1]===head?item('mergeParent','pass',`the merge commit ${oid} merges ${head} (its second parent)`,{parents})
+  :item('mergeParent','fail',`the merge commit ${oid} merges ${parents[1]}, not the checked HEAD ${head}`,{parents});
+ if(parents.length===1&&SHA.test(parents[0]??''))return item('mergeParent','info',`the merge commit ${oid} has one parent (a squash or rebase merge), so it is not related to ${head} by its parents; the PR HEAD and state items are what was read`,{parents});
+ return item('mergeParent','unreadable',`the parents of the merge commit ${oid} could not be read`);
+}
+
+/** #2488: on a merge-queue base the required checks ran on the merge commit (the queue's merge group); listed, not judged. */
+function mergeCommitChecks(gh,repo,oid,base){
+ try{
+  const required=baseRules(gh,repo,base,[]).contexts.map(c=>c.context);
+  const runs=pages(gh,`repos/${repo}/commits/${oid}/check-runs`,d=>d.check_runs,d=>d.total_count);
+  const results=required.map(context=>{const run=runs.filter(r=>r.name===context).sort((a,b)=>b.id-a.id)[0];return {context,state:!run?'missing':run.status!=='completed'?'pending':run.conclusion};});
+  const ok=results.filter(r=>r.state==='success').length;
+  return item('mergeCommitChecks','info',`${ok} of ${results.length} required checks succeeded on the merge commit ${oid} (the merge queue ran them on the merged result before merging)`,{checks:results});
+ }catch(error){return item('mergeCommitChecks','info',`unreadable: ${error.message}; the checks on the merge commit were not read`);}
+}
+
+/** #2488: a PR that is not merged after the merge command: still in the queue, left with auto-merge only, or removed. */
+function notMerged(gh,repo,pr,head,base,prData){
+ const state=`PR state is ${prData.state} (merged ${prData.merged})`;
+ if(prData.state!=='OPEN')return item('merged','fail',state);
+ const recheck=`run merge-check ${repo} ${pr} --head <HEAD> --base ${base} with the review evidence again before queueing it again`;
+ if(prData.isInMergeQueue===true)return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged`,{queued:true});
+ if(prData.autoMergeRequest)return item('merged','fail',`${state}; auto-merge is enabled but the PR is not in a merge queue, so it waits for a requirement merge-check did not read and would merge later on its own: disable it and report the requirement`,{autoMerge:true,next:[`gh pr merge ${pr} --disable-auto --repo ${repo}`]});
+ const removed=prData.isMergeQueueEnabled===true?`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`:'';
+ return item('merged','fail',`${state}${removed}`,prData.isMergeQueueEnabled===true?{mergeGroupRuns:mergeGroupRuns(gh,repo,pr,head,base)}:{});
+}
+
+/** The workflow runs of this PR HEAD's merge groups (branches gh-readonly-queue/<base>/pr-<N>-<HEAD>…); a read failure is listed as such. */
+function mergeGroupRuns(gh,repo,pr,head,base){
+ try{
+  const prefix=`gh-readonly-queue/${base}/pr-${pr}-${head}`;
+  const data=gh(['api',`repos/${repo}/actions/runs?event=merge_group&per_page=100`]);
+  if(!Array.isArray(data?.workflow_runs))throw Error('no run list');
+  return data.workflow_runs.filter(r=>String(r?.head_branch??'').startsWith(prefix)).map(r=>({name:r.name,status:r.status,conclusion:r.conclusion,url:r.html_url,branch:r.head_branch}));
+ }catch(error){return [{unreadable:error.message}];}
+}
+
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
@@ -913,24 +966,35 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  items.push(prData.headRefOid===head?item('head','pass',`PR HEAD is ${head}`):item('head','fail',`PR HEAD is ${prData.headRefOid}, expected ${head}`));
  items.push(prData.baseRefName===base?item('base','pass',`PR base is ${base}`):item('base','fail',`PR base is ${prData.baseRefName}, expected ${base}`));
  if(afterMerge){
-  const oid=prData.mergeCommit?.oid??null;
-  items.push(prData.merged===true&&prData.state==='MERGED'&&oid?item('merged','pass',`merged at ${prData.mergedAt} as ${oid}`,{mergeCommit:oid}):item('merged','fail',`PR state is ${prData.state} (merged ${prData.merged})`));
+  const oid=prData.mergeCommit?.oid??null,merged=prData.merged===true&&prData.state==='MERGED'&&oid;
+  items.push(merged?item('merged','pass',`merged at ${prData.mergedAt} as ${oid}`,{mergeCommit:oid}):notMerged(gh,repo,pr,head,base,prData));
+  if(oid)items.push(attempt('mergeParent',()=>mergeParent(gh,repo,oid,head)));
   if(oid)items.push(attempt('mergeTree',()=>{const tree=sha=>gh(['api',`repos/${repo}/commits/${sha}`]).commit?.tree?.sha;const a=tree(oid),b=tree(head);
    if(!a||!b)return item('mergeTree','unreadable',`the tree of ${a?head:oid} could not be read`);
-   return a&&a===b?item('mergeTree','pass',`the merge commit tree is the PR HEAD tree ${a}`):item('mergeTree','info',`the merge commit tree ${a} differs from the PR HEAD tree ${b}; a result reused from the PR HEAD (for example a release) does not cover it`);}));
+   return a&&a===b?item('mergeTree','pass',`the merge commit tree is the PR HEAD tree ${a}`):item('mergeTree','info',`the merge commit tree ${a} differs from the PR HEAD tree ${b}; a result reused from the PR HEAD (for example a release) does not cover it${prData.isMergeQueueEnabled===true?' (a merge queue tests the merge commit itself: see mergeCommitChecks)':''}`);}));
+  if(merged&&prData.isMergeQueueEnabled===true)items.push(mergeCommitChecks(gh,repo,oid,base));
   if(oid)items.push(attempt('mergeCommitOnBase',()=>{const c=gh(['api',`repos/${repo}/compare/${oid}...${encodeURIComponent(base)}`]);return ['identical','ahead'].includes(c.status)?item('mergeCommitOnBase','pass',`${base} contains ${oid}`):item('mergeCommitOnBase','fail',`${base} does not contain ${oid} (${c.status})`);}));
   // Information only, so a failure here never turns an after-merge check that passed before #2173 into a failure.
   try{items.push(issuesAfterMerge(gh,repo,pr,prData));}catch(error){items.push(item('issues','info',`unreadable: ${error.message}; do not treat the Issues as closed or absent`,{unreadable:[error.message]}));}
  }else{
   const open=prData.state==='OPEN'&&prData.isDraft===false;
-  items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
+  items.push(open&&prData.isInMergeQueue!==true?item('state','pass','PR is open and ready')
+   :open?item('state','fail',`PR is already in the merge queue of ${base} (${prData.mergeQueueEntry?.state??'state unknown'}); it was queued before this check, so do not queue it again: run merge-check ${repo} ${pr} --head ${head} --base ${base} --after-merge until it is merged or removed`)
+   :item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
+  // #2488: whether the base requires a merge queue decides how the checked HEAD is merged; read on every check.
+  const queue=prData.isMergeQueueEnabled;
+  if(typeof queue!=='boolean')items.push(item('mergeQueue','unreadable','whether the base requires a merge queue (isMergeQueueEnabled) could not be read'));
   const headRepo=prData.headRepository?.nameWithOwner;
   // #2398: the merge target's current tip decides whether an unmapped branch's record is already merged work.
   const baseTip=SHA.test(prData.baseRefOid??'')?prData.baseRefOid:null;
   if(typeof headRepo!=='string'||!/^[-\w.]+\/[-\w.]+$/.test(headRepo))items.push(item('headRepository','fail','The PR head repository cannot be identified'));
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
-  items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
+  // #2488: on a merge-queue base a direct merge is blocked, so BLOCKED cannot tell that from another requirement. The other
+  // items are read here on their own, and a requirement they do not read keeps the PR out of the queue (after-merge reports it).
+  items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`)
+   :queue===true&&ms==='BLOCKED'?item('mergeState','info','mergeStateStatus BLOCKED on a base that requires a merge queue; the required checks, threads and reviews are checked by the items here, and a requirement they do not read keeps the PR out of the queue (merge-check --after-merge reports it)')
+   :item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
@@ -982,7 +1046,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
     const required=rules.strict===null?ms==='BEHIND':rules.strict;
     const why=rules.strict===null?`; ${rules.planLimited?'the base can have no ruleset on this GitHub plan and no strict branch protection was read':'the branch protection\'s strict setting could not be read'}, so mergeStateStatus ${ms} decided this: ${required?'GitHub requires branches to be up to date':'GitHub does not report the branch as behind, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`
      :required?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)';
-    return item('upToDate',required?'fail':'info',`${head} does not contain ${base} (${c.status})${why}`);}));
+    return item('upToDate',required?'fail':'info',`${head} does not contain ${base} (${c.status})${required||queue!==true?why:'; the merge queue tests it merged with the latest base and the pull requests ahead of it'}`);}));
+   if(typeof queue==='boolean')items.push(queueItem(repo,pr,head,base,queue,rules.queue));
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
@@ -994,6 +1059,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(index>=0)items[index]=failure;else items.push(failure);
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status)),observedAt=new Date(Date.now()).toISOString();
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
+ // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
+ const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

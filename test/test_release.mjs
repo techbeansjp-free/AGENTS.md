@@ -165,3 +165,22 @@ test('every required check is a job of the workflow release binds it to, and mac
  }
  for(const file of ['ci.yml','worktree-execution.yml','native-verification.yml'])assert.equal((text(file).match(/macos-latest/g)??[]).length,file==='native-verification.yml'?1:0,file);
 });
+
+// #2488: a merge queue moves main to the merge group commit it tested, whose tree may differ from the PR HEAD's. The
+// required checks then ran on the source itself as merge_group runs, and those are what the release reuses.
+test('after a merge queue the release reuses the merge_group checks on the source, not the PR HEAD tree',async()=>{
+ const onSource=`/repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=1`;
+ const runsOnSource={check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}))};
+ const queue=(event='merge_group',overrides={})=>{const base=verification({[onSource]:runsOnSource,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...overrides});
+  return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)?{...r,head_sha:sha,event}:r;};};
+ const result=await verify({api:queue(),repo,sha,version:'0.5.1'});
+ assert.equal(result.testedHead,sha);assert.equal(result.mergeQueue,true);assert.equal(result.prHead,head);assert.equal(result.pr,12);
+ // Runs of another event on the source (not the queue's) do not authorize it.
+ await assert.rejects(verify({api:queue('pull_request'),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
+ // A failed merge_group check fails the release.
+ const failed={check_runs:runsOnSource.check_runs.map(r=>r.name==='macos'?{...r,conclusion:'failure'}:r)};
+ await assert.rejects(verify({api:queue('merge_group',{[onSource]:failed}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: macos/);
+ // Without checks on the source (a direct merge) the PR HEAD's tree must still equal main's.
+ await assert.rejects(verify({api:verification({[onSource]:{check_runs:[]},[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}}}),repo,sha,version:'0.5.1'}),/Merged tree differs from tested PR head/);
+ assert.equal((await verify({api:verification({[onSource]:{check_runs:[]}}),repo,sha,version:'0.5.1'})).testedHead,head);
+});

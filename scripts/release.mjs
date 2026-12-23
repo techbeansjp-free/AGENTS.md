@@ -49,6 +49,13 @@ export async function mergedPullRequest({api,repo,sha}){
  demand(found[0],`No merged same-repository PR for source (no matching associated PR; scanned ${scanned} of at most ${pullScanPages} pages of recently updated closed PRs into main)`);
  return found[0];
 }
+async function checkRuns(api,prefix,commit){
+ const runs=[];
+ for(let page=1;;page++){
+  const batch=await api(`${prefix}/commits/${commit}/check-runs?filter=latest&per_page=100&page=${page}`);
+  runs.push(...batch.check_runs);if(batch.check_runs.length<100)return runs;
+ }
+}
 export async function verify({api,repo,sha,version,wait={}}){
  const {timeoutMs,intervalMs,sleep,now}={...checkWait,...wait};
  releaseVersion(version);demand(/^[0-9a-f]{40}$/.test(sha),'Invalid source SHA');
@@ -59,8 +66,12 @@ export async function verify({api,repo,sha,version,wait={}}){
  releaseVersion(sourceVersion);
  demand(Number(version.split('.')[2].split('-')[0])>=Number(sourceVersion.split('.')[2].split('-')[0]),'Distribution version predates source');
  const pr=await mergedPullRequest({api,repo,sha});
+ // #2488: a merge queue tests the merge group commit and moves main to that commit, so its required checks ran on the
+ // source itself (merge_group runs). Without them (a direct merge) the PR HEAD's checks are reused, and only for the same tree.
+ const queued=(await checkRuns(api,prefix,sha)).some(r=>checks.includes(r.name)&&r.app?.slug==='github-actions'&&r.head_sha===sha);
+ const tested=queued?sha:pr.head.sha,eventOf=workflow=>queued?'merge_group':workflow==='trusted-quality.yml'?'pull_request_target':'pull_request';
  const head=await api(`${prefix}/commits/${pr.head.sha}`);
- demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
+ if(!queued)demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
  // CI checkout must bind to the PR HEAD, not an implicit synthetic merge ref.
  for(const name of ['ci.yml','worktree-execution.yml','native-verification.yml']){
   const file=await api(`${prefix}/contents/.github/workflows/${name}?ref=${sha}`);
@@ -75,12 +86,8 @@ export async function verify({api,repo,sha,version,wait={}}){
  const started=now();
  let selected,verifiedRuns,waited=false;
  for(;;){
-  const runs=[];
-  for(let page=1;;page++){
-   const batch=await api(`${prefix}/commits/${pr.head.sha}/check-runs?filter=latest&per_page=100&page=${page}`);
-   runs.push(...batch.check_runs);if(batch.check_runs.length<100)break;
-  }
-  selected=new Map(checks.map(name=>[name,runs.filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===pr.head.sha).sort((a,b)=>b.id-a.id)[0]]));
+  const runs=await checkRuns(api,prefix,tested);
+  selected=new Map(checks.map(name=>[name,runs.filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===tested).sort((a,b)=>b.id-a.id)[0]]));
   verifiedRuns=new Map();
   let pending=false,failed=false;
   for(const check of selected.values()){
@@ -102,9 +109,9 @@ export async function verify({api,repo,sha,version,wait={}}){
   demand(check?.status==='completed'&&check?.conclusion==='success',`Required check not successful: ${name} (${check?.status??'missing'}/${check?.conclusion??'none'})`);
   const runId=/\/actions\/runs\/(\d+)\//.exec(check.details_url??'')?.[1];demand(runId,'Missing workflow run binding');
   const run=verifiedRuns.get(runId),workflow=workflowFor(name);
-  demand(run.path===`.github/workflows/${workflow}`&&run.head_sha===pr.head.sha&&run.event===(workflow==='trusted-quality.yml'?'pull_request_target':'pull_request')&&run.status==='completed'&&run.conclusion==='success','Workflow run binding mismatch');
+  demand(run.path===`.github/workflows/${workflow}`&&run.head_sha===tested&&run.event===eventOf(workflow)&&run.status==='completed'&&run.conclusion==='success','Workflow run binding mismatch');
  }
- return {sha,version,pr:pr.number,testedHead:pr.head.sha,tree:head.commit.tree.sha};
+ return {sha,version,pr:pr.number,testedHead:tested,tree:main.commit.tree.sha,...(queued?{mergeQueue:true,prHead:pr.head.sha}:{})};
 }
 export async function publish({api,repo,sha,version,files,notes}){
  const {tag,prerelease}=releaseVersion(version),prefix=`/repos/${repo}`;

@@ -30,7 +30,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,mergeQueueEntry:null,autoMergeRequest:null,mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -101,6 +101,8 @@ function runner(w,log=[]){
    return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
   }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
+  // #2488: the workflow runs of merge groups (event=merge_group), answered only when the world defines them.
+  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns)return ok({total_count:w.groupRuns.length,workflow_runs:w.groupRuns});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -113,7 +115,7 @@ const status=(result,name)=>result.items.find(i=>i.name===name)?.status;
 test('a ready PR passes every item and only read-only gh calls are made',()=>{
  const log=[],result=run(world(),{},log);
  assert.equal(result.passed,true,JSON.stringify(result.items));
- assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','info'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','info'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['mergeQueue','info'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  assert.equal(result.ghCalls,log.length);
  // Written independently of the implementation: no write flag or write subcommand reaches gh.
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}
@@ -369,18 +371,93 @@ test('closing keywords and linked Issues are listed, not judged',()=>{
 });
 
 test('after merge the state, merge commit, HEAD and base are read back',()=>{
- const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};
+ const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};
  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
- assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass'],['issues','info']]);
+ assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeParent','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass'],['issues','info']]);
  w.commitInfo[HEAD]={commit:{tree:{sha:'t2'}}};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeTree'),'info');
  w.compare={};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeCommitOnBase'),'fail');
  const open=world();assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(open)}),'merged'),'fail');
 });
 
+// #2488: the base's merge queue decides how the checked HEAD is merged (Issue #2488 のシナリオ表の番号).
+const QUEUE_RULE={type:'merge_queue',parameters:{check_response_timeout_minutes:60,grouping_strategy:'ALLGREEN',max_entries_to_build:5,max_entries_to_merge:5,merge_method:'MERGE',min_entries_to_merge:1,min_entries_to_merge_wait_minutes:0}};
+const queued=()=>{const w=world();w.pr.isMergeQueueEnabled=true;w.rules.push(QUEUE_RULE);return w;};
+test('#2488 1・14: without a merge queue the check is as before and says the HEAD is merged directly',()=>{
+ const result=run(world()),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true);assert.equal(q.status,'info');assert.equal(q.queue,false);assert.match(q.detail,/does not require a merge queue: gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r merges this HEAD directly/);
+ // A BLOCKED PR still fails without a queue.
+ const blocked=world();blocked.pr.mergeStateStatus='BLOCKED';assert.equal(status(run(blocked),'mergeState'),'fail');
+});
+test('#2488 2: on a merge-queue base the same bound command queues the HEAD and merge-check says to wait with --after-merge',()=>{
+ const result=run(queued()),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true,JSON.stringify(result.items));
+ assert.equal(q.status,'info');assert.equal(q.queue,true);assert.equal(q.mergeMethod,'MERGE');assert.equal(q.checkTimeoutMinutes,60);
+ assert.match(q.detail,/adds this HEAD to the queue[\s\S]*not merged when the command returns/);
+ assert.deepEqual(q.next[0],`gh pr merge 7 --merge --match-head-commit ${HEAD} --repo o/r`);
+ assert.match(q.next[1],/--after-merge \(again every minute or two while it reports pending, for at most 70 minutes/);
+ // Without the queue's settings (a queue set in classic branch protection) the bound is named without a number.
+ const classic=queued();classic.rules.pop();assert.match(run(classic).items.find(i=>i.name==='mergeQueue').next[1],/the queue's check timeout plus 10 minutes/);
+});
+test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND under strict still is, and an unreadable queue setting fails',()=>{
+ const blocked=queued();blocked.pr.mergeStateStatus='BLOCKED';
+ const r=run(blocked);assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(status(r,'mergeState'),'info');
+ const behind=queued();behind.pr.mergeStateStatus='BEHIND';behind.compare[`main...${HEAD}`]='diverged';
+ const b=run(behind);assert.equal(status(b,'mergeState'),'fail');assert.equal(status(b,'upToDate'),'fail');
+ // Not strict: the queue tests the PR on the latest base, so a PR behind it is not taken in.
+ const loose=queued();loose.rules[1].parameters.strict_required_status_checks_policy=false;loose.compare[`main...${HEAD}`]='diverged';
+ const l=run(loose),u=l.items.find(i=>i.name==='upToDate');assert.equal(l.passed,true);assert.equal(u.status,'info');assert.match(u.detail,/the merge queue tests it merged with the latest base/);
+ const unknown=world();delete unknown.pr.isMergeQueueEnabled;
+ const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
+});
+test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
+ const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
+ const r=run(w),state=r.items.find(i=>i.name==='state');
+ assert.equal(r.passed,false);assert.equal(state.status,'fail');assert.match(state.detail,/already in the merge queue of main \(AWAITING_CHECKS\)[\s\S]*--after-merge/);
+});
+test('#2488 3・5・12: after the merge command, a PR in the queue is pending, auto-merge alone fails with the way to disable it, and a removed PR fails with its merge group runs',()=>{
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
+ const inQueue=queued();Object.assign(inQueue.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:2}});
+ const p=after(inQueue),merged=p.items.find(i=>i.name==='merged');
+ assert.equal(p.passed,false);assert.equal(p.pending,true,'waiting, not failed (#2488 25)');assert.equal(merged.status,'pending');assert.match(merged.detail,/AWAITING_CHECKS, position 2[\s\S]*only after it is merged/);
+ const auto=queued();auto.pr.autoMergeRequest={enabledAt:'2026-12-24T00:00:00Z'};
+ assert.equal(after(auto).pending,false,'a failure is not waiting');const a=after(auto).items.find(i=>i.name==='merged');assert.equal(a.status,'fail');assert.deepEqual(a.next,['gh pr merge 7 --disable-auto --repo o/r']);
+ const removed=queued();removed.groupRuns=[
+  {name:'macOS verification',status:'completed',conclusion:'failure',html_url:'https://github.com/o/r/actions/runs/90',head_branch:`gh-readonly-queue/main/pr-7-${HEAD}`},
+  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/91',head_branch:`gh-readonly-queue/main/pr-8-${MAIN}`}];
+ const d=after(removed).items.find(i=>i.name==='merged');
+ assert.equal(d.status,'fail');assert.match(d.detail,/not in the merge queue of main: it was removed/);
+ assert.deepEqual(d.mergeGroupRuns.map(r=>r.url),['https://github.com/o/r/actions/runs/90'],'only this PR HEAD\'s merge groups');
+ // A failed read of the runs is listed as unreadable, not as no runs.
+ const unread=queued();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs`);
+ assert.match(after(unread).items.find(i=>i.name==='merged').mergeGroupRuns[0].unreadable,/HTTP 502/);
+ // Without a queue a PR not merged fails as before, without queue reads.
+ const log=[],plain=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(world(),log)});
+ assert.equal(status(plain,'merged'),'fail');assert(!log.some(args=>args[1].includes('actions/runs')));
+});
+test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD, and on a queue base its checks are listed',()=>{
+ const merged=()=>{const w=queued();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-24T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t-group'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t-head'}}};
+  w.runsAt={[MERGE]:[{id:5,name:'linux',status:'completed',conclusion:'success'},{id:6,name:'mac',status:'completed',conclusion:'success'}]};return w;};
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
+ const r=after(merged());assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(r.pending,false);
+ assert.equal(status(r,'mergeParent'),'pass');assert.equal(status(r,'mergeTree'),'info');assert.match(r.items.find(i=>i.name==='mergeTree').detail,/a merge queue tests the merge commit itself/);
+ const c=r.items.find(i=>i.name==='mergeCommitChecks');assert.equal(c.status,'info');assert.match(c.detail,/^2 of 2 required checks succeeded on the merge commit/);
+ // Another HEAD merged (a push after it was queued): the second parent is not the checked HEAD.
+ const pushed=merged();pushed.commitInfo[MERGE].parents=[{sha:MAIN},{sha:REVIEWED}];
+ const f=after(pushed);assert.equal(f.passed,false);assert.match(f.items.find(i=>i.name==='mergeParent').detail,/merges b{40}, not the checked HEAD a{40}/);
+ // A squash or rebase queue has one parent: said, not judged; unreadable parents fail.
+ const squash=merged();squash.commitInfo[MERGE].parents=[{sha:MAIN}];assert.equal(status(after(squash),'mergeParent'),'info');
+ const none=merged();delete none.commitInfo[MERGE].parents;assert.equal(status(after(none),'mergeParent'),'unreadable');
+ // The merge commit's checks are information: a missing one does not fail the after-merge check.
+ const missing=merged();missing.runsAt[MERGE]=[];const m=after(missing);assert.equal(m.passed,true);assert.match(m.items.find(i=>i.name==='mergeCommitChecks').detail,/^0 of 2/);
+ // A direct merge (no queue) reads no checks on the merge commit.
+ const direct=merged();direct.pr.isMergeQueueEnabled=false;assert(!after(direct).items.some(i=>i.name==='mergeCommitChecks'));
+});
+
 // #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
 test('after merge the bound Issues\' states and the open related Issues are listed, never failing the check',()=>{
  const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
-  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
  const w=merged();w.pr.body='Closes #3\nRelates to #4, #5 and #6 (`#8`)\n```\nRelates to #9\n```';w.commits.push({sha:MAIN,commit:{message:'fix: y\n\nfixes #10'}});
  w.pr.closingIssuesReferences={totalCount:2,nodes:[{number:3,repository:{nameWithOwner:REPO}},{number:11,repository:{nameWithOwner:REPO}}]};
@@ -401,7 +478,7 @@ test('after merge the bound Issues\' states and the open related Issues are list
 // #2173 review: one limit over the bound Issues and the body's references, PRs counted apart, comments and indented code skipped.
 test('after merge the Issue reads are capped at 30, PRs are counted apart and not_planned is named',()=>{
  const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
-  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
  const issueReads=log=>log.filter(a=>/^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(a[1])).length;
  const run=(w,log=[])=>({log,issues:mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w,log)}).items.find(i=>i.name==='issues')});
  // 35 Issues bound by links and 3 body references: 30 bound ones are read, the other 5 and the body's 3 are notRead.
@@ -453,7 +530,7 @@ test('the CLI keeps exit 0 after merge when the Issue reads fail',{skip:process.
 const route=process.argv[3]??'';
 const out=d=>process.stdout.write(JSON.stringify(d));
 if(route==='graphql')out({data:{repository:{pullRequest:${JSON.stringify(pr)}}}});
-else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}}});
+else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}},parents:[{sha:'${MAIN}'},{sha:'${HEAD}'}]});
 else if(route.startsWith('repos/o/r/compare/'))out({status:'ahead'});
 else{process.stderr.write('HTTP 502');process.exit(1);}
 `,{mode:0o755});
@@ -481,7 +558,7 @@ test('invalid input is rejected before any gh call',()=>{
 
 test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
  const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env,cwd:root});
  const failed=exec([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD]);
@@ -758,7 +835,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
   const items=r.items.map(item=>{const copy={...item};delete copy.statusSha256;return copy;});return {items,ghCalls:r.ghCalls,log};
  };
  const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
- assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['mergeQueue','info'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  for(const [first,last] of [[' question=0',' question=0'],['',' question=0'],[' question=0','']]){
   const zero=calls([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=1${last}\n`}]);
   assert.deepEqual(zero,old,`${first}|${last}`);
