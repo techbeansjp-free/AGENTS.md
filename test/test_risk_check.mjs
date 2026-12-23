@@ -530,7 +530,10 @@ test('risk-check CLI: an authorization diff still carries both authorization sec
 // lines from one diff and the texts from one cat-file. Old-new: the files are what each file's own diff and show give,
 // for every kind of change and name, and under configurations that write the diff header otherwise (those files are
 // then read alone).
-test('#2429: localFiles reads all lines and texts in 2 Git children and gives what each file read alone gives',{skip:process.platform==='win32'},()=>{
+// Windows has no tab or quote in a file name, no symlink without a privilege, no mode bit and no sh to count the Git
+// children: there the comparison runs with the other names and changes (review r0-Q1 of #2429).
+test('#2429: localFiles reads all lines and texts in 2 Git children and gives what each file read alone gives',()=>{
+ const posix=process.platform!=='win32';
  const own=(dir,args)=>{const p=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd:dir,env:isolatedGitEnv(),maxBuffer:64*1024*1024});assert.equal(p.status,0,String(p.stderr));return p.stdout.toString('utf8');};
  // The files as localFiles gave them before #2429: the lines and both texts of each text file read alone.
  const alone=(dir,ref='HEAD',paths)=>localFiles(dir,'main',ref,{paths}).map(f=>{
@@ -539,7 +542,7 @@ test('#2429: localFiles reads all lines and texts in 2 Git children and gives wh
   const plain=f.status==='added'||f.status==='modified';
   return {...f,addedLines:body.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:body.filter(l=>l.startsWith('-')).map(l=>l.slice(1)),...(plain?textFacts(f.status==='added'?'':own(dir,['show',`${mb}:${f.path}`]),own(dir,['show',`${ref}:${f.path}`])):{})};
  });
- const names=['src/a.mjs','src/sp ace.mjs','src/tab\tx.mjs','src/quo"te.mjs','src/ü.mjs','src/deep/er/b.mjs','test/a.test.mjs'];
+ const names=['src/a.mjs','src/sp ace.mjs',...(posix?['src/tab\tx.mjs','src/quo"te.mjs']:[]),'src/ü.mjs','src/deep/er/b.mjs','test/a.test.mjs'];
  withRepo(r=>{
   for(const name of names)r.put(name,`export const a=1;\nit('x',()=>{});\n${name}\n`);
   r.put('src/gone.mjs','x\n');r.put('src/moved.mjs','one\ntwo\nthree\nfour\n');r.put('src/mode.sh','echo\n');r.put('src/type.mjs','t\n');
@@ -547,12 +550,12 @@ test('#2429: localFiles reads all lines and texts in 2 Git children and gives wh
   for(const name of names)r.put(name,`export const a=2;\nit.skip('x',()=>{});\n${name}\nadded\n`);
   r.put('src/new.mjs','fresh\n');r.put('src/bin.dat',Buffer.from([0,1,2,0,3]));fs.rmSync(path.join(r.dir,'src/gone.mjs'));
   r.git('mv','src/moved.mjs','src/renamed.mjs');r.put('src/renamed.mjs','one\ntwo\nthree\nfour\nfive\n');
-  fs.chmodSync(path.join(r.dir,'src/mode.sh'),0o755);fs.rmSync(path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/link.mjs'));
+  if(posix){fs.chmodSync(path.join(r.dir,'src/mode.sh'),0o755);fs.rmSync(path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/type.mjs'));fs.symlinkSync('a.mjs',path.join(r.dir,'src/link.mjs'));}
   r.commit('c');
  },r=>{
-  const real=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim(),bin=tempDir('asc-git-count-'),log=path.join(bin,'calls');
-  fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellArg(log)}\nexec ${shellArg(real)} "$@"\n`,{mode:0o755});
-  const counted=read=>{fs.writeFileSync(log,'');const was=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${was}`;try{read();}finally{process.env.PATH=was;}return fs.readFileSync(log,'utf8').split('\n').filter(Boolean);};
+  const bin=tempDir('asc-git-count-'),log=path.join(bin,'calls');
+  if(posix){const real=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellArg(log)}\nexec ${shellArg(real)} "$@"\n`,{mode:0o755});}
+  const counted=read=>{if(!posix){read();return null;}fs.writeFileSync(log,'');const was=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${was}`;try{read();}finally{process.env.PATH=was;}return fs.readFileSync(log,'utf8').split('\n').filter(Boolean);};
   try{
    const tree=r.git('rev-parse','HEAD^{tree}').trim();
    for(const config of [[],['diff.noprefix','true'],['diff.mnemonicPrefix','true'],['core.quotePath','false'],['diff.renames','copies']]){
@@ -560,12 +563,14 @@ test('#2429: localFiles reads all lines and texts in 2 Git children and gives wh
     const label=config.join('=')||'default';
     let files;const calls=counted(()=>{files=localFiles(r.dir,'main');});
     assert.deepEqual(files,alone(r.dir),label);
-    assert(files.length>=14&&files.some(f=>f.path==='src/tab\tx.mjs'&&f.addedLines.includes('added')),label);
-    if(!config.length){
+    assert(files.length>=(posix?14:9)&&files.some(f=>f.path==='src/ü.mjs'&&f.addedLines.includes('added')),label);
+    if(!config.length&&posix){
      // 3 lists of the files, the lines of all of them, their texts: no Git child a file. Only the type change, which Git
      // writes as 2 blocks under one header, is read alone.
      assert.deepEqual(calls.filter(c=>/ -U0 /.test(c)).map(c=>c.split(' -- ')[1]??'all'),['all',':(literal)src/type.mjs'],calls.join('\n'));assert.equal(calls.filter(c=>/ show /.test(c)).length,0,calls.join('\n'));
      assert.equal(calls.filter(c=>/ cat-file --batch$/.test(c)).length,1,calls.join('\n'));
+    }
+    if(!config.length){
      assert.deepEqual(localFiles(r.dir,'main',tree),alone(r.dir,tree),'a tree');
      const some=['src/a.mjs','src/ü.mjs','src/renamed.mjs'];
      assert.deepEqual(localFiles(r.dir,'main','HEAD',{paths:some}),alone(r.dir,'HEAD',some),'some paths');
