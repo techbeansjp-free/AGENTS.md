@@ -1,0 +1,1 @@
+{"conclusion":"failure","event":"pull_request","head_repository":{"full_name":"techbeansjp-free/AGENTS.md"},"id":51366226620,"name":"macOS verification","pull_requests":[{"base":{"repo":{"id":1102200328}},"number":2467}],"repository":{"full_name":"techbeansjp-free/AGENTS.md","id":1102200328},"run_attempt":4,"run_number":2386,"status":"completed","workflow_id":386872861}

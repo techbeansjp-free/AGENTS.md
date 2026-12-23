@@ -411,12 +411,27 @@ test('resolution markers keep findings open when split evidence changes during s
   if(String(directory)===expected&&++finalVisit===scans)fs.unlinkSync(indexFile);
   return list(directory,...args);
  });
- try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE');assert.equal(finalVisit,scans);}
+ try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE');
+  // #2475: the last visit of an undisturbed check is the final boundary's; a loss found there reads the branch again.
+  assert(finalVisit>=scans,`${finalVisit} < ${scans}`);}
  finally{mapping.mock.restore();save(index);}
  const mappingSnapshots=new Map();assert.deepEqual(prReviewBranches(f.repo,'o/r','pr-target',{snapshots:mappingSnapshots}).branches,['pr-target']);
- // #2462: the other branch's evidence is not retained by this PR's judgement. A change after the scan is seen by the next
- // check, which stops while the other branch's record reaches this PR.
- fs.unlinkSync(indexFile);verifyRetainedSplitSnapshots(mappingSnapshots);
+ // #2475 (CodeRabbit): the other branch's resolved records, unchanged, are compared by their files at the boundary: no Git
+ // beyond the boundary's reads of the mapping and the aliases, each once.
+ if(process.platform!=='win32'){
+  const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0],bin=path.join(f.root,'count-bin'),log=path.join(f.root,'git.log');
+  fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+  try{verifyRetainedSplitSnapshots(mappingSnapshots);}finally{process.env.PATH=before;}
+  // (CodeRabbit) The repository path may hold spaces: it is replaced before the commands are compared.
+  const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(line=>line.split(f.repo).join('<repo>'));
+  assert(calls.every(line=>/^-C <repo> (remote|config --get-all|for-each-ref|reflog show) /.test(`${line} `)),calls.join('\n'));
+  assert.equal(new Set(calls).size,calls.length,calls.join('\n'));
+ }
+ // #2462: the other branch's evidence is not retained by this PR's judgement. #2475: a change after the scan that makes
+ // the other branch's record reach this PR (its resolution is lost, so it is open again) stops the boundary, and the
+ // next check stops at its scan.
+ fs.unlinkSync(indexFile);assert.throws(()=>verifyRetainedSplitSnapshots(mappingSnapshots),/other branches reaching this PR.*changed during validation/);
  try{assert.throws(()=>prReviewBranches(f.repo,'o/r','pr-target'),error=>error.code==='ASC_CHAIN_UNREADABLE'&&/feature/.test(error.message));}finally{save(index);}
 });
 
