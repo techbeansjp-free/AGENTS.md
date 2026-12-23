@@ -1153,6 +1153,29 @@
           "afterSha256": "44cb730c420480a0477b505ae68af508fb90f96cf0ec54c6ad16949dd427f13a"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-MACOS-CHECK-PROTECTION-001",
+      "status": "staged",
+      "fromVersion": 43,
+      "toVersion": 44,
+      "owner": "repository maintainer (owner instruction on 2026-12-23 for Issue #2459: 「問題は全て直したほうがいいのでは？対象外としないほうがいいように思うが？」。PR #2451 の本文でCodeRabbitが指摘した保護の穴を直す)",
+      "rationale": "Issue #2459: #2450（TQP-ASC-MACOS-CI-SINGLE-JOB-001）で、macOSのHost protocolの検査が保護されたci.ymlから.github/workflows/native-verification.ymlのmacos jobへ移った。native-verification.ymlは保護の対象でないため、後のPRがcheck名macosを保ったまま検査のstepを外しても、base validatorは事前登録を求めない。scripts/check_project_quality.tsのV05_PROTECTED_FILESに.github/workflows/native-verification.ymlを1行だけ足し、このfileの変更にも事前登録を求める。native-verification.ymlの内容、他の保護対象、検査の判定、package.jsonのqualityContractVersion以外は変えない。新たに保護へ加えるfileは同じPRで変えられない（validateProtectionBootstrap）ので、適用のPRはnative-verification.ymlを1 byteも変えない。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、scripts/check_project_quality.tsのV05_PROTECTED_FILESから.github/workflows/native-verification.ymlを除く新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。登録済みproposalと品質保護を維持する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "scripts/check_project_quality.ts",
+          "beforeSha256": "5466687bd08f44cd9728c045a0514da83aa797ad91c2354283f409b887afa132",
+          "afterSha256": "b1df286ff40906964f8df24c71605aee98c1ab29e43600ff4bbaaf8604e4314f"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "44cb730c420480a0477b505ae68af508fb90f96cf0ec54c6ad16949dd427f13a",
+          "afterSha256": "71ee45a3c0db9a9865f7313dd3372cf60dca6479d46261f3542eb9346e4a04d6"
+        }
+      ]
     }
   ]
 }
