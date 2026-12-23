@@ -10,7 +10,7 @@ import {MACOS_MIN_CODEX_VERSION} from '../src/codex-runtime.mjs';
 import os from 'node:os';
 import childProcess,{execFileSync} from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
-import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';import {performance} from 'node:perf_hooks';
 import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 test('preflight requires explicit completed denial and unchanged host for every sentinel',()=>{
  const denied={read:'denied',write:'denied'},privateWrite={read:'denied',write:'private-write-completed'};
@@ -180,13 +180,15 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   syncBuiltinESMExports();
   // Before its unit is started the Host may also fail at once (a slow `systemctl --user show` on a loaded machine
   // passes a short deadline): nothing is settled on the pipe then, and that is not the result either.
-  let error;
+  let error;const started=performance.now();
   try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}).catch(e=>{order.push('settled');throw e;});}catch(e){error=e;}
   finally{childProcess.spawn=original;syncBuiltinESMExports();}
-  // #2449: the probe of the user service has its own 5 s limit, cut by a shorter deadline (the load case above, which
-  // reports the service unavailable). With a longer deadline, a failure before the unit otherwise than on the deadline
-  // (no user service, an unusable executable) fails the same way on every try, so it ends the test at once.
-  if(!seen.length)return timeout<=5000||/deadline/.test(String(error?.message))?'not started':`failed before its unit started (${String(error?.message)})`;
+  // #2449: the probe of the user service is cut at min(5 s, the deadline) and then reports the service unavailable, as
+  // a missing service does (the load case above). Only a failure before that limit, otherwise than on the deadline (no
+  // user service, an unusable executable), is sure not to be the load: it fails the same way on every try, so it ends
+  // the test at once instead of being tried again up to the bound. The time only tells the two apart.
+  const probeLimit=Math.min(5000,timeout);
+  if(!seen.length)return performance.now()-started>=probeLimit||/deadline/.test(String(error?.message))?'not started':`failed before its unit started (${String(error?.message)})`;
   if(!/deadline/.test(String(error?.message)))return `not settled on its deadline (${String(error?.message)})`;
   return settleObservation(order,seen[0]);
  };
