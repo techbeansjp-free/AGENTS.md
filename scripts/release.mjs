@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-export const checks=['linux','linux (engines floor)',...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`Host protocol (${os})`),...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`worktree (${os})`),'Mac native sandbox and dependencies','base validatorで品質自己緩和を拒否'];
+// macOS runs Host protocol, worktree and the Mac native checks in one job, `macos` of native-verification.yml.
+export const checks=['linux','linux (engines floor)',...['ubuntu-24.04','windows-latest'].map(os=>`Host protocol (${os})`),...['ubuntu-24.04','windows-latest'].map(os=>`worktree (${os})`),'macos','base validatorで品質自己緩和を拒否'];
 const demand=(ok,message)=>{if(!ok)throw Error(message);};
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function releaseVersion(version){
@@ -31,7 +32,7 @@ export async function nextVersion({api,repo,sha}){
 }
 // A merge can land while a required check is re-running (for example after ready_for_review); wait for it to settle.
 export const checkWait={timeoutMs:20*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
-const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name.startsWith('Mac native')?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
+export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
 export const pullScanPages=3;
 export async function mergedPullRequest({api,repo,sha}){
