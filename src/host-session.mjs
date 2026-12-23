@@ -282,7 +282,7 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
-export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false}){
+export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
@@ -362,9 +362,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
   const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
   if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
  }
- // #2489: only clean base merges (no other commit, also no empty one) follow: the code tells review-run this is not a
- // stop to fix (merge-check accepts the existing chain), while the message stays for host-session itself.
- if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`),baseMerges===commits.length?{code:'ASC_NOTHING_TO_RECHECK'}:{});
+ // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
+ // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
+ // stop to fix (merge-check accepts the existing chain); the message stays for host-session itself.
+ if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
@@ -1679,7 +1680,7 @@ export async function runHostSession(options){
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
- const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion}):null;
+ const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
