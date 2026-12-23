@@ -818,11 +818,15 @@ function readBranchAliases(worktree){
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
 function branchAliases(worktree,snapshots,pass){
- if(pass){const key=`branch aliases:${worktree}`;if(!pass.has(key))pass.set(key,readBranchAliases(worktree));return pass.get(key);}
- if(!snapshots)return readBranchAliases(worktree);
- let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
- if(!reads.has(worktree))reads.set(worktree,readBranchAliases(worktree));
- return reads.get(worktree);
+ let reads=pass;
+ if(!reads){
+  if(!snapshots)return readBranchAliases(worktree);
+  reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
+ }
+ // The records are the repository's: every worktree of one common directory shares one read.
+ const place=`branch aliases place:${worktree}`;if(!reads.has(place))reads.set(place,commonDirOf(worktree));
+ const key=`branch aliases:${reads.get(place)}`;if(!reads.has(key))reads.set(key,readBranchAliases(worktree));
+ return reads.get(key);
 }
 
 /** Resolve local aliases recorded by Git, without using commit equality as branch identity. */

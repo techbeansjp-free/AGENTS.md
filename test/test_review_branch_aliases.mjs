@@ -25,7 +25,8 @@ function countGit(t,root){
  const bin=path.join(root,'bin'),log=path.join(root,'git.log');fs.mkdirSync(bin);
  fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;t.after(()=>{process.env.PATH=before;});
- return ()=>{const lines=fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];fs.rmSync(log,{force:true});return lines;};
+ // The alias reads only: where the common directory is (rev-parse) is answered once per checkout (source-limits).
+ return ()=>{const lines=fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(line=>/ (reflog|for-each-ref) /.test(` ${line} `)):[];fs.rmSync(log,{force:true});return lines;};
 }
 
 test('#2462 a chained rename A→B→C is followed from the current name and from each earlier name',t=>{
@@ -69,6 +70,8 @@ test('#2462 the alias reads do not grow with remote-tracking refs and tags, and 
   const snapshots=new Map();
   for(let i=0;i<5;i++)for(const seed of ['c','a'])assert.deepEqual(sorted(relatedReviewBranches(f.repo,[seed],snapshots)),['a','c']);
   assert.deepEqual(relatedReviewBranches(f.repo,['main'],snapshots),['main']);
+  // Another place of the same repository (its common directory, as the ledger readers pass it) shares the read.
+  assert.deepEqual(sorted(relatedReviewBranches(path.join(f.repo,'.git'),['c'],snapshots)),['a','c']);
   return {calls:read(),snapshots};
  };
  const few=once();

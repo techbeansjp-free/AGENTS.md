@@ -10,7 +10,8 @@ const send=(res,status,value)=>{res.writeHead(status,{'content-type':'applicatio
 const server=http.createServer(async(req,res)=>{
  try{
   if(req.url==='/'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});res.end(fs.readFileSync(new URL('./page.html',import.meta.url)));return;}
-  const role={'dummy-admin':'admin','dummy-reader':'reader'}[req.headers['x-fixture-session']];
+  // Only the two fixed dummy headers are signed in; an inherited name (__proto__, constructor) is not one of them.
+  const session=req.headers['x-fixture-session'],role=session==='dummy-admin'?'admin':session==='dummy-reader'?'reader':null;
   if(!role)fail(401,'ログインが必要です');
   const url=new URL(req.url,'http://fixture');
   if(req.method==='GET'&&url.pathname==='/api/users'){
