@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {beforeBound,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';
-import {spawn} from 'node:child_process';import {once} from 'node:events';import {setTimeout} from 'node:timers/promises';
+import {once} from 'node:events';import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';import {setTimeout} from 'node:timers/promises';
 import {runServiceProcess} from '../src/agent-lifecycle.mjs';
 // #2438: a provider expected to end by itself gets the bound for a stuck run as its deadline (not 5 s a loaded machine
 // can pass); the deadline error then fails as a timeout, apart from the result under test. 300 ms tests the deadline.
@@ -25,15 +25,15 @@ test('Controller SIGTERM and SIGKILL stop detached service descendants',{skip:!l
  const state=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8'),parts=raw.slice(raw.lastIndexOf(')')+2).split(' ');return {live:parts[0]!=='Z',start:parts[19]};}catch{return null;}};
  for(const signal of ['SIGTERM','SIGKILL']){
   const ready=path.join(root,signal+'.json'),driver=path.join(root,signal+'.mjs');
-  // The readiness file appears only complete: a write then rename, so the wait never reads a file still empty
-  const grandchild=`const fs=require('fs');fs.writeFileSync(${JSON.stringify(ready+'.tmp')},JSON.stringify({pid:process.pid,parent:process.ppid}));fs.renameSync(${JSON.stringify(ready+'.tmp')},${JSON.stringify(ready)});setInterval(()=>{},1000);`;
+  // The readiness file appears only complete (#2449: published by a rename), so the wait never reads a file still empty
+  const grandchild=`${publishSource(JSON.stringify(ready),'JSON.stringify({pid:process.pid,parent:process.ppid})')};setInterval(()=>{},1000);`;
   const provider=`require('child_process').spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
   fs.writeFileSync(driver,`import {runServiceProcess} from ${JSON.stringify(new URL('../src/agent-lifecycle.mjs',import.meta.url).href)};await runServiceProcess(process.execPath,['-e',${JSON.stringify(provider)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
-  const controller=spawn(process.execPath,[driver],{stdio:'ignore'});
+  const {child:controller,output}=spawnPeer(process.execPath,[driver],{},path.join(root,signal+'.err'));
   try{
-   // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
-   const deadline=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(ready)&&Date.now()<deadline)await setTimeout(10);
-   assert(fs.existsSync(ready),'service grandchild must actually start');
+   // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
+   // pass; #2449: a Controller that ends first fails the wait at once with its exit and stderr
+   await waitForFile(ready,{what:'service grandchild must actually start',peer:controller,output});
    const ids=Object.values(JSON.parse(fs.readFileSync(ready))),owned=ids.map(pid=>({pid,...state(pid)}));assert(owned.every(p=>p.live));
    const exit=once(controller,'exit');controller.kill(signal);await exit;
    const end=Date.now()+WAIT_BOUND_MS,survivors=()=>owned.filter(p=>{const current=state(p.pid);return current?.live&&current.start===p.start;});

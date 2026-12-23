@@ -226,7 +226,7 @@ const RUNNERS={
 test('sum',()=>{assert.equal(sum(2,2),4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{assert.equal(1,1);});
-test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));});
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(counter+'.pid.tmp')},${JSON.stringify(counter+'.pid')});await new Promise(r=>setTimeout(r,60000));});
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));assert.equal(n%2,0);});
 `},
  jest:{
@@ -239,7 +239,7 @@ test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf
 test('sum',()=>{expect(sum(2,2)).toBe(4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{expect(1).toBe(1);});
-test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));},60000);
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(counter+'.pid.tmp')},${JSON.stringify(counter+'.pid')});await new Promise(r=>setTimeout(r,60000));},60000);
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));expect(n%2).toBe(0);});
 `},
  vitest:{
@@ -252,7 +252,7 @@ test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf
 test('sum',()=>{expect(sum(2,2)).toBe(4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{expect(1).toBe(1);});
-test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));},60000);
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(counter+'.pid.tmp')},${JSON.stringify(counter+'.pid')});await new Promise(r=>setTimeout(r,60000));},60000);
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));expect(n%2).toBe(0);});
 `},
  pytest:{
@@ -271,8 +271,9 @@ def test_throws():
 def test_passes():
     assert 1 == 1
 def test_slow():
-    with open(C + '.pid', 'w') as f:
+    with open(C + '.pid.tmp', 'w') as f:
         f.write(str(os.getpid()))
+    os.replace(C + '.pid.tmp', C + '.pid')
     time.sleep(60)
 def test_flaky():
     with open(C) as f:
@@ -300,7 +301,8 @@ for(const [kind,r] of Object.entries(RUNNERS)){
   assert.equal(by.flaky.outcome,'flaky');assert.equal(by.flaky.route,'ai-recheck');
   const slow=await probePre(dir,[{finding:'slow',test:sel('slow')}],{output:out,timeoutMs:kind==='node:test'?3000:8000});
   assert.equal(slow.findings[0].outcome,'timeout');assert.equal(slow.findings[0].route,'ai-recheck');
-  // The process that ran the slow test is gone with its group (no leftover after a timeout).
+  // The process that ran the slow test is gone with its group (no leftover after a timeout). #2449: its pid file appears only complete (a
+  // rename): the timeout may stop it while it writes, and an empty pid would read as 0, which kill(0,0) finds alive.
   const pid=Number(fs.readFileSync(`${counter}.pid`,'utf8'));
   assert.throws(()=>process.kill(pid,0),{code:'ESRCH'},`process ${pid} of the timed-out run is still alive`);
   assert.equal(git(dir,'status','--porcelain'),status,'probe writes nothing into the worktree');

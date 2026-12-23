@@ -11,6 +11,7 @@ import os from 'node:os';
 import childProcess,{execFileSync} from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
 import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 test('preflight requires explicit completed denial and unchanged host for every sentinel',()=>{
  const denied={read:'denied',write:'denied'},privateWrite={read:'denied',write:'private-write-completed'};
  const report=targets=>({status:0,stdout:JSON.stringify({completed:true,targets})});
@@ -152,7 +153,7 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
  const atSettle=async(timeout,waitForPipes)=>{
   const file=path.join(root,`holder-${++attempt}`);
   // The leftover inherits stdout and stderr, writes its pid and never ends by itself; neither does the provider child.
-  const holder=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(file+'.tmp')},String(process.pid));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});setInterval(()=>{},1000);`;
+  const holder=`${publishSource(JSON.stringify(file),'String(process.pid)')};setInterval(()=>{},1000);`;
   const code=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(holder)}],{detached:true,stdio:['ignore','inherit','inherit']}).unref();setInterval(()=>{},1000);`;
   // order: whether the Host settled (rejected) before its `systemd-run` closed or its output pipes ended. It settles
   // synchronously on its deadline and destroys the pipes (no 'end' then), and the close comes later; a Host that waits for
@@ -182,7 +183,10 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   let error;
   try{await runBoundedProcess(process.execPath,['-e',code],{env:{},input:'',timeout}).catch(e=>{order.push('settled');throw e;});}catch(e){error=e;}
   finally{childProcess.spawn=original;syncBuiltinESMExports();}
-  if(!seen.length)return 'not started';
+  // #2449: the probe of the user service has its own 5 s limit, cut by a shorter deadline (the load case above, which
+  // reports the service unavailable). With a longer deadline, a failure before the unit otherwise than on the deadline
+  // (no user service, an unusable executable) fails the same way on every try, so it ends the test at once.
+  if(!seen.length)return timeout<=5000||/deadline/.test(String(error?.message))?'not started':`failed before its unit started (${String(error?.message)})`;
   if(!/deadline/.test(String(error?.message)))return `not settled on its deadline (${String(error?.message)})`;
   return settleObservation(order,seen[0]);
  };
@@ -192,6 +196,7 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
   for(let i=0,end=Date.now()+WAIT_BOUND_MS;;i++){
    const seen=await atSettle([100,1000,10000,60000][Math.min(i,3)],waitForPipes);
    if(seen==='running'||seen.startsWith('settled after the ')||waitForPipes&&seen==='ended')return seen;
+   assert.ok(!seen.startsWith('failed before its unit started'),seen);
    assert.ok(Date.now()<end,`no try in ${WAIT_BOUND_MS} ms settled on its deadline with the leftover started (last: ${seen}): a loaded machine, or a Host that does not settle on its deadline or waits for the inherited pipes`);
   }
  };
@@ -249,19 +254,19 @@ test('OS identity does not reject execution or claim release acceptance',async()
 
 test('Controller termination stops Agent and detached descendants through the transient service cgroup',
  {skip:process.platform!=='linux'||process.env.ASC_TEST_ISOLATION==='0'},async t=>{
- const {spawn}=await import('node:child_process');const {once}=await import('node:events');
+ const {once}=await import('node:events');
  const root=tempDir('asc-lifecycle-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const state=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8'),fields=raw.slice(raw.lastIndexOf(')')+2).split(' ');return {live:fields[0]!=='Z',start:fields[19]};}catch{return null;}};
  for(const signal of ['SIGTERM','SIGKILL']){
   const ready=path.join(root,signal+'.ready'),driver=path.join(root,signal+'.mjs');
-  // The readiness file appears only complete: a write then rename, so the wait never reads a file still empty
-  const detached=`const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready+'.tmp')},JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));fs.renameSync(${JSON.stringify(ready+'.tmp')},${JSON.stringify(ready)});setInterval(()=>{},1000);`;
+  // The readiness file appears only complete (#2449: published by a rename), so the wait never reads a file still empty
+  const detached=`${publishSource(JSON.stringify(ready),"JSON.stringify({pid:process.pid,cgroup:require('node:fs').readFileSync('/proc/self/cgroup','utf8')})")};setInterval(()=>{},1000);`;
   const program=`require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(detached)}],{detached:true,stdio:'ignore'});setInterval(()=>{},1000);`;
   fs.writeFileSync(driver,`import {runBoundedProcess} from ${JSON.stringify(new URL('../src/restricted-agent.mjs',import.meta.url).href)};await runBoundedProcess(process.execPath,['-e',${JSON.stringify(program)}],{env:{},input:'',timeout:${CHILD_BOUND_MS}});`);
-  const parent=spawn(process.execPath,[driver],{stdio:'ignore'});let owned=[];
+  const {child:parent,output}=spawnPeer(process.execPath,[driver],{},path.join(root,signal+'.err'));let owned=[];
   try{
-   const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(ready)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));
-   assert(fs.existsSync(ready),'detached Agent descendant did not start');
+   // #2449: a Controller that ends first fails the wait at once with its exit and stderr
+   await waitForFile(ready,{what:'detached Agent descendant did not start',peer:parent,output});
    const observed=JSON.parse(fs.readFileSync(ready,'utf8'));
    const group=observed.cgroup.split('\n').find(line=>line.startsWith('0::'))?.slice(3);
    assert(group&&/^asc-agent-[a-f0-9-]+\.service$/.test(path.basename(group)),'must observe the invocation service');

@@ -105,7 +105,9 @@ test('a call that times out returns at its timeout even when a grandchild keeps 
  // #2427: the grandchild holds the pipes far past the bound and writes its pid; the order (the call returned while it
  // still ran), not the elapsed time, shows that the call did not wait for it.
  const holder=path.join(bin,'holder.pid'),seconds=WAIT_BOUND_MS/1000;
- fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\n[ "$1" = warm ] && exit 0\nsleep ${seconds} &\necho $! > '${holder}'\nexec sleep ${2*seconds}\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\n[ "$1" = warm ] && exit 0\nsleep ${seconds} &\necho $! > '${holder}.tmp' && mv '${holder}.tmp' '${holder}'\nexec sleep ${2*seconds}\n`,{mode:0o755});
+ // #2449: the pid file appears only complete (a rename by mv): the call can stop the script between the redirection,
+ // which creates the file empty, and the write, and an empty pid would read as 0, which kill() takes for the own group.
  // The pid is read before the directory is removed (the after hooks run in the order they were added).
  const pid=()=>fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;
  const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;

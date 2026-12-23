@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {publishSource} from './helpers/peer-file.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';
 import {interruptSavedAttempt} from '../scripts/native-interrupted-attempt.mjs';
 import {workerCheckpointObserver} from '../scripts/native-worker-checkpoint.mjs';
@@ -32,7 +33,9 @@ test('worker checkpoint requires distinct registered worktrees and rejects linke
   for(const workspace of [one,two])for(const name of ['a','b'])fs.writeFileSync(path.join(workspace,name),'original');
   // Each child saves partial work and remains alive. Neither can finish before interruption.
   const workers=[[path.join(one,'a'),'unfinished A'],[path.join(two,'b'),'unfinished B']];
-  const workerCode=`const fs=require('fs');fs.writeFileSync(process.argv[1]+'.pid',String(process.pid));fs.writeFileSync(process.argv[1],process.argv[2]);setInterval(()=>{},1000);`;
+  // #2449: the saved work and the pid appear only complete (a rename): the observer sees a change of the file, and
+  // writeFileSync, which truncates it first, would show it empty.
+  const workerCode=`${publishSource("process.argv[1]+'.pid'",'String(process.pid)')};${publishSource('process.argv[1]','process.argv[2]')};setInterval(()=>{},1000);`;
   const code=`const {spawn}=require('child_process');for(const [file,text] of ${JSON.stringify(workers)})spawn(process.execPath,['-e',${JSON.stringify(workerCode)},file,text],{stdio:'inherit'});setInterval(()=>{},1000);`;
   const checkpoint=await interruptSavedAttempt({directory:path.join(root,'interrupted'),executable:process.execPath,argv:['-e',code],env,input:'',files:['a','b'].map(n=>path.join(integration,n)),observeWorkers:observe});
   assert.equal(checkpoint.checkpoint,true);assert.equal(checkpoint.stopped,true);assert.equal(checkpoint.workerWorktrees.length,2);

@@ -1,5 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishSource,spawnPeer,waitForFile,waitUntil} from './helpers/peer-file.mjs';
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {inspectAssets,AssetController} from '../src/verification-assets.mjs';import {hash} from '../src/controller.mjs';
@@ -226,22 +226,20 @@ test('normal exit waits for finite teardown but rejects a surviving descendant',
 
 
 test('unlimited verification stops when its Controller is killed',{skip:!enabled||process.env.ASC_TEST_CGROUP!=='1'},async t=>{
- const {spawn}=await import('node:child_process');
  const root=tempDir('asc-owner-lifetime-'),marker=path.join(root,'child.json');
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- // The marker appears only complete: a write then rename, so the wait never reads a file still empty
- const script=`import {runBoundedVerification} from ${JSON.stringify(new URL('../src/verification-resources.mjs',import.meta.url).href)};runBoundedVerification(['--',process.execPath,'-e',${JSON.stringify("const fs=require('fs');fs.writeFileSync(process.argv[1]+'.tmp',JSON.stringify({pid:process.pid,cgroup:fs.readFileSync('/proc/self/cgroup','utf8')}));fs.renameSync(process.argv[1]+'.tmp',process.argv[1]);setInterval(()=>{},1000)")},${JSON.stringify(marker)}],null);`;
- const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:'ignore'});t.after(()=>child.kill('SIGKILL'));
- const pause=()=>new Promise(r=>setTimeout(r,50));
- // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
- for(const end=Date.now()+WAIT_BOUND_MS;!fs.existsSync(marker)&&Date.now()<end;)await pause();
- assert(fs.existsSync(marker),'verification did not start');const observed=JSON.parse(fs.readFileSync(marker,'utf8'));
+ // The marker appears only complete (#2449: published by a rename), so the wait never reads a file still empty
+ const script=`import {runBoundedVerification} from ${JSON.stringify(new URL('../src/verification-resources.mjs',import.meta.url).href)};runBoundedVerification(['--',process.execPath,'-e',${JSON.stringify(publishSource('process.argv[1]',"JSON.stringify({pid:process.pid,cgroup:require('fs').readFileSync('/proc/self/cgroup','utf8')})")+';setInterval(()=>{},1000)')},${JSON.stringify(marker)}],null);`;
+ const {child,output}=spawnPeer(process.execPath,['--input-type=module','-e',script],{},path.join(root,'controller.err'));t.after(()=>child.kill('SIGKILL'));
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
+ // pass; #2449: a Controller that ends first fails the wait at once with its exit and stderr
+ await waitForFile(marker,{what:'verification did not start',peer:child,output,interval:50});const observed=JSON.parse(fs.readFileSync(marker,'utf8'));
  const unit=path.basename(path.dirname(observed.cgroup.trim().split('::')[1]));
  t.after(()=>{try{execFileSync('systemctl',['--user','stop',unit],{stdio:'ignore'});}catch{/* Already stopped. */}});
  child.kill('SIGKILL');
  const dir=path.join('/sys/fs/cgroup',observed.cgroup.trim().split('::')[1]);
- for(const end=Date.now()+WAIT_BOUND_MS;fs.existsSync(dir)&&Date.now()<end;)await pause();
- assert.equal(fs.existsSync(dir),false,'orphan verification cgroup remains');
+ // The kernel removes the cgroup after the stop: no process publishes it, so there is no peer to watch
+ await waitUntil(()=>!fs.existsSync(dir),{what:'orphan verification cgroup remains',peer:null,interval:50});
 });
 
 test('killed resource observer retains failure diagnostics and confirms cleanup',{skip:!enabled||process.env.ASC_TEST_CGROUP!=='1'},async()=>{

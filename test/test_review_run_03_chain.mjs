@@ -1,7 +1,7 @@
 // #2179: review-run tests, independently scheduled by the existing Node test runner.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
-import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishFile,waitSource} from './helpers/peer-file.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -167,11 +167,11 @@ test('#2348 design warnings use the Git root from a subdirectory and reach stdou
  const f=setup(t,{testCommand:true}),sub=path.join(f.repo,'lib'),seen=path.join(f.root,'design-warning-seen');
  fs.writeFileSync(path.join(sub,'calc.mjs'),"export const add=(a,b)=>a+b;\nexport const trim=s=>s.replace(/\\s+$/,'');\n");
  // The synthetic declared test succeeds only if the parent has already observed the warning on stdout.
- fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(const deadline=Date.now()+${WAIT_BOUND_MS};Date.now()<deadline&&!fs.existsSync(seen);)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nconst ok=${waitSource({file:'seen',what:'the parent saw the warning on stdout',failAtBound:false})};console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
  const child=spawn(process.execPath,[CLI,'review-run',sub,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
  const output=await new Promise((resolve,reject)=>{
   let stdout='',stderr='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
-  child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.includes('lib/calc.mjs:2 正規表現')&&!fs.existsSync(seen))fs.writeFileSync(seen,'seen');});
+  child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.includes('lib/calc.mjs:2 正規表現')&&!fs.existsSync(seen))publishFile(seen,'seen');});
   child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
  });
  assert.equal(output.code,0,output.stdout+output.stderr);assert(fs.existsSync(seen));
@@ -191,14 +191,14 @@ test('#2348 long cycle warning reaches the entire stdout pipe before the synchro
  const line=`- ${files[0]} import の循環（この変更で足したimportが載る。直すか、残す理由を書く）：${[...files.map(file=>`${file}:1`),files[0]].join(' → ')}\n`;
  const expected=Buffer.from(line);assert(expected.length>128*1024,'exercise a pipe write larger than an ordinary pipe buffer');
  // The separate test process can pass only after the parent has received every byte of the warning, including its tail.
- fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nfor(const deadline=Date.now()+${WAIT_BOUND_MS};Date.now()<deadline&&!fs.existsSync(seen);)await new Promise(resolve=>setTimeout(resolve,10));\nconst ok=fs.existsSync(seen);console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
+ fs.writeFileSync(path.join(f.root,'project-test.mjs'),`import fs from 'node:fs';\nconst seen=${JSON.stringify(seen)};\nconst ok=${waitSource({file:'seen',what:'the parent saw the warning on stdout',failAtBound:false})};console.log('ℹ tests 1');console.log('ℹ pass '+(ok?1:0));console.log('ℹ fail '+(ok?0:1));process.exit(ok?0:1);\n`);
  const child=spawn(process.execPath,[CLI,'review-run',f.repo,'--base','main','--host','claude','--pre-commit'],{cwd:f.repo,stdio:['ignore','pipe','pipe']});
  const output=await new Promise((resolve,reject)=>{
   const chunks=[];let stdout=Buffer.alloc(0),stderr='',paused=false;child.stderr.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
    chunks.push(chunk);stdout=Buffer.concat(chunks);
    if(!paused){paused=true;child.stdout.pause();setTimeout(()=>child.stdout.resume(),50);}
-   if(stdout.includes(expected)&&!fs.existsSync(seen))fs.writeFileSync(seen,'complete');
+   if(stdout.includes(expected)&&!fs.existsSync(seen))publishFile(seen,'complete');
   });
   child.stderr.on('data',chunk=>stderr+=chunk);child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
  });

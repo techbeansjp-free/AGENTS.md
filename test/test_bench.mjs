@@ -8,6 +8,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {settlesWithin, spawnBounded, WAIT_BOUND_MS, CHILD_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishSource} from './helpers/peer-file.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
@@ -931,7 +932,7 @@ test('claudeShimSource: signal・本物の無い起動・大きな出力・stdou
     // 本物がstdoutを握る孫を残して終わっても、待ち続けずに終わる。#2427: 孫は試験が止めるまで握り続けるので、shimが返った時に
     // 孫がまだ動いていること（出来事の順序）で、孫の終わりを待たないことを確かめる。上限は止まった試験を残さないためだけ。
     const grandPid = path.join(d, 'grand.pid');
-    const grand = shim(make('grand', `const g = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}); require('fs').writeFileSync(${JSON.stringify(grandPid)}, String(g.pid)); g.unref(); process.stdout.write('done\\n');`), 'grand');
+    const grand = shim(make('grand', `const g = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}); ${publishSource(JSON.stringify(grandPid), 'String(g.pid)')}; g.unref(); process.stdout.write('done\\n');`), 'grand');
     const pg = spawnSync(grand.bin, ['-p'], {encoding: 'utf8', timeout: WAIT_BOUND_MS, killSignal: 'SIGKILL'}); // shimはSIGTERMを本物へ渡して自分は終わらない
     try {
       assert.notEqual(pg.error?.code, 'ETIMEDOUT', `shimが${WAIT_BOUND_MS}msの上限までに終わらない（試験の結果ではない）`);

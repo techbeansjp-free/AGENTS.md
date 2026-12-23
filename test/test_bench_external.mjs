@@ -5,7 +5,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
-import {spawnBounded, WAIT_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {waitSource} from './helpers/peer-file.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
@@ -331,7 +332,8 @@ test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域�
     for (const x of [tasks, fakeBin, tmp]) fs.mkdirSync(x);
     writeMarkedTask(tasks, 'U91', 'first');
     // 偽のclaude：未公開課題の指示（目印を含む）を受けたら、指示から取った名前のfileを一時領域へすぐ作る。
-    // 固定課題（T1）の試行は、並列で動くU91がそのfileを作るまで待って終わる（U91の作った名前が、T1の試行の監視の窓に必ず入る。待つのは最大90秒）。
+    // 固定課題（T1）の試行は、並列で動くU91がそのfileを作るまで待って終わる（U91の作った名前が、T1の試行の監視の窓に必ず入る。待つのはWAIT_BOUND_MSまで）。
+    // #2449: 作ること自体が測る対象（一時領域に現れる名前）で、中身は読まないので、renameせずに直接作る。U91のpidはT1から分からないので、相手の終了は見ない。
     fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
 const fs = require('fs'), path = require('path');
 if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
@@ -339,7 +341,7 @@ const prompt = process.argv[process.argv.indexOf('-p') + 1] ?? '';
 const m = /(${MARK}-[a-z]+)/.exec(prompt);
 const made = path.join(${JSON.stringify(fs.realpathSync(tmp))}, 'asc77-${MARK}-prompt');
 if (m) fs.writeFileSync(made, 'x');
-else for (const end = Date.now() + ${WAIT_BOUND_MS}; !fs.existsSync(made) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+else ${waitSource({until: 'fs.existsSync(made)', what: 'U91の試行が一時領域にfileを作る'})};
 console.log('done');
 `, {mode: 0o755});
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],
