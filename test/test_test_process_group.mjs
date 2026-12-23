@@ -4,7 +4,19 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import fs
 import {setTimeout as delay} from 'node:timers/promises';import {tempDir} from './helpers/temp-dir.mjs';
 import {groupSpawnSync,liveMembers} from '../src/test-process-group.mjs';
 const posix={skip:process.platform==='win32'};
-const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
+// Whether pid is a process that still runs. kill(pid, 0) also answers for an unreaped zombie (under a PID 1 or a subreaper
+// that does not reap), so where procDir (Linux /proc) shows the process, one whose threads (task/*/stat) are all Z is
+// ended; a task list it cannot read, or a thread not in Z, is still running (CodeRabbit on #2444). fs is passed in so
+// the same function runs in the driver below, which is CommonJS.
+const running=(fs,pid,procDir='/proc')=>{
+ try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return false;}
+ const state=file=>{try{const t=fs.readFileSync(file,'utf8');return t.slice(t.lastIndexOf(')')+2).split(' ')[0];}catch{return null;}};
+ if(state(procDir+'/'+pid+'/stat')!=='Z')return true;
+ let tasks;try{tasks=fs.readdirSync(procDir+'/'+pid+'/task');}catch{return true;}
+ return tasks.length===0||tasks.some(id=>state(procDir+'/'+pid+'/task/'+id+'/stat')!=='Z');
+};
+// A process just sent SIGKILL may be there for a moment before it is reaped: it is waited on for up to 2 s.
+const alive=pid=>{const until=Date.now()+2000;while(running(fs,pid)){if(Date.now()>=until)return true;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);}return false;};
 const node=JSON.stringify(process.execPath);
 // A process that ignores SIGTERM and writes its pid: only SIGKILL ends it.
 const STUBBORN="process.on('SIGTERM',()=>{});require('node:fs').writeFileSync(process.argv[2],String(process.pid));setInterval(()=>{},1000);";
@@ -68,7 +80,7 @@ test('a signal to the helper kills the group and the helper ends only once it is
  // The driver keeps SIGTERM from ending itself, so it reads what the helper returns and checks the member at once.
  const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
 const r=groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});
-const pid=Number(require('node:fs').readFileSync(${JSON.stringify(path.join(g.dir,'pid'))},'utf8'));let alive=true;try{process.kill(pid,0);}catch(e){alive=e.code!=='ESRCH';}
+const pid=Number(require('node:fs').readFileSync(${JSON.stringify(path.join(g.dir,'pid'))},'utf8'));const alive=(${running})(require('node:fs'),pid);
 console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','pipe','inherit']});
  let out='';child.stdout.on('data',d=>{out+=d;});
@@ -83,6 +95,40 @@ console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  const result=JSON.parse(out.trim());g.pid('pid');
  assert.equal(result.code,'ASC_TEST_GROUP',out);
  assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
+});
+
+// CodeRabbit on #2444: after a normal exit the group gets SIGKILL whatever the group check says, since a /proc listing
+// can miss a member forked after it. A preload in the helper makes that check say "no live member" (a Linux /proc that
+// shows this process alone) while a member that ignores SIGTERM is still there.
+test('after a normal exit the group is killed even when the check finds no live member',posix,t=>{
+ const g=setup(t);
+ fs.writeFileSync(path.join(g.dir,'blind.cjs'),`const fs=require('node:fs'),r=fs.readdirSync,f=fs.readFileSync;
+Object.defineProperty(process,'platform',{value:'linux'});
+fs.readdirSync=(p,...a)=>p==='/proc'?[String(process.pid)]:r.call(fs,p,...a);
+fs.readFileSync=(p,...a)=>p==='/proc/'+process.pid+'/stat'?process.pid+' (node) S 1 '+process.pid+' '+process.pid+' 0 -1':f.call(fs,p,...a);`);
+ const env={...process.env,NODE_OPTIONS:`--require=${path.join(g.dir,'blind.cjs')}`};
+ const r=groupSpawnSync(`${node} stubborn.cjs pid & while [ ! -s pid ]; do sleep 0.05; done`,{cwd:g.dir,env,stdio:['ignore',g.fd,g.fd],shell:true,timeout:60000});
+ assert.equal(r.status,0,JSON.stringify(r));
+ const left=g.pid('pid');
+ assert.equal(alive(left),false,`the background process (${left}) must be killed though the check missed it`);
+});
+
+// CodeRabbit on #2444: the tests' own liveness check takes an unreaped zombie for ended, and a process with a running
+// thread for running. This process stands for the pid, which kill(pid, 0) answers; the /proc it reads is a fake one.
+test('the tests liveness check: a zombie is ended, a Z main thread with a running thread is not',t=>{
+ const dir=tempDir('asc-test-group-alive-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const put=(rel,line)=>{fs.mkdirSync(path.join(dir,path.dirname(rel)),{recursive:true});fs.writeFileSync(path.join(dir,rel),line);};
+ const me=process.pid;
+ assert.equal(running(fs,me,path.join(dir,'none')),true,'no /proc: the signal answers');
+ put(`${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);put(`${me}/task/${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);
+ assert.equal(running(fs,me,dir),false,'a zombie whose threads are all Z is ended');
+ put(`${me}/task/99999/stat`,'99999 (a) S 1 7 7 0 -1');
+ assert.equal(running(fs,me,dir),true,'a running thread keeps it running');
+ fs.rmSync(path.join(dir,String(me),'task'),{recursive:true});
+ assert.equal(running(fs,me,dir),true,'a task list that cannot be read is running');
+ put(`${me}/stat`,`${me} (a) S 1 7 7 0 -1`);
+ assert.equal(running(fs,me,dir),true,'not Z');
+ assert.equal(running(fs,2**22+12345,dir),false,'no such process');
 });
 
 // CodeRabbit on #2444: a relative TMPDIR still gives the helper a result file it can write from the command's cwd.

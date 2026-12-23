@@ -132,9 +132,9 @@ function main(){
  child.on('exit',(code,signal)=>{
   exit={code,signal};if(timedOut||stopping)return;
   // A command that ended within the limit can leave members behind: they do not outlive it, and if they cannot be
-  // stopped the run is not a pass.
+  // stopped the run is not a pass. SIGKILL goes whatever groupAlive says: a /proc listing can miss a member forked after
+  // it (CodeRabbit on #2444); signalGroup does not signal a group already seen empty.
   for(const t of timers)clearTimeout(t);timers.clear();
-  if(!groupAlive())return finish({});
   signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(groupAlive()?{error:leftError}:{}));
  });
 }
