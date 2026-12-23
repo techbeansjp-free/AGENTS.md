@@ -1130,6 +1130,29 @@
           "afterSha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-MACOS-CI-SINGLE-JOB-001",
+      "status": "staged",
+      "fromVersion": 42,
+      "toVersion": 43,
+      "owner": "repository maintainer (owner decision on 2026-12-23: macOSの必須checkを1つのmacOS jobへまとめ、runnerが割り当てられずに取り消されたjobを自動で再実行する「まとめる＋自動再実行」を選択)",
+      "rationale": "Issue #2450: 必須checkのうち macOS で動く3つのjob（Host protocol (macos-latest)・worktree (macos-latest)・Mac native sandbox and dependencies）が push ごとに macOS runner を1台ずつ取り、runner不足で1つでも取り消されると merge が止まる。ci.yml の host-protocol job の matrix から macos-latest を除き、同じ検査は native-verification.yml の macos job で流す。ci.yml のtrigger（pull_request のみ）、permissions（contents: read）、concurrency、linux・linux (engines floor) の job、Ubuntu・Windows の Host protocol の検査内容と check 名、checkout の数と PR HEAD への固定は変えない。",
+      "rollback": "登録後、適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録し、統合前のcheck構成を同じ二段階手順でまとめて戻す。ci.yml の host-protocol job と worktree-execution.yml の worktree job の matrix へ macos-latest を戻し、native-verification.yml の macos job を元の Mac native sandbox and dependencies job へ戻す。scripts/release.mjs の必須checkと ruleset（main-protection）の必須checkを統合前の3つ（Host protocol (macos-latest)・worktree (macos-latest)・Mac native sandbox and dependencies）へ戻し、rerun-not-acquired.yml の対象workflow名も合わせる。登録済みproposalと品質保護を維持する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "32bb82924efccf25cbaf9de0db2b5d1f933491abe8b4c1d56802ae9ec4f0fa0a",
+          "afterSha256": "0fe5385ac7ceb546d3c69759dbe8ecd388ae77862e69e366d4db78edcd9c546e"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "afterSha256": "44cb730c420480a0477b505ae68af508fb90f96cf0ec54c6ad16949dd427f13a"
+        }
+      ]
     }
   ]
 }
