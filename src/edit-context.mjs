@@ -1061,7 +1061,7 @@ export function reviewNextGuidance(input,options={}){
  const captured=options.captured??requestCaptured(top),skipped='会話の記録が無いか、直前の発話をこの作業の依頼と決められない';
  // #2448: the Issue the worktree was made for (origin.issue) is named where the record gives no request.
  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?origin.issue:null;
- const request=captured?'':`。このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped}）。`+(issue?`元要求はこのworktreeのIssue #${issue} の本文として渡す。Issueを読めない（ghが無い等）か、Issueに無い依頼があれば（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）、--issueの代わりに--request-file <利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile>`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>');
+ const request=captured?'':`。このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped}）。`+(issue?`元要求はこのworktreeのIssue #${issue} の本文として渡す。取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileを--request-file <file>で--issue ${issue}に足す。Issueを読めない（ghが無い等）なら、--issueを外して利用者の依頼の原文のfileだけを渡す`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>');
  // #2313: the chain has no `cd`; #2326: nor a `cd` before it (each git of the chain names the worktree with -C, so a
  // subagent, whose shell returns to its start directory, gets the same note).
  // (PR #2313 initial review part-02 L1) As worktree-create's next: the --test-command placeholder where the base the

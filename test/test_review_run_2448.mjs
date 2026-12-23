@@ -64,7 +64,7 @@ test('review-run stops with the worktree\'s Issue filled in, launches nothing, a
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,0);
  assert.match(stopped.stdout,/^ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（worktree-createの直前の利用者の発話「あとどれくらいで全部終わりそう？」は、/m);
  assert.match(stopped.stdout,/^ASC review-run: 元要求がIssueの本文にあるなら: .* --issue 45$/m);
- assert.match(stopped.stdout,/取り込まなかった発話がこの作業の依頼なら、その発話を含めて/);
+ assert.match(stopped.stdout,/^ASC review-run: 取り込まなかった発話がこの作業の依頼なら.*Issueと併せて渡す: .* --issue 45 --request-file '<原文の絶対path>'$/m);
  const passed=await f.run(['--issue','45'],{...deps,ghIssue:()=>({title:'空文字列',url:'https://example.test/45',body:'空文字列はエラーにする。'})});
  assert.equal(passed.exitCode,0,passed.stdout);assert.equal(f.launches().length,1);
  const input=f.launches()[0].input;
@@ -86,7 +86,7 @@ test('a worktree removed after its merge still bounds the session\'s next start 
  const capture=requestCapture(wt2,{session:r.session});assert.match(capture.reason,/前のworktreeを作るより前のもの/);
  const line=nextCommand(wt2,'main',{packageRoot:f.root,platform:'linux',captured:capture.ok,skipped:capture.reason,issue:45,testDeclared:true});
  assert.match(line,/ review-run \S+ --issue 45（/);assert(!line.includes('<原文の絶対path>'));
- assert.match(line,/前のworktreeを作るより前のもの.*Issue #45 の本文として渡す。Issueを読めない（ghが無い等）か.*--request-file/);
+ assert.match(line,/前のworktreeを作るより前のもの.*Issue #45 の本文として渡す。取り込まなかった発話がこの作業の依頼なら.*--request-file <file>で--issue 45に足す。Issueを読めない（ghが無い等）なら/);
  const none=nextCommand(wt2,'main',{packageRoot:f.root,platform:'linux',captured:false,issue:null,testDeclared:true});
  assert.match(none,/--request-file '<原文の絶対path>'/);assert.match(none,/会話の記録が無いか読めない/);
  // The session's first worktree after a request: taken.
@@ -106,4 +106,22 @@ test('a chain whose first review took its start from the record before this chan
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
  assert(!recheck.stdout.includes('特定できない：'),recheck.stdout);
  assert(f.launches()[1].input.includes(START),'the first request is kept in the re-check');
+});
+
+test('a request that names a related Issue (「#2434で見つけた問題を起票して直して」) stops for the filed Issue, and the printed way gives the user\'s words beside the Issue',async t=>{
+ const REQUEST='#2434で見つけた問題を起票して直して';
+ const r=record(t,[[1000,REQUEST]]);
+ const f=setup(t);f.review(INITIAL);
+ const deps={session:r.session,origin:()=>origin(1500,2448),ghIssue:()=>({title:'元要求',url:'https://example.test/2448',body:'Issueの本文：委任の発話を元要求にしない。'})};
+ const stopped=await f.run([],deps);
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,0);
+ assert.match(stopped.stdout,/別のIssue（#2434）を挙げ、このworktreeのIssue #2448 を挙げない/);
+ // The printed line, with the user's prompt written word for word in the file: both reach the Reviewer.
+ const line=stopped.stdout.split('\n').find(l=>l.includes('Issueと併せて渡す'));
+ const file=path.join(path.dirname(f.requestFile),'skipped-request.md');fs.writeFileSync(file,`${REQUEST}\n`);
+ const words=line.slice(line.indexOf(': node ')+2).split(' --issue ')[1].split(' ');
+ assert.deepEqual(words,['2448','--request-file',"'<原文の絶対path>'"]);
+ const passed=await f.run(['--issue','2448','--request-file',file],deps);
+ assert.equal(passed.exitCode,0,passed.stdout);assert.equal(f.launches().length,1);
+ const input=f.launches()[0].input;assert(input.includes(REQUEST),'the user\'s words');assert(input.includes('Issueの本文：委任の発話を元要求にしない。'),'the Issue');
 });

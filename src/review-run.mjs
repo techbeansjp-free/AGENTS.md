@@ -2075,8 +2075,13 @@ export async function runReviewRun(args,deps={}){
    // Neither the record nor an Issue nor a file: never launched (a review without the request cannot find what is missing).
    stdout.push(`ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（${identified.reason}）。原文なしではReviewerを起動しない。次のどちらかで元要求を渡す。`);
    // #2448: the Issue this worktree was made for (worktree-create recorded it) is filled in, so the parent copies the line.
-   const recorded=originOf()?.issue;
-   stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${((line,n)=>Number.isSafeInteger(n)&&n>0?line.replace(/<N>$/,String(n)):line)(cmd('issue'),recorded)}`,`ASC review-run: 無ければ${/直前の利用者の発話「/.test(identified.reason)?'（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）':''}、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
+   // Where a prompt was not taken (it names another Issue, or is a question), it may still be this work's request (「#2434で
+   // 見つけた問題を起票して直して」): the line that gives it in a file beside the Issue comes before the file alone.
+   const recorded=originOf()?.issue,known=Number.isSafeInteger(recorded)&&recorded>0,skipped=/直前の利用者の発話「/.test(identified.reason);
+   const issueLine=(line=>known?line.replace(/<N>$/,String(recorded)):line)(cmd('issue'));
+   stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${issueLine}`);
+   if(skipped&&known)stdout.push(`ASC review-run: 取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileをIssueと併せて渡す: ${issueLine} --request-file '<原文の絶対path>'`);
+   stdout.push(`ASC review-run: 無ければ${skipped&&!known?'（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）':''}、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
    return done(2);
   }
   // #2179 (astra C-H3, CodeRabbit on #2313): a start that only points at an Issue (「#42を実装して」) is not the request: the
