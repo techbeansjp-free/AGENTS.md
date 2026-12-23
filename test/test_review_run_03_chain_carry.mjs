@@ -23,7 +23,7 @@ test('CodeRabbit 5th (review-run:593): --restart --pre-commit after a record run
  const pre=await runReviewRun([f.repo,'--base','main','--restart','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:f.repo});
  assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/失敗した/,pre.stdout);assert.equal(f.testRuns(),runs+1,'the test ran before the commit');
  assert.match(pre.stdout,/commitしていない。Reviewerを起動していない。落ちたtest/);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
- // (A docs-only change without a record still skips it: the light docs-only case of the --pre-commit chain test above.)
+ // (A docs-only change without a record still skips it: the light docs-only case of the --pre-commit chain test in test_review_run_03_chain_precommit.mjs.)
 });
 
 test('CodeRabbit 5th (asc-v05:289): a light verdict whose record cannot be written stays light and says so on stderr',{skip:unreadableSkip&&'permissions are not enforced here'},async t=>{
