@@ -112,6 +112,14 @@ test('protected helpers, CI files and indirect or missing configuration cannot b
  fs.unlinkSync(path.join(f.candidate,'eslint.config.mjs'));f.check(false);f.reset();
  fs.rmSync(path.join(f.candidate,'.github'),{recursive:true});fs.symlinkSync(path.join(f.base,'.github'),path.join(f.candidate,'.github'),process.platform==='win32'?'junction':'dir');f.check(false);
 });
+// #2459: the macOS Host protocol check left the protected ci.yml for native-verification.yml (#2450), so that file is protected too.
+test('a candidate that drops the macOS Host protocol check from native-verification.yml is rejected without a registered proposal',t=>{
+ const f=fixture(t),file=path.join(f.candidate,'.github/workflows/native-verification.yml'),text=fs.readFileSync(file,'utf8');
+ const dropped=text.replace(/^ {6}- name: "Host protocol: [^\n]*\n(?: {8}[^\n]*\n)+/gmu,'');
+ assert.match(text,/- name: "Host protocol: /);assert.doesNotMatch(dropped,/- name: "Host protocol: /);
+ // f.check returns nothing when the checker throws; require a JSON rejection that names the missing registration.
+ fs.writeFileSync(file,dropped);const result=f.check(false,/事前登録済み/);assert.ok(result,'the checker must reject with a result, not throw');
+});
 test('strict JSON parser preserves special keys and rejects duplicate authority keys',()=>{
  const script=`import assert from 'node:assert/strict';import {parseJsonStrict,stableJson} from './scripts/quality-support/lib/security.ts';
  for(const text of ['{"__proto__":{"polluted":true}}','{"__proto__":null}','{"constructor":1,"prototype":2}']){const parsed=parseJsonStrict(text);assert.deepEqual(parsed,JSON.parse(text));assert.equal(Object.getPrototypeOf(parsed),Object.prototype);assert.deepEqual(JSON.parse(stableJson(parsed)),JSON.parse(text));}
