@@ -1136,7 +1136,8 @@ export function unusedTestCommand(given,{declared=null,stored=null,light=false,r
  if(light)return `${head}risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない（testの宣言があっても同じ）。`;
  // CodeRabbit on #2464: the declaration given as the words it runs (`npm test` for ["npm","test"]) is the command that runs.
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):null;
- if(declared&&(given.trim()===shown||given.trim()===declared.join(' ')))return null;
+ // Only the shown form: joining the words without quotes would take 'node --test a b.mjs' for ["node","--test","a b.mjs"].
+ if(declared&&given.trim()===shown)return null;
  // CodeRabbit on #2464: an unchanged HEAD replays its review: no test runs, neither the given command nor the chain's.
  if(replay)return declared||stored!==given?`${head}このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）。`:null;
  if(declared)return `${head}.agent-skill-chain/light-path.jsonのtestCommand（${oneLine(shown,300)}）を実行する（宣言があると--test-commandは使われない）。`;
