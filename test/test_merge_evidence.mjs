@@ -484,9 +484,12 @@ test('#2437 CodeRabbit: a pass is not written between a failure\'s judgement and
 
 // (CodeRabbit) A writer stops before its rename, holding the short lock past a failure's wait; the failure removes
 // without it (nothing is there yet). The writer renames and stops again before it judges again: a hook before #2437
-// (which does not read the failure records) uses only `asc-merge-evidence/v1` records, so it does not use the v2 pass in
-// place, and this hook refuses it by the failure record. Let go, the writer takes its pass back.
-const oldHookUses=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))?.schema==='asc-merge-evidence/v1';}catch{return false;}}; // entries() before #2437
+// (which does not read the failure records) does not use the pass in place, whose `expiresAt` is not a time, and this
+// hook refuses it by the failure record. Let go, the writer takes its pass back.
+// The merge hook and the removal of src/merge-evidence.mjs before #2437 (entries, mergeEvidenceDecision, revokeEvidence).
+const OLD_SCHEMA='asc-merge-evidence/v1';
+const oldHookUses=(file,now)=>{try{const e=JSON.parse(fs.readFileSync(file,'utf8'));const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return e?.schema===OLD_SCHEMA&&Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;}catch{return false;}};
+const oldRemove=(dir,pr,head)=>{for(const name of fs.readdirSync(dir).filter(n=>n.endsWith('.json'))){const file=path.join(dir,name);try{const e=JSON.parse(fs.readFileSync(file,'utf8'));if(e?.schema===OLD_SCHEMA&&(e.pr===pr||String(e.head).toLowerCase()===head))fs.rmSync(file,{force:true});}catch{/* as before #2437 */}}};
 test('#2437 CodeRabbit: a pass renamed after a failure removed without the short lock is used by no hook and taken back',{skip:process.platform==='win32'},async t=>{
  const {root}=repo(t),file=evidenceFile(root),lock=`${file}.lock`,sync=tempDir('asc-merge-late-rename-');t.after(()=>fs.rmSync(sync,{recursive:true,force:true}));
  fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -503,8 +506,8 @@ test('#2437 CodeRabbit: a pass renamed after a failure removed without the short
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-3000,T0-1000),wait:50}),[]);
  fs.writeFileSync(at('go1'),'');
  await until('paused2');
- assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).schema,'asc-merge-evidence/v2','the pass is in place');
- assert.equal(oldHookUses(file),false,'a hook before #2437 does not use it');
+ assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).format,2,'the pass is in place');
+ assert.equal(oldHookUses(file,T0+600),false,'a hook before #2437 does not use it');
  assert.equal(decide(root,MERGE,{now:T0+600})?.decision,'deny','this hook refuses it by the failure record');
  fs.writeFileSync(at('go2'),'');
  assert.equal(await done,0,err);
@@ -514,15 +517,21 @@ test('#2437 CodeRabbit: a pass renamed after a failure removed without the short
  assert.equal(fs.existsSync(lock),false);assert.equal(fs.existsSync(`${lock}.reclaim`),false);
 });
 
-// A v1 record (a merge-check before #2437) binds no read: this hook does not use it, and a failure or a new check of the
-// PR removes it, so a hook before #2437 does not use it after that failure either.
-test('#2437 CodeRabbit: a v1 pass is not used and is removed by a failure that names it',t=>{
- const {root}=repo(t),file=evidenceFile(root);
+// (review M1) Hooks and merge-checks of both sides of #2437 share the evidence directory: a hook before #2437 does not
+// use a pass this writes; a merge-check before #2437 removes it by PR or HEAD when it runs or fails; this hook does not use
+// a pass a merge-check before #2437 wrote (no binding of its read), and a failure removes it.
+test('#2437 review M1: passes and removals of a merge-check before #2437 and of this one do not let a stopped pass through',t=>{
+ const {root}=repo(t),file=evidenceFile(root),dir=path.dirname(file);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
- const e=JSON.parse(fs.readFileSync(file,'utf8'));fs.writeFileSync(file,JSON.stringify({...e,schema:'asc-merge-evidence/v1'}));
+ assert.equal(decide(root,MERGE,{now:T0+100}),null,'this hook uses it');
+ assert.equal(oldHookUses(file,T0+100),false,'a hook before #2437 does not');
+ oldRemove(dir,12,H);assert.equal(fs.existsSync(file),false,'a merge-check before #2437 removes it');
  assert.equal(decide(root,MERGE,{now:T0+100})?.decision,'deny');
- assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[file]);
- assert.equal(fs.existsSync(file),false);
+ // A pass from before #2437: no format, its expiry in expiresAt.
+ const e=passed();fs.writeFileSync(file,JSON.stringify({schema:OLD_SCHEMA,repo:e.repo,pr:e.pr,head:e.head,base:e.base,baseSha:e.baseSha,passedAt:iso(T0),expiresAt:iso(T0+EVIDENCE_TTL_MS)}));
+ assert.equal(oldHookUses(file,T0+100),true);
+ assert.match(decide(root,MERGE,{now:T0+100})?.reason??'',/束縛が無い/,'this hook does not use it');
+ assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[file],'a failure removes it');
 });
 
 // (CodeRabbit) Processes in a controlled order: A stops at a point under the short lock (`.reclaim`); B, which began
