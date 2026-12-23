@@ -69,6 +69,9 @@ test('the rerun is skipped at the attempt limit, for a fork, for other events, a
   [{run,jobs,current:{...run,run_attempt:2,status:'queued',conclusion:null}},/the run is now at attempt 2/],
   [{run,jobs,current:{...run,status:'in_progress'}},/the run is now in_progress/],
   [{run,jobs,current:{}},/the current state of the run is missing/],
+  // Fail closed: a missing id or number must not equal a missing one in the current run or the run list.
+  [{run:{...run,id:undefined},jobs,current:{}},/the run has no valid id or number/],
+  [{run:{...run,run_number:null},jobs,runs:{workflow_runs:[{id:run.id+1}]}},/the run has no valid id or number/],
  ];
  for(const [input,reason] of cases){const r=decide(t,input);assert.equal(r.decision,'skip',reason.source);assert.match(r.reason,reason);}
  assert.equal(decide(t,{run:{...run,run_attempt:2},jobs}).decision,'rerun','the second attempt may still be rerun once');

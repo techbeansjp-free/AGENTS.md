@@ -56,6 +56,8 @@ jobs:
            const failed=jobs.jobs.filter(job=>!passed.has(job.conclusion));
            if(!failed.some(notAcquired))return 'no job was cancelled before a step ran';
            if(!failed.every(notAcquired))return 'another job failed, and a rerun would not make the run pass';
+           // Compare only valid ids and numbers: a missing one must not match another missing one.
+           if(!Number.isInteger(run.id)||!Number.isInteger(run.run_number))return 'the run has no valid id or number';
            if(!Array.isArray(runs.workflow_runs))return 'the run list is missing';
            if(runs.workflow_runs.some(other=>other.id!==run.id&&other.run_number>run.run_number))return 'a newer run of this workflow exists for the branch';
            // The event can arrive late, after the run was rerun: only the latest attempt, completed, is rerun.
