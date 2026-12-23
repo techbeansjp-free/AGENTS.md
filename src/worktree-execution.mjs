@@ -9,8 +9,7 @@ import {projectLocation} from './project-location.mjs';
 import {editHookRegistered} from './project-assets.mjs';
 import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
-import {localConfig} from './risk-check.mjs';
-import {hasTestCommand} from './probe.mjs';
+import {localConfig,hasTestCommand} from './risk-check.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -99,7 +98,7 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // #2179 (x2179all, N=5): with the record, the command has no request argument at all. The line used to add
  // 「Issueがあれば--issue <N>を足す」; 5 of 5 parents did, gh was not there, and each lost 2 turns (about 65k tokens) on the
  // way back to this same command. The CLI holds the state of the work: the request is already in the record.
- // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/review-run.mjs, the reading
+ // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/session-request.mjs, the reading
  // review-run does later): only a Host without a record (Codex, no record file), or a record whose prompt before the
  // worktree-create is not tied to this work (#2448), is shown --issue (the recorded Issue) or --request-file.
  // #2179 (astra A-H5, C-H2): review-run starts Claude Code as the Reviewer, so it is the next command only inside
