@@ -1,0 +1,67 @@
+name: Rerun jobs not acquired by a runner
+# runnerが割り当てられないまま取り消されたjob（stepが0）だけを、回数に上限を付けて自動で再実行する（#2450）。
+# workflow_runはdefault branchにあるこのfileで動く。workflowsにはfile名でなく各workflowのname:を書く。
+on:
+  workflow_run:
+    workflows: ["v0.5 Linux品質検証", "Current Host worktree execution", "macOS verification"]
+    types: [completed]
+# 再実行のAPIを呼ぶ権限だけを持つ。repositoryのcodeはcheckoutせず、PRのcodeを実行しない。
+permissions:
+  actions: write
+jobs:
+  rerun:
+    # 安く弾ける条件だけをここで見て、runnerを取らずに終える。判定の正本は下のDECIDEのscript（同じ条件も見る）。
+    # runnerが割り当てられなかったrunはfailure、新しいpushのconcurrencyや手での取消しはcancelledになる（実測）。
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Rerun when only jobs not acquired by a runner failed
+        # 値はenvで渡し、run:の中に${{ }}で埋め込まない（branch名等によるscriptの注入を防ぐ）。
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=20 > "$RUNNER_TEMP/runs.json"
+          decision=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" <<'DECIDE'
+          // Inputs: the workflow_run event, the jobs of its attempt and the recent runs of its workflow on its branch.
+          // Prints "rerun" or "skip" (the reason goes to stderr). test/test_ci_rerun_not_acquired.mjs runs this text.
+          import fs from 'node:fs';
+          const maxAttempt=3;
+          const [eventPath,jobsPath,runsPath]=process.argv.slice(2);
+          const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+          const run=read(eventPath).workflow_run,jobs=read(jobsPath),runs=read(runsPath);
+          const passed=new Set(['success','skipped','neutral']);
+          // A job never acquired by a runner is cancelled with no step.
+          const notAcquired=job=>job.status==='completed'&&job.conclusion==='cancelled'&&Array.isArray(job.steps)&&job.steps.length===0;
+          const reason=(()=>{
+           if(run?.event!=='pull_request')return `event ${run?.event}`;
+           if(!run.head_repository?.full_name||run.head_repository.full_name!==run.repository?.full_name)return 'a run of a fork';
+           // A cancel by concurrency (a newer push) or by hand makes the run cancelled; a job not acquired makes it failure.
+           if(run.conclusion!=='failure')return `run conclusion ${run.conclusion}`;
+           if(!Number.isInteger(run.run_attempt)||run.run_attempt>=maxAttempt)return `attempt ${run.run_attempt} is at the limit ${maxAttempt}`;
+           if(!Array.isArray(jobs.jobs)||jobs.total_count!==jobs.jobs.length)return 'the job list is incomplete';
+           const failed=jobs.jobs.filter(job=>!passed.has(job.conclusion));
+           if(!failed.some(notAcquired))return 'no job was cancelled before a step ran';
+           if(!failed.every(notAcquired))return 'another job failed, and a rerun would not make the run pass';
+           if(!Array.isArray(runs.workflow_runs))return 'the run list is missing';
+           if(runs.workflow_runs.some(other=>other.id!==run.id&&other.run_number>run.run_number))return 'a newer run of this workflow exists for the branch';
+           return '';
+          })();
+          console.error(reason?`skip: ${reason}`:`rerun: run ${run.id} attempt ${run.run_attempt}`);
+          console.log(reason?'skip':'rerun');
+          DECIDE
+          )
+          if [ "$decision" = rerun ]; then
+            gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          fi
