@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
-import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -342,10 +342,10 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- const locations=output=>JSON.stringify(output.split('\0\0').map(record=>record.split('\0')[0]).filter(name=>name.startsWith('worktree ')).sort());
- retainReviewInventory(snapshots,`review worktrees:${worktree}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,mergedPrBranch,snapshots});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
+ const locations=output=>reviewWorktreeLocations(output,branches);
+ retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify([...branches].sort())}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
  for(const record of list.split('\0\0')){

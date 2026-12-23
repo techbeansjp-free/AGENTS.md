@@ -1663,11 +1663,13 @@ export function retainReviewInventory(snapshots,key,readInventory,inventory,{def
  snapshots.set(key,{inventory,readInventory,deferred});
 }
 export function verifyRetainedSplitSnapshots(snapshots,{includeDeferred=true}={}){
+ // One boundary reads each source again once: readInventory(pass) may share a fresh read with the others of this call (#2462).
+ const pass=new Map();
  for(const [location,snapshot] of snapshots){
   if('readInventory' in snapshot){
    // Git relationship checks are repeated at the outer acceptance boundary, not for every evidence file read.
    if(snapshot.deferred&&!includeDeferred)continue;
-   if(snapshot.readInventory()!==snapshot.inventory)throw changedDuringValidation(`${location}: the review inventory changed during validation`);
+   if(snapshot.readInventory(pass)!==snapshot.inventory)throw changedDuringValidation(`${location}: the review inventory changed during validation`);
    continue;
   }
   if('fileHash' in snapshot){
