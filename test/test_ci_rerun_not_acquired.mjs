@@ -139,12 +139,12 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
  const dir=tempDir('asc-rerun-block-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const bin=path.join(dir,'bin');fs.mkdirSync(bin);
  // A stand-in for gh: logs its arguments and answers the two reads from files.
- fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n *"/issues/"*"/comments"*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n *"/issues/$FAIL_PR/comments"*) exit 1;;\n *"/issues/"*"/comments"*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
  const script=path.join(dir,'run.sh');fs.writeFileSync(script,runBlock);
- const play=(name,run,jobs,runs,current=run)=>{
+ const play=(name,run,jobs,runs,current=run,failPr='none')=>{
   const log=path.join(dir,`${name}.log`),summary=path.join(dir,`${name}-summary.md`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`),currentFile=path.join(dir,`${name}-current.json`);
   fs.writeFileSync(event,JSON.stringify({workflow_run:run}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));fs.writeFileSync(currentFile,JSON.stringify(current));
-  const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,FIX_CURRENT:currentFile,
+  const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,FAIL_PR:failPr,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,FIX_CURRENT:currentFile,
    GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:'fix/1-branch;$(exit 7)'}});
   return {status:r.status,stdout:r.stdout,stderr:r.stderr,calls:fs.readFileSync(log,'utf8').trim().split('\n'),summary:fs.existsSync(summary)?fs.readFileSync(summary,'utf8'):''};
  };
@@ -164,11 +164,18 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
  assert.equal(stale.status,0,stale.stderr);assert.equal(stale.calls.length,3);assert.ok(!stale.calls.some(line=>line.includes('rerun-failed-jobs')));
  // #2470: at the limit the step does not POST a rerun; it comments on the PR, writes an error annotation and a summary that
  // say to rerun by hand, and ends with 0 (the run of this workflow belongs to the default branch's commit).
- const message=`Run https://github.com/example/repo/actions/runs/${run.id} was not acquired by a runner up to attempt ${maxAttempt}, the limit of automatic reruns. Rerun it by hand: \`gh run rerun ${run.id} --failed\``;
+ const message=`Run https://github.com/example/repo/actions/runs/${run.id} was not acquired by a runner up to attempt ${maxAttempt}, the limit of automatic reruns. If it has not been rerun or replaced by a newer run since, rerun it by hand: \`gh run rerun ${run.id} --failed\``;
  const last={...run,run_attempt:maxAttempt,repository:{...run.repository,id:1},pull_requests:[{base:{repo:{id:1}},number:2467}]},exhausted=play('exhausted',last,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
  assert.equal(exhausted.status,0,exhausted.stderr);assert.ok(!exhausted.calls.some(line=>line.includes('rerun-failed-jobs')));
  assert.deepEqual(exhausted.calls.slice(3),[`api -X POST repos/example/repo/issues/2467/comments -f body=${message}`]);
  assert.equal(exhausted.stdout,`::error title=Rerun budget exhausted::${message}\n`);assert.equal(exhausted.summary,`${message}\n`);
+ // A failed comment is shown for that PR only, the next PR is still commented on, and the step still ends with 0.
+ const two={...last,pull_requests:[{base:{repo:{id:1}},number:2467},{base:{repo:{id:1}},number:2468}]};
+ const failed=play('exhausted-comment-fails',two,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]},two,'2467');
+ assert.equal(failed.status,0,failed.stderr);
+ assert.deepEqual(failed.calls.slice(3).map(line=>line.split(' -f ')[0]),['api -X POST repos/example/repo/issues/2467/comments','api -X POST repos/example/repo/issues/2468/comments']);
+ assert.equal(failed.stdout,`::error title=Rerun budget exhausted::${message}\n::warning title=PR comment failed::Could not comment on pull request #2467.\n`);
+ assert.equal(failed.summary,`${message}\nCould not comment on pull request #2467.\n`);
  const noPr=play('exhausted-no-pr',{...last,pull_requests:[]},jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]});
  assert.equal(noPr.status,0,noPr.stderr);assert.equal(noPr.calls.length,3);assert.equal(noPr.summary,`${message}\n`);
 });

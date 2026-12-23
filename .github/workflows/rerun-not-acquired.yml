@@ -93,10 +93,14 @@ jobs:
               gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs";;
             exhausted)
               # RUN_IDとRUN_ATTEMPTとPRの番号はscriptが整数と確かめた値。PRはbaseがこのrepositoryのものだけ。branch名等は書かない。
-              message="Run https://github.com/$REPOSITORY/actions/runs/$RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns. Rerun it by hand: \`gh run rerun $RUN_ID --failed\`"
+              message="Run https://github.com/$REPOSITORY/actions/runs/$RUN_ID was not acquired by a runner up to attempt $RUN_ATTEMPT, the limit of automatic reruns. If it has not been rerun or replaced by a newer run since, rerun it by hand: \`gh run rerun $RUN_ID --failed\`"
               echo "::error title=Rerun budget exhausted::$message"
               printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              # commentの失敗は、そのPRだけをwarningとsummaryに示して次のPRへ進み、jobは落とさない。
               for pr in $prs; do
-                gh api -X POST "repos/$REPOSITORY/issues/$pr/comments" -f body="$message" > /dev/null
+                if ! gh api -X POST "repos/$REPOSITORY/issues/$pr/comments" -f body="$message" > /dev/null; then
+                  echo "::warning title=PR comment failed::Could not comment on pull request #$pr."
+                  printf '%s\n' "Could not comment on pull request #$pr." >> "$GITHUB_STEP_SUMMARY"
+                fi
               done;;
           esac
