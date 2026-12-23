@@ -1130,14 +1130,16 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  * the command goes through the declaration, which the Reviewer reads in the diff. A docs-only change on the light path runs
  * no test at all (light), so a given command is said to be unused there too.
  */
-export function unusedTestCommand(given,{declared=null,stored=null,light=false,replay=false}={}){
+export function unusedTestCommand(given,{declared=null,stored=null,light=false,replay=false,platform=process.platform}={}){
  if(typeof given!=='string')return null;
  const head=`ASC review-run: 渡した--test-command（${oneLine(given,300)}）は実行しない。`;
  if(light)return `${head}risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない（testの宣言があっても同じ）。`;
  // CodeRabbit on #2464: the declaration given as the words it runs (`npm test` for ["npm","test"]) is the command that runs.
- const shown=declared?declared.map(x=>shellArg(x)).join(' '):null;
- // Only the shown form: joining the words without quotes would take 'node --test a b.mjs' for ["node","--test","a b.mjs"].
- if(declared&&given.trim()===shown)return null;
+ const shown=declared?declared.map(x=>shellArg(x,platform)).join(' '):null;
+ // The shown form, or the words joined when none needs quoting (Windows shows "npm" "test" for `npm test`, review 005 L1).
+ // Words that need quoting are not joined bare: 'node --test a b.mjs' is not ["node","--test","a b.mjs"] (review 004 M1).
+ const plain=declared&&declared.every(x=>/^[\w@%+=:,./-]+$/.test(x))?declared.join(' '):null;
+ if(declared&&(given.trim()===shown||given.trim()===plain))return null;
  // CodeRabbit on #2464: an unchanged HEAD replays its review: no test runs, neither the given command nor the chain's.
  if(replay)return declared||stored!==given?`${head}このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）。`:null;
  if(declared)return `${head}.agent-skill-chain/light-path.jsonのtestCommand（${oneLine(shown,300)}）を実行する（宣言があると--test-commandは使われない）。`;

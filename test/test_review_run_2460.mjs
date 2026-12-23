@@ -28,12 +28,14 @@ test('#2460: unusedTestCommand names the command that runs instead and why, and 
  assert.equal(unusedTestCommand('npm test',{stored:'npm test'}),null,'the recorded command given again');
  assert.equal(unusedTestCommand('npm test',{}),null,'nothing recorded or declared: the given one runs');
  assert.match(unusedTestCommand('node --test a.mjs',{stored:'npm test'}),/（node --test a\.mjs）は実行しない。再確認は初回のreview-runが記録した命令（npm test）で検証する[\s\S]*testCommandを宣言する/);
- assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason when the given command differs from it');
+ assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test',platform:'linux'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason when the given command differs from it');
  // CodeRabbit on #2464: the declaration given as the words it runs is the command that runs: no notice.
  assert.equal(unusedTestCommand('npm test',{declared:['npm','test']}),null);
  assert.equal(unusedTestCommand("node --test 'a b.mjs'",{declared:['node','--test','a b.mjs']}),null,'as review-run shows it');
+ // Review 005 L1: plain words given bare are the declaration on every platform (Windows shows each word in double quotes).
+ assert.equal(unusedTestCommand('npm test',{declared:['npm','test'],platform:'win32'}),null);
  // Review 004 M1: the words joined without their quotes are another command (two files a and b.mjs).
- assert.match(unusedTestCommand('node --test a b.mjs',{declared:['node','--test','a b.mjs']}),/（node --test a b\.mjs）は実行しない。.*testCommand（node --test 'a b\.mjs'）を実行する/);
+ assert.match(unusedTestCommand('node --test a b.mjs',{declared:['node','--test','a b.mjs'],platform:'linux'}),/（node --test a b\.mjs）は実行しない。.*testCommand（node --test 'a b\.mjs'）を実行する/);
  // CodeRabbit on #2464: an unchanged HEAD replays its review and runs no test.
  assert.match(unusedTestCommand('node --test a.mjs',{stored:'npm test',replay:true}),/このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）/);
  assert.match(unusedTestCommand('node --test a.mjs',{declared:['npm','test'],replay:true}),/再提示するので/);
