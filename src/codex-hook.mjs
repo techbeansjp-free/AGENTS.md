@@ -48,6 +48,9 @@ const off=switchedOff;
 // A superset of FILING (src/delegation-stop.mjs), as the shell's words: 起票, issue化・issueを (one optional space),
 // and "a issue", "an issue", "new issue" anywhere (so "file an issue", "open a new issue"). A test holds the superset.
 export const FILING_CANDIDATE=/起票|issue ?[化を]|(?:a|an|new) issue/i;
+// The origin record of worktree-create (STATE_DIR of src/review-evidence.mjs, ORIGIN_FILE of src/session-request.mjs),
+// written here and not imported (#2445): those modules load the review record and the markdown parser, which a Stop must
+// not load (#2380 D3). test/test_codex_stop_prefilter.mjs writes it with recordOrigin and reads it with stopMayBlock.
 const ORIGIN=path.join('asc-review','origin.json');
 // What Git accepts as a repository directory: HEAD, and objects and refs (a linked worktree's own directory names them
 // through commondir instead). A .git directory without them is passed over and Git looks further up (CodeRabbit on 2385).
