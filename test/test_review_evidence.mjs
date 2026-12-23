@@ -7,7 +7,7 @@ import {execFileBounded} from './helpers/load-bounds.mjs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -437,7 +437,10 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  // #2179 C3: questions start no re-check and end no loop (merge-check matches them with the PR's records). A first review with a question line continues as before; a re-check
  // with questions but no High or Medium ends the loop like one without them; an old record (no question key) still reads.
  const asked='M1\n## ASC questions\nQ1 a\nQ2 b\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
- assert.equal(previousReviews([write('asked',status(asked),asked)]).round,1);
+ // #2471: the re-check names a disposition for each question (here 未確認); without one it is not launched.
+ const askedDir=write('asked',status(asked),asked);
+ assert.throws(()=>previousReviews([askedDir]),error=>error.code==='ASC_QUESTION_UNDECLARED'&&error.pending.join()==='r0-Q1,r0-Q2');
+ assert.equal(previousReviews([askedDir],{unreachedIds:['r0-Q1','r0-Q2']}).round,1);
  const legacy=status(ok);assert.deepEqual(legacy.review.verdict,{high:0,medium:1,low:0});
  assert.equal(previousReviews([write('legacy',legacy,ok)]).round,1);
  const onlyQuestions='## ASC questions\nQ1 a\nQ2 b\nQ3 c\nASC-REVIEW high=0 medium=0 low=0 question=3\n';
@@ -458,9 +461,15 @@ test('previousReviews: in-scope questions are found back along the chain and ref
   review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:'main',previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result),...review}});
  const first='## ASC questions\nQ1 a\nQ2 b\n## ASC findings\n- M1 c\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
  const initial=write('initial',status(first),first);
- const got=previousReviews([initial.dir],{inScopeIds:['r0-Q2']});
+ const got=previousReviews([initial.dir],{inScopeIds:['r0-Q2'],unreachedIds:['r0-Q1']});
  assert.deepEqual(got.inScope,[{id:'r0-Q2',statusSha256:initial.sha,question:2,outputDir:initial.dir}]);assert.deepEqual(got.earlier,[]);
- assert.equal('inScope' in previousReviews([initial.dir]),false,'no field without ids');
+ assert.equal('inScope' in previousReviews([initial.dir],{unreachedIds:['r0-Q1','r0-Q2']}),false,'no field without ids');
+ assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q2']}),/no disposition for question\(s\) r0-Q1 /);
+ assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q2'],unreachedIds:['r0-Q2','r0-Q1']}),/--unreached-question r0-Q2 is also given with --in-scope-question/);
+ assert.throws(()=>previousReviews([initial.dir],{unreachedIds:['r0-Q3']}),/--unreached-question r0-Q3 is not a question of the previous reviews/);
+ // (independent review L4) a repeated id is named as repeated, with the code review-run stops on before its test.
+ for(const [inScopeIds,unreachedIds,flag] of [[['r0-Q2','r0-Q2'],['r0-Q1'],'--in-scope-question'],[['r0-Q2'],['r0-Q1','r0-Q1'],'--unreached-question']])
+  assert.throws(()=>undeclaredQuestions([{outputDir:initial.dir,status:status(first),statusSha256:initial.sha,result:first}],{inScopeIds,unreachedIds}),error=>error.code==='ASC_QUESTION_ID'&&error.message===`${flag} gives the same id more than once`);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q3']}),/r0-Q3 is not a question of the previous reviews \(their questions: r0-Q1, r0-Q2\)/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r1-Q1']}),/not a question of the previous reviews/);
  assert.throws(()=>previousReviews([initial.dir],{inScopeIds:['r0-Q1','r0-Q1']}),/given more than once/);
@@ -470,7 +479,7 @@ test('previousReviews: in-scope questions are found back along the chain and ref
  const link={outputDir:initial.dir,statusSha256:initial.sha,targetHead:'a'.repeat(40)};
  const recheck=write('recheck1',status(second,{kind:'remediation',round:1,previous:[link]}),second);
  assert.equal(previousReviews([recheck.dir]).delta,true);
- const back=previousReviews([recheck.dir],{inScopeIds:['r0-Q2','r1-Q1']});
+ const back=previousReviews([recheck.dir],{inScopeIds:['r0-Q2','r1-Q1'],unreachedIds:['r0-Q1']});
  assert.equal(back.round,2);assert.deepEqual(back.inScope.map(q=>[q.id,q.statusSha256,q.question]),[['r0-Q2',initial.sha,2],['r1-Q1',recheck.sha,1]]);
  assert.deepEqual(back.earlier.map(item=>item.outputDir),[initial.dir],'the earlier review travels with its result');
  // The earlier review must be the one the re-check named: a changed status.json, or a link without a directory, stops.
