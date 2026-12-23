@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {shellArg} from '../../src/guidance-section.mjs';
 import {runHostSession} from '../../src/host-session.mjs';
 import {ghIssue} from '../../src/review-run.mjs';
 import {runReviewRun,reviewStateDir,sessionEntries} from '../../src/review-run.mjs';
@@ -18,23 +19,44 @@ const CLI=fileURLToPath(new URL('../../bin/asc-v05.mjs',import.meta.url));
 const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');
 const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
 
-/** A repository with a base `main` and a feature commit, a fake Claude Code whose answer is `review.txt`, and the deps. */
-function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand,conventions}={}){
- const root=tempDir('asc-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const repo=path.join(root,'repo');fs.mkdirSync(repo);
+const commitIn=(repo,f,content,message='change')=>{fs.mkdirSync(path.dirname(path.join(repo,f)),{recursive:true});fs.writeFileSync(path.join(repo,f),content);git(repo,'add','.');git(repo,'commit','-qm',message);return git(repo,'rev-parse','HEAD');};
+const SPLIT_FILES=['a','b','c','d','e'];
+/** The base of every fixture repository: `main` with README.md (and `more` files), before its first commit. */
+function initRepo(repo,more=()=>{}){
  git(repo,'init','-q','-b','main');git(repo,'config','user.email','t@example.com');git(repo,'config','user.name','t');git(repo,'config','commit.gpgsign','false');
- fs.writeFileSync(path.join(repo,'README.md'),'# r\n');
+ fs.writeFileSync(path.join(repo,'README.md'),'# r\n');more();
+ git(repo,'add','.');git(repo,'commit','-qm','base');
+ git(repo,'checkout','-qb','feature');
+}
+// #2429: a fixture repository whose contents do not depend on its test (no light-path.json naming the test's own
+// scripts) is built once per process (about 11 Git children, 26 with the split files) and copied for each test. Every
+// test still gets its own repository, Git directory and paths; only the commit times (so the object ids) are shared.
+const templates=new Map();let templateRoot=null;
+function templateRepo(key,build){
+ if(!templates.has(key)){
+  if(!templateRoot){templateRoot=tempDir('asc-review-run-template-');const dir=templateRoot;process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));}
+  const repo=path.join(templateRoot,String(templates.size));fs.mkdirSync(repo);build(repo);templates.set(key,repo);
+ }
+ return templates.get(key);
+}
+/** A repository with a base `main` and a feature commit, a fake Claude Code whose answer is `review.txt`, and the deps.
+ * `split` adds the five files of splitSetup as five more commits. */
+function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand,conventions,split=false}={}){
+ const root=tempDir('asc-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');
+ const splitCommits=r=>{if(split)for(const name of SPLIT_FILES)commitIn(r,`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);};
  // A test outside the repository that counts its runs and fails while `fail` exists (the project's declared test).
  const counter=path.join(root,'test-runs'),testScript=path.join(root,'project-test.mjs');
  fs.writeFileSync(testScript,`import fs from 'node:fs';fs.appendFileSync(${JSON.stringify(counter)},'x');const fail=fs.existsSync(${JSON.stringify(path.join(root,'fail'))});console.log(fail?'✖ add keeps strings (1ms)':'✔ add keeps strings (1ms)');console.log('ℹ tests 1');console.log('ℹ pass '+(fail?0:1));console.log('ℹ fail '+(fail?1:0));process.exit(fail?1:0);\n`);
  // #2413 (conventions): the declared test of a rule every test file follows (no mkdtemp under test/), counting its runs.
  const conventionCounter=path.join(root,'convention-runs'),conventionScript=path.join(root,'convention-test.mjs');
  fs.writeFileSync(conventionScript,`import fs from 'node:fs';import path from 'node:path';fs.appendFileSync(${JSON.stringify(conventionCounter)},'x');const walk=d=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]):[];const bad=walk('test').filter(f=>/mkdtemp/.test(fs.readFileSync(f,'utf8')));console.log(bad.length?'✖ tests create temporary directories only through tempDir':'✔ tests create temporary directories only through tempDir');console.log('ℹ tests 1');process.exit(bad.length?1:0);\n`);
- if(testCommand||conventions){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),conventions==='unreadable'?'{"testConventionCommand": ["node"],}':JSON.stringify({...(testCommand?{testCommand:[process.execPath,testScript]}:{}),...(conventions?{testConventionCommand:conventions===true?[process.execPath,conventionScript]:conventions}:{})}));}
- git(repo,'add','.');git(repo,'commit','-qm','base');
- git(repo,'checkout','-qb','feature');
- const commit=(f,content,message='change')=>{fs.mkdirSync(path.dirname(path.join(repo,f)),{recursive:true});fs.writeFileSync(path.join(repo,f),content);git(repo,'add','.');git(repo,'commit','-qm',message);return git(repo,'rev-parse','HEAD');};
- commit(file,text);
+ if(testCommand||conventions){
+  fs.mkdirSync(repo);
+  initRepo(repo,()=>{fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),conventions==='unreadable'?'{"testConventionCommand": ["node"],}':JSON.stringify({...(testCommand?{testCommand:[process.execPath,testScript]}:{}),...(conventions?{testConventionCommand:conventions===true?[process.execPath,conventionScript]:conventions}:{})}));});
+  commitIn(repo,file,text);splitCommits(repo);
+ }else fs.cpSync(templateRepo(JSON.stringify([file,text,split]),r=>{initRepo(r);commitIn(r,file,text);splitCommits(r);}),repo,{recursive:true});
+ const commit=(f,content,message)=>commitIn(repo,f,content,message);
  const calls=path.join(root,'calls.jsonl'),review=path.join(root,'review.txt'),executable=path.join(root,'claude');
  writeNodeExecutable(executable,`import fs from 'node:fs';
 const args=process.argv.slice(2);
@@ -46,6 +68,10 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify({args,input})+'\\n');
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:fs.readFileSync(${JSON.stringify(review)},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',modelUsage:{}}));
 });`,0o700);
+ // #2429: host-session asks the Host `--help` and `auth status` before every launch and renames the session after it (148 times each in the former 04_ledger). A Node
+ // start costs about 120 ms each (load 8), so on POSIX a /bin/sh front answers those two and the rename (--resume, after
+ // reading stdin) with the same text as the module above and hands every other call to it unchanged (exec keeps the pid, stdin, exit status and signals).
+ if(process.platform!=='win32')fs.writeFileSync(executable,`#!/bin/sh\nfor a do if [ "$a" = --help ]; then printf '%s\\n' ${shellArg(HELP)}; exit 0; fi; done\nif [ "$1" = auth ]; then printf '%s\\n' ${shellArg(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}))}; exit 0; fi\nfor a do if [ "$a" = --resume ]; then cat >/dev/null; printf '%s\\n' ${shellArg(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}))}; exit 0; fi; done\nexec ${shellArg(process.execPath)} ${shellArg(`${executable}.mjs`)} "$@"\n`,{mode:0o700});
  const launches=()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[];
  const requestFile=path.join(root,'request.txt');
  // The session record is replaced: these tests run inside Claude Code sessions whose own record must not be read.
@@ -93,6 +119,8 @@ const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(':
 // #2326: the chain names the worktree in each git (`git -C <wt>`), so it runs from any directory: by default one that is
 // in no Git repository (a git add or commit without -C fails there instead of committing another checkout).
 const MESSAGE_PLACEHOLDER='<commit messageのfile（worktreeの外）>';
+// The chain review-run prints after an edit (#2179 x2179i). (CodeRabbit 5th on cddaf73c3) The paths quoted as the product quotes them (TMPDIR=/tmp/asc space).
+const chainFor=(f,{args='',after=args}={})=>`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${args} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '${MESSAGE_PLACEHOLDER}' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${after}`;
 async function runChain(line,deps,{msg='fix: as printed',cwd=null}={}){
  const out=[],ran=[];
  const away=tempDir('asc-chain-cwd-'),message=path.join(away,'msg.txt');fs.writeFileSync(message,`${msg}\n`);
@@ -147,8 +175,7 @@ const stateOf=f=>reviewStateDir(f.repo),statusFile=(f,n='001')=>path.join(stateO
 const SPLIT_LINES=(seed,n)=>Array.from({length:n},(_,i)=>`export const ${seed}${i}='${'x'.repeat(40)}';`).join('\n')+'\n';
 /** setup whose host-session splits at 12000 bytes, with a change of five files over it (three parts). */
 function splitSetup(t,options){
- const f=setup(t,options);const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,diffMaxBytes:12000});
- for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);
+ const f=setup(t,{...options,split:true});const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,diffMaxBytes:12000});
  return f;
 }
 
@@ -189,4 +216,7 @@ const host=args.at(-1);console.log('user git');console.log('hostname '+(host==='
 // another repository (or one that cannot be read, or a worktree whose repository is unknown) stops before gh is asked.
 const startOnly=(text,extra={})=>{const e=(t2,at,uuid)=>({text:t2,at,uuid});return {session:()=>({sessionId:'s',entries:[e(text,2000,'u1')]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42}),ghIssue,...extra};};
 
-export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly};
+// A file mode cannot hide a file from Windows or from root.
+const unreadableSkip=process.platform==='win32'||process.getuid?.()===0;
+
+export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,chainFor,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly,unreadableSkip};

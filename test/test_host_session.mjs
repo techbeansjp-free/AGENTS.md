@@ -1596,6 +1596,47 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
 });
+// #2461: the four steps of PR #2455. A re-check whose question evidence was invalid is run again at the same HEAD and
+// carries its question; a fix and a re-check of later commits follow; then only a clean merge of the base. The carried
+// question still counts, and its 対象内 re-check (--in-scope-question) can be launched on the merged HEAD.
+test('#2461: a carried question of an invalidated re-check is confirmed by a reached-question re-check after a clean base merge',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('M1 shared.txt\n## ASC questions\nQ1 does the first caller reach this?\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:f.branch});
+ f.commit('shared.txt','PR VERSION FIXED\n');
+ // Step 1: the re-check counts no question but lists one, so ASC invalidates it (review-question-evidence).
+ const invalid=await f.review('- M1 shared.txt: resolved\n- r0-Q1: resolved\n## ASC questions\nQ1 can a slow caller still reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(invalid.result.failure?.cause,'review-question-evidence',invalid.result.error);
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`;
+ const redo=await f.review('- M1 shared.txt: resolved\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(redo.result.status,'completed',redo.result.error);
+ assert(redo.sent.includes('can a slow caller still reach this?'),'the redo is shown the invalidated question');
+ // Step 2: the carried question still counts (it is not dropped because its review was invalidated).
+ assert.deepEqual(verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir])).questions.map(q=>q.id),['r0-Q1',id]);
+ f.commit('marker.txt','FIXED SLOW CALLER\n');
+ const delta=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[redo.outputDir]});
+ assert.deepEqual([delta.status.review.kind,delta.status.review.round],['delta',0]);
+ // Step 4: only a clean merge of the base follows.
+ fs.writeFileSync(path.join(f.primary,'clean.txt'),'CLEAN BASE\n');git(f.primary,'add','clean.txt');git(f.primary,'commit','-m','base clean');
+ git(f.target,'merge','--no-edit',f.branch);const merged=git(f.target,'rev-parse','HEAD');
+ // Without a reached question there is still nothing to re-check (merge-check accepts the clean merge).
+ await assert.rejects(f.review('x',{previousReviews:[delta.outputDir]}),/there is nothing to re-check/);
+ // Step 3: the 対象内 record asks for the re-check; it now runs on the merged HEAD.
+ const checked=await f.review(`- ${id}: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,{previousReviews:[delta.outputDir],inScopeQuestions:[id]});
+ assert.equal(checked.result.status,'completed',checked.result.error);
+ assert.deepEqual([checked.status.targetHead,checked.status.review.kind,checked.status.review.round],[merged,'remediation',1]);
+ assert.equal(checked.status.diff.mergeBase,delta.status.targetHead,'the diff starts at the previous review\'s HEAD');
+ assert.deepEqual(checked.status.diff.coveredPathList,[],'the clean base change clean.txt is not shown as the remediation');
+ assert(checked.sent.includes('can a slow caller still reach this?')&&checked.sent.includes('clean merge(s) of')&&!checked.sent.includes('CLEAN BASE'),checked.sent.slice(0,600));
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir,delta.outputDir,checked.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,merged);
+ const carried=chain.questions.find(q=>q.id===id);
+ assert.equal(carried.askedBy.at(-1).clean,true,JSON.stringify(carried));
+ // A re-check that reports a Medium does not confirm it.
+ const open=await f.review(`- ${id}: unresolved (shared.txt)\nM1 shared.txt\nASC-REVIEW high=0 medium=1 low=0 question=0\n`,{previousReviews:[delta.outputDir],inScopeQuestions:[id]});
+ const stillOpen=verifyEvidenceChain(loadReviewStatus([first.outputDir,redo.outputDir,delta.outputDir,open.outputDir]),{allowOpenLast:true});
+ assert.notEqual(stillOpen.questions?.find(q=>q.id===id)?.askedBy.at(-1)?.clean,true);
+});
 test('#2400: a re-check answers a carried question by its alias or a shortened id; the chain and the record keep the original id',async t=>{
  const f=recheckFixture(t);
  const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
