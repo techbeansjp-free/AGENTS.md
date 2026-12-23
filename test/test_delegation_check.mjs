@@ -112,7 +112,9 @@ test('a call that times out returns at its timeout even when a grandchild keeps 
  const pid=()=>fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;
  // A run cut before its mv leaves the grandchild's pid in holder.tmp only (CodeRabbit on #2455): it is stopped then, as
  // the next run overwrites that file. An empty or partial pid is not one (0 would stop the own group).
- const stopUnpublished=()=>{try{const p=Number(fs.readFileSync(`${holder}.tmp`,'utf8'));if(Number.isSafeInteger(p)&&p>1)process.kill(p,'SIGKILL');}catch{ /* None, or already stopped. */ }};
+ const stopUnpublished=()=>{let p;try{p=Number(fs.readFileSync(`${holder}.tmp`,'utf8'));}catch{return;}fs.rmSync(`${holder}.tmp`,{force:true});
+  // Removed once read: a pid is stopped at most once, never again after the OS may have given it to another process.
+  if(Number.isSafeInteger(p)&&p>1)try{process.kill(p,'SIGKILL');}catch{ /* Already stopped. */ }};
  const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
  try{
   // The first run of a new script can take a second or more (measured on macOS), so it is run once before. A loaded
