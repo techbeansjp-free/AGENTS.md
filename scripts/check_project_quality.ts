@@ -60,6 +60,7 @@ const V05_PROTECTED_FILES = [
   ".github/workflows/ci.yml",
   ".github/workflows/trusted-quality.yml",
   ".github/workflows/release.yml",
+  ".github/workflows/native-verification.yml",
   "eslint.config.mjs",
   "package.json",
   "package-lock.json",
