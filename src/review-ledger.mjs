@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,shellQuote} from './source-limits.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
@@ -839,34 +840,25 @@ function branchAliases(worktree,snapshots,pass){
  return reads.get(key);
 }
 
+/** The rename records ({groups, liveNames}) as one fresh read, for branch-move. */
+export const readBranchRenames=worktree=>readBranchAliases(worktree);
+const BRANCH_MOVE=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 /** The stop when a chain of renames has more than one existing name: its names, the existing ones, the Git records and,
- * for each existing name, the commands that move it out of the chain (a rename would join the new name to it). Which
- * one was made again is the user's to say: a rename record may be only in a HEAD's reflog, and the name made again may
- * itself have been renamed since, so the records do not tell it (CodeRabbit on 54a7baa). The new name is in no rename
- * record and no branch (one in a record would join that chain). One update-ref transaction creates it at the tip shown
- * and deletes the name only if it is still at that tip, so a name moved meanwhile leaves nothing done; a worktree that
- * has the name checked out is then pointed at the new name (update-ref, unlike branch -D, does not refuse it). The
- * branch's local configuration (its upstream and push destination, which map a PR to it) follows, and every value is
- * quoted as one POSIX shell word. */
+ * for each existing name, its tip and the ASC command that moves it out of the chain (branch-move.mjs, which reads the
+ * state when it runs). Which one was made again is the user's to say: a rename record may be only in a HEAD's reflog,
+ * the name made again may itself have been renamed since, and a rebase can leave the reviewed commits on the other
+ * side only, so neither the records nor the history tell it (CodeRabbit on 54a7baa and 3fdd3de). Every value of the
+ * command is quoted as one POSIX shell word. */
 function reusedNameStop(worktree,aliases,groups,liveNames){
  const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),own=groups.filter(group=>group.some(name=>aliases.has(name)));
  const records=[...new Set(own.map(group=>group.record))].slice(0,6);
- const heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)%00%(worktreepath)','refs/heads']);
- const at=new Map(heads.status===0?heads.stdout.split('\n').filter(Boolean).map(line=>line.split('\0')).map(([ref,sha,place])=>[ref,{sha,place}]):[]);
- // A key without a value (no newline) cannot be written back by git config, so it is not copied.
- const config=gitRun(worktree,['config','--local','-z','--get-regexp','^branch\\.']),settings=config.status===0?config.stdout.split('\0').filter(item=>item.includes('\n')).map(item=>[item.slice(0,item.indexOf('\n')),item.slice(item.indexOf('\n')+1)]):[];
- // A new name must not join a chain: not a branch, and not a name of any rename record (reviewer M1 on e625f3ef1).
- const taken=new Set([...liveNames,...groups.flat()]);
+ const heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)','refs/heads']);
+ const tips=new Map(heads.status===0?heads.stdout.split('\n').filter(Boolean).map(line=>line.split('\0')):[]);
  const q=shellQuote,move=name=>{
-  const {sha,place}=at.get(`refs/heads/${name}`)??{};
-  if(!validHead(sha))return `${name}: its tip cannot be read; look at it again`;
-  let next=`${name}-moved`;for(let n=2;taken.has(next);n++)next=`${name}-moved-${n}`;
-  const prefix=`branch.${name}.`,kept=settings.filter(([key])=>key.startsWith(prefix)&&!key.slice(prefix.length).includes('.'));
-  const copy=kept.map(([key,value])=>`git config --add ${q(`branch.${next}.${key.slice(prefix.length)}`)} ${q(value)}`);
-  const swap=`printf '%s\\n' ${q(`create refs/heads/${next} ${sha}`)} ${q(`delete refs/heads/${name} ${sha}`)} | git update-ref --stdin`;
-  return `${name} (at ${sha}${place?`, checked out in ${place}`:''}): ${[swap,...(place?[`git -C ${q(place)} symbolic-ref HEAD ${q(`refs/heads/${next}`)}`]:[]),...copy,...(kept.length?[`git config --remove-section ${q(`branch.${name}`)}`]:[])].join(' && ')}`;
+  const sha=tips.get(`refs/heads/${name}`);
+  return validHead(sha)?`${name} (at ${sha}): node ${q(BRANCH_MOVE)} branch-move ${q(worktree)} ${q(name)} --tip ${sha}`:`${name}: its tip cannot be read; look at it again`;
  };
- const how=`keep the renamed branch the review records belong to (the one with the reviewed commits) and move each name made again out of the chain under a new name, without a rename. Git's records do not tell ASC which one was made again. The commands for each existing name, to run only for a name made again: ${live.map(move).join('; ')}. They keep the branch's upstream and push settings, so a PR of it maps to the new name, and change nothing when the name no longer points at the commit shown`;
+ const how=`keep the renamed branch the review records belong to and move each name made again out of the chain, without a rename. Neither Git's records nor the commits tell ASC which one was made again (a rebase can move the reviewed commits), so the commands below are for each existing name; run only the one of a name made again: ${live.map(move).join('; ')}. The command reads the state when it runs: it moves the name with its worktrees and its upstream and push settings (a PR of it maps to the new name), changes nothing if the name no longer points at the commit shown, and finishes the move when run again after a failure`;
  return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}). To resolve, ${how}`);
 }
 /** Resolve local aliases recorded by Git, without using commit equality as branch identity. With reuse 'include', a chain

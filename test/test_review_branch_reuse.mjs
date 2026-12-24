@@ -31,7 +31,10 @@ function fixture(t){
 const sorted=values=>[...values].sort();
 const REUSED=/previously renamed branch name has been reused/;
 // The commands a reuse stop prints for one existing name.
-const commandsFor=(message,name)=>{const esc=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp(`(?:: |; )${esc} \\(at [0-9a-f]{40,64}(?:, checked out in [^)]*)?\\): (.*?)(?:; (?=\\S+ \\(at )|\\. They keep )`,'s').exec(message)?.[1]??'';};
+const commandsFor=(message,name)=>{const esc=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp(`(?:: |; )${esc} \\(at [0-9a-f]{40,64}\\): (node .*? --tip [0-9a-f]{40,64})`,'s').exec(message)?.[1]??'';};
+// The printed command, run by a POSIX shell with this Node first on PATH.
+const sh=(repo,command)=>spawnSync('sh',['-c',command],{cwd:repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${path.dirname(process.execPath)}:${process.env.PATH}`,unused:''}});
+const reuseMessage=(repo,seed)=>{try{relatedReviewBranches(repo,[seed]);}catch(error){return error.message;}assert.fail(seed);};
 
 test('another branch whose earlier name was made again does not stop an unrelated PR its findings do not reach',t=>{
  const f=fixture(t);
@@ -68,8 +71,8 @@ test('the PR branch\'s own chain with a reused name still stops, from either nam
   assert.match(error.message,/existing now: feature\/x, feature\/y/);
   assert.match(error.message,/feature\/y@\{0\}: Branch: renamed refs\/heads\/feature\/x to refs\/heads\/feature\/y/);
   // Each existing name has its commands, bound to its tip; which one was made again is not guessed.
-  for(const name of ['feature/x','feature/y'])assert.ok(commandsFor(error.message,name).includes(`'delete refs/heads/${name} ${f.git('rev-parse',name)}' | git update-ref --stdin`),name);
-  assert.match(error.message,/do not tell ASC which one was made again/);
+  for(const name of ['feature/x','feature/y'])assert.ok(commandsFor(error.message,name).endsWith(`branch-move '${f.repo}' '${name}' --tip ${f.git('rev-parse',name)}`),name);
+  assert.match(error.message,/Neither Git's records nor the commits tell ASC which one was made again/);
  }
  // A PR of the renamed branch stops as before.
  assert.throws(()=>prReviewBranches(f.repo,'o/r','feature/y',{head:f.head,base:f.base,baseTip:f.tip}),REUSED);
@@ -108,77 +111,104 @@ test('a detached review associated with another branch\'s reused chain does not 
 });
 
 test('the printed commands do not guess the side, even when only the name made again holds a rename record of its own',t=>{
- const message=(repo,seed)=>{try{relatedReviewBranches(repo,[seed]);}catch(error){return error.message;}assert.fail(seed);};
  // CodeRabbit on 54a7baa: x → y with its record only in HEAD's reflog; x made again and renamed to w, whose own reflog
  // holds that later record. w is the one made again, y the renamed branch: no side is named, both have commands.
  const g=fixture(t);
  g.git('config','core.logAllRefUpdates','false');g.git('switch','-qc','x');g.git('branch','-m','x','y');g.git('switch','-q','main');
  g.git('config','core.logAllRefUpdates','true');g.git('branch','x');g.git('branch','-m','x','w');
  for(const seed of ['y','w']){
-  const text=message(g.repo,seed);
+  const text=reuseMessage(g.repo,seed);
   assert.match(text,/rename chain: w, x, y; existing now: w, y/,seed);assert.match(text,/HEAD@\{\d+\}: Branch: renamed refs\/heads\/x to refs\/heads\/y/,seed);
-  assert.doesNotMatch(text,/move (?:w|y) out of it/,seed);assert.match(text,/do not tell ASC which one was made again/,seed);
+  assert.doesNotMatch(text,/move (?:w|y) out of it/,seed);assert.match(text,/Neither Git's records nor the commits tell ASC/,seed);
   for(const name of ['w','y'])assert.ok(commandsFor(text,name).length,`${seed}: ${name}`);
  }
+ // Run for w, it resolves the stop and leaves y with the chain.
+ const run=sh(g.repo,commandsFor(reuseMessage(g.repo,'y'),'w'));assert.equal(run.status,0,run.stdout+run.stderr);
+ assert.equal(JSON.parse(run.stdout).moved,'w-moved');assert.deepEqual(sorted(relatedReviewBranches(g.repo,['y'])),['x','y']);
  // The renamed side moved by mistake (USAGE.md): its rename record goes with its reflog, so the name made again alone
  // takes the old name's records. Moving that one out too and renaming the moved one through the old names restores it.
- const f=fixture(t),sh=command=>spawnSync('sh',['-c',command],{cwd:f.repo,encoding:'utf8',env:isolatedGitEnv()});
+ const f=fixture(t);
  f.git('branch','x');f.git('branch','-m','x','y');f.git('branch','x');
- assert.equal(sh(commandsFor(message(f.repo,'y'),'y')).status,0);
+ assert.equal(sh(f.repo,commandsFor(reuseMessage(f.repo,'y'),'y')).status,0);
  assert.deepEqual(relatedReviewBranches(f.repo,['x']),['x'],'the name made again now takes the old name\'s records');
  assert.deepEqual(relatedReviewBranches(f.repo,['y-moved']),['y-moved']);
- const x=f.git('rev-parse','x');
- assert.equal(sh(`git branch x-moved ${x} && git update-ref -d refs/heads/x ${x} && git branch -m y-moved x && git branch -m x y`).status,0);
+ assert.equal(sh(f.repo,`git branch x-made x && git branch -D x && git branch -m y-moved x && git branch -m x y`).status,0);
  assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y','y-moved']);
- assert.deepEqual(relatedReviewBranches(f.repo,['x-moved']),['x-moved']);
+ assert.deepEqual(relatedReviewBranches(f.repo,['x-made']),['x-made']);
 });
 
-test('the printed commands, run by a shell, move the chosen name with its PR tracking, bound to its tip and quoted',t=>{
- const message=(repo,seed)=>{try{relatedReviewBranches(repo,[seed]);}catch(error){return error.message;}assert.fail(seed);};
- const sh=(repo,command)=>spawnSync('sh',['-c',command],{cwd:repo,encoding:'utf8',env:{...isolatedGitEnv(),unused:''}});
+test('branch-move, run from the printed command, moves the name with its PR tracking at run time, quoted and bound to its tip',t=>{
  // The PR branch topic$unused was renamed, made again and pushed for a PR; a branch topic is also there.
  const f=fixture(t),name='topic$unused';
  f.git('branch',name);f.git('branch','-m',name,'renamed');f.git('switch','-q','-c',name);const work=f.commit('reused work');f.git('switch','-q','main');
  f.git('branch','topic',f.base);f.git('config',`branch.${name}.remote`,'origin');f.git('config',`branch.${name}.merge`,`refs/heads/${name}`);
  assert.throws(()=>prReviewBranches(f.repo,'o/r',name,{head:work,base:f.base,baseTip:f.tip}),REUSED);
- const run=sh(f.repo,commandsFor(message(f.repo,name),name));
- assert.equal(run.status,0,run.stderr);
- // The intended name moved (topic is untouched), its work and tracking are under the new name, and the PR maps to it.
+ const shown=commandsFor(reuseMessage(f.repo,name),name);
+ // Changed after the stop was shown: the push destination is read when the command runs.
+ f.git('config',`branch.${name}.pushRemote`,'origin');
+ const run=sh(f.repo,shown);assert.equal(run.status,0,run.stdout+run.stderr);
  assert.equal(f.git('rev-parse','topic'),f.base);assert.equal(f.git('rev-parse',`${name}-moved`),work);
  assert.equal(spawnSync('git',['-C',f.repo,'rev-parse','--verify','--quiet',`refs/heads/${name}`]).status,1);
- assert.equal(f.git('config',`branch.${name}-moved.merge`),`refs/heads/${name}`);
+ assert.equal(f.git('config',`branch.${name}-moved.merge`),`refs/heads/${name}`);assert.equal(f.git('config',`branch.${name}-moved.pushRemote`),'origin');
  assert.equal(spawnSync('git',['-C',f.repo,'config','--get',`branch.${name}.merge`]).status,1);
  assert.deepEqual(sorted(relatedReviewBranches(f.repo,['renamed'])),sorted([name,'renamed']));
  assert.deepEqual(prReviewBranches(f.repo,'o/r',name,{head:work,base:f.base,baseTip:f.tip}).branches,[`${name}-moved`]);
- // The name moved after the commands were shown: the delete fails and the newer commit keeps its ref.
+ // The name moved after the command was shown: nothing is made or deleted.
  const g=fixture(t);
  g.git('branch','x');g.git('branch','-m','x','y');g.git('branch','x');
- const shown=commandsFor(message(g.repo,'y'),'x');g.git('switch','-q','x');const later=g.commit('later');g.git('switch','-q','main');
- assert.notEqual(sh(g.repo,shown).status,0);assert.equal(g.git('rev-parse','x'),later);
- assert.equal(spawnSync('git',['-C',g.repo,'rev-parse','--verify','--quiet','refs/heads/x-moved']).status,1,'nothing is created');
- // The new name is in no rename record: x-moved was renamed away, so x made again moves to x-moved-2 (a new chain
- // would start otherwise).
+ const stale=commandsFor(reuseMessage(g.repo,'y'),'x');g.git('switch','-q','x');const later=g.commit('later');g.git('switch','-q','main');
+ assert.equal(sh(g.repo,stale).status,2);assert.equal(g.git('rev-parse','x'),later);
+ assert.equal(spawnSync('git',['-C',g.repo,'rev-parse','--verify','--quiet','refs/heads/x-moved']).status,1,'nothing is made');
+ // A name that is not in a reused chain is not moved.
+ assert.equal(sh(g.repo,`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} branch-move ${g.repo} main --tip ${g.git('rev-parse','main')}`).status,2);
+ // The new name is in no rename record and clashes with no ref path: x-moved was renamed away and x-moved-2/a exists.
  const k=fixture(t);
  k.git('branch','x');k.git('branch','-m','x','y');k.git('branch','x');
- assert.equal(sh(k.repo,commandsFor(message(k.repo,'y'),'x')).status,0);
- k.git('branch','-m','x-moved','feature/z');k.git('branch','x');
- const again=commandsFor(message(k.repo,'y'),'x');assert.match(again,/create refs\/heads\/x-moved-2 /);
- assert.equal(sh(k.repo,again).status,0);
- assert.deepEqual(sorted(relatedReviewBranches(k.repo,['y'])),['x','y']);assert.deepEqual(relatedReviewBranches(k.repo,['x-moved-2']),['x-moved-2']);
- // The name checked out, in the main worktree and in a linked one: one update creates the new name and deletes the
- // name, then that worktree's HEAD is pointed at the new name (update-ref alone would leave it on an unborn branch).
- for(const linked of [false,true]){
+ assert.equal(sh(k.repo,commandsFor(reuseMessage(k.repo,'y'),'x')).status,0);
+ k.git('branch','-m','x-moved','feature/z');k.git('branch','x');k.git('branch','x-moved-2/a');
+ const again=sh(k.repo,commandsFor(reuseMessage(k.repo,'y'),'x'));assert.equal(again.status,0,again.stdout);assert.equal(JSON.parse(again.stdout).moved,'x-moved-3');
+ assert.deepEqual(sorted(relatedReviewBranches(k.repo,['y'])),['x','y']);assert.deepEqual(relatedReviewBranches(k.repo,['x-moved-3']),['x-moved-3']);
+});
+
+test('branch-move moves the HEAD of each worktree that has the name checked out when it runs, and finishes when run again',t=>{
+ // Checked out in the main worktree, in a linked one, or only after the stop was shown: that HEAD names the new name.
+ for(const where of ['main','linked','after']){
   const h=fixture(t);
   h.git('branch','x');h.git('branch','-m','x','y');h.git('branch','x');
-  const place=linked?path.join(h.repo,'.linked'):h.repo;
-  if(linked)h.git('worktree','add','-q',place,'x');else h.git('switch','-q','x');
-  const text=message(h.repo,'y'),tip=h.git('rev-parse','x');
-  assert.ok(text.includes(`x (at ${tip}, checked out in ${fs.realpathSync(place)})`),text);
-  const done=sh(h.repo,commandsFor(text,'x'));assert.equal(done.status,0,done.stderr);
-  const on=spawnSync('git',['-C',place,'symbolic-ref','--short','HEAD'],{encoding:'utf8'});
-  assert.equal(on.stdout.trim(),'x-moved',String(linked));assert.equal(spawnSync('git',['-C',place,'rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim(),tip);
-  assert.equal(spawnSync('git',['-C',h.repo,'rev-parse','--verify','--quiet','refs/heads/x']).status,1);
-  assert.deepEqual(sorted(relatedReviewBranches(h.repo,['y'])),['x','y']);
+  const place=where==='linked'?path.join(h.repo,'.linked'):h.repo;
+  if(where==='linked')h.git('worktree','add','-q',place,'x');else if(where==='main')h.git('switch','-q','x');
+  const shown=commandsFor(reuseMessage(h.repo,'y'),'x'),tip=h.git('rev-parse','x');
+  if(where==='after')h.git('switch','-q','x');
+  const done=sh(h.repo,shown);assert.equal(done.status,0,done.stdout+done.stderr);
+  assert.equal(spawnSync('git',['-C',place,'symbolic-ref','--short','HEAD'],{encoding:'utf8'}).stdout.trim(),'x-moved',where);
+  assert.equal(spawnSync('git',['-C',place,'rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim(),tip,where);
+  assert.equal(spawnSync('git',['-C',h.repo,'rev-parse','--verify','--quiet','refs/heads/x']).status,1,where);
+  assert.deepEqual(sorted(relatedReviewBranches(h.repo,['y'])),['x','y'],where);
+ }
+ // The configuration cannot be written (a lock): the run fails after the move, and the same command finishes it.
+ const f=fixture(t);
+ f.git('branch','x');f.git('branch','-m','x','y');f.git('branch','x');f.git('config','branch.x.remote','origin');f.git('config','branch.x.merge','refs/heads/x');
+ const shown=commandsFor(reuseMessage(f.repo,'y'),'x'),lock=path.join(f.repo,'.git','config.lock');
+ f.git('config','core.logAllRefUpdates','false');fs.writeFileSync(lock,'');
+ assert.equal(sh(f.repo,shown).status,2);
+ fs.rmSync(lock);
+ const again=sh(f.repo,shown);assert.equal(again.status,0,again.stdout+again.stderr);
+ assert.equal(f.git('config','branch.x-moved.merge'),'refs/heads/x');assert.equal(spawnSync('git',['-C',f.repo,'config','--get','branch.x.merge']).status,1);
+ assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y']);
+});
+
+test('CodeRabbit on 3fdd3de: another branch\'s reused chain excluded by its destinations is excluded as the same chain without the reuse',t=>{
+ // A review of another branch with an open Medium on a commit inside this PR's range; the branch renamed and pushed
+ // elsewhere. Its findings are passed over by the destination rule with or without the name made again (the reuse
+ // adds no exclusion).
+ for(const reuse of [false,true]){
+  const f=fixture(t);
+  f.git('switch','-q','-c','other',f.base);const reviewed=f.commit('reviewed');f.findings('other',reviewed);
+  f.git('switch','-q','-c','in-pr');const head=f.commit('pr');f.git('switch','-q','main');
+  f.git('config','branch.in-pr.remote','origin');f.git('config','branch.in-pr.merge','refs/heads/in-pr');
+  f.git('branch','-m','other','renamed');f.git('config','branch.renamed.remote','origin');f.git('config','branch.renamed.merge','refs/heads/elsewhere');
+  if(reuse){f.git('branch','other',f.base);f.git('config','branch.other.remote','origin');f.git('config','branch.other.merge','refs/heads/elsewhere2');}
+  assert.deepEqual(prReviewBranches(f.repo,'o/r','in-pr',{head,base:f.base,baseTip:f.tip}).branches,['in-pr'],String(reuse));
  }
 });
 
