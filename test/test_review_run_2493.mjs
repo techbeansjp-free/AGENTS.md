@@ -5,9 +5,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
 import {reviewRuns} from '../src/review-run.mjs';
-import {setup,CLEAN,stateOf,statusFile} from './helpers/review-run-fixtures.mjs';
+import {setup,git,CLEAN,INITIAL,stateOf,statusFile} from './helpers/review-run-fixtures.mjs';
 
 const failedRecheck=async f=>{
  fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
@@ -50,4 +51,16 @@ test('#2493: two failed attempts of the same re-check are both carried by --rest
  assert.equal(f.launches().length,launches+1,restarted.stdout);
  const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);
  assert(entry.status.review.carried?.statusSha256.includes(retry.statusSha256),JSON.stringify(entry.status.review.carried?.statusSha256));
+});
+
+// (review M1) Only the failed re-check's own findings are taken over: an open Medium of another review of the branch
+// (here a completed review recorded from another worktree) beside it still refuses --restart without an approval.
+test('#2493: a failed re-check beside another open Medium of the branch still refuses --restart',async t=>{
+ const f=setup(t);await failedRecheck(f);
+ const {recordReview}=await import('../src/review-ledger.mjs');
+ const common=path.dirname(stateOf(f)),head=git(f.repo,'rev-parse','HEAD');
+ recordReview({commonDir:common,branch:'feature',review:{dir:'/elsewhere',targetHead:head,files:['/elsewhere/status.json'],statusSha256:['e'.repeat(64)],high:0,medium:1,results:[INITIAL]}});
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n');f.review(CLEAN);
+ const launches=f.launches().length,restarted=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(restarted.exitCode,2,restarted.stdout);assert.match(restarted.stdout,/共有のレビュー記録に未解決/);assert.equal(f.launches().length,launches);
 });
