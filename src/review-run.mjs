@@ -284,9 +284,14 @@ export function lightJudgement(worktree,{stateDir,head,base}){
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
 function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
- const candidates=new Set(),bindings=[];
+ const candidates=new Set(),bindings=[],failedFindings=new Set();
  const attempts=runs.slice(runs.findLastIndex(usable)+1).filter(run=>run.state==='failed');
  for(const run of attempts){
+  // #2493: a re-check that failed on its question evidence (a malformed answer line) cannot be continued by another
+  // re-check; its High and Medium stay recorded and go whole to the new first review (review.carried), which merge-check
+  // requires to carry them. Taking them over needs no approval, as nothing is dropped. A failed first review keeps its own
+  // retry at the same HEAD (above), and a different HEAD stays refused for it.
+  for(const entry of run.completedParts??[])if(entry.status?.status==='failed'&&entry.status.failure?.cause==='review-question-evidence'&&entry.status.review?.kind!=='initial'&&entry.status.branch===branch)failedFindings.add(entry.statusSha256);
   const raw=questionHashes.length?failedAttemptEntries(run):[];
   const questionEntries=raw.filter(entry=>questionHashes.includes(entry.statusSha256));
   const identity=run.retryIdentity??(questionEntries.length?splitRetryIdentity(questionEntries,null):null);
@@ -296,7 +301,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
   bindings.push({binding,requestFile:path.join(run.dir,'request.md')});
   for(const entry of [...(run.completedParts??[]),...questionEntries])if(!entryProblem(entry)||questionHashes.includes(entry.statusSha256))candidates.add(entry.statusSha256);
  }
- if(!bindings.length||open&&!open.statusSha256.every(hash=>candidates.has(hash)))return null;
+ if(!bindings.length&&!open?.statusSha256.some(hash=>failedFindings.has(hash))||open&&!open.statusSha256.every(hash=>candidates.has(hash)||failedFindings.has(hash)))return null;
  return {head,base,branch,hashes:[...new Set(open?.statusSha256??[])],bindings};
 }
 const RUN_TRIES=100;

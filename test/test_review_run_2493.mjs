@@ -1,0 +1,53 @@
+// #2493: a review that failed on its question evidence (here a malformed answer line of an asked question) cannot be
+// continued with a re-check. Its Medium stays recorded, and --restart used to be refused for it ("共有のレビュー記録に
+// 未解決のHigh・Mediumがある") until the decision owner approved a new first review. The new first review takes the
+// failed review's findings over (review.carried), so nothing is dropped and no approval is needed for them.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {loadReviewStatus} from '../src/review-evidence.mjs';
+import {reviewRuns} from '../src/review-run.mjs';
+import {setup,CLEAN,stateOf,statusFile} from './helpers/review-run-fixtures.mjs';
+
+const failedRecheck=async f=>{
+ fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');
+ f.review('## ASC findings\n- r0-Q1: unresolved\n- M1 the reach is not handled\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ assert.equal((await f.run(['--in-scope-question','r0-Q1'])).exitCode,2);
+ const [failed]=loadReviewStatus([statusFile(f,'002')]);
+ assert.equal(failed.status.status,'failed');assert.equal(failed.status.failure?.cause,'review-question-evidence');assert.equal(failed.status.review.verdict.medium,1);
+ return failed;
+};
+
+test('#2493: --restart after a review that failed on its question evidence carries its Medium without an approval',async t=>{
+ const f=setup(t),failed=await failedRecheck(f);
+ // The HEAD moves on, so the failed attempt cannot be retried at its own HEAD.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n');f.review(CLEAN);
+ const launches=f.launches().length,restarted=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.doesNotMatch(restarted.stdout,/共有のレビュー記録に未解決/);
+ assert.equal(f.launches().length,launches+1,restarted.stdout);
+ const run=reviewRuns(stateOf(f)).at(-1),[entry]=loadReviewStatus([run.outputDir]);
+ assert.equal(entry.status.review.kind,'initial');
+ assert.deepEqual(entry.status.review.carried?.statusSha256,[failed.statusSha256],'the failed review findings are carried, not dropped');
+});
+
+test('#2493: a completed review with an open Medium still refuses --restart (the approval rule is unchanged)',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC findings\n- M1 fix the calculation\nASC-REVIEW high=0 medium=1 low=0\n');
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.review(CLEAN);const launches=f.launches().length,restarted=await f.run(['--restart']);
+ assert.equal(restarted.exitCode,2,restarted.stdout);assert.match(restarted.stdout,/--restartを受け付けない/);assert.equal(f.launches().length,launches);
+});
+
+test('#2493: two failed attempts of the same re-check are both carried by --restart',async t=>{
+ const f=setup(t),failed=await failedRecheck(f);
+ const again=await f.run(['--in-scope-question','r0-Q1']);assert.equal(again.exitCode,2,again.stdout);
+ const second=reviewRuns(stateOf(f)).at(-1),[retry]=loadReviewStatus([second.outputDir]);
+ assert.notEqual(retry.statusSha256,failed.statusSha256);assert.equal(retry.status.failure?.cause,'review-question-evidence');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n');f.review(CLEAN);
+ const launches=f.launches().length,restarted=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(f.launches().length,launches+1,restarted.stdout);
+ const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);
+ assert(entry.status.review.carried?.statusSha256.includes(retry.statusSha256),JSON.stringify(entry.status.review.carried?.statusSha256));
+});

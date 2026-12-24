@@ -1,0 +1,36 @@
+// #2493: the decisions that settle a question for the Reviewer are read with merge-check's validator from the one open
+// PR of the branch; anything not read, and every decision that is not a valid 対象外 or 保留, leaves the question undecided.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {settledQuestionDecisions} from '../src/question-decisions.mjs';
+
+const source='a'.repeat(64),id=`r0-${source}-Q1`,questions=[{id,source,raisedAt:'2026-12-01T00:00:00Z'}];
+const comment=(n,decision,{as='MEMBER',at='2026-12-02T00:00:00Z'}={})=>({id:n,user:{id:5,login:'owner'},created_at:at,updated_at:at,author_association:as,body:`asc-question-decision ${id} ${decision}\nasc-question-source ${id} ${source}\n`});
+const gh=(comments,pulls=[{number:7,head:{ref:'fix/x',repo:{full_name:'o/r'}}}])=>args=>{
+ const route=args[1];
+ if(route.startsWith('repos/o/r/pulls?')){assert(route.includes(`head=${encodeURIComponent('o:fix/x')}`),route);return pulls;}
+ if(route==='repos/o/r/issues/7')return {comments:comments.length};
+ if(route.startsWith('repos/o/r/issues/7/comments?'))return comments;
+ throw Error(`unexpected ${route}`);
+};
+const decided=(...args)=>[...settledQuestionDecisions(...args).decided.values()].map(d=>d.decision);
+
+test('#2493: only a valid 対象外 or 保留 settles a question; the newest decision wins',()=>{
+ assert.deepEqual(decided(gh([comment(1,'対象外')]),'o/r','fix/x',questions),['対象外']);
+ assert.deepEqual(decided(gh([comment(1,'保留')]),'o/r','fix/x',questions),['保留']);
+ assert.deepEqual(decided(gh([comment(1,'対象内')]),'o/r','fix/x',questions),[]);
+ assert.deepEqual(decided(gh([comment(1,'対象外',{as:'CONTRIBUTOR'})]),'o/r','fix/x',questions),[]);
+ assert.deepEqual(decided(gh([comment(1,'対象外',{at:'2026-11-30T00:00:00Z'})]),'o/r','fix/x',questions),[]);
+ assert.deepEqual(decided(gh([comment(1,'対象外'),comment(2,'対象内',{at:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',questions),[],'a later 対象内 replaces 対象外');
+ assert.deepEqual(decided(gh([comment(1,'対象外'),comment(2,'保留')]),'o/r','fix/x',questions),[],'a conflict at the same time decides nothing');
+});
+test('#2493: no single open PR, or an error, decides nothing and does not throw',()=>{
+ const other={number:8,head:{ref:'fix/x',repo:{full_name:'fork/r'}}};
+ const own=n=>({number:n,head:{ref:"fix/x",repo:{full_name:"o/r"}}});
+ // No PR yet is quiet (a review before the PR); two PRs of the branch are named.
+ for(const [pulls,note] of [[[],false],[[other],false],[{},false],[[own(7),own(9)],true]]){
+  const r=settledQuestionDecisions(gh([comment(1,"対象外")],pulls),"o/r","fix/x",questions);assert.equal(r.decided.size,0);assert.equal(Boolean(r.note),note,JSON.stringify(pulls));
+ }
+ const r=settledQuestionDecisions(()=>{throw Error('offline');},'o/r','fix/x',questions);assert.equal(r.decided.size,0);assert.match(r.note,/offline/);
+ assert.deepEqual(settledQuestionDecisions(()=>{throw Error('not called');},'o/r','fix/x',[]),{decided:new Map(),note:null});
+});

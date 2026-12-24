@@ -3210,3 +3210,73 @@ test('#2313: the model gate lets the prepared asc-independent-reviewer with the 
  const old=JSON.parse(fs.readFileSync(statusFile,'utf8'));delete old.agentModel;fs.writeFileSync(statusFile,JSON.stringify(old));
  assert.equal(launch('opus',given,'p4').permissionDecision,'deny','an older record without agentModel: stopped');
 });
+// #2493: an earlier question the decision owner decided (対象外 or 保留) in a PR comment went to every later review as an
+// unresolved question, and the Reviewer counted it as a Medium each time. The request now gives it as decided, read
+// with merge-check's validator; any other comment, 対象内, an unread PR, or a question the parent asks about is asked
+// as before.
+const decisionGh=(branch,comment)=>args=>{
+ const route=args[1];
+ if(route.startsWith('repos/o/r/pulls?'))return [{number:7,head:{ref:branch,repo:{full_name:'o/r'}}}];
+ if(route==='repos/o/r/issues/7')return {comments:1};
+ if(route.startsWith('repos/o/r/issues/7/comments?'))return [{id:11,user:{id:5,login:'owner'},created_at:comment.at,updated_at:comment.at,author_association:comment.as,body:comment.body}];
+ throw Error(`unexpected gh ${route}`);
+};
+test('#2493: a question the decision owner decided goes to the Reviewer as decided, not to be answered again',async t=>{
+ const f=recheckFixture(t);git(f.primary,'remote','add','origin','https://github.com/o/r.git');
+ const branch=git(f.target,'rev-parse','--abbrev-ref','HEAD');
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`,later=new Date(Date.now()+60000).toISOString();
+ const lines=(decision,src=source)=>`判断者の判断\n\nasc-question-decision ${id} ${decision}\nasc-question-source ${id} ${src}\n`;
+ const asked=run=>run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions');
+ for(const decision of ['対象外','保留']){
+  const run=await f.review('- M1 other: x\nASC-REVIEW high=0 medium=1 low=0 question=0\n',{diffBase:f.branch,gh:decisionGh(branch,{at:later,as:'MEMBER',body:lines(decision)})});
+  assert.equal(run.result.status,'completed',run.result.error);
+  assert(run.sent.includes('## Earlier questions the decision owner decided (data)')&&run.sent.includes(`C1 (${id}): ${decision} (comment 11 by owner,`),run.sent);
+  assert.equal(asked(run),false,'a decided question is not asked again');
+  assert(run.sent.includes(`source ${source}\n\`\`\`text\n## ASC questions\nQ1 check reach`),'the earlier result is still given as data');
+  // Its alias and record stay as they were, so merge-check still reads it as a carried question to decide on GitHub.
+  const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
+  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.length]),[[id,0]]);
+  if(decision!=='対象外')continue;
+  // A re-check of that review also gives the chain's decided question as decided ...
+  f.commit('a.mjs','export const a=1;\n');
+  const recheck=await f.review('- M1 other: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[run.outputDir],gh:decisionGh(branch,{at:later,as:'MEMBER',body:lines(decision)})});
+  assert.equal(recheck.result.status,'completed',recheck.result.error);assert(recheck.sent.includes(`C1 (${id}): 対象外 (comment 11`),recheck.sent);
+  // ... except when the parent asks about it (--in-scope-question): then it is asked and answered as before.
+  const inScope=await f.review('- C1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[recheck.outputDir],inScopeQuestions:[id],gh:decisionGh(branch,{at:later,as:'MEMBER',body:lines(decision)})});
+  assert.equal(inScope.result.status,'completed',inScope.result.error);assert.equal(inScope.sent.includes('## Earlier questions the decision owner decided'),false,inScope.sent);
+ }
+ // Not decided: a comment by another author, a wrong source, a comment before the review that raised it, 対象内, and a
+ // PR that cannot be read. The question is asked as before.
+ const notDecided=[
+  ['author NONE',{at:later,as:'NONE',body:lines('対象外')}],
+  ['source mismatch',{at:later,as:'MEMBER',body:lines('対象外','f'.repeat(64))}],
+  ['before the review',{at:'2000-01-01T00:00:00Z',as:'MEMBER',body:lines('対象外')}],
+  ['対象内',{at:later,as:'MEMBER',body:lines('対象内')}],
+ ];
+ for(const [why,comment] of notDecided){
+  const run=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch,gh:decisionGh(branch,comment)});
+  assert.equal(run.result.status,'completed',`${why}: ${run.result.error}`);
+  assert(asked(run),why);assert.equal(run.sent.includes('## Earlier questions the decision owner decided'),false,why);
+ }
+ const unread=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch,gh:()=>{throw Error('gh is unavailable');}});
+ assert(asked(unread),'an unread PR decides nothing');
+});
+// #2493 (the shape seen on a PR): a first review answered a carried question "- C2: unresolved" and listed it as a
+// Medium under the same alias; the decision owner then decided it 対象外. The re-check sees only that result, so the
+// decided question is named with the alias the result used, and the Medium settled by the decision closes the chain.
+test('#2493: a re-check names a decided question by the alias the earlier result answered it with',async t=>{
+ const f=recheckFixture(t);git(f.primary,'remote','add','origin','https://github.com/o/r.git');
+ const branch=git(f.target,'rev-parse','--abbrev-ref','HEAD');
+ const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ const source=loadReviewStatus([invalid.outputDir])[0].statusSha256,id=`r0-${source}-Q1`,later=new Date(Date.now()+60000).toISOString();
+ const body=`asc-question-decision ${id} 対象外\nasc-question-source ${id} ${source}\n`;
+ const first=await f.review('## ASC findings\n- C1: unresolved (a.mjs:1, the reach is not handled)\n- C1 the reach of the earlier question is a Medium\nASC-REVIEW high=0 medium=1 low=0 question=0\n',{diffBase:f.branch,gh:decisionGh(branch,{at:later,as:'NONE',body})});
+ assert.equal(first.result.status,'completed',first.result.error);assert(first.sent.includes(`C1 (${id}) source ${source}`),'asked before the decision');
+ f.commit('a.mjs','export const a=1;\n');
+ const recheck=await f.review('- C1: resolved (decided: 対象外)\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],gh:decisionGh(branch,{at:later,as:'MEMBER',body})});
+ assert.equal(recheck.result.status,'completed',recheck.result.error);
+ assert(recheck.sent.includes(`C1 (${id}): 対象外 (comment 11 by owner,`)&&recheck.sent.includes('resolved (decided: <decision>)'),recheck.sent);
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,recheck.outputDir]));assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual([chain.counts.high,chain.counts.medium],[0,0]);
+});
