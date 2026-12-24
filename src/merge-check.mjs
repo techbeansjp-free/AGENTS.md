@@ -4,13 +4,16 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,reviewTimestamp,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
+import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
+
+export {defaultGhRunner,readOnlyGh};
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -22,29 +25,7 @@ import {gitPathOutput,readGitOnce} from './source-limits.mjs';
  */
 export const REVOKED='asc-merge-grant-revoked';
 const PASSING_MERGE_STATES=new Set(['CLEAN','UNSTABLE','HAS_HOOKS']);
-const SHA=/^[0-9a-f]{40}$/,REPO=/^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/,OWNER=/^[A-Za-z0-9-]+$/;
-
-export function defaultGhRunner(args){
- const p=spawnSync('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024});
- return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
-}
-
-/** Only GET routes (no -f/-F/-X, which would turn `gh api` into a write) and GraphQL queries reach the runner. */
-export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
- return args=>{
-  if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')throw Error('gh arguments must be an api call');
-  const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
-  const get=args.length===2&&/^(?:repos|search)\//.test(args[1]);
-  if(!graphql&&!get)throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
-  counter.calls++;
-  const p=runner(args);
-  if(p.error)throw Error(`gh is unavailable for ${args[1]}: ${p.error.message}`);
-  if(p.status!==0)throw Error(`gh api ${args[1]==='graphql'?'graphql':args[1].split('?')[0]} failed: ${String(p.stderr).trim().slice(0,500)||`exit ${p.status}`}`);
-  let data;try{data=JSON.parse(p.stdout);}catch{throw Error(`gh api ${args[1].split('?')[0]} returned no JSON`);}
-  if(graphql&&data.errors?.length)throw Error(`GraphQL errors: ${JSON.stringify(data.errors).slice(0,500)}`);
-  return data;
- };
-}
+const SHA=/^[0-9a-f]{40}$/,REPO=/^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
 
 /** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
 export function revocationLines(text){
@@ -74,25 +55,6 @@ function connection(gh,build,select){
  }
  if(!Number.isInteger(total)||nodes.length!==total)throw Error(`read ${nodes.length} of ${total} items`);
  return nodes;
-}
-
-/** Read every REST page; `total` (when known) must match what was read. */
-function pages(gh,route,pick,total){
- const out=[];let expected=typeof total==='function'?null:total;
- for(let page=1;page<=50;page++){
-  const data=gh(['api',`${route}${route.includes('?')?'&':'?'}per_page=100&page=${page}`]);
-  const rows=pick(data);if(!Array.isArray(rows))throw Error(`${route.split('?')[0]} returned no list`);
-  if(typeof total==='function')expected=total(data);
-  out.push(...rows);
-  if(rows.length<100||(Number.isInteger(expected)&&out.length>=expected))return checkCount(out,expected,route,total);
- }
- throw Error(`${route.split('?')[0]} has more than 50 pages`);
-}
-
-function checkCount(out,expected,route,total){
- if(typeof total==='function'&&!Number.isInteger(expected))throw Error(`${route.split('?')[0]} returned no count`);
- if(Number.isInteger(expected)&&out.length!==expected)throw Error(`read ${out.length} of ${expected} items from ${route.split('?')[0]}`);
- return out;
 }
 
 function prQuery(owner,name,number,threadsAfter){
@@ -446,12 +408,9 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  * records. The parent writes one line per question in the PR body; the decision owner answers an unconfirmed one in a
  * PR comment. Both are read at a line start outside fenced code, like the revocation line.
  */
-export const QUESTION_LINE='asc-question',QUESTION_DECISION_LINE='asc-question-decision';
-const QUESTION_SOURCE_LINE='asc-question-source';
-const DISPOSITIONS=['対象内','未確認'],DECISIONS=['対象内','対象外','保留'];
-// A comment by anyone else (a passer-by on a public repository) decides nothing. GitHub cannot tell the owner from an
-// Agent using the owner's account: that an Agent writes the line only on the owner's statement is a rule (review.md).
-const DECIDERS=new Set(['OWNER','MEMBER','COLLABORATOR']);
+export const QUESTION_LINE='asc-question';
+export {QUESTION_DECISION_LINE};
+const DISPOSITIONS=['対象内','未確認'];
 // Identify protected areas by the reviewed paths as an extra check on the project's opt-in.
 const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
 const PROTECTED_REVIEW_PATH=/(?:^|[^a-z])(?:auth|authn|authz|authentication|authorization|security|permissions?|credentials?|secrets?|access[_/-]control|trust[_/-]boundary|data[_/-](?:loss|deletion)|delete[_/-]guard)(?:[^a-z]|$)|認可|認証|権限|機密|削除/i;
@@ -471,53 +430,6 @@ export function markedLines(text,marker){
  return hits;
 }
 
-function sourceMatches(lines,id,source){
- const found=lines.map(line=>line.split(/\s+/)).filter(words=>words[0]===id);
- return found.length===1&&found[0].length===2&&found[0][1]===source;
-}
-function commentLines(body,marker){
- const prefix=`${marker} `;
- return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
-}
-/**
- * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
- * ids with conflicting decisions at the same time, and the lines not taken (with why).
- */
-function questionDecisions(gh,repo,pr,prData,byId){
- const decisions=new Map(),conflicts=new Set(),ignored=[];
- if(prData.comments?.totalCount===0)return {decisions,conflicts,ignored};
- const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
- if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
- const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
- const commentIds=new Set();
- for(const c of comments){
-  if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
-  commentIds.add(c.id);
- }
- for(const c of comments){
-  const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
-  const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
-  const login=c.user?.login;
-  const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
-  for(const rest of lines){
-   const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
-   if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
-   else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
-    ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
-   else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
-   else if(!byId.has(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
-   else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
-   else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
-    ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
-   else{
-    const previous=decisions.get(match[1]);
-    if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
-    else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
-   }
-  }
- }
- return {decisions,conflicts,ignored};
-}
 function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastReview,settledQuestions=[]){
  // #2428 (CodeRabbit on #2431): a settled carried id (no question under the current rule) owes nothing, but a decision the
  // decision owner already recorded for it stays in force: 対象内 needs a re-check after it, 保留 stays open and reported, and
