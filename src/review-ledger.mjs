@@ -825,9 +825,10 @@ function readBranchAliases(worktree,common=commonDirOf(worktree)){
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
  return {groups,liveNames:new Set(live.stdout.split('\n'))};
 }
+/** The alias reads of one judgement (its captures, `snapshots`), made on first use. */
+const aliasReadsOf=snapshots=>{let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());return reads;};
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
-const aliasReadsOf=snapshots=>{let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());return reads;};
 function branchAliases(worktree,snapshots,pass){
  let reads=pass;
  if(!reads){
@@ -893,11 +894,11 @@ export function reviewWorktreeLocations(output,branches=null){
   .map(([name,...details])=>[name,details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length)??null])
   .filter(([,branch])=>!branches||branch===null||branches.includes(branch)).sort());
 }
-/** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
 // #2504: one judgement (its captures, `snapshots`) reads a mapping and the repository's reads under it once; a later part
 // of the same judgement uses that read. Its boundary still reads them again (its own pass).
 const mappingReads=new WeakMap();
 const mappingReadsOf=snapshots=>{let reads=mappingReads.get(snapshots);if(!reads)mappingReads.set(snapshots,reads=new Map());return reads;};
+/** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
 function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  if(snapshots){
   const reads=mappingReadsOf(snapshots),key=`PR branch mapping:${worktree}:${repo}:${prBranch}`;
