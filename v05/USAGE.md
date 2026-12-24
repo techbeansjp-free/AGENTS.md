@@ -176,6 +176,20 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 初回レビューで detached HEAD を使った場合は、作業ブランチをチェックアウトし、判断者が認めた新しい初回レビューで未解決の指摘を引き継ぐ。`merge-check --light` と `--reviewed` は、PR の HEAD を取得済みの対象リポジトリ内で実行する。同じ作業に未解決の High・Medium がある場合は、`--review-status` に独立レビューの証跡を指定する。以前のレビューの差分起点を確認できない場合、引き継いだ全体レビューについて `merge-check` が実際の PR の merge base と全証跡を照合して合格するまで、元の指摘の記録を保全する。
 
+**改名したbranchの旧名を作り直した場合**：ASCは、Gitが記録したbranchの改名（`git branch -m`）を辿り、旧名で残したレビューの記録も新しい名前の記録として扱う。改名の前後の名前のうち2つ以上が今あるとき（改名した後に旧名でbranchを作り直したとき等）は、旧名の記録がどちらのbranchのものかを決められない。そのため、そのbranchの`review-run`・`merge-check`は止まる。止まったときの出力は事実だけを示す。改名で繋がる名前、そのうち今ある名前、根拠のGitの記録（reflogの行）、今ある名前ごとの先端のcommit・追跡先（upstream）・push先・checkoutしているworktreeである。どちらが作り直した側かは、Gitの記録からもcommitからも決められないので、出力は名指さない（改名の記録がHEADのreflogにしか無いことや、rebaseでレビューしたcommitが他方にしか残らないことがある）。
+
+解消は、作り直した側の名前を、改名を使わずに連なりの外へ移すことである。`git branch -m`で改名すると、新しい名前も同じ連なりに加わるため解消しない。Gitの普通の命令で次のように行う（`<名前>`は作り直した側）。
+
+1. 確かめる：`git branch -vv`、`git worktree list`、`git reflog show '<名前>'`で、どちらが作り直した側かを決める。
+2. 連なりに無い新しい名前へ写し、写した先端を控える：`git branch --copy '<名前>' '<新しい名前>' && git rev-parse '<新しい名前>'`。追跡先・push先の設定も写る。
+3. その名前をcheckoutしているworktreeがあれば切り替える：`git -C '<worktree>' switch '<新しい名前>'`。
+4. 元の名前を、写した後に変わっていないときだけ消す：`git update-ref -d 'refs/heads/<名前>' '<控えた先端>'`。その名前へ後からcommitが入っていれば、何も消さずに失敗する。そのときは`git log '<新しい名前>..<名前>'`で入ったcommitを確かめて新しい名前へ取り込み、`git rev-parse '<名前>'`で今の先端を控え直してから4をやり直す。続けて`git config --remove-section 'branch.<名前>'`で元の設定を消す（設定が無ければ不要）。
+5. 元の名前に追跡先が無かった（同じ名前だけでPRに対応していた）ときは、`git branch --set-upstream-to='<remote>/<名前>' '<新しい名前>'`でPRのbranchへ対応付ける（`git branch -vv`で確かめる）。新しい名前で`review-run`をやり直す。PRのbranchへは`git push <remote> '<新しい名前>:<名前>'`のように送る（`push.default`が`simple`のときは、名前の違うupstreamへの`git push`だけでは拒否される）。
+
+作り直したbranchの作業が要らなければ、checkoutしているworktreeを別のbranchへ`git switch`してから`git branch -D '<名前>'`で消してもよい。取り違えて改名した側を移すと、旧名の記録（未解決の指摘を含む）は残った作り直した側のものとして扱われ、移した側の判定には届かない。そのときは`git branch --copy '<新しい名前>' '<名前>'`で元の名前へ戻す。reflogも写るので改名の記録も戻り、両方の名前が再びあるため止まる状態に戻る。写した名前は手順3・4で消し、その後、作り直した側を移す。
+
+改名の連なりにPRのbranchを含まない別のbranch（detached HEADのレビューが結び付けたbranchを含む）だけが作り直しを含むときは、そのbranchの指摘・質問がこのPRに届かない限り、このPRのbranchの`review-run`・`merge-check`は止まらない（別のbranchの指摘を宛先で除く規則は、作り直しの無い連なりと同じに働く）。
+
 **GitHubの必須checkがない場合**
 
 baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredChecks` は `missing` になる。GitHubのcheck runやcommit statusを求める場合は `--require-check <name>` を必要な数だけ付ける。ローカルで検証する場合は次の手順を使う。設定済みの必須checkがある場合は、ローカルの証拠を渡してもGitHubでの全成功が必要になる。どの経路（`--require-check`・`--local-check`・設定済みの必須check）でも、rulesetsとbranchの応答が型どおりに読めなければ（ruleの`type`が文字列でない、必須checkの規則の`required_status_checks`が一覧でないか`strict_required_status_checks_policy`が真偽値でない、branchの`protected`が真偽値でない等）、`requiredChecks`と`upToDate`は`unreadable`になり失敗する。同じ名前のcheck runの`id`が整数でなければ最新を決められないため、`requiredChecks`は`unreadable`になる。
