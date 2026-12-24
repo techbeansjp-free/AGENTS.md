@@ -78,6 +78,13 @@ test('the PR branch\'s own chain with a reused name still stops, from either nam
  }
  // A PR of the renamed branch stops as before.
  assert.throws(()=>prReviewBranches(f.repo,'o/r','feature/y',{head:f.head,base:f.base,baseTip:f.tip}),REUSED);
+ // A Git that cannot read %(worktreepath) gives the tips, and says the rest was not read (not "none").
+ const fake=tempDir('asc-old-git-');t.after(()=>fs.rmSync(fake,{recursive:true,force:true}));
+ const realGit=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();
+ fs.writeFileSync(path.join(fake,'git'),`#!/bin/sh\ncase "$*" in *worktreepath*) exit 129;; esac\nexec '${realGit}' "$@"\n`,{mode:0o755});
+ const savedPath=process.env.PATH;process.env.PATH=`${fake}${path.delimiter}${savedPath}`;
+ let old;try{old=reuseMessage(f.repo,'feature/y');}finally{process.env.PATH=savedPath;}
+ assert.ok(old.includes(`feature/x at ${f.git('rev-parse','feature/x')} (upstream, push and checkout: not read)`),old);
  // More than 6 records (renames done while checked out are in the branch's and HEAD's reflog): the rest are counted.
  const g=fixture(t);
  g.git('switch','-q','-c','r0');for(let i=0;i<4;i++)g.git('branch','-m',`r${i}`,`r${i+1}`);g.git('switch','-q','main');g.git('branch','r0');
@@ -98,6 +105,14 @@ test('the plain Git steps of USAGE.md move the reused name out with its settings
  assert.deepEqual(relatedReviewBranches(f.repo,['feature/x-2']),['feature/x-2']);
  assert.equal(f.git('rev-parse','feature/x-2'),work);assert.equal(f.git('config','branch.feature/x-2.merge'),'refs/heads/feature/x');
  assert.equal(f.git('symbolic-ref','HEAD'),'refs/heads/feature/x-2');
+ // Step 5: a name with no upstream (its PR matched by the name only) is matched to the PR by --set-upstream-to; without
+ // it the PR's branch stays the old chain (CodeRabbit on 642ccfd).
+ const u=fixture(t);
+ u.git('branch','x');u.git('branch','-m','x','y');u.git('switch','-q','-c','x');const made=u.commit('made again');u.git('update-ref','refs/remotes/origin/x',made);
+ u.git('branch','--copy','x','x-2');u.git('switch','-q','x-2');u.git('update-ref','-d','refs/heads/x',made);
+ const prBranches=()=>sorted(prReviewBranches(u.repo,'o/r','x',{head:made,base:u.base,baseTip:u.tip}).branches);
+ assert.deepEqual(prBranches(),['x','y']);
+ u.git('branch','--set-upstream-to=origin/x','x-2');assert.deepEqual(prBranches(),['x-2']);
  // Renaming the reused branch instead joins the new name to the chain, so it does not resolve the stop.
  const g=fixture(t);
  g.git('branch','feature/x');g.git('branch','-m','feature/x','feature/y');g.git('branch','feature/x');g.git('branch','-m','feature/x','feature/x-2');

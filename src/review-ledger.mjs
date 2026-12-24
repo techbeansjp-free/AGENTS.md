@@ -849,13 +849,15 @@ function reusedNameStop(worktree,aliases,groups,liveNames){
  const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),own=groups.filter(group=>group.some(name=>aliases.has(name)));
  const all=[...new Set(own.map(group=>group.record))],records=all.slice(0,6);
  if(all.length>records.length)records.push(`and ${all.length-records.length} more (git reflog show)`);
- // A Git without %(worktreepath) (before 2.23) still gives the tips.
+ // A Git without %(worktreepath) (before 2.23) still gives the tips; what it did not read is said to be unknown.
  let heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)%00%(upstream)%00%(push)%00%(worktreepath)','refs/heads']);
- if(heads.status!==0)heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)','refs/heads']);
+ const partial=heads.status!==0;
+ if(partial)heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)','refs/heads']);
  const facts=new Map(heads.status===0?heads.stdout.split('\n').filter(Boolean).map(line=>{const [ref,...rest]=line.split('\0');return [ref,rest];}):[]);
  const fact=name=>{
   const [tip,upstream,push,checkout]=facts.get(`${HEADS_PREFIX}${name}`)??[];
   if(!validHead(tip))return `${name}: its tip cannot be read`;
+  if(partial)return `${name} at ${tip} (upstream, push and checkout: not read)`;
   return `${name} at ${tip} (upstream: ${upstream||'none'}; push: ${push||'none'}; checked out: ${checkout||'no'})`;
  };
  return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}; branches: ${live.map(fact).join('; ')}). Git's records and the commits do not tell which existing branch was made again. See "改名したbranchの旧名を作り直した場合" in v05/USAGE.md`);

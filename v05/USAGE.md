@@ -183,8 +183,8 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 1. 確かめる：`git branch -vv`、`git worktree list`、`git reflog show '<名前>'`で、どちらが作り直した側かを決める。
 2. 連なりに無い新しい名前へ写し、写した先端を控える：`git branch --copy '<名前>' '<新しい名前>' && git rev-parse '<新しい名前>'`。追跡先・push先の設定も写る。
 3. その名前をcheckoutしているworktreeがあれば切り替える：`git -C '<worktree>' switch '<新しい名前>'`。
-4. 元の名前を、写した後に変わっていないときだけ消す：`git update-ref -d 'refs/heads/<名前>' '<控えた先端>'`。その名前へ後からcommitが入っていれば、何も消さずに失敗する。そのときは`git log '<新しい名前>..<名前>'`で入ったcommitを確かめ、新しい名前へ取り込んでから4をやり直す。続けて`git config --remove-section 'branch.<名前>'`で元の設定を消す（設定が無ければ不要）。
-5. 新しい名前で`review-run`をやり直す。PRのbranchへは`git push <remote> '<新しい名前>:<名前>'`のように送る（`push.default`が`simple`のときは、名前の違うupstreamへの`git push`だけでは拒否される）。
+4. 元の名前を、写した後に変わっていないときだけ消す：`git update-ref -d 'refs/heads/<名前>' '<控えた先端>'`。その名前へ後からcommitが入っていれば、何も消さずに失敗する。そのときは`git log '<新しい名前>..<名前>'`で入ったcommitを確かめて新しい名前へ取り込み、`git rev-parse '<名前>'`で今の先端を控え直してから4をやり直す。続けて`git config --remove-section 'branch.<名前>'`で元の設定を消す（設定が無ければ不要）。
+5. 元の名前に追跡先が無かった（同じ名前だけでPRに対応していた）ときは、`git branch --set-upstream-to='<remote>/<名前>' '<新しい名前>'`でPRのbranchへ対応付ける（`git branch -vv`で確かめる）。新しい名前で`review-run`をやり直す。PRのbranchへは`git push <remote> '<新しい名前>:<名前>'`のように送る（`push.default`が`simple`のときは、名前の違うupstreamへの`git push`だけでは拒否される）。
 
 作り直したbranchの作業が要らなければ、checkoutしているworktreeを別のbranchへ`git switch`してから`git branch -D '<名前>'`で消してもよい。取り違えて改名した側を移すと、旧名の記録（未解決の指摘を含む）は残った作り直した側のものとして扱われ、移した側の判定には届かない。そのときは`git branch --copy '<新しい名前>' '<名前>'`で元の名前へ戻す。reflogも写るので改名の記録も戻り、両方の名前が再びあるため止まる状態に戻る。写した名前は手順3・4で消し、その後、作り直した側を移す。
 
