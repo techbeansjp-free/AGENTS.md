@@ -82,6 +82,15 @@ test('#2502: host-session also refuses the re-check when the first review record
  // A default branch that does not contain the reviewed HEAD is no such base.
  git(f.repo,'update-ref','refs/remotes/origin/main',fixed);
  assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,fixed),'the default branch does not contain the reviewed HEAD');
+ // A recorded branch is read as it is now only: a default branch holding both its tip and the reviewed HEAD (a PR into a
+ // release branch that main merged back) does not stop it, since merge-check may accept that chain.
+ git(f.repo,'branch','-f','release',fixed);git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','main'));
+ assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,'release'),'a branch base that does not contain the reviewed HEAD');
+ assert.throws(()=>headInBaseStop(f.repo,reviewed,'main'),error=>error.code==='ASC_HEAD_IN_BASE','a branch base that contains it');
+ // Without a default branch, a re-check too large to split names the new first review (not the recorded commit as base).
+ git(f.repo,'symbolic-ref','--delete','refs/remotes/origin/HEAD');
+ await assert.rejects(hostReview(f,f.repo,path.join(f.root,'split'),'repo 再確認',['--previous-review',first],{diffMaxBytes:120,diffMaxParts:1}),error=>error.code!=='ASC_HEAD_IN_BASE'&&/too large/.test(error.message)&&/host-session <host> <worktree> --diff-base <base branch>/.test(error.message));
+ assert.equal(f.launches().length,before);
  // Where the base cannot be told here, a re-check stop that sends the parent to a full review names the same way on.
  assert.throws(()=>remediationScope({targetDirectory:f.repo,targetHead:fixed,previousHead:reviewed,base:'main'}),error=>/branch was rewritten/.test(error.message)&&/host-session <host> <worktree> --diff-base main/.test(error.message)&&/decision owner's approval/.test(error.message));
 });

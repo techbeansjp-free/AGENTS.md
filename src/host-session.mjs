@@ -278,11 +278,12 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
 
 /** #2502: every re-check stop that sends the parent to a full review says how that review keeps what the chain left open,
  * also where headInBaseStop could not tell the base (no remote default branch, a PR base other than the default branch). */
-const fullReviewWay=base=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(typeof base==='string'&&base&&!base.startsWith('-')?base:'<base>')}`;
+// A base recorded as a commit is not the one to start from now; only a name is shown as it is (display only).
+const fullReviewWay=base=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(typeof base==='string'&&base&&!base.startsWith('-')&&!/^[0-9a-f]{7,64}$/.test(base)?base:'<base branch>')}`;
 /** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). The
- * recorded base is any revision (a branch, a SHA of any length, a tag), and a revision that does not move cannot show this
- * by its form. So the base is read as two candidates, without telling the forms apart: the recorded revision as it resolves
- * now, and each remote default branch (refs/remotes/<remote>/HEAD) that contains that commit (the base it was taken from).
+ * recorded base is any revision. Git, not its form, tells whether it moves: a branch (refs/heads/, refs/remotes/) is read as
+ * it resolves now; any other revision (a SHA of any length, a tag, an expression) does not move, so each remote default
+ * branch (refs/remotes/<remote>/HEAD) that contains that commit is read instead (the base it was taken from).
  * A base Git cannot resolve, or no candidate containing the first reviewed HEAD, stops nothing (the re-check goes on). */
 export function headInBaseStop(targetDirectory,initialHead,base){
  if(typeof base!=='string'||!base||base.startsWith('-')||!/^[0-9a-f]{40,64}$/.test(initialHead??''))return;
@@ -291,7 +292,11 @@ export function headInBaseStop(targetDirectory,initialHead,base){
  const contains=(before,after)=>{try{git(targetDirectory,['merge-base','--is-ancestor',before,after]);return true;}catch{return false;}};
  const baseCommit=commit(base);
  if(!baseCommit)return;
- const defaults=(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean);
+ // A recorded branch is read as it is now and nothing else (base never starts with '-', checked above; rev-parse would
+ // print --end-of-options itself here): a default branch that contains it may hold the reviewed HEAD
+ // while the PR's own base does not (a PR into a release branch merged back into main), and merge-check accepts that chain.
+ const branch=/^refs\/(?:heads|remotes)\//.test(read(['rev-parse','--symbolic-full-name',base])??'');
+ const defaults=branch?[]:(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean);
  const now=contains(initialHead,baseCommit)?base:defaults.find(ref=>{const tip=commit(ref);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);});
  if(!now)return;
  throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${now!==base?`; the chain recorded its base as ${base} (${baseCommit}), which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
@@ -387,7 +392,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
  // stop to fix (merge-check accepts the existing chain); the message stays for host-session itself.
- if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
+ if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>.${fullReviewWay(base)}`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(base)}`);
@@ -2042,7 +2047,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
- const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
+ // #2502: a re-check too large to split names the new first review too (a full review takes over what the chain left open).
+ let plan;try{plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});}
+ catch(error){if(previous&&error instanceof Error&&!error.code)error.message+=fullReviewWay(previous.base);throw error;}
  if(options.retryInitialBase!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;
  const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous,detachedBranches??[]):[];
