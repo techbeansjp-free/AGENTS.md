@@ -225,7 +225,7 @@ const DELIVERED_BLOCKS={
  'merge:同じ会話の中では、merge前に毎回':'954a125f21030152',
  'merge:どの段階のmerge許可も、release':'450e562cab8fe8c4',
  'merge:mergeする前は毎回`merge-check`を実行し':'6a64f7c6f79170ea',
- 'afterMerge:許可された提出PRのmergeが完了したら':'24e0f3822dbb9dd2',
+ 'afterMerge:許可された提出PRのmergeが完了したら':'5ec600760587b0d4',
  'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
  'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
  'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',

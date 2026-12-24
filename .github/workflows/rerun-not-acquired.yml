@@ -4,6 +4,7 @@ name: Rerun jobs not acquired by a runner
 # 上限に達したら再実行せず、手で流し直す命令を、PRへのcomment・errorのannotation・summaryに書く。
 # jobは落とさない（このworkflowのrunはdefault branchのcommitに付くので、落とすとそのcommitが失敗に見える）。
 # workflow_runはdefault branchにあるこのfileで動く。workflowsにはfile名でなく各workflowのname:を書く。
+# merge queueのrun（event merge_group）は再実行しない。必須checkが落ちた時点でPRは列から外れ、再実行しても列に戻らない。列へ入れ直す（#2488）。
 on:
   workflow_run:
     workflows: ["v0.5 Linux品質検証", "Current Host worktree execution", "macOS verification"]
