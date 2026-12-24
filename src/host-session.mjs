@@ -281,23 +281,28 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
 // A base recorded as a commit is not the one to start from now; only a name is shown as it is (display only).
 const fullReviewWay=base=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(typeof base==='string'&&base&&!base.startsWith('-')&&!/^[0-9a-f]{7,64}$/.test(base)?base:'<base branch>')}`;
 /** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). The
- * recorded base is any revision. Git, not its form, tells whether it moves: a branch (refs/heads/, refs/remotes/) is read as
- * it resolves now; any other revision (a SHA of any length, a tag, an expression) does not move, so each remote default
- * branch (refs/remotes/<remote>/HEAD) that contains that commit is read instead (the base it was taken from).
- * A base Git cannot resolve, or no candidate containing the first reviewed HEAD, stops nothing (the re-check goes on). */
+ * recorded base is any revision; Git, not its form, tells what it is, and the candidates are the same branch only:
+ * - a local branch (refs/heads/<name>): it as it is now, its upstream and each remote's branch of the same name (a local
+ *   main not updated since is read as origin/main);
+ * - a remote branch (refs/remotes/): it as it is now;
+ * - any other revision (a SHA of any length, a tag, an expression) does not move: each remote default branch
+ *   (refs/remotes/<remote>/HEAD) that contains that commit (the base it was taken from).
+ * Another branch is never read for a branch base: a default branch may hold the reviewed HEAD while the PR's own base
+ * does not (a PR into a release branch merged back into main), and merge-check accepts that chain. A base Git cannot
+ * resolve, or no candidate containing the first reviewed HEAD, stops nothing (the re-check goes on). */
 export function headInBaseStop(targetDirectory,initialHead,base){
  if(typeof base!=='string'||!base||base.startsWith('-')||!/^[0-9a-f]{40,64}$/.test(initialHead??''))return;
  const read=args=>{try{return git(targetDirectory,args).trim();}catch{return null;}};
+ const lines=args=>(read(args)??'').split('\n').filter(Boolean);
  const commit=ref=>read(['rev-parse','--verify','--quiet','--end-of-options',`${ref}^{commit}`]);
  const contains=(before,after)=>{try{git(targetDirectory,['merge-base','--is-ancestor',before,after]);return true;}catch{return false;}};
  const baseCommit=commit(base);
  if(!baseCommit)return;
- // A recorded branch is read as it is now and nothing else (base never starts with '-', checked above; rev-parse would
- // print --end-of-options itself here): a default branch that contains it may hold the reviewed HEAD
- // while the PR's own base does not (a PR into a release branch merged back into main), and merge-check accepts that chain.
- const branch=/^refs\/(?:heads|remotes)\//.test(read(['rev-parse','--symbolic-full-name',base])??'');
- const defaults=branch?[]:(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean);
- const now=contains(initialHead,baseCommit)?base:defaults.find(ref=>{const tip=commit(ref);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);});
+ // base never starts with '-' (checked above); rev-parse would print --end-of-options itself here.
+ const full=read(['rev-parse','--symbolic-full-name',base])??'',local=/^refs\/heads\/(.+)$/.exec(full)?.[1];
+ const others=local?[...lines(['for-each-ref','--format=%(upstream:short)',`refs/heads/${local}`]),...lines(['for-each-ref','--format=%(refname:short)',`refs/remotes/*/${local}`])]
+  :/^refs\/remotes\//.test(full)?[]:lines(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD']);
+ const now=contains(initialHead,baseCommit)?base:[...new Set(others)].find(ref=>{const tip=commit(ref);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);});
  if(!now)return;
  throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${now!==base?`; the chain recorded its base as ${base} (${baseCommit}), which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
 }

@@ -87,6 +87,10 @@ test('#2502: host-session also refuses the re-check when the first review record
  git(f.repo,'branch','-f','release',fixed);git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','main'));
  assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,'release'),'a branch base that does not contain the reviewed HEAD');
  assert.throws(()=>headInBaseStop(f.repo,reviewed,'main'),error=>error.code==='ASC_HEAD_IN_BASE','a branch base that contains it');
+ // A local branch base not updated since is read as its remote branch of the same name.
+ git(f.repo,'branch','-f','stale',fixed);git(f.repo,'update-ref','refs/remotes/origin/stale',git(f.repo,'rev-parse','main'));
+ assert.throws(()=>headInBaseStop(f.repo,reviewed,'stale'),error=>error.code==='ASC_HEAD_IN_BASE'&&/origin\/stale now contains/.test(error.message),'a stale local branch');
+ git(f.repo,'update-ref','-d','refs/remotes/origin/stale');
  // Without a default branch, a re-check too large to split names the new first review (not the recorded commit as base).
  git(f.repo,'symbolic-ref','--delete','refs/remotes/origin/HEAD');
  await assert.rejects(hostReview(f,f.repo,path.join(f.root,'split'),'repo 再確認',['--previous-review',first],{diffMaxBytes:120,diffMaxParts:1}),error=>error.code!=='ASC_HEAD_IN_BASE'&&/too large/.test(error.message)&&/host-session <host> <worktree> --diff-base <base branch>/.test(error.message));
