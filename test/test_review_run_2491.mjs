@@ -379,3 +379,27 @@ test('CodeRabbit: a same-HEAD check asked for a question and additions together 
  assert.match(note('both'),/requested question.*The request gained the user's additions/s);
  assert.doesNotMatch(note(true),/additions/);assert.doesNotMatch(note('additions'),/requested question/);
 });
+
+// (5df59475b) The same refusal on the retry of a failed run: a re-check of the additions' HEAD that failed on its question
+// evidence leaves a failed attempt (retryHashes), and the retry must not become a second check of additions at that HEAD.
+test('criterion 8 (CodeRabbit on 471788d3a): the retry of a failed run at a HEAD checked against additions refuses a second check of additions',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ await f.run(['--include-utterance','1'],deps);assert.equal(f.launches().length,2);
+ const q=`r0-${git(f.repo,'rev-parse','HEAD').trim()}-Q1`;
+ // The question's re-check at the same HEAD fails on its answer line: a failed attempt the next call would retry.
+ f.review(`## ASC findings\n- ${q}: unresolved\n- M1 the reach is not handled\nASC-REVIEW high=0 medium=1 low=0 question=0\n`);
+ const failed=await f.run(['--in-scope-question',q,'--include-utterance','none'],deps);
+ assert.equal(failed.exitCode,2,failed.stdout);assert.equal(f.launches().length,3);
+ const [attempt]=loadReviewStatus([path.join(reviewStateDir(f.repo),'003','review')]);
+ assert.equal(attempt.status.failure?.cause,'review-question-evidence',JSON.stringify(attempt.status.failure));
+ r.add(Date.now()+2000,'B の追記');
+ const shown=await f.run(['--in-scope-question',q],deps);assert.equal(shown.exitCode,2,shown.stdout);assert.match(shown.stdout,/\[2\] 「B の追記」/);assert.equal(f.launches().length,3);
+ const again=await f.run(['--in-scope-question',q,'--include-utterance','2'],deps);
+ assert.equal(again.exitCode,2,again.stdout);assert.equal(f.launches().length,3,'no Reviewer is started');
+ assert.match(again.stdout,/同じHEADで2回目の追記の確認はしない/);
+ assert.match(again.stdout,/--include-utterance 2 .*--pre-commit/);
+});
