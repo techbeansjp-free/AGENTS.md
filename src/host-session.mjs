@@ -27,7 +27,7 @@ import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1391,15 +1391,18 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
   const entries=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches,snapshots}),{snapshots});
   const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches,snapshots});
   if(chain.ok){
-   for(const q of chain.questions)candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
+   // #2510: every question the chain identifies (identifiedQuestions, as merge-check and review-run read them), so a
+   // finding is bound to the same questions in all three.
+   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
    for(const entry of entries)if(entry.status.review.kind==='initial')for(const e of carriedQuestionAnswerEntries(entry.status.review.carriedQuestions??[]))aliasOf.set(e.id,{alias:e.alias,aliasIn:path.dirname(entry.file)});
   }
  }catch{/* the chain's questions stay undecided */}
- // A question asked again (--in-scope-question) is not one a finding can be settled by either: the parent found it reached.
+ // A question asked again (--in-scope-question) is asked as before, not given as decided; a finding is still bound to it
+ // as merge-check binds it (the questions are the same for both).
  const asked=new Set((previous?.inScope??[]).map(q=>q.id));
- for(const id of asked)candidates.delete(id);
  if(!candidates.size)return none;
- const {decided,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
+ const {decided:all,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
+ const decided=new Map([...all].filter(([id])=>!asked.has(id)));
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
  const byId=new Map(findings.map(f=>[f.id,f]));
  return {questions:new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d])),

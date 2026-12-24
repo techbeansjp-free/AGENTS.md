@@ -5,10 +5,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import {loadReviewStatus,openFindingsOf,findingFullId,verifyEvidenceChain} from '../src/review-evidence.mjs';
 import {questionDecisions,settledQuestionDecisions,settledFindings} from '../src/question-decisions.mjs';
 import {reviewRuns,chainFindingDecisions} from '../src/review-run.mjs';
-import {setup,git,catalogue,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
+import {setup,splitSetup,hostReview,git,catalogue,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
 
 const RESULT=['Checked the path.','','## ASC questions','Q1 whether the input reaches add','','## ASC findings','- M1 add ignores strings (the same content as Q1)',
  catalogue([{id:'M1',severity:'Medium',basis:'requirement',where:'lib/calc.mjs:1',counterexample:"add('1',2) -> 3",expressible:'test',sameKind:[]}]),'ASC-REVIEW high=0 medium=1 low=0 question=1',''].join('\n');
@@ -49,6 +50,8 @@ test('#2510: host-session and review-run settle the findings merge-check settles
  const first=await f.run(['--request-file',f.requestFile],{gh});
  assert.equal(first.exitCode,0,first.stdout);assert.match(first.stdout,/未解決: M1。完了ではない/);
  const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]),id=findingFullId(entry.statusSha256,'M1');
+ // The full id a binding names is shown while the finding is open (review.md「質問の処置」の4).
+ assert(first.stdout.includes(`結び付けるときの指摘のid（review.md「質問の処置」の4）: ${id}`),first.stdout);
  const source=`asc-question-source r0-Q1 ${entry.statusSha256}`;
  comments=[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)];
  // The same fixture through the readers: merge-check's (questionDecisions), and host-session's and review-run's
@@ -76,4 +79,38 @@ test('#2510: host-session and review-run settle the findings merge-check settles
  for(const decided of [[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`)],[comment(1,`asc-question-decision r0-Q1 対象内\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)]]){
   comments=decided;assert.equal(chainFindingDecisions(f.repo,chain,{gh}).settled.size,0);
  }
+});
+
+test('#2510: bindings of one finding at the same time to different questions settle nothing',()=>{
+ const source='a'.repeat(64),id=`f-${'b'.repeat(64)}-M1`,q=n=>`r0-${source}-Q${n}`;
+ const questions=[1,2].map(n=>({id:q(n),source,raisedAt:'2026-12-01T00:00:00Z'})),findings=[{id,raisedAt:'2026-12-01T00:00:00Z'}];
+ const decide=[1,2].map(n=>comment(n,`asc-question-decision ${q(n)} 対象外\nasc-question-source ${q(n)} ${source}`));
+ const bind=n=>comment(10+n,`> 対象外でよい\n\nasc-question-finding ${id} ${q(n)}`);
+ const {gh}=github(()=>[...decide,bind(1),bind(2)]);
+ assert.equal(settledQuestionDecisions(gh,'o/r','feature',questions,findings).findings.size,0);
+ const {gh:one}=github(()=>[...decide,bind(2)]);
+ assert.deepEqual([...settledQuestionDecisions(one,'o/r','feature',questions,findings).findings.values()].map(f=>f.question),[q(2)]);
+});
+
+// The new first review that carries the open findings of an earlier (here split) review reads the bindings once and gives
+// every part of its own split review the same settled findings (splitPart.decidedFindings), and each part records them.
+test('#2510: a new first review carrying a split review gives its bound findings as settled to every part',async t=>{
+ const f=splitSetup(t);git(f.repo,'config','remote.origin.url','https://github.com/o/r.git');
+ let comments=[];const {gh}=github(()=>comments);
+ const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,gh});
+ fs.writeFileSync(f.requestFile,'原文');f.review(RESULT);
+ const first=await f.run(['--request-file',f.requestFile],{gh});assert.equal(first.exitCode,0,first.stdout);
+ const parts=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);assert(parts.length>1,`${parts.length} part(s)`);
+ const ids=parts.map(p=>findingFullId(p.statusSha256,'M1'));
+ comments=parts.flatMap((p,i)=>{const q=`r0-${p.statusSha256}-Q1`;return [comment(1+i*2,`asc-question-decision ${q} 対象外\nasc-question-source ${q} ${p.statusSha256}`),comment(2+i*2,`asc-question-finding ${ids[i]} ${q}\n\n> 同じ中身なので対象外でよい`)];});
+ const before=f.launches().length;
+ await hostReview(f,f.repo,path.join(stateOf(f),'002','review'),'repo 新しい初回',[],{gh});
+ const requests=f.launches().slice(before).map(l=>l.input);assert(requests.length>1,`${requests.length} launch(es)`);
+ for(const request of requests){
+  assert.match(request,/## ASC open findings of an earlier review of this work/);
+  assert.match(request,/## Earlier findings settled by the decision owner \(data\)/);
+  for(const id of ids)assert(request.includes(`(${id}): bound to r0-`),id);
+ }
+ const later=loadReviewStatus([path.join(stateOf(f),'002','review')]);
+ for(const part of later)assert.deepEqual(part.status.review.decidedFindings.map(x=>x.id).sort(),[...ids].sort());
 });

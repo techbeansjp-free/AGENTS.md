@@ -120,7 +120,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   const lines=commentLines(c.body,QUESTION_DECISION_LINE),links=findings.size?commentLines(c.body,FINDING_QUESTION_LINE):[];
   const where=`comment ${c.id}`;
   // A binding line right after the quote is read as part of the quote (a lazy continuation) and so is not a record.
-  if(findings.size&&!links.length&&c.body.includes(FINDING_QUESTION_LINE))ignored.push({where,kind:'finding',why:`no "${FINDING_QUESTION_LINE}" line is read as a record: write it on its own line outside code and quotes, before the quote or after a blank line`});
+  if(findings.size&&!links.length&&c.body.includes(FINDING_QUESTION_LINE))ignored.push({where,kind:'finding',why:`no "${FINDING_QUESTION_LINE}" line is read as a record: write it at the start of its own line (no list mark), outside code and quotes, before the quote or after a blank line`});
   if(!lines.length&&!links.length)continue;
   const sources=commentLines(c.body,QUESTION_SOURCE_LINE),who=decider(c);
   for(const rest of lines){

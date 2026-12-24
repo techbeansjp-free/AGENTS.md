@@ -1086,6 +1086,8 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  // #2510: findings the decision owner settled through a decided question are not fixed; merge-check verifies them again.
  const settled=findingDecisions?.settled??new Map(),allSettled=Boolean(findingDecisions?.open.length)&&findingDecisions.open.every(id=>settled.has(id));
  if(settled.size)out.push(`ASC review-run: 判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>`${f.id} → ${f.question} ${f.decision}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
+ const unbound=(findingDecisions?.open??[]).filter(id=>!settled.has(id));
+ if(unbound.length&&questions.length)out.push(`ASC review-run: 判断者が決めた質問と同じ中身の指摘を、判断者の発言でその質問に結び付けるときの指摘のid（review.md「質問の処置」の4）: ${unbound.join('、')}`);
  if(v.high+v.medium>0&&allSettled)out.push('ASC review-run: 未解決のHigh・Mediumは、すべて判断者の決定に結び付いている。是正も再確認もしない。次の1つ: 上の--review-statusでmerge-checkを実行する');
  else if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;

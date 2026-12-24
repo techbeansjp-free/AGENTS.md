@@ -3113,6 +3113,11 @@ test('#2510: a finding a later request gave as settled is verified again: a deci
  assert.equal(given('対象外').status,'pass',given('対象外').detail);
  const revoked=given('対象内');assert.equal(revoked.status,'fail');assert.match(revoked.detail,new RegExp(`f-${first}-M1 went to a later Reviewer as settled, and the decision is no longer in force`));
  assert.equal(given('対象外',{rebind:false}).status,'fail');
+ // A recorded id whose review is neither in the chain nor carried by it is refused.
+ const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.decidedFindings=[{id:`f-${'9'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+ const unknown=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}]);
+ assert.match(detail(unknown,'reviewEvidence'),/review\.decidedFindings names f-9{64}-M1, which is not a finding of a review this chain continues or carries/);
 });
 
 // #2510 (the shape of the new first review that stopped the PR, minimized): it carries an earlier review's questions; the
@@ -3135,5 +3140,5 @@ test('#2510: a carried first review keeping two Mediums of a decided question pa
  assert.match(detail(unbound.result,'reviewEvidence'),new RegExp(`not settled by a decision of the decision owner \\(f-${sha}-M1, f-${sha}-M2\\)`));
  // A binding line right after the quote is part of the quote: not read, and the reason is named.
  const lazy=check(comment(2,`> 同じ中身なので対象外でよい\nasc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}`));
- assert.equal(lazy.result.passed,false);assert.match(detail(lazy.result,'reviewEvidence'),/lines not taken: comment 2: no "asc-question-finding" line is read as a record: write it on its own line outside code and quotes/);
+ assert.equal(lazy.result.passed,false);assert.match(detail(lazy.result,'reviewEvidence'),/lines not taken: comment 2: no "asc-question-finding" line is read as a record: write it at the start of its own line \(no list mark\), outside code and quotes/);
 });
