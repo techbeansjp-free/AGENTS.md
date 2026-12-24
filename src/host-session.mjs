@@ -276,6 +276,22 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  }
 }
 
+/** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). A base
+ * recorded as a branch name is read as it is now. A base recorded as a commit SHA does not move, so the base it was taken
+ * from is read instead: a remote's default branch (refs/remotes/<remote>/HEAD) that contains that SHA. A base Git cannot
+ * resolve, or a SHA no default branch contains, shows nothing here (the re-check goes on as before). */
+export function headInBaseStop(targetDirectory,initialHead,base){
+ if(typeof base!=='string'||!base||base.startsWith('-')||!/^[0-9a-f]{40,64}$/.test(initialHead??''))return;
+ const read=args=>{try{return git(targetDirectory,args).trim();}catch{return null;}};
+ const contains=(before,after)=>{try{git(targetDirectory,['merge-base','--is-ancestor',before,after]);return true;}catch{return false;}};
+ const baseCommit=read(['rev-parse','--verify','--quiet','--end-of-options',`${base}^{commit}`]);
+ if(!baseCommit)return;
+ const fixed=/^[0-9a-f]{40,64}$/.test(base)&&baseCommit===base;
+ const defaults=fixed?(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean):[];
+ const now=fixed?defaults.find(ref=>{const tip=read(['rev-parse','--verify','--quiet','--end-of-options',`${ref}^{commit}`]);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);}):contains(initialHead,baseCommit)?base:null;
+ if(!now)return;
+ throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${fixed?`; the chain recorded its base as the commit ${base}, which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
+}
 /**
  * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
  * target HEAD. Without merges on the first-parent path since then, the diff is everything since the previous HEAD.
@@ -284,16 +300,6 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
-/** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base the chain recorded, as that base is now.
- * A base recorded as a commit SHA does not move, so only a branch name can show this; a base Git cannot resolve shows
- * nothing here (the re-check goes on as before). */
-export function headInBaseStop(targetDirectory,initialHead,base){
- if(typeof base!=='string'||!base||base.startsWith('-')||!/^[0-9a-f]{40,64}$/.test(initialHead??''))return;
- let baseCommit;try{baseCommit=git(targetDirectory,['rev-parse','--verify','--quiet','--end-of-options',`${base}^{commit}`]).trim();}catch{return;}
- if(!baseCommit)return;
- try{git(targetDirectory,['merge-base','--is-ancestor',initialHead,baseCommit]);}catch{return;}
- throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${base} now contains (another change merged it), so this chain no longer reviews the PR from its merge base and merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(base)}`),{code:'ASC_HEAD_IN_BASE'});
-}
 export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
