@@ -75,7 +75,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The review record, the captured request and the session location, moved below review-run and host-session, add
 // src/review-record.mjs, src/session-request.mjs and src/session-location.mjs: 367 (same reserve).
 // review-run's test in its own process group, src/test-process-group.mjs: 368 (same reserve).
-const maxAssets=368;
+// The decision owner's question decisions, shared by merge-check and host-session, src/question-decisions.mjs: 369 (same reserve).
+const maxAssets=369;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
@@ -741,7 +742,9 @@ function distributionState(repo){
   const count=Object.keys(parsed.files).length,writerLimit=parsed.assetLimit;
   demand(!('assetLimit' in parsed)||(Number.isSafeInteger(writerLimit)&&writerLimit>0),'Invalid distribution record');
   // Over this release's bound: a rollback from a release with a larger bound, within its bound and rollbackAssetLimit.
-  if(count>maxAssets){
+  // (CodeRabbit on cc29f809f) A larger writer's bound is kept also when the record is within this release's: adding this
+  // release's own assets back to it may go over this release's bound, but not over the writer's.
+  if(count>maxAssets||Number.isSafeInteger(writerLimit)&&writerLimit>maxAssets){
    demand(Number.isSafeInteger(writerLimit)&&writerLimit>maxAssets&&count<=Math.min(writerLimit,rollbackAssetLimit),'Invalid asset inventory');
    assetBound=Math.min(writerLimit,rollbackAssetLimit);
   }
