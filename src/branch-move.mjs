@@ -8,7 +8,8 @@
  * the chain), and the new name is in no rename record and clashes with no branch, also not as a parent or child path.
  * Each step leaves a valid state, and the same command run again after a failure finishes the move (CodeRabbit on
  * 8fe1609):
- *  1. a pending mark (branch.<new>.ascMoveFrom = "<name> <tip>") is written: what a later run resumes, and only that;
+ *  1. a pending mark (branch.<new>.ascMoveFrom = "<name> <tip> <run>") is added: what a later run resumes, with the
+ *     reflog entry that made the branch for that run (only that); after the delete it says "deleted";
  *  2. one update-ref transaction makes the new name at the tip, verifying that the name is still at the tip;
  *  3. each worktree whose HEAD names the name is pointed at the new name, only if its HEAD still names it; if the name
  *     then no longer points at the tip (a commit came in between), those HEADs go back and the run stops; otherwise the
@@ -19,6 +20,7 @@
  * A worktree is written only when it is one of this repository (its common directory is this one's).
  */
 import {spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import path from 'node:path';
 import {readBranchRenames,relatedReviewBranches} from './review-ledger.mjs';
 import {validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,shellQuote} from './source-limits.mjs';
@@ -52,12 +54,27 @@ function settings(worktree){
  return (out.status===0?out.stdout.split('\0'):[]).filter(Boolean).map(item=>{const at=item.indexOf('\n');return at<0?[item,null]:[item.slice(0,at),item.slice(at+1)];});
 }
 const sectionOf=(entries,name)=>{const prefix=`branch.${name}.`;return entries.filter(([key])=>key.startsWith(prefix)&&!key.slice(prefix.length).includes('.')).map(([key,value])=>[key.slice(prefix.length),value]);};
-/** The branch of an unfinished earlier run of this move: the one whose pending mark names <name> at <tip> and that
- * still contains <tip> (a branch reset elsewhere since is not the move's, whatever its mark says). */
+const made=(name,tip,run)=>`asc branch-move: ${name} at ${tip} (${run})`;
+/** The unfinished earlier run of this move: a branch with a pending mark "<name> <tip> <run>[ deleted]" whose oldest
+ * reflog entry is the one this move wrote when it made the branch for that run (a mark alone, left by a run stopped
+ * before it made the branch, proves nothing), and that still contains <tip>. {branch, run, deleted} or null. */
 function earlierMove(worktree,live,name,tip){
  const entries=settings(worktree);
- return [...live.keys()].find(branch=>branch!==name&&sectionOf(entries,branch).some(([variable,value])=>variable===PENDING&&value===`${name} ${tip}`)&&git(worktree,['merge-base','--is-ancestor',tip,`${HEADS}${branch}`]).status===0)??null;
+ for(const branch of live.keys()){
+  if(branch===name)continue;
+  for(const [variable,value] of sectionOf(entries,branch)){
+   const mark=variable===PENDING&&/^(\S+) ([0-9a-f]+) ([0-9a-f]{16})( deleted)?$/.exec(value??'');
+   if(!mark||mark[1]!==name||mark[2]!==tip)continue;
+   const log=git(worktree,['reflog','show','--format=%gs',`${HEADS}${branch}`,'--']);
+   if(log.status!==0||log.stdout.trim().split('\n').at(-1)!==made(name,tip,mark[3]))continue;
+   if(git(worktree,['merge-base','--is-ancestor',tip,`${HEADS}${branch}`]).status!==0)continue;
+   return {branch,run:mark[3],deleted:Boolean(mark[4])};
+  }
+ }
+ return null;
 }
+/** Remove the pending mark of this run only (another run's mark on the same name stays). */
+const unmark=(worktree,moved,name,tip,run)=>git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} ${tip} ${run}( deleted)?$`]);
 function newName(worktree,live,name){
  const {groups}=readBranchRenames(worktree),taken=new Set([...live.keys(),...groups.flat()]);
  // A ref may not be a parent or a child path of another (refs/heads/x-moved and refs/heads/x-moved/a).
@@ -69,25 +86,22 @@ function newName(worktree,live,name){
  throw fail(`No new name for ${name} could be found`);
 }
 /** Point the HEAD of a worktree of this repository from <from> to <to>, only if it still names <from>: one checked
- * update (symref-update), or, with a Git older than that command (before 2.46), a read of HEAD, git symbolic-ref and a
- * read again that reports a switch in between. */
+ * update (symref-update). */
 function pointHead(place,common,from,to){
  if(commonDir(place)!==common)throw fail(`${place} is no longer a worktree of this repository; nothing was written there`);
  const result=git(place,['update-ref','--no-deref','--stdin'],`symref-update HEAD ${HEADS}${to} ref ${HEADS}${from}\n`);
- if(result.status===0)return;
- if(/unknown command/i.test(result.stderr)){
-  const now=git(place,['symbolic-ref','-q','HEAD']);
-  if(now.status===0&&now.stdout.trim()===`${HEADS}${from}`&&git(place,['symbolic-ref','HEAD',`${HEADS}${to}`]).status===0){
-   const after=git(place,['symbolic-ref','-q','HEAD']);
-   if(after.status===0&&after.stdout.trim()===`${HEADS}${to}`)return;
-   throw fail(`The HEAD of ${place} changed while it was moved to ${to}; look at that worktree`);
-  }
- }
- throw fail(`The HEAD of ${place} could not be moved from ${from} to ${to}: ${result.stderr.trim()}`);
+ if(result.status!==0)throw fail(`The HEAD of ${place} could not be moved from ${from} to ${to}: ${result.stderr.trim()}`);
+}
+/** Git 2.46 or later: update-ref --stdin has symref-update, the only way to move a HEAD only if it still names a
+ * branch. An older Git cannot compare and write a HEAD as one step, so the move is refused before anything changes. */
+function checkedHeadUpdates(worktree){
+ const version=/git version (\d+)\.(\d+)/.exec(git(worktree,['version']).stdout??'');
+ return Boolean(version)&&(Number(version[1])>2||Number(version[1])===2&&Number(version[2])>=46);
 }
 function moveConfig(worktree,from,to){
  const own=sectionOf(settings(worktree),from).filter(([variable])=>variable!==PENDING);
- // Written whole for each key (any value left by an earlier failed run is replaced), then the old section goes.
+ // Written whole for each key (any value left by an earlier failed run is replaced); the old section goes only if it
+ // did not change meanwhile (a change is not lost: the run again copies it).
  for(const variable of new Set(own.map(([name])=>name))){
   const key=`branch.${to}.${variable}`;
   const unset=git(worktree,['config','--local','--unset-all',key]);if(unset.status!==0&&unset.status!==5)throw fail(`Git could not write ${key}; run the same command again`);
@@ -96,6 +110,8 @@ function moveConfig(worktree,from,to){
    if(set.status!==0)throw fail(`Git could not write ${key}; run the same command again`);
   }
  }
+ const now=sectionOf(settings(worktree),from).filter(([variable])=>variable!==PENDING);
+ if(JSON.stringify(now)!==JSON.stringify(own))throw fail(`The settings of ${from} changed while they were moved; run the same command again`);
  if(sectionOf(settings(worktree),from).length&&git(worktree,['config','--local','--remove-section',`branch.${from}`]).status!==0)throw fail(`Git could not remove the configuration of ${from}; run the same command again`);
 }
 
@@ -104,23 +120,30 @@ export function moveReusedBranch(worktree,name,tip){
  if(!validBranchName(name))throw fail('The branch name is not valid');
  if(!SHA.test(tip??'')||ZERO.test(tip))throw fail('--tip needs the full commit the stop showed');
  const common=commonDir(worktree);if(!common)throw fail(`${worktree} is not a Git worktree`);
+ if(!checkedHeadUpdates(worktree))throw fail('branch-move needs Git 2.46 or later (update-ref --stdin symref-update); nothing was changed');
  const live=branches(worktree);
- let moved=earlierMove(worktree,live,name,tip);
+ const earlier=earlierMove(worktree,live,name,tip);
+ let moved=earlier?.branch??null,run=earlier?.run??null;
  // Before anything changes (also when an earlier run made the new name): the name, if still there, is at the tip.
  if(live.has(name)&&live.get(name)!==tip)throw fail(`${name} no longer points at ${tip}; nothing was changed${moved?` (${moved} is from an earlier run)`:''}. Run review-run again for the current command`);
+ // The earlier run deleted the name: a branch of that name now is a later one, not this move's (CodeRabbit on 37355fa).
+ if(earlier?.deleted&&live.has(name))throw fail(`${name} was made again after an earlier run moved it to ${moved}; nothing was changed. Run review-run again for the current command`);
+ // A HEAD still naming the name moves to the new name only if both are the same commit (its index and files are that).
+ if(earlier&&live.has(name)&&live.get(moved)!==tip&&checkedOut(worktree,name).length)throw fail(`${moved} has moved on from ${tip} while ${name} is still checked out; nothing was changed. Look at both`);
  if(!moved){
   if(!live.has(name))throw fail(`${name} is not a local branch`);
   // Only a name of a reused chain: the stop is what says the records cannot be told apart.
   try{relatedReviewBranches(worktree,[name]);throw fail(`${name} is not in a rename chain with another existing name; nothing to move`);}
   catch(error){if(error.code==='ASC_BRANCH_MOVE')throw error;if(!/previously renamed branch name has been reused/.test(error.message))throw error;}
-  moved=newName(worktree,live,name);
-  const pending=git(worktree,['config','--local','--replace-all',`branch.${moved}.${PENDING}`,`${name} ${tip}`]);
+  moved=newName(worktree,live,name);run=randomBytes(8).toString('hex');
+  // Added, not replaced: a concurrent run of the same move keeps its own mark.
+  const pending=git(worktree,['config','--local','--add',`branch.${moved}.${PENDING}`,`${name} ${tip} ${run}`]);
   if(pending.status!==0)throw fail(`Git could not write the configuration; nothing was moved`);
-  const made=git(worktree,['update-ref','--create-reflog','-m',`asc branch-move: ${name} at ${tip}`,'--stdin'],`create ${HEADS}${moved} ${tip}\nverify ${HEADS}${name} ${tip}\n`);
-  if(made.status!==0){
-   // Nothing was made: the mark goes too, so that no later run takes another branch of that name for this move.
-   git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`]);
-   throw fail(`${moved} could not be made at ${tip} (${name} may have moved): ${made.stderr.trim()}`);
+  const making=git(worktree,['update-ref','--create-reflog','-m',made(name,tip,run),'--stdin'],`create ${HEADS}${moved} ${tip}\nverify ${HEADS}${name} ${tip}\n`);
+  if(making.status!==0){
+   // Nothing was made: this run's mark goes too.
+   unmark(worktree,moved,name,tip,run);
+   throw fail(`${moved} could not be made at ${tip} (${name} may have moved): ${making.stderr.trim()}`);
   }
  }
  const worktrees=[];
@@ -132,12 +155,15 @@ export function moveReusedBranch(worktree,name,tip){
   if(branches(worktree).get(name)!==tip)throw back(`${name} moved from ${tip} meanwhile`);
   const gone=git(worktree,['update-ref','--no-deref','-d',`${HEADS}${name}`,tip]);
   if(gone.status!==0)throw back(`${name} could not be deleted at ${tip}: ${gone.stderr.trim()}`);
+  // Recorded: a later branch of the name is then not taken for this move.
+  if(git(worktree,['config','--local','--add',`branch.${moved}.${PENDING}`,`${name} ${tip} ${run} deleted`]).status!==0)throw fail(`Git could not write the configuration of ${moved}; run the same command again`);
+  git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} ${tip} ${run}$`]);
  }
  for(const place of checkedOut(worktree,name)){pointHead(place,common,name,moved);worktrees.push(place);}
  moveConfig(worktree,name,moved);
  // Read from the new name: also right when an earlier run already moved the settings.
  const tracking=sectionOf(settings(worktree),moved).some(([variable])=>['remote','merge','pushremote'].includes(variable));
- if(git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`]).status!==0)throw fail(`Git could not finish the configuration of ${moved}; run the same command again`);
+ if(![0,5].includes(unmark(worktree,moved,name,tip,run).status))throw fail(`Git could not finish the configuration of ${moved}; run the same command again`);
  // Without its own upstream or push setting, a PR of the name was mapped by the same name, which the move ends.
  return {name,moved,tip,worktrees,...(tracking?{}:{note:`${name} had no upstream or push setting; for a PR of ${name}, set one: git branch --set-upstream-to=${shellQuote(`<remote>/${name}`)} ${shellQuote(moved)}`})};
 }

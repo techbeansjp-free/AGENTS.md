@@ -29,6 +29,8 @@ function fixture(t){
  return {repo,git,commit,findings,question,base,merged,tip,head,map};
 }
 const sorted=values=>[...values].sort();
+// What an earlier run of branch-move leaves after it made <moved> (its mark and the reflog entry that made it).
+const earlierRun=(f,name,moved,tip,{deleted=false,at=tip}={})=>{const run='0123456789abcdef';f.git('update-ref','--create-reflog','-m',`asc branch-move: ${name} at ${tip} (${run})`,`refs/heads/${moved}`,at,'0'.repeat(tip.length));f.git('config','--add',`branch.${moved}.ascMoveFrom`,`${name} ${tip} ${run}${deleted?' deleted':''}`);};
 const REUSED=/previously renamed branch name has been reused/;
 // The commands a reuse stop prints for one existing name.
 const commandsFor=(message,name)=>{const esc=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp(`(?:: |; )${esc} \\(at [0-9a-f]{40,64}\\): (node .*? --tip [0-9a-f]{40,64})`,'s').exec(message)?.[1]??'';};
@@ -185,13 +187,15 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
   assert.equal(spawnSync('git',['-C',h.repo,'rev-parse','--verify','--quiet','refs/heads/x']).status,1,where);
   assert.deepEqual(sorted(relatedReviewBranches(h.repo,['y'])),['x','y'],where);
  }
- // A Git without update-ref's symref-update (before 2.46): HEAD is read and pointed with git symbolic-ref.
+ // A Git older than 2.46 (no update-ref symref-update, so a HEAD cannot be compared and written as one step): the
+ // move is refused before anything changes (CodeRabbit on 37355fa).
  const o=fixture(t),bin=path.join(o.repo,'.old-git'),real=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();
- fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\ncase " $* " in *" update-ref --no-deref --stdin "*) input=$(cat); case "$input" in symref-*) : > ${JSON.stringify(path.join(bin,"refused"))}; echo "fatal: unknown command: $input" >&2; exit 128;; esac; printf '%s\\n' "$input" | exec ${real} "$@";; esac\nexec ${real} "$@"\n`,{mode:0o755});
- o.git('branch','x');o.git('branch','-m','x','y');o.git('switch','-q','-c','x');
+ fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\ncase " $* " in *" version "*) : > ${JSON.stringify(path.join(bin,'asked'))}; echo "git version 2.43.0"; exit 0;; esac\nexec ${real} "$@"\n`,{mode:0o755});
+ o.git('branch','x');o.git('branch','-m','x','y');o.git('switch','-q','-c','x');const otip=o.git('rev-parse','x');
  const old=spawnSync('sh',['-c',commandsFor(reuseMessage(o.repo,'y'),'x')],{cwd:o.repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`}});
- assert.equal(old.status,0,old.stdout+old.stderr);assert.equal(o.git('symbolic-ref','HEAD'),'refs/heads/x-moved');
- assert.ok(fs.existsSync(path.join(bin,'refused')),'the older Git was the one run');
+ assert.equal(old.status,2,old.stdout);assert.match(old.stdout,/needs Git 2\.46 or later/);assert.ok(fs.existsSync(path.join(bin,'asked')),'the older Git was the one run');
+ assert.equal(o.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(o.git('rev-parse','x'),otip);
+ assert.equal(spawnSync('git',['-C',o.repo,'rev-parse','--verify','--quiet','refs/heads/x-moved']).status,1);
  // A commit to the name between the check of its tip and the HEAD's move (a git that moves x right after it moves
  // HEAD): the HEAD goes back to x, x keeps the commit and the run stops.
  const r=fixture(t),rbin=path.join(r.repo,'.racing-git');
@@ -203,7 +207,7 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  // A mark left on a branch that no longer contains the tip (reset elsewhere) is not taken for the move (reviewer M1).
  const m=fixture(t);
  m.git('branch','x');m.git('branch','-m','x','y');m.git('branch','x');m.git('config','branch.x.merge','refs/heads/x');m.git('config','branch.x.remote','origin');
- const mtip=m.git('rev-parse','x');m.git('branch','x-moved',m.base);m.git('config','branch.x-moved.ascMoveFrom',`x ${mtip}`);
+ const mtip=m.git('rev-parse','x');earlierRun(m,'x','x-moved',mtip,{at:m.base});
  const fresh=sh(m.repo,commandsFor(reuseMessage(m.repo,'y'),'x'));assert.equal(fresh.status,0,fresh.stdout+fresh.stderr);
  assert.equal(JSON.parse(fresh.stdout).moved,'x-moved-2');assert.equal(m.git('rev-parse','x-moved'),m.base);
  assert.equal(spawnSync('git',['-C',m.repo,'config','--get','branch.x-moved.merge']).status,1,'the unrelated branch gets no settings');
@@ -216,18 +220,34 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  assert.equal(spawnSync('git',['-C',c.repo,'config','--get','branch.x-moved.ascMoveFrom']).status,1,'no mark is left');
  fs.rmSync(refLock);
  assert.equal(sh(c.repo,cshown).status,0);
+ // A mark alone (a run stopped before it made the branch), then a branch of that name made at the tip: not taken
+ // for the move, which goes to a new name (CodeRabbit on 37355fa).
+ const a=fixture(t);
+ a.git('branch','x');a.git('branch','-m','x','y');a.git('branch','x');const atip=a.git('rev-parse','x');
+ a.git('config','--add','branch.x-moved.ascMoveFrom',`x ${atip} 0123456789abcdef`);a.git('branch','x-moved',atip);
+ const alone=sh(a.repo,commandsFor(reuseMessage(a.repo,'y'),'x'));assert.equal(alone.status,0,alone.stdout+alone.stderr);assert.equal(JSON.parse(alone.stdout).moved,'x-moved-2');
+ // The earlier run deleted x, and x was made again at the same tip: refused, nothing changes.
+ const d=fixture(t);
+ d.git('branch','x');d.git('branch','-m','x','y');d.git('branch','x');const dtip=d.git('rev-parse','x'),dshown=commandsFor(reuseMessage(d.repo,'y'),'x');
+ earlierRun(d,'x','x-moved',dtip,{deleted:true});
+ assert.equal(sh(d.repo,dshown).status,2);assert.equal(d.git('rev-parse','x'),dtip);
+ // The new name moved on while x is still checked out: refused, so no HEAD is put on another commit.
+ const v=fixture(t);
+ v.git('branch','x');v.git('branch','-m','x','y');v.git('switch','-q','-c','x');const vtip=v.git('rev-parse','x'),vshown=commandsFor(reuseMessage(v.repo,'y'),'x');
+ earlierRun(v,'x','x-moved',vtip,{at:v.git('rev-parse','HEAD')});v.git('update-ref','refs/heads/x-moved',v.git('commit-tree','-p',vtip,'-m','on moved',`${vtip}^{tree}`));
+ assert.equal(sh(v.repo,vshown).status,2);assert.equal(v.git('symbolic-ref','HEAD'),'refs/heads/x');
  // Settings already moved and only the mark left: the run again finishes without a note (reviewer M2).
  const n=fixture(t);
  n.git('branch','x');n.git('branch','-m','x','y');n.git('branch','x');
  const ntip=n.git('rev-parse','x'),nshown=commandsFor(reuseMessage(n.repo,'y'),'x');
- n.git('branch','x-moved',ntip);n.git('update-ref','-d','refs/heads/x',ntip);n.git('config','branch.x-moved.ascMoveFrom',`x ${ntip}`);n.git('config','branch.x-moved.remote','origin');n.git('config','branch.x-moved.merge','refs/heads/x');
+ earlierRun(n,'x','x-moved',ntip,{deleted:true});n.git('update-ref','-d','refs/heads/x',ntip);n.git('config','branch.x-moved.remote','origin');n.git('config','branch.x-moved.merge','refs/heads/x');
  const finished=sh(n.repo,nshown);assert.equal(finished.status,0,finished.stdout+finished.stderr);assert.equal(JSON.parse(finished.stdout).note,undefined);
  // An earlier run made the new name and stopped; the name then advanced and is checked out: the run again changes
  // nothing (reviewer M1 on the branch-move commit).
  const e=fixture(t);
  e.git('branch','x');e.git('branch','-m','x','y');e.git('branch','x');
  const first=commandsFor(reuseMessage(e.repo,'y'),'x'),start=e.git('rev-parse','x');
- e.git('config','branch.x-moved.ascMoveFrom',`x ${start}`);e.git('branch','x-moved',start);
+ earlierRun(e,'x','x-moved',start);
  e.git('switch','-q','x');const ahead=e.commit('ahead');
  assert.equal(sh(e.repo,first).status,2);
  assert.equal(e.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(e.git('rev-parse','x'),ahead);assert.equal(e.git('rev-parse','x-moved'),start);
@@ -247,7 +267,7 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  const p=fixture(t);
  p.git('branch','x');p.git('branch','-m','x','y');p.git('branch','x');p.git('config','branch.x.remote','origin');p.git('config','branch.x.merge','refs/heads/x');
  const pshown=commandsFor(reuseMessage(p.repo,'y'),'x'),ptip=p.git('rev-parse','x');
- p.git('config','branch.x-moved.ascMoveFrom',`x ${ptip}`);p.git('branch','x-moved',ptip);p.git('update-ref','-d','refs/heads/x',ptip);
+ earlierRun(p,'x','x-moved',ptip,{deleted:true});p.git('update-ref','-d','refs/heads/x',ptip);
  p.git('switch','-q','x-moved');const onMoved=p.commit('on the new name');p.git('switch','-q','main');
  const resumed=sh(p.repo,pshown);assert.equal(resumed.status,0,resumed.stdout+resumed.stderr);
  assert.equal(p.git('rev-parse','x-moved'),onMoved);assert.equal(p.git('config','branch.x-moved.merge'),'refs/heads/x');
