@@ -269,7 +269,7 @@ function openRecordContext(targets,statuses,notes,options){
  if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
- const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
+ const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots,reuse:'include'});
  verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map()}={}){
@@ -353,7 +353,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots});
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots,reuse:'include'});
   if(owes)open.push(owes);
  }
  open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots,{reuse:'include'}),...readLedger(worktree,branches,{snapshots}));

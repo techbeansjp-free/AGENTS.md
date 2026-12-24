@@ -9,6 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {DETACHED_LEDGER,prReviewBranches,questionRecordsInRange,readDetachedLedger,recordReview,rememberQuestionHead,relatedReviewBranches} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
+import {openChain,reviewStateDir} from '../src/review-run.mjs';
+import {git as runGit,setup,INITIAL,hostReview} from './helpers/review-run-fixtures.mjs';
 
 function fixture(t){
  const repo=tempDir('asc-branch-reuse-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
@@ -113,4 +115,26 @@ test('the printed command names the branch made again after a rename back, and a
  const g=fixture(t);
  g.git('config','core.logAllRefUpdates','false');g.git('switch','-qc','x');g.git('branch','-m','x','y');g.git('switch','-q','main');g.git('-c','core.logAllRefUpdates=true','branch','x');
  for(const seed of ['x','y']){const text=message(g.repo,seed);assert.match(text,/keep one of x, y and move each other one out of it/,seed);assert.match(text,/HEAD@\{\d+\}: Branch: renamed refs\/heads\/x to refs\/heads\/y/,seed);}
+});
+
+test('merge-check\'s open-findings read (openChain) passes over a detached review of another branch\'s reused chain, in the shared ledger and in a worktree record',async t=>{
+ // The shared ledger: a detached entry associated with a branch whose name was made again.
+ const f=fixture(t);
+ f.git('switch','-q','-c','side-topic',f.base);f.git('commit','--allow-empty','-m','side');const reviewed=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.findings(DETACHED_LEDGER,reviewed,{detachedBranches:['side-topic']});
+ f.git('branch','-m','side-topic','renamed-side');f.git('branch','side-topic',f.base);
+ const options={required:true,branches:['published-topic'],head:f.head,base:f.base};
+ assert.equal(openChain(f.repo,{...options,reuse:'include'}),null);
+ assert.throws(()=>openChain(f.repo,options),REUSED);
+ // A worktree record: a review run on a detached HEAD of feature, then feature renamed and its name made again.
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ runGit(g.repo,'checkout','-q','--detach');
+ assert.equal((await hostReview(g,g.repo,path.join(reviewStateDir(g.repo),'001','review'))).status,'completed');
+ runGit(g.repo,'checkout','-qb','unrelated','main');runGit(g.repo,'commit','--allow-empty','-qm','unrelated');const head=runGit(g.repo,'rev-parse','HEAD');
+ assert.equal(openChain(g.repo,{required:true,branches:['feature'],head})?.medium,1,'the detached review is owed by feature');
+ runGit(g.repo,'branch','-m','feature','feature-renamed');runGit(g.repo,'branch','feature','main');
+ assert.equal(openChain(g.repo,{required:true,branches:['unrelated'],head,reuse:'include'}),null);
+ assert.throws(()=>openChain(g.repo,{required:true,branches:['unrelated'],head}),REUSED);
+ // The renamed branch's own judgement still stops on the reuse.
+ assert.throws(()=>openChain(g.repo,{required:true,branches:['feature-renamed'],head,reuse:'include'}),REUSED);
 });
