@@ -227,23 +227,29 @@ export function utterancesOf(entries){
  return [...byKey.values()].map(({key,at,texts})=>({key,at,text:texts.join('\n\n')})).sort((a,b)=>a.at-b.at);
 }
 const textHash=text=>createHash('sha256').update(text).digest('hex');
-/** The numbers given to prompts in this worktree: {schema, entries:[{n, key, at, sha256, state}]}. state: listed (shown,
- * not decided), included (in a request of a completed run), declined (shown to a run that completed without it, or
- * `none` at a HEAD already reviewed). A number is never given again to another prompt. */
+/** The numbers given to prompts in this worktree: {schema, entries:[{n, key, at, sha256, state, shown}]}. state: listed
+ * (numbered, not decided), included (in a request of a completed run), declined (shown, then left out by a run that
+ * completed without it, or by `none` at a HEAD already reviewed). shown: its line was printed to the Agent by a call that
+ * kept the mark; only a shown prompt can be declined. A number is never given again to another prompt. */
 export function readUtterances(stateDir){
  const ledger=readJson(path.join(stateDir,UTTERANCES_FILE));
- const ok=ledger?.schema===UTTERANCES_SCHEMA&&Array.isArray(ledger.entries)&&ledger.entries.every((e,i)=>e&&e.n===i+1&&typeof e.key==='string'&&typeof e.sha256==='string'&&['listed','included','declined'].includes(e.state));
+ const ok=ledger?.schema===UTTERANCES_SCHEMA&&Array.isArray(ledger.entries)&&ledger.entries.every((e,i)=>e&&e.n===i+1&&typeof e.key==='string'&&typeof e.sha256==='string'&&['listed','included','declined'].includes(e.state)&&(e.shown===undefined||typeof e.shown==='boolean'));
  return ok?ledger:{schema:UTTERANCES_SCHEMA,entries:[]};
 }
 export function writeUtterances(stateDir,ledger){
  const file=path.join(stateDir,UTTERANCES_FILE),tmp=`${file}.${process.pid}.tmp`;
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(tmp,JSON.stringify(ledger)+'\n',{mode:0o600});fs.renameSync(tmp,file);
 }
-/** Numbers for the prompts not numbered yet, after the highest one (oldest first): the keys numbered now (none: unchanged). */
+/** Numbers for the prompts not numbered yet, after the highest one (oldest first): the ledger, and whether it changed. */
 export function numberUtterances(ledger,utterances){
- const known=new Set(ledger.entries.map(e=>e.key)),added=[];
- for(const u of utterances)if(!known.has(u.key)){ledger.entries.push({n:ledger.entries.length+1,key:u.key,at:u.at,sha256:textHash(u.text),state:'listed'});known.add(u.key);added.push(u.key);}
- return added;
+ const known=new Set(ledger.entries.map(e=>e.key));let changed=false;
+ for(const u of utterances)if(!known.has(u.key)){ledger.entries.push({n:ledger.entries.length+1,key:u.key,at:u.at,sha256:textHash(u.text),state:'listed',shown:false});known.add(u.key);changed=true;}
+ return changed;
+}
+/** The ledger with the given prompts (by number) marked as shown to the Agent. */
+export function markShown(ledger,numbers){
+ const given=new Set(numbers);for(const e of ledger.entries)if(given.has(e.n))e.shown=true;
+ return ledger;
 }
 /** --include-utterance: 'none', or the numbers (1,3 or repeated flags), each once. */
 export function parseInclude(values){
@@ -257,12 +263,12 @@ export function parseInclude(values){
  * What a re-check does with the prompts after its chain's last request: {pending, chosen, declined, unknown, changed, stale}.
  * pending: the numbered prompts after it not decided yet; chosen: the prompts the numbers name (texts from the record,
  * not included yet); unknown: numbers this worktree never gave; stale: numbers whose prompt is no longer in the record as
- * it was numbered. Declined: the pending ones not chosen. unseen: the pending ones numbered in this call (`fresh`, their keys)
- * and not chosen: the Agent that gave the numbers has not seen them, so they are never declined (the call shows them).
+ * it was numbered. Declined: the pending ones not chosen that were shown. unseen: the pending ones not chosen and never shown
+ * (whichever call numbered them): the Agent that gave the numbers has not read them, so they are never declined.
  */
-export function chooseUtterances(ledger,{later,all,include,fresh=[]}){
+export function chooseUtterances(ledger,{later,all,include}){
  const byKey=new Map(all.map(u=>[u.key,u])),byN=new Map(ledger.entries.map(e=>[e.n,e]));
- const pending=later.map(u=>({...u,entry:ledger.entries.find(e=>e.key===u.key)})).filter(u=>u.entry&&u.entry.state==='listed').map(u=>({n:u.entry.n,key:u.key,at:u.at,text:u.text})).sort((a,b)=>a.n-b.n);
+ const pending=later.map(u=>({...u,entry:ledger.entries.find(e=>e.key===u.key)})).filter(u=>u.entry&&u.entry.state==='listed').map(u=>({n:u.entry.n,key:u.key,at:u.at,text:u.text,shown:u.entry.shown===true})).sort((a,b)=>a.n-b.n);
  const numbers=Array.isArray(include)?include:[],unknown=numbers.filter(n=>!byN.has(n)),stale=[],chosen=[],already=[];
  for(const n of numbers){
   const e=byN.get(n);if(!e)continue;
@@ -270,9 +276,9 @@ export function chooseUtterances(ledger,{later,all,include,fresh=[]}){
   const u=byKey.get(e.key);if(!u||textHash(u.text)!==e.sha256){stale.push(n);continue;}
   chosen.push({n,key:e.key,at:u.at,text:u.text});
  }
- const picked=new Set(chosen.map(u=>u.n)),now=new Set(fresh);
- const unseen=include===null?[]:pending.filter(u=>now.has(u.key)&&!picked.has(u.n));
- return {pending,chosen,already,unknown,stale,unseen,declined:include===null?[]:pending.filter(u=>!picked.has(u.n)&&!now.has(u.key))};
+ const picked=new Set(chosen.map(u=>u.n));
+ const unseen=include===null?[]:pending.filter(u=>!u.shown&&!picked.has(u.n));
+ return {pending,chosen,already,unknown,stale,unseen,declined:include===null?[]:pending.filter(u=>u.shown&&!picked.has(u.n))};
 }
 /** The ledger after a completed run (or `none` at a reviewed HEAD): the chosen prompts included, the declined ones decided. */
 export function settleUtterances(ledger,{chosen=[],declined=[]}){

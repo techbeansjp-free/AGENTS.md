@@ -41,7 +41,7 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest,ADDITIONS_FILE,ADDITIONS_HEADING,INCLUDE_NONE,additionsText,chooseUtterances,numberUtterances,parseInclude,readUtterances,settleUtterances,utteranceLines,utterancesOf,writeUtterances} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest,ADDITIONS_FILE,ADDITIONS_HEADING,INCLUDE_NONE,additionsText,chooseUtterances,numberUtterances,parseInclude,readUtterances,settleUtterances,utteranceLines,markShown,utterancesOf,writeUtterances} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
@@ -1322,16 +1322,17 @@ export async function runReviewRun(args,deps={}){
   const floor=Math.max(since,Number.isFinite(found.origin?.createdAt)?found.origin.createdAt:-Infinity);
   const list=all.filter(u=>u.at>floor&&!heldBefore(u));
   const ledger=readUtterances(stateDir);
-  const fresh=numberUtterances(ledger,list);
-  if(fresh.length)try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
-  return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include,fresh})};
+  if(numberUtterances(ledger,list))try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
+  return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include})};
  };
  // A command of this call with its --include-utterance replaced by `value`.
  const withoutInclude=args.filter((a,i,list)=>a!=='--include-utterance'&&list[i-1]!=='--include-utterance');
  const includeCmd=(value,kind)=>reviewRunCommands({cli,worktree,args:[...withoutInclude,'--include-utterance',value]})(kind);
- const choiceLines=(list,kind)=>[...utteranceLines(list),
+ // Every list of numbers the Agent reads is printed here, and only here the prompts are marked as shown: a prompt is
+ // declined only after its text was printed, and only where the mark was kept (not kept: it is shown again next time).
+ const choiceLines=(list,kind)=>{if(later)try{writeUtterances(stateDir,markShown(later.ledger,list.map(u=>u.n)));}catch{/* not kept: not declined */}return [...utteranceLines(list),
   `ASC review-run: この作業への追記を選ぶ（番号。複数は1,3）: ${includeCmd('<番号>',kind)}`,
-  `ASC review-run: この作業への追記が無ければ: ${includeCmd(INCLUDE_NONE,kind)}`];
+  `ASC review-run: この作業への追記が無ければ: ${includeCmd(INCLUDE_NONE,kind)}`];};
  if(!recheck&&o.include!==null){stdout.push('ASC review-run: --include-utterance は再確認の依頼に足す番号で、この鎖には前回のレビューが無い（初回の依頼は会話の記録・Issue・fileから組み立てる）。Reviewerを起動していない。--include-utteranceを外して同じ命令を実行する。');return stopped();}
  let later=null,sameHeadAdditions=false;
  if(recheck){
@@ -1342,10 +1343,10 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`ASC review-run: --include-utterance の番号 ${[...choice.unknown,...choice.stale].join('、')} は、${choice.unknown.length?'この作業場所でreview-runが示した番号に無い':''}${choice.unknown.length&&choice.stale.length?'か、':''}${choice.stale.length?'番号を付けた時の発話が会話の記録に無い（記録が変わった）':''}。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。${open.length?'選べる番号:':'選べる発話は無い。'}`,...(open.length?choiceLines(open,o.preCommit?'commit':'retry'):[`ASC review-run: --include-utterance を外して同じ命令を実行する: ${reviewRunCommands({cli,worktree,args:withoutInclude})(o.preCommit?'commit':'retry')}`]));
    return stopped();
   }
-  // The user spoke after the list the numbers came from: those prompts were numbered in this call and the Agent has not
-  // seen them, so nothing is decided (none is declined unseen); the list is shown again with them, before anything runs.
+  // Prompts never shown to the Agent (said after the list it chose from, or numbered by a call that printed no list):
+  // nothing is decided (none is declined unseen); the list is shown with them, before anything runs.
   if(choice?.unseen.length){
-   stdout.push(`ASC review-run: --include-utterance の番号を選んだ一覧の後に、利用者の発話が${choice.unseen.length}件増えた（番号 ${choice.unseen.map(u=>u.n).join('、')}）。まだ示していない発話は、選ばれなかったとは扱わない。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。選ぶ番号をすべて（前に選んだ番号も）付けて、同じ命令を実行する。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
+   stdout.push(`ASC review-run: まだ一覧で示していない利用者の発話が${choice.unseen.length}件ある（番号 ${choice.unseen.map(u=>u.n).join('、')}）。示していない発話は、選ばれなかったとは扱わない。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。選ぶ番号をすべて（前に選んだ番号も）付けて、同じ命令を実行する。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
    return stopped();
   }
   const sameHead=!o.preCommit&&retryHead===last.status.targetHead;

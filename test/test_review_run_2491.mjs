@@ -206,7 +206,7 @@ test('criteria 11, 13 (review M2): a prompt numbered after the list the Agent ch
  r.add(3200,'負の数もエラーにしてください。');
  const unseen=await f.run(['--include-utterance','1'],deps);
  assert.equal(unseen.exitCode,2,unseen.stdout);assert.equal(f.launches().length,1);
- assert.match(unseen.stdout,/利用者の発話が1件増えた（番号 2）/);
+ assert.match(unseen.stdout,/示していない利用者の発話が1件ある（番号 2）/);
  assert.deepEqual(listed(unseen.stdout),[[1,'空欄もエラーにしてください。'],[2,'負の数もエラーにしてください。']]);
  assert.equal(ledgerOf(f).entries[1].state,'listed','not declined unseen');
  // Shown now: the same choice declines it, and the line of the prompts not chosen names it.
@@ -222,6 +222,28 @@ test('criteria 11, 13 (review M2): a prompt numbered after the list the Agent ch
  assert.equal(ledgerOf(f).entries[2].state,'listed','nothing is decided by a stopped call');
  const none=await f.run(['--include-utterance','none'],deps);assert.equal(none.exitCode,0,none.stdout);assert.equal(f.launches().length,2);
  assert.deepEqual(ledgerOf(f).entries.map(e=>e.state),['included','declined','declined','declined']);
+});
+
+test('criteria 11, 13 (re-check M3): a prompt numbered by a call that printed no list is shown before any choice declines it',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(INITIAL);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'空欄もエラーにしてください。');
+ const ask=await f.run([],deps);assert.equal(ask.exitCode,0,ask.stdout);assert.match(ask.stdout,/未解決: M1/);
+ // A Medium is open at this HEAD: the call shows that review again and prints no list, so the prompt is numbered, unseen.
+ assert.deepEqual(listed(ask.stdout),[]);assert.deepEqual(ledgerOf(f).entries.map(e=>[e.n,e.shown]),[[1,false]]);
+ const open=await f.run(['--include-utterance','none'],deps);
+ assert.equal(open.exitCode,2,open.stdout);assert.match(open.stdout,/示していない利用者の発話が1件ある（番号 1）/);
+ assert.deepEqual(listed(open.stdout),[[1,'空欄もエラーにしてください。']]);
+ // After the fix, a choice that leaves it out declines it only once it was shown.
+ r.add(Date.now()+2000,'負の数もエラーにしてください。');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const stop=await f.run(['--include-utterance','1'],deps);
+ assert.equal(stop.exitCode,2,stop.stdout);assert.equal(f.launches().length,1);assert.match(stop.stdout,/（番号 2）/);
+ assert.equal(ledgerOf(f).entries[1].state,'listed');
+ const ok=await f.run(['--include-utterance','1'],deps);assert.equal(ok.exitCode,0,ok.stdout);
+ assert(f.launches()[1].input.includes('空欄もエラーにしてください。'));assert(!f.launches()[1].input.includes('負の数もエラー'));
+ assert.deepEqual(ledgerOf(f).entries.map(e=>[e.state,e.shown]),[['included',true],['declined',true]]);
 });
 
 test('criterion 6: with a High or Medium open at the same HEAD, a chosen prompt goes with the next fix, not a re-check of that HEAD',async t=>{
