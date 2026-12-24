@@ -11,11 +11,12 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 // another set of files than `npm test` does.
 export const TEST_COMMAND='node --test test/test_*.mjs';
 
-// The files the shell expands test/test_*.mjs to (the glob takes no hidden name: test_ starts every match).
+// The names the shell expands test/test_*.mjs to. The glob matches names whatever they are (a file, a link), so this
+// does not filter by type either, and takes no hidden name: test_ starts every match.
 export function testFiles(root){
- return fs.readdirSync(path.join(root,'test'),{withFileTypes:true})
-  .filter(e=>e.isFile()&&e.name.startsWith('test_')&&e.name.endsWith('.mjs'))
-  .map(e=>`test/${e.name}`).sort();
+ return fs.readdirSync(path.join(root,'test'))
+  .filter(name=>name.startsWith('test_')&&name.endsWith('.mjs'))
+  .map(name=>`test/${name}`).sort();
 }
 
 export function parseShard(text){
@@ -27,6 +28,8 @@ export function parseShard(text){
 // Longest file first onto the least loaded shard. A file without a recorded time weighs the median recorded one.
 // Ties go by name and by the lower shard, so every job computes the same split from the same files.
 export function assign(files,seconds,total){
+ // More shards than files leaves a shard empty; refusing it first also bounds the work by the number of files.
+ if(!Number.isSafeInteger(total)||total<1||total>files.length)throw new Error(`${total} shards for ${files.length} test files: use 1 to ${files.length} shards`);
  const known=files.map(f=>seconds[f]).filter(s=>Number.isFinite(s)&&s>0).sort((a,b)=>a-b);
  const fallback=known.length?known[Math.floor(known.length/2)]:1;
  const weight=f=>Number.isFinite(seconds[f])&&seconds[f]>0?seconds[f]:fallback;
@@ -53,8 +56,8 @@ function main(argv){
  const command=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))?.scripts?.test;
  if(command!==TEST_COMMAND)throw new Error(`package.json scripts.test is ${JSON.stringify(command)}, not ${JSON.stringify(TEST_COMMAND)}: change scripts/test-shard.mjs with it`);
  const files=assign(testFiles(root),readSeconds(root),total)[index-1];
- // An empty list would make `node --test` run its default patterns, another set of files.
- if(files.length===0)throw new Error(`shard ${index}/${total} has no test file: use fewer shards`);
+ // assign gives every shard a file; an empty list would make `node --test` run its default patterns, another set.
+ if(files.length===0)throw new Error(`shard ${index}/${total} has no test file`);
  console.log(`shard ${index}/${total}: ${files.length} files: ${files.join(' ')}`);
  const r=spawnSync(process.execPath,['--test',...files],{cwd:root,stdio:'inherit'});
  if(r.error)throw r.error;

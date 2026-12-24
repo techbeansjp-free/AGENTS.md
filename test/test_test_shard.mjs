@@ -37,6 +37,21 @@ test('a file without a recorded time weighs the median and is still placed; time
  assert.deepEqual(assign(files,{},2).flat().sort(),files);
 });
 
+test('more shards than files is refused, not split into empty shards',()=>{
+ for(const total of [3,100000000,0,1.5])assert.throws(()=>assign(['test/test_a.mjs','test/test_b.mjs'],{},total),/shards for 2 test files/,String(total));
+ assert.equal(assign(['test/test_a.mjs','test/test_b.mjs'],{},2).length,2);
+});
+
+test('a link named like a test file is listed as the shell glob lists it',t=>{
+ const dir=tempDir('asc-test-shard-glob-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(dir,'test'));fs.writeFileSync(path.join(dir,'shared.mjs'),'');
+ for(const name of ['test_a.mjs','helper.mjs','.test_hidden.mjs','test_b.js'])fs.writeFileSync(path.join(dir,'test',name),'');
+ fs.symlinkSync(path.join(dir,'shared.mjs'),path.join(dir,'test','test_link.mjs'));
+ const glob=spawnSync('/bin/sh',['-c','printf "%s\\n" test/test_*.mjs'],{cwd:dir,encoding:'utf8'});
+ assert.deepEqual(testFiles(dir),glob.stdout.trim().split('\n').sort());
+ assert.deepEqual(testFiles(dir),['test/test_a.mjs','test/test_link.mjs']);
+});
+
 test('the shard argument is <index>/<total> with the index within the total',()=>{
  assert.deepEqual(parseShard('2/3'),{index:2,total:3});
  for(const bad of ['0/3','4/3','3','1/0','a/b','1/3/1',' 1/3','',undefined])assert.throws(()=>parseShard(bad),/<index>\/<total>/,String(bad));
@@ -66,7 +81,9 @@ test('CLI: it stops before running anything when package.json runs other files, 
  const other=project(t,{testCommand:'node --test',files:{'test_a.mjs':passing('a')}});
  const changed=other.run('1/1');assert.equal(changed.status,2);assert.match(changed.stderr,/scripts\.test/);
  const one=project(t,{files:{'test_a.mjs':passing('a')}});
- const empty=one.run('2/2');assert.equal(empty.status,2);assert.match(empty.stderr,/no test file/);
+ const empty=one.run('2/2');assert.equal(empty.status,2);assert.match(empty.stderr,/2 shards for 1 test files/);
+ // A huge total is refused before any shard is built, instead of running out of time and memory.
+ const huge=one.run('1/100000000');assert.equal(huge.status,2);assert.match(huge.stderr,/100000000 shards for 1 test files/);
  for(const args of [[],['3/2'],['1/1','extra']]){const r=one.run(args);assert.equal(r.status,2,String(args));}
  for(const p of [other.dir,one.dir])assert.equal(fs.existsSync(path.join(p,'ran.txt')),false);
 });
