@@ -2,7 +2,7 @@
 // PR of the branch; anything not read, and every decision that is not a valid 対象外 or 保留, leaves the question undecided.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {settledQuestionDecisions} from '../src/question-decisions.mjs';
+import {settledQuestionDecisions,githubComRunner,readOnlyGh} from '../src/question-decisions.mjs';
 
 const source='a'.repeat(64),id=`r0-${source}-Q1`,questions=[{id,source,raisedAt:'2026-12-01T00:00:00Z'}];
 const comment=(n,decision,{as='MEMBER',at='2026-12-02T00:00:00Z'}={})=>({id:n,user:{id:5,login:'owner'},created_at:at,updated_at:at,author_association:as,body:`asc-question-decision ${id} ${decision}\nasc-question-source ${id} ${source}\n`});
@@ -33,4 +33,22 @@ test('#2493: no single open PR, or an error, decides nothing and does not throw'
  }
  const r=settledQuestionDecisions(()=>{throw Error('offline');},'o/r','fix/x',questions);assert.equal(r.decided.size,0);assert.match(r.note,/offline/);
  assert.deepEqual(settledQuestionDecisions(()=>{throw Error('not called');},'o/r','fix/x',[]),{decided:new Map(),note:null});
+});
+// (CodeRabbit on cc29f809f) The repository from origin and the API's full_name may differ in case only: still the same
+// repository (GitHub names are case-insensitive); the branch is still matched exactly.
+test('#2493: the PR of the branch is found whatever the case of the repository name',()=>{
+ const pulls=(full,ref='fix/x')=>[{number:7,head:{ref,repo:{full_name:full}}}];
+ assert.deepEqual(decided(gh([comment(1,'対象外')],pulls('O/R')),'o/r','fix/x',questions),['対象外']);
+ assert.deepEqual(decided(gh([comment(1,'対象外')],pulls('o/r','FIX/x')),'o/r','fix/x',questions),[],'the branch stays exact');
+ assert.deepEqual(decided(gh([comment(1,'対象外')],[{number:7,head:{ref:'fix/x',repo:{full_name:null}}}]),'o/r','fix/x',questions),[]);
+});
+// (CodeRabbit on cc29f809f) GH_HOST naming an Enterprise host does not move host-session's reads: every api call names
+// github.com.
+test('#2493: the gh reads always name github.com, and the read-only check is kept',()=>{
+ const seen=[];const spawn=(cmd,args)=>{seen.push([cmd,...args]);return {status:0,stdout:'{}',stderr:''};};
+ const gh=readOnlyGh(githubComRunner(spawn));
+ gh(['api','repos/o/r/pulls?state=open']);gh(['api','graphql','-f','query={viewer{login}}']);
+ assert.deepEqual(seen.map(a=>a.slice(0,4)),[['gh','api','--hostname','github.com'],['gh','api','--hostname','github.com']]);
+ assert.deepEqual(seen.map(a=>a[4]),['repos/o/r/pulls?state=open','graphql']);
+ assert.throws(()=>gh(['api','-X','POST','repos/o/r/issues']),/not read-only/);assert.equal(seen.length,2);
 });

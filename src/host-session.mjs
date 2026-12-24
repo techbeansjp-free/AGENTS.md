@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {readOnlyGh,settledQuestionDecisions} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
@@ -1355,21 +1355,27 @@ function ownerDecidedQuestions(target,branch,previous,carriedQuestions,options){
  if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return new Map();
  const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
  if(found.host!=='github.com'||!found.repo)return new Map();
- // The short alias (C1, ...) a first review's request paired with a carried question, which its result answers with: a
- // re-check sees only that result, so the decided question is named by the same alias (aliasOf).
- const candidates=new Map(),aliasOf=new Map(),aliases=records=>{for(const e of carriedQuestionAnswerEntries(records))aliasOf.set(e.id,e.alias);};
+ // The short alias (C1, ...) a first review of the chain gave a carried question, which its result answers with: a
+ // re-check sees only that result. The alias names the question only in that review (aliasIn); this request numbers its
+ // own questions from C1 again, so the decided question is written with its full id (decidedQuestionsSection).
+ const candidates=new Map(),aliasOf=new Map();
  for(const q of carriedQuestions)for(let n=1;n<=q.count;n++){const id=carriedQuestionId(q.source,n);candidates.set(id,{id,source:q.source,raisedAt:q.raisedAt});}
- if(!previous)aliases(carriedQuestions);
- else try{
-  const snapshots=new Map(),entries=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches:(worktree,branches)=>relatedReviewBranches(worktree,branches,snapshots),snapshots}),{snapshots});
-  const chain=verifyEvidenceChain(entries,{allowOpenLast:true,snapshots});
-  if(chain.ok){for(const q of chain.questions)candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});for(const entry of entries)if(entry.status.review.kind==='initial')aliases(entry.status.review.carriedQuestions??[]);}
+ if(previous)try{
+  // (CodeRabbit on cc29f809f) The chain is checked with the same branch relation it is read with: a branch renamed after
+  // the first review is the same work, and without it the chain failed here in silence and its questions were asked again.
+  const snapshots=new Map(),relatedBranches=(worktree,branches)=>relatedReviewBranches(worktree,branches,snapshots);
+  const entries=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches,snapshots}),{snapshots});
+  const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches,snapshots});
+  if(chain.ok){
+   for(const q of chain.questions)candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
+   for(const entry of entries)if(entry.status.review.kind==='initial')for(const e of carriedQuestionAnswerEntries(entry.status.review.carriedQuestions??[]))aliasOf.set(e.id,{alias:e.alias,aliasIn:path.dirname(entry.file)});
+  }
  }catch{/* the chain's questions stay undecided */}
  for(const q of previous?.inScope??[])candidates.delete(q.id);
  if(!candidates.size)return new Map();
- const {decided,note}=settledQuestionDecisions(options.gh??readOnlyGh(),found.repo,branch,[...candidates.values()]);
+ const {decided,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()]);
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
- return new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,alias:aliasOf.get(id)}:d]));
+ return new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d]));
 }
 async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});

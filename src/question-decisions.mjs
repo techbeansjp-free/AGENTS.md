@@ -10,10 +10,15 @@ export const OWNER=/^[A-Za-z0-9-]+$/;
 export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
 export const DECISIONS=['対象内','対象外','保留'];
 
-export function defaultGhRunner(args){
- const p=spawnSync('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024});
+export function defaultGhRunner(args,spawn=spawnSync){
+ const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024});
  return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
 }
+// host-session reads the decisions of a github.com origin's repository (it checks the origin first): its reads go to
+// github.com whatever GH_HOST in the environment names, where a same-named repository on another host would answer.
+// The flag is added after readOnlyGh has checked the call, so the read-only check is unchanged.
+export const GITHUB_HOST='github.com';
+export const githubComRunner=(spawn=spawnSync)=>args=>defaultGhRunner(args[0]==='api'?['api','--hostname',GITHUB_HOST,...args.slice(1)]:args,spawn);
 
 /** Only GET routes (no -f/-F/-X, which would turn `gh api` into a write) and GraphQL queries reach the runner. */
 export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
@@ -115,7 +120,7 @@ export function settledQuestionDecisions(gh,repo,branch,questions){
  try{
   const owner=repo.split('/')[0];
   const pulls=gh(['api',`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]);
-  const found=Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&p.head.repo?.full_name===repo&&Number.isSafeInteger(p.number)&&p.number>0):[];
+  const found=Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
   // No PR yet (a review before the PR is made) is not worth a note.
   if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:null);
   const {decisions,conflicts}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])));

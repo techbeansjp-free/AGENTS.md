@@ -64,3 +64,24 @@ test('#2493: a failed re-check beside another open Medium of the branch still re
  const launches=f.launches().length,restarted=await f.run(['--restart','--request-file',f.requestFile]);
  assert.equal(restarted.exitCode,2,restarted.stdout);assert.match(restarted.stdout,/共有のレビュー記録に未解決/);assert.equal(f.launches().length,launches);
 });
+
+// (CodeRabbit on cc29f809f) The new first review keeps the failed chain's original request and verification: the
+// chain's command is the new review's, and another command, --no-test or another request is not taken over without an
+// approval (nothing is launched).
+test('#2493: --restart after a failed re-check keeps the chain request and test command',async t=>{
+ const f=setup(t);await failedRecheck(f);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n');f.review(CLEAN);
+ const launches=f.launches().length;
+ for(const extra of [['--test-command',`${f.given} --other`],['--no-test','no tests here']]){
+  const refused=await f.run(['--restart','--request-file',f.requestFile,...extra]);
+  assert.equal(refused.exitCode,2,refused.stdout);assert.match(refused.stdout,/引き継ぐ再確認の鎖は検証の命令/);assert.equal(f.launches().length,launches);
+ }
+ fs.writeFileSync(f.requestFile,'別の依頼');
+ const other=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(other.exitCode,2,other.stdout);assert.match(other.stdout,/引き継ぐ失敗した再確認の鎖と、元要求が一致しない/);assert.equal(f.launches().length,launches);
+ fs.writeFileSync(f.requestFile,'原文');
+ const restarted=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(f.launches().length,launches+1,restarted.stdout);
+ const run=reviewRuns(stateOf(f)).at(-1),binding=JSON.parse(fs.readFileSync(path.join(path.dirname(run.outputDir),'binding.json'),'utf8'));
+ assert.equal(binding.test,f.given,'the chain command stays the command of the new chain');
+});

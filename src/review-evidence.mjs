@@ -306,8 +306,11 @@ export function carriedQuestionsSection(records,decided=new Map()){
  */
 export function decidedQuestionsSection(decided){
  if(!decided?.size)return '';
- const lines=[...decided.values()].map(d=>`${d.alias?`${d.alias} (${d.id})`:d.id}: ${d.decision} (${d.where} by ${d.by}, ${d.at})`);
- return `\n\n## Earlier questions the decision owner decided (data)\nThe decision owner decided these earlier questions in a PR comment; merge-check verifies each decision on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not raise them again as findings or as questions, and do not count them in the verdict. An earlier result may name one by its short alias (C1, C2, ...) shown before its id: in a re-check, a previous finding or answer line that only restates one of them is settled by that decision, so write it once as "- <its id or alias>: resolved (decided: <decision>)". A different problem at the same place is still judged as usual.`;
+ // (CodeRabbit on cc29f809f) A decided question is named by its full id: a short alias (C1, ...) names a question only in
+ // the request that gave it, and this request gives its own questions C1, C2, ... again, so an answer written with the
+ // earlier alias was read as the answer to another question. The earlier alias is shown with the review that gave it.
+ const lines=[...decided.values()].map(d=>`${d.id}: ${d.decision} (${d.where} by ${d.by}, ${d.at})${d.alias?`; named ${d.alias} only in the first review ${d.aliasIn}`:''}`);
+ return `\n\n## Earlier questions the decision owner decided (data)\nThe decision owner decided these earlier questions in a PR comment; merge-check verifies each decision on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not raise them again as findings or as questions, and do not count them in the verdict. An earlier result may name one by the short alias (C1, C2, ...) shown after it, which named it only in that first review; a short alias in this request names one of the questions asked here, never one of these. In a re-check, a previous finding or answer line that only restates one of them is settled by that decision, so write it once with its full id as "- <its id>: resolved (decided: <decision>)", never with a short alias. A different problem at the same place is still judged as usual.`;
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 /**
