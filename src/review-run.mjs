@@ -36,7 +36,7 @@ import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,host
 import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
-import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
+import {ascCli,shellArg,commitChain,MESSAGE_FILE_PLACEHOLDER} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
@@ -731,6 +731,9 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  if(status===''){
   const v=last?.status.review.verdict;
   if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。Reviewerを起動していない。`);
+  // (review r0-Q1) The HEAD cannot be reviewed again with the prompts chosen: the next commit is an empty one.
+  const head=git(worktree,['rev-parse','HEAD']);
+  if(Array.isArray(o.include)&&last&&noOpenFindings(last.status)&&last.status.targetHead===head&&sameHeadDelta(last,head))return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。${SAME_HEAD_DELTA_DONE(head)}選んだ発話にコードの変更が要らなければ、空のcommitを次のcommitにする（後のcommitの差分の再確認が、その発話を読む。testもその呼出しが実行する）: ${cmd('emptyCommit')}`);
   return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);
@@ -994,7 +997,12 @@ export function reviewRunCommands({cli,worktree,args}){
    restart:plus(line(words.filter((a,i,list)=>a!=='--include-utterance'&&list[i-1]!=='--include-utterance')),'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`,
    // The next re-check with a prompt the Agent chooses by number: at this HEAD, or after a fix it commits.
-   include:`${chain} --include-utterance '<番号>'`,includeFix:commitChain(cli,worktree,{args:`${nextArgs} --include-utterance '<番号>'`})};
+   include:`${chain} --include-utterance '<番号>'`,includeFix:commitChain(cli,worktree,{args:`${nextArgs} --include-utterance '<番号>'`}),
+   // A chosen prompt at a HEAD the chain already checked with a delta, when it needs no change of the code: an empty
+   // commit is the next commit (a delta at the new HEAD; the record keeps its shape). No --pre-commit: it stops on a tree
+   // with nothing to commit, and the review-run after the commit runs the test itself.
+   emptyCommit:`git -C ${shellArg(worktree)} commit --allow-empty -F ${MESSAGE_FILE_PLACEHOLDER} && ${given}`,
+   emptyCommitInclude:`git -C ${shellArg(worktree)} commit --allow-empty -F ${MESSAGE_FILE_PLACEHOLDER} && ${chain} --include-utterance '<番号>'`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
@@ -1102,6 +1110,8 @@ const reviewChainOnce=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles
 const reviewChain=run=>retryOnConcurrentChange(()=>reviewChainOnce(run),{failed:evidence=>!evidence.ok});
 // Whether the chain of `run` holds a check of additions (a delta at the HEAD it followed) at `head`.
 const sameHeadDelta=(run,head)=>{try{return loadReviewStatus(chainStatusFiles(run)).some(entry=>entry.status?.review?.kind===DELTA_KIND&&entry.status.targetHead===head);}catch{return false;}};
+// The delta counted is any of the chain at that HEAD: the check of the user's additions, or a re-check of later commits.
+const SAME_HEAD_DELTA_DONE=head=>`このHEAD（${head}）は、鎖の中で一度、後のcommitの差分の再確認（追記の確認を含む）で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。`;
 const noOpenFindings=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
 // Even locally answered questions need the PR disposition and owner decisions checked by merge-check.
 const submittable=(status,evidence)=>noOpenFindings(status)&&evidence?.ok===true&&evidence.questions.length===0;
@@ -1382,7 +1392,7 @@ export async function runReviewRun(args,deps={}){
   // A HEAD the chain already checked against additions: a second check of it would be one more review of the same kind,
   // round and HEAD, which the chain cannot tell from the parts of one (and its questions would get the same ids). It
   // is refused before anything runs, also on the retry of a failed run; the additions go with the next commit's re-check.
-  if(sameHead&&choice?.chosen.length&&sameHeadDelta(last,last.status.targetHead)){stdout.push(`ASC review-run: このHEAD（${last.status.targetHead}）は、鎖の中で一度、追記で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。Reviewerを起動していない。選んだ発話は、次のcommitの再確認に入れる（同じ --include-utterance を付けた命令でcommitする）: ${cmd('commit')}`);return done(2);}
+  if(sameHead&&choice?.chosen.length&&sameHeadDelta(last,last.status.targetHead)){stdout.push(`ASC review-run: ${SAME_HEAD_DELTA_DONE(last.status.targetHead)}Reviewerを起動していない。選んだ発話は、次のcommitの再確認に入れる（同じ --include-utterance を付けた命令でcommitする）: ${cmd('commit')}`,`ASC review-run: 選んだ発話にコードの変更が要らなければ、空のcommitを次のcommitにする（後のcommitの差分の再確認が、その発話を読む）: ${cmd('emptyCommit')}`);return done(2);}
   if(sameHead&&choice&&!retryHashes.length){
    if(choice.chosen.length){
     // A prompt chosen after the review of this HEAD: its Reviewer has not read it, so no submission guidance; with no
@@ -1874,8 +1884,14 @@ export async function runReviewRun(args,deps={}){
  // continues it), and said in one line with the command that still adds one.
  if(later&&run.status.review?.verdict){
   const {chosen,declined}=later.choice;
-  try{updateUtterances(stateDir,l=>settleUtterances(l,{chosen,declined}));}catch{/* not kept: asked again next time */}
-  if(declined.length)stdout.push(`ASC review-run: 前回の依頼の後の利用者の発話のうち${declined.length}件（番号 ${declined.map(u=>u.n).join('、')}）は、選ばれていないため再確認の依頼に入れなかった。この作業への追記なら、番号を付けて実行する（${noOpenFindings(run.status)?'同じHEADのままなら、その追記を読む再確認になる':'指摘の是正をcommitする命令に付ける'}）: ${cmd(noOpenFindings(run.status)?'include':'includeFix')}`);
+  // (review r0-Q2) Not kept (another review-run holds the ledger, or it cannot be written): this run's request already
+  // holds the chosen prompts and the next list starts after them (request-seen), so they are not asked again. Said here,
+  // not left silent: the line below still names the prompts not chosen, and the ledger keeps them as listed.
+  try{updateUtterances(stateDir,l=>settleUtterances(l,{chosen,declined}));}catch(error){stdout.push(`ASC review-run: 選んだ発話・選ばなかった発話の決定を、番号の台帳に保存できなかった（${oneLine(error.message,200)}）。このrunの判定と依頼は有効で、次の一覧はこのrunの依頼の後の発話から始まる（ここで決めた発話は、次の一覧に出ない）。選んだ発話の番号を、次の命令に付け直さない。`);}
+  // (review L1) After a delta at this HEAD (this run, or one before it), a choice at the same HEAD is refused: the line
+  // names the next commit, and an empty one when the prompt needs no change of the code.
+  const deltaDone=noOpenFindings(run.status)&&sameHeadDelta(run,run.status.targetHead);
+  if(declined.length)stdout.push(`ASC review-run: 前回の依頼の後の利用者の発話のうち${declined.length}件（番号 ${declined.map(u=>u.n).join('、')}）は、選ばれていないため再確認の依頼に入れなかった。この作業への追記なら、番号を付けて実行する（${deltaDone?`${SAME_HEAD_DELTA_DONE(run.status.targetHead)}次のcommitの命令に付ける。コードの変更が要らなければ空のcommitにする: ${cmd('emptyCommitInclude')}`:noOpenFindings(run.status)?'同じHEADのままなら、その追記を読む再確認になる':'指摘の是正をcommitする命令に付ける'}）: ${cmd(deltaDone?'includeFix':noOpenFindings(run.status)?'include':'includeFix')}`);
  }
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
  const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])]},submission=noOpenFindings(run.status)?submissionLines(run,options):null;

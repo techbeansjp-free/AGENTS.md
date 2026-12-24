@@ -12,7 +12,7 @@ import {sessionEntries,reviewStateDir,restartRequestText} from '../src/review-ru
 import * as sessionRequest from '../src/session-request.mjs';
 import {loadReviewStatus,verifyEvidenceChain,entryProblem} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,reviewStatusLists,chainOf,splitChain} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,reviewStatusLists,chainOf,splitChain,runChain} from './helpers/review-run-fixtures.mjs';
 const mergeBase=f=>{
  git(f.repo,'checkout','-q','main');f.commit('docs/other.md','other\n','base advances');
  git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--no-ff','-m','Merge main','main');
@@ -402,4 +402,68 @@ test('criterion 8 (CodeRabbit on 471788d3a): the retry of a failed run at a HEAD
  assert.equal(again.exitCode,2,again.stdout);assert.equal(f.launches().length,3,'no Reviewer is started');
  assert.match(again.stdout,/同じHEADで2回目の追記の確認はしない/);
  assert.match(again.stdout,/--include-utterance 2 .*--pre-commit/);
+});
+
+// (review r0-Q1 of the new first review) A prompt chosen at a HEAD the chain already checked with a delta, when it needs
+// no change of the code: the refusal and the --pre-commit stop on an empty tree name an empty commit as the next commit
+// (not the same HEAD again, which is refused), and that commit's delta reads the prompt; merge-check takes the chain.
+test('r0-Q1: a prompt that needs no code change after a same-HEAD additions check goes with an empty commit, never a loop',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);assert.equal((await f.run(['--include-utterance','1'],deps)).exitCode,0);assert.equal(f.launches().length,2);
+ r.add(Date.now()+2000,'B の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ const refused=await f.run(['--include-utterance','2'],deps);
+ assert.equal(refused.exitCode,2,refused.stdout);assert.equal(f.launches().length,2);
+ assert.match(refused.stdout,/コードの変更が要らなければ、空のcommitを次のcommitにする.*commit --allow-empty -F .* review-run .*--include-utterance 2/);
+ // The commit chain on a tree with nothing to commit names the empty commit too, not the same HEAD's review (refused).
+ const pre=await f.run(['--include-utterance','2','--pre-commit'],deps);
+ assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/commit --allow-empty/);assert.doesNotMatch(pre.stdout,/commitせずに次を実行する/);
+ const empty=pre.stdout.split('\n').find(l=>l.includes('--allow-empty')).split(': ').slice(1).join(': ');
+ assert.doesNotMatch(empty,/--pre-commit/);assert.match(empty,/review-run .*--include-utterance 2/);
+ // The printed empty commit, run as printed: one commit, and its delta reads the prompt.
+ const head=git(f.repo,'rev-parse','HEAD');f.review(CLEAN);
+ const checked=await runChain(pre.stdout.split('\n').find(l=>l.includes('--allow-empty')),{...f.deps,...deps});
+ assert.deepEqual(checked.ran,['git commit','review-run']);assert.equal(git(f.repo,'rev-parse','HEAD~1'),head);
+ assert.equal(checked.exitCode,0,checked.stdout);assert.equal(f.launches().length,3);
+ assert(f.launches()[2].input.includes('B の追記'));
+ const files=reviewStatusLists(checked.stdout).at(-1);const chain=verifyEvidenceChain(loadReviewStatus(files));assert.equal(chain.ok,true,chain.reason);
+});
+
+// (review L1 of the new first review) The line of the prompts not chosen, after a run that was itself the additions
+// check of its HEAD: it names the next commit (or an empty one), never a re-check of the same HEAD that is refused.
+test('L1: after a same-HEAD additions check, the line of a prompt not chosen names the next commit, not the same HEAD',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');r.add(Date.now()+1100,'C の別件');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);const done=await f.run(['--include-utterance','1'],deps);
+ assert.equal(done.exitCode,0,done.stdout);
+ const line=done.stdout.split('\n').find(l=>l.includes('選ばれていないため'));
+ assert(line,done.stdout);assert.doesNotMatch(line,/同じHEADのままなら/);assert.match(line,/次のcommit/);assert.match(line,/--allow-empty/);
+ assert.match(line,/--pre-commit .*--include-utterance '<番号>'$/);
+ // The empty commit it names, run as printed with the number filled in, reads the prompt at the next HEAD.
+ r.add(Date.now()+2000,'D の追記');assert.equal((await f.run([],deps)).exitCode,2,'D is shown first');
+ const empty=line.slice(line.indexOf('空のcommitにする: ')+'空のcommitにする: '.length,line.lastIndexOf('）: ')).replace("'<番号>'",'2,3');
+ f.review(CLEAN);const checked=await runChain(`: ${empty}`,{...f.deps,...deps});
+ assert.deepEqual(checked.ran,['git commit','review-run']);assert.equal(checked.exitCode,0,checked.stdout);
+ assert(f.launches().at(-1).input.includes('C の別件'));
+});
+
+// (review r0-Q2 of the new first review) The decision of a completed run that the ledger cannot keep is said, not left
+// silent with a promise to ask again (the next list starts after this run's request).
+test('r0-Q2: a ledger that cannot keep the decision of a completed run is said in the output',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);
+ // Another review-run holds the ledger while this run's Reviewer works.
+ const lock=path.join(reviewStateDir(f.repo),'utterances.json.lock');
+ const held={...deps,runHostSession:async options=>{const out=await f.deps.runHostSession(options);fs.writeFileSync(lock,'');return out;}};
+ const done=await f.run(['--include-utterance','1'],held);
+ assert.equal(done.exitCode,0,done.stdout);
+ assert.match(done.stdout,/番号の台帳に保存できなかった.*このrunの判定と依頼は有効/);
+ fs.rmSync(lock,{force:true});
 });

@@ -18,7 +18,8 @@ import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWord
 
 test('every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)',async t=>{
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
- const kinds=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)/g)].map(m=>m[1]));
+ // A kind in camelCase (emptyCommit) is a kind too.
+ const kinds=new Set([...source.matchAll(/\bcmd\('([a-zA-Z]+)'\)/g)].map(m=>m[1]));
  assert.equal([...source.matchAll(/review-run \$\{/g)].length,4,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
  // The sites that print a command, counted in the source: cmd('…') 5 times (retryLine's retry, the line without a verdict,
  // dispute, next, authorization) and retryLine(cmd) 4 times (the stops before the run directory, before the launch, after
@@ -53,7 +54,11 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // route is the test of that case in test_review_run_2491.mjs, which reads the chain's parts as printed).
  // One more commit: a second check of additions at one HEAD goes with the next commit's re-check (its route is the test of
  // that case in test_review_run_2491.mjs, which checks the printed chain's arguments).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');
+ // Three more: the empty commit as the next commit, where a chosen prompt needs no change of the code at a HEAD the chain
+ // already checked with a delta (emptyCommit in that refusal and in the --pre-commit stop on an empty tree;
+ // emptyCommitInclude in the line of the prompts not chosen). Their routes are the r0-Q1 and L1 tests of
+ // test_review_run_2491.mjs, which run the printed commands.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,34,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -120,7 +125,7 @@ test('every command the output prints, on every route, runs as printed: the tabl
  }
  // restart, unbased and host are run as printed by the tests of the findings they answer (A-H2, A-H3, A-H5 below).
  // next (the plain review-run) is run as printed by the test of a chain that began unverified (A-H4 below).
- assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next']),kinds,'every kind of command the source prints has its routes in this table');
+ assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next','emptyCommit','emptyCommitInclude']),kinds,'every kind of command the source prints has its routes in this table');
  assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 });
 
