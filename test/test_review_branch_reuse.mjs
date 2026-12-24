@@ -187,10 +187,11 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  }
  // A Git without update-ref's symref-update (before 2.46): HEAD is read and pointed with git symbolic-ref.
  const o=fixture(t),bin=path.join(o.repo,'.old-git'),real=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();
- fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\ncase " $* " in *" update-ref --no-deref --stdin "*) input=$(cat); case "$input" in symref-*) echo "fatal: unknown command: $input" >&2; exit 128;; esac; printf '%s\\n' "$input" | exec ${real} "$@";; esac\nexec ${real} "$@"\n`,{mode:0o755});
+ fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\ncase " $* " in *" update-ref --no-deref --stdin "*) input=$(cat); case "$input" in symref-*) : > ${JSON.stringify(path.join(bin,"refused"))}; echo "fatal: unknown command: $input" >&2; exit 128;; esac; printf '%s\\n' "$input" | exec ${real} "$@";; esac\nexec ${real} "$@"\n`,{mode:0o755});
  o.git('branch','x');o.git('branch','-m','x','y');o.git('switch','-q','-c','x');
  const old=spawnSync('sh',['-c',commandsFor(reuseMessage(o.repo,'y'),'x')],{cwd:o.repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`}});
  assert.equal(old.status,0,old.stdout+old.stderr);assert.equal(o.git('symbolic-ref','HEAD'),'refs/heads/x-moved');
+ assert.ok(fs.existsSync(path.join(bin,'refused')),'the older Git was the one run');
  // An earlier run made the new name and stopped; the name then advanced and is checked out: the run again changes
  // nothing (reviewer M1 on the branch-move commit).
  const e=fixture(t);
