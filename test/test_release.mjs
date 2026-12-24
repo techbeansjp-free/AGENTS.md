@@ -12,6 +12,7 @@ function verification(overrides={}){
   if(route.includes('/pulls?'))return [{number:12,merged_at:'date',merge_commit_sha:sha,base:{ref:'main'},head:{sha:head,repo:{full_name:repo}}}];
   if(route.endsWith(`/commits/${head}`))return {commit:{tree:{sha:'tree'}}};
   if(route.includes('/actions/runs/')){const i=Number(route.split('/').at(-1));const name=checks[i];const file=name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';return {path:`.github/workflows/${file}`,head_sha:head,event:file==='trusted-quality.yml'?'pull_request_target':'pull_request',status:'completed',conclusion:'success'};}
+  if(route.includes('/actions/runs?event=merge_group'))return {workflow_runs:[]};
   if(route.includes('/check-runs?'))return {check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:head,status:'completed',conclusion:'success'}))};
   throw Error(`Unexpected route ${route}`);
  };
@@ -172,7 +173,8 @@ test('every required check is a job of the workflow release binds it to, and mac
 test('after a merge queue the release reuses the merge_group checks on the source, not the PR HEAD tree',async()=>{
  const onSource=`/repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=1`;
  const runsOnSource={check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}))};
- const queue=(event='merge_group',overrides={})=>{const base=verification({[onSource]:runsOnSource,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...overrides});
+ const groups=`/repos/${repo}/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`,groupList={workflow_runs:[{event:'merge_group',head_sha:sha}]};
+ const queue=(event='merge_group',overrides={})=>{const base=verification({[onSource]:runsOnSource,[groups]:groupList,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...overrides});
   return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)&&!r.path.endsWith('/trusted-quality.yml')?{...r,head_sha:sha,event}:r;};};
  const validator=checks.findIndex(name=>name.startsWith('base validator')),validatorRun=`/repos/${repo}/actions/runs/${validator}`;
  const result=await verify({api:queue(),repo,sha,version:'0.5.1'});
@@ -188,6 +190,12 @@ test('after a merge queue the release reuses the merge_group checks on the sourc
  // A failed merge_group check fails the release.
  const failed={check_runs:runsOnSource.check_runs.map(r=>r.name==='macos'?{...r,conclusion:'failure'}:r)};
  await assert.rejects(verify({api:queue('merge_group',{[onSource]:failed}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: macos/);
+ // pull_request checks on the source without merge_group runs (a PR into another branch whose HEAD is this commit): the
+ // direct path, which reuses the PR HEAD's checks when the tree is the same, and refuses when it differs.
+ const prRunsOnSource={[onSource]:runsOnSource};
+ assert.equal((await verify({api:verification(prRunsOnSource),repo,sha,version:'0.5.1'})).testedHead,head);
+ await assert.rejects(verify({api:verification({...prRunsOnSource,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}}}),repo,sha,version:'0.5.1'}),/Merged tree differs from tested PR head/);
+ await assert.rejects(verify({api:verification({[groups]:{}}),repo,sha,version:'0.5.1'}),/Unreadable merge_group runs/);
  // Without checks on the source (a direct merge) the PR HEAD's tree must still equal main's.
  await assert.rejects(verify({api:verification({[onSource]:{check_runs:[]},[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}}}),repo,sha,version:'0.5.1'}),/Merged tree differs from tested PR head/);
  assert.equal((await verify({api:verification({[onSource]:{check_runs:[]}}),repo,sha,version:'0.5.1'})).testedHead,head);

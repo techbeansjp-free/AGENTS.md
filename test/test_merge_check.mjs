@@ -450,11 +450,11 @@ test('#2488 15: a PR already in the merge queue fails before merge and points to
 });
 test('#2488 3・5・12: after the merge command, a PR in the queue is pending, auto-merge alone fails with the way to disable it, and a removed PR fails with its merge group runs',()=>{
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
- const inQueue=queued();Object.assign(inQueue.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:2}});
+ const inQueue=queued();Object.assign(inQueue.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:2,enqueuedAt:'2026-12-24T01:00:00Z'}});
  const p=after(inQueue),merged=p.items.find(i=>i.name==='merged');
  assert.equal(p.passed,false);assert.equal(p.pending,true,'waiting, not failed (#2488 25)');assert.equal(merged.status,'pending');assert.match(merged.detail,/AWAITING_CHECKS, position 2[\s\S]*only after it is merged/);
  // M3: a revoked grant while queued: the way to take it out of the queue and disable auto-merge is given.
- assert.match(merged.detail,/merge permission is revoked/);assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`,'gh pr merge 7 --disable-auto --repo o/r']);
+ assert.match(merged.detail,/merge permission is revoked[\s\S]*same enqueuedAt \(2026-12-24T01:00:00Z\)/);assert.equal(merged.enqueuedAt,'2026-12-24T01:00:00Z');assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`,'gh pr merge 7 --disable-auto --repo o/r']);
  const oddId=queued();Object.assign(oddId.pr,{isInMergeQueue:true,id:"x' ; rm -rf /"});assert.deepEqual(after(oddId).items.find(i=>i.name==='merged').stop,['gh pr merge 7 --disable-auto --repo o/r'],'an id that is not a node id is not put in a command');
  // Q1: auto-merge enabled just now (GitHub may not show the queue entry yet) waits for at most AUTO_MERGE_GRACE_MS.
  const fresh=queued();fresh.pr.autoMergeRequest={enabledAt:new Date(Date.now()-30_000).toISOString()};
@@ -464,11 +464,13 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
  const auto=queued();auto.pr.autoMergeRequest={enabledAt:'2026-12-24T00:00:00Z'};
  assert.equal(after(auto).pending,false,'a failure is not waiting');const a=after(auto).items.find(i=>i.name==='merged');assert.equal(a.status,'fail');assert.deepEqual(a.next,['gh pr merge 7 --disable-auto --repo o/r']);
  const removed=queued();removed.groupRuns=[
-  {name:'macOS verification',status:'completed',conclusion:'failure',html_url:'https://github.com/o/r/actions/runs/90',head_branch:`gh-readonly-queue/main/pr-7-${HEAD}`},
-  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/91',head_branch:`gh-readonly-queue/main/pr-8-${MAIN}`}];
+  // The SHA in a queue branch is the merge group's parent (github/docs run 49843229104), not the PR HEAD.
+  {name:'macOS verification',status:'completed',conclusion:'failure',html_url:'https://github.com/o/r/actions/runs/90',head_branch:`gh-readonly-queue/main/pr-7-${MAIN}`},
+  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/91',head_branch:`gh-readonly-queue/main/pr-8-${MAIN}`},
+  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/92',head_branch:`gh-readonly-queue/main/pr-70-${MAIN}`}];
  const d=after(removed).items.find(i=>i.name==='merged');
  assert.equal(d.status,'fail');assert.match(d.detail,/not in the merge queue of main: it was removed/);
- assert.deepEqual(d.mergeGroupRuns.map(r=>r.url),['https://github.com/o/r/actions/runs/90'],'only this PR HEAD\'s merge groups');
+ assert.deepEqual(d.mergeGroupRuns.map(r=>r.url),['https://github.com/o/r/actions/runs/90'],'only this PR\'s merge groups (not pr-8 or pr-70)');
  // A failed read of the runs is listed as unreadable, not as no runs.
  const unread=queued();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs`);
  assert.match(after(unread).items.find(i=>i.name==='merged').mergeGroupRuns[0].unreadable,/HTTP 502/);

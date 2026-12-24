@@ -97,7 +97,7 @@ function checkCount(out,expected,route,total){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -960,7 +960,7 @@ function notMerged(gh,repo,pr,head,base,prData){
  const state=`PR state is ${prData.state} (merged ${prData.merged})`;
  if(prData.state!=='OPEN')return item('merged','fail',state);
  const recheck=`run merge-check ${repo} ${pr} --head <HEAD> --base ${base} with the review evidence again before queueing it again`;
- if(prData.isInMergeQueue===true)return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged. If the merge permission is revoked meanwhile, run stop to take it out of the queue`,{queued:true,stop:stopQueued(repo,pr,prData)});
+ if(prData.isInMergeQueue===true)return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged. If the merge permission is revoked meanwhile, run stop to take it out of the queue, only when a new --after-merge read shows the same enqueuedAt (${prData.mergeQueueEntry?.enqueuedAt??'unknown'}): another queueing of it, checked and permitted anew, is not stopped`,{queued:true,enqueuedAt:prData.mergeQueueEntry?.enqueuedAt??null,stop:stopQueued(repo,pr,prData)});
  const enabled=Date.parse(prData.autoMergeRequest?.enabledAt??'');
  if(prData.autoMergeRequest&&prData.isMergeQueueEnabled===true&&Number.isFinite(enabled)&&Math.abs(Date.now()-enabled)<AUTO_MERGE_GRACE_MS)
   return item('merged','pending',`${state}; auto-merge was enabled at ${prData.autoMergeRequest.enabledAt} and GitHub has not shown the PR in the merge queue of ${base} yet: run this again in a minute; after ${AUTO_MERGE_GRACE_MS/60_000} minutes without it this fails and asks to disable auto-merge. If the merge permission is revoked meanwhile, run stop`,{autoMerge:true,stop:stopQueued(repo,pr,prData)});
@@ -969,10 +969,11 @@ function notMerged(gh,repo,pr,head,base,prData){
  return item('merged','fail',`${state}${removed}`,prData.isMergeQueueEnabled===true?{mergeGroupRuns:mergeGroupRuns(gh,repo,pr,head,base)}:{});
 }
 
-/** The workflow runs of this PR HEAD's merge groups (branches gh-readonly-queue/<base>/pr-<N>-<HEAD>…); a read failure is listed as such. */
+/** The workflow runs of this PR's merge groups (branches gh-readonly-queue/<base>/pr-<N>-<SHA>, newest first); a read failure is
+ * listed as such. The SHA in the branch name is the merge group's parent, not the PR HEAD, so runs are matched by PR number. */
 function mergeGroupRuns(gh,repo,pr,head,base){
  try{
-  const prefix=`gh-readonly-queue/${base}/pr-${pr}-${head}`;
+  const prefix=`gh-readonly-queue/${base}/pr-${pr}-`;
   const data=gh(['api',`repos/${repo}/actions/runs?event=merge_group&per_page=100`]);
   if(!Array.isArray(data?.workflow_runs))throw Error('no run list');
   return data.workflow_runs.filter(r=>String(r?.head_branch??'').startsWith(prefix)).map(r=>({name:r.name,status:r.status,conclusion:r.conclusion,url:r.html_url,branch:r.head_branch}));

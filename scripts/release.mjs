@@ -68,7 +68,11 @@ export async function verify({api,repo,sha,version,wait={}}){
  const pr=await mergedPullRequest({api,repo,sha});
  // #2488: a merge queue tests the merge group commit and moves main to that commit, so its required checks ran on the
  // source itself (merge_group runs). Without them (a direct merge) the PR HEAD's checks are reused, and only for the same tree.
- const queued=(await checkRuns(api,prefix,sha)).some(r=>checks.includes(r.name)&&r.app?.slug==='github-actions'&&r.head_sha===sha);
+ // Queued only when merge_group runs exist on the source: a pull_request run of a PR whose HEAD is this commit (a PR into
+ // another branch) is not the queue's, and leaves the direct-merge path that requires the same tree.
+ const groupRuns=await api(`${prefix}/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`);
+ demand(Array.isArray(groupRuns?.workflow_runs),'Unreadable merge_group runs for source');
+ const queued=groupRuns.workflow_runs.some(r=>r.event==='merge_group'&&r.head_sha===sha);
  // The base validator stays bound to its pull_request_target run on the PR HEAD even then: that workflow is the base's,
  // while a merge_group run executes the workflow of the merged result, which the PR can change (#2488 M2).
  const trusted=name=>workflowFor(name)==='trusted-quality.yml';
