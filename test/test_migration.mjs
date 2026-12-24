@@ -1,6 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
-import {setTimeout} from 'node:timers';
+import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
 import {createdView} from '../src/worktree-execution.mjs';
@@ -421,7 +420,7 @@ test('oversized transition metadata is still rejected without changing candidate
 
 test('killed migration before final metadata commit preserves source and requires a fresh destination',
  {skip:process.platform!=='linux'},async t=>{
- const {spawn}=await import('node:child_process');const {once}=await import('node:events');
+ const {once}=await import('node:events');
  const {inspectMigration}=await import('../migration_inspect.mjs');const {stageMigration}=await import('../src/migration.mjs');
  for(const mode of ['prepare','stage'])for(const signal of ['SIGTERM','SIGKILL']){
   const f=fixture(t),before={head:f.git('rev-parse','HEAD'),status:f.git('status','--porcelain'),owner:fs.readFileSync(path.join(f.source,'AGENTS.md'),'utf8')};
@@ -430,11 +429,12 @@ test('killed migration before final metadata commit preserves source and require
   // Test-only fault injection pauses at the real atomic metadata commit, after
   // actual clone/export/replacements. No product test hooks or fake Git operations.
   fs.writeFileSync(driver,`import fs from 'node:fs';import {prepareMigration,stageMigration} from ${JSON.stringify(new URL('../src/migration.mjs',import.meta.url).href)};
-const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(to===${JSON.stringify(path.join(f.destination,'transition.json'))}&&JSON.parse(fs.readFileSync(from)).state==='prepared'){fs.writeFileSync(${JSON.stringify(marker)},'before-final-commit');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);}return rename(from,to);};
+const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(to===${JSON.stringify(path.join(f.destination,'transition.json'))}&&JSON.parse(fs.readFileSync(from)).state==='prepared'){${publishSource(JSON.stringify(marker),"'before-final-commit'",{rename:'rename'})};Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);}return rename(from,to);};
 ${mode==='stage'?'stageMigration':'prepareMigration'}(${JSON.stringify(f.source)},${JSON.stringify(f.destination)},${JSON.stringify(plan)});`);
-  const child=spawn(process.execPath,[driver],{stdio:'ignore'});
-  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
-  try{const limit=Date.now()+WAIT_BOUND_MS;while(!fs.existsSync(marker)&&Date.now()<limit)await new Promise(r=>setTimeout(r,10));assert(fs.existsSync(marker),'real metadata boundary not reached');const exited=once(child,'exit');assert(child.kill(signal));await exited;}finally{child.kill('SIGKILL');}
+  const {child,output}=spawnPeer(process.execPath,[driver],{},path.join(f.root,'driver.err'));
+  // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
+  // pass; #2449: a driver that ends first fails the wait at once with its exit and stderr
+  try{await waitForFile(marker,{what:'real metadata boundary not reached',peer:child,output});const exited=once(child,'exit');assert(child.kill(signal));await exited;}finally{child.kill('SIGKILL');}
   const manifest=path.join(f.destination,'transition.json'),candidate=path.join(f.destination,'project'),retained=fs.readFileSync(path.join(candidate,'AGENTS.md'),'utf8');
   assert.equal(JSON.parse(fs.readFileSync(manifest)).state,'preparing');assert.equal(retained,mode==='stage'?'Owner-approved new instructions':before.owner);
   const manifestBefore=fs.readFileSync(manifest);assert.throws(()=>rollbackMigration(f.destination),/incomplete/);

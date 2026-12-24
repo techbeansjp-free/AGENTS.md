@@ -1,6 +1,6 @@
 // #2179: review-run tests, independently scheduled by the existing Node test runner.
 // #2429: one of the parts of the former test_review_run_04_ledger.mjs, cut so that each file finishes within 5 minutes.
-import {countGit,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {countGit} from './helpers/load-bounds.mjs';import {publishSource,waitSource} from './helpers/peer-file.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -414,12 +414,15 @@ test('#2324: independent processes publish High-only and Medium-only findings to
  // Both independent processes stop at the real publication boundary, after writing their expected record and pending file.
  const script=`import fs from 'node:fs';import {recordReview} from ${JSON.stringify(module)};
 const [record,own,other]=process.argv.slice(1),rename=fs.renameSync;
-fs.renameSync=(from,to)=>{fs.writeFileSync(own,'ready');const deadline=Date.now()+${WAIT_BOUND_MS};while(!fs.existsSync(other)){if(Date.now()>deadline)throw Error('the other publisher did not reach the same boundary');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);}return rename(from,to);};
+fs.renameSync=(from,to)=>{${publishSource('own',"'ready'",{rename:'rename'})};${waitSource({file:'other',what:'the other publisher did not reach the same boundary'})};return rename(from,to);};
 recordReview(JSON.parse(record));`;
+ // #2449: the other publisher's pid is not known inside a publisher; one that fails stops the other, which would
+ // otherwise wait for it up to the bound.
+ const started=[];
  await Promise.all(reviews.map((review,index)=>new Promise((resolve,reject)=>{
-  const child=spawn(process.execPath,['--input-type=module','-e',script,JSON.stringify({commonDir:common,branch:'feature',review}),ready[index],ready[1-index]],{stdio:['ignore','ignore','pipe']});
+  const child=spawn(process.execPath,['--input-type=module','-e',script,JSON.stringify({commonDir:common,branch:'feature',review}),ready[index],ready[1-index]],{stdio:['ignore','ignore','pipe']});started.push(child);
   let stderr='';child.stderr.setEncoding('utf8');child.stderr.on('data',chunk=>{stderr+=chunk;});child.once('error',reject);child.once('close',code=>code===0?resolve():reject(Error(stderr||`publisher exited ${code}`)));
- })));
+ }).catch(error=>{for(const other of started)other.kill('SIGKILL');throw error;})));
  assert(ready.every(name=>fs.existsSync(name)));
  const owed=openChain(f.repo);assert.equal(owed.high,1);assert.equal(owed.medium,1);assert.deepEqual([...owed.statusSha256].sort(),reviews.flatMap(review=>review.statusSha256).sort());
  git(f.repo,'checkout','-q','--detach');const next=path.join(f.root,'next-worktree');git(f.repo,'worktree','add','-q',next,'feature');
