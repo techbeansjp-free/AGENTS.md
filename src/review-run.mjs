@@ -714,13 +714,14 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * ends before the commit). A passed test is recorded (PRE_COMMIT_FILE: the tree, the plan, the chain it belongs to), so
  * the review-run after the commit does not run it again when HEAD holds that tree. Without changes: a stop as well (`git
  * commit` would fail with nothing to commit and end the chain): with a High or Medium open at the same HEAD the fix did
- * not reach the tree; else the command without the commit is named. The shell's directory does not matter (#2326: the
+ * not reach the tree; else the command without the commit is named. The one exception goes on: a prompt chosen in this
+ * call (`chosen`) at a HEAD the chain already checked, where the printed empty commit (emptyCommit) follows. The shell's directory does not matter (#2326: the
  * chain's git names the worktree with -C; the hook refuses a git add or commit after --pre-commit that does not,
  * commitChainDecision of src/edit-context.mjs). A commit on the default or merge-target branch is refused first (commitBranchStop).
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chosen=false}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -734,7 +735,8 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   // (review r0-Q1) The HEAD cannot be reviewed again with the prompts chosen: the next commit is an empty one.
   const head=git(worktree,['rev-parse','HEAD']);
   // The empty commit's own chain (emptyCommit) goes on: the test runs on the tree and the commit after it is an empty one.
-  const emptyNext=Array.isArray(o.include)&&last&&noOpenFindings(last.status)&&last.status.targetHead===head&&sameHeadDelta(last,head);
+  // (review r0-11702437b-Q1) Only a prompt chosen in this call: numbers already in the request leave nothing to check.
+  const emptyNext=chosen&&last&&noOpenFindings(last.status)&&last.status.targetHead===head&&sameHeadDelta(last,head);
   if(emptyNext)lines.push(`ASC review-run: commitする変更が無い。${SAME_HEAD_DELTA_DONE(head)}選んだ発話にコードの変更が要らなければ、空のcommitを次のcommitにする（後のcommitの差分の再確認が、その発話を読む。続くgit commitが--allow-empty --onlyでなければ、そのcommitは失敗する）: ${cmd('emptyCommit')}`);
   else return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
@@ -1419,7 +1421,7 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
-  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chosen:Boolean(later?.choice?.chosen.length)});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();

@@ -505,3 +505,16 @@ test('CodeRabbit: an old lock of the ledger is named, not taken over',async t=>{
  assert.equal(fs.readFileSync(lock,'utf8'),'other','the lock is left as it is');
  fs.rmSync(lock);assert.equal((await f.run([],deps)).exitCode,2,'listed once the lock is gone');assert.equal(fs.existsSync(lock),false,'released');
 });
+
+// (review r0-11702437b-Q1) The --pre-commit step goes on on an empty tree only for a prompt chosen in this call: numbers
+// already in the request leave nothing for the empty commit's re-check to read, so it stops as before.
+test('review r0-Q1 of the delta: --pre-commit on an empty tree with only numbers already included stops as before',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);assert.equal((await f.run(['--include-utterance','1'],deps)).exitCode,0);
+ const again=await f.run(['--include-utterance','1','--pre-commit'],deps);
+ assert.equal(again.exitCode,2,again.stdout);assert.match(again.stdout,/commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた/);
+ assert.doesNotMatch(again.stdout,/allow-empty/);
+});
