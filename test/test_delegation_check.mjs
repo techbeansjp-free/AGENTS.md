@@ -1,6 +1,6 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import {spawn,spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 // Still running, not only present: kill(pid, 0) also succeeds for an ended process its parent has not reaped (a zombie,
@@ -99,13 +99,43 @@ test('the hook check gets at most 15 s and never runs past 25 s from the hook st
  for(const value of [undefined,'','1','on','true','yes','0 '])assert.equal(typeof hookDelegationCheck({started:0,env:{ASC_RESUME_DELEGATION_CHECK:value},check}),'function',String(value));
 });
 
+// Stops the grandchild of a cut run of the fake gh below and removes its pid files (CodeRabbit on #2455). A run cut
+// before its mv leaves the pid in <holder>.tmp only; a mv already started when the shell was cut can still rename it
+// after the caller found no <holder>, so the published file is read too: the tmp file first, then the published one,
+// since once the tmp file is removed a late mv can no longer publish. Each file is removed once read and a pid is
+// stopped at most once, never again after the OS may have given it to another process. An empty or partial pid is not
+// one (0 would stop the own group).
+function reapHolder(holder){
+ const pids=new Set();
+ for(const file of [`${holder}.tmp`,holder]){
+  let p;try{p=Number(fs.readFileSync(file,'utf8'));}catch{continue;}
+  fs.rmSync(file,{force:true});if(Number.isSafeInteger(p)&&p>1)pids.add(p);
+ }
+ for(const p of pids)try{process.kill(p,'SIGKILL');}catch{ /* Already stopped. */ }
+}
+
+test('reapHolder stops a grandchild whose pid a late mv published, once, and removes the pid files',{skip:process.platform==='win32'},t=>{
+ // The race of a delayed mv: the caller saw no published file, then the rename completed before the tmp file was read.
+ const dir=fs.realpathSync(tempDir('asc-delegation-reap-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const holder=path.join(dir,'holder.pid'),child=spawn('sleep',[String(WAIT_BOUND_MS/1000)],{stdio:'ignore'});
+ t.after(()=>{try{child.kill('SIGKILL');}catch{ /* Already stopped. */ }});
+ fs.writeFileSync(holder,String(child.pid));
+ const ended=new Promise(resolve=>child.once('exit',(code,signal)=>resolve(signal)));
+ reapHolder(holder);
+ assert.equal(fs.existsSync(holder),false,'the published pid file is removed, so the pid is not stopped again');
+ assert.equal(fs.existsSync(`${holder}.tmp`),false);
+ return ended.then(signal=>assert.equal(signal,'SIGKILL'));
+});
+
 test('a call that times out returns at its timeout even when a grandchild keeps its output pipes open',{skip:process.platform==='win32'},t=>{
  // git fetch's remote helper, a credential helper or ssh inherit stderr; the hook's budget relies on not waiting for them.
  const bin=fs.realpathSync(tempDir('asc-delegation-gh-'));t.after(()=>fs.rmSync(bin,{recursive:true,force:true}));
  // #2427: the grandchild holds the pipes far past the bound and writes its pid; the order (the call returned while it
  // still ran), not the elapsed time, shows that the call did not wait for it.
  const holder=path.join(bin,'holder.pid'),seconds=WAIT_BOUND_MS/1000;
- fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\n[ "$1" = warm ] && exit 0\nsleep ${seconds} &\necho $! > '${holder}'\nexec sleep ${2*seconds}\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\n[ "$1" = warm ] && exit 0\nsleep ${seconds} &\necho $! > '${holder}.tmp' && mv '${holder}.tmp' '${holder}'\nexec sleep ${2*seconds}\n`,{mode:0o755});
+ // #2449: the pid file appears only complete (a rename by mv): the call can stop the script between the redirection,
+ // which creates the file empty, and the write, and an empty pid would read as 0, which kill() takes for the own group.
  // The pid is read before the directory is removed (the after hooks run in the order they were added).
  const pid=()=>fs.existsSync(holder)?Number(fs.readFileSync(holder,'utf8')):null;
  const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
@@ -116,10 +146,11 @@ test('a call that times out returns at its timeout even when a grandchild keeps 
   for(const timeout of [500,5000,60000]){
    assert.equal(defaultGh(['api','x'],timeout).error?.code,'ETIMEDOUT');
    if(fs.existsSync(holder))break;
+   reapHolder(holder);
   }
   assert.ok(fs.existsSync(holder),'the grandchild did not start within the longest timeout (not the result under test)');
   assert.equal(alive(pid()),true,'the call returned while the grandchild still held its pipes');
- }finally{process.env.PATH=saved;try{process.kill(pid(),'SIGKILL');}catch{ /* Not started or already stopped. */ }}
+ }finally{process.env.PATH=saved;reapHolder(holder);}
 });
 
 test('a gh call gets what is left of the check deadline (below its own 15 s limit) and is cut there',{skip:process.platform==='win32'},t=>{

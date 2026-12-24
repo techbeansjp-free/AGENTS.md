@@ -454,7 +454,7 @@ test('distribution inventory remains bounded after adding a second Host',t=>{
 test('the inventory bound includes retained preimages as well as all seventeen registered Skills',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
- const bound=368,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
+ const bound=369,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
  assert.ok(active>=304&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
  const record='.agent-skill-chain/distribution.json';
  const retired=count=>JSON.stringify({schema:'asc-project-assets/v1',files:Object.fromEntries(Array.from({length:count},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))});
@@ -466,7 +466,7 @@ test('the inventory bound includes retained preimages as well as all seventeen r
 });
 
 test('a record from a release with a larger bound is read for rollback, keeping its unknown assets; broken records are still refused (#2166)',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=368;
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=369;
  const sha=value=>createHash('sha256').update(value).digest('hex');
  projectAssets(f.work,{...options,apply:true});
  const written=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(written.assetLimit,bound);
@@ -512,6 +512,14 @@ test('a record from a release with a larger bound is read for rollback, keeping 
  // A writer's bound above the fixed ceiling is read only up to that ceiling, and the ceiling is what is written back.
  f.write(record,newerRecord(100000));assert.equal(projectAssets(f.work,{...options,apply:true}).applied,true);
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.work,record))).assetLimit,4096);
+ // (CodeRabbit on cc29f809f) A record within this release's bound from a release with a larger one: adding this
+ // release's own asset back goes over this release's bound but not over the writer's, so it is applied and the larger
+ // bound is kept.
+ const within=JSON.parse(newerRecord(bound+20));delete within.files[asset];
+ for(const name of newer.slice(bound-known+1))delete within.files[name];
+ assert.equal(Object.keys(within.files).length,bound);fs.rmSync(path.join(f.work,asset));f.write(record,JSON.stringify(within));
+ assert.equal(projectAssets(f.work,{...options,apply:true}).applied,true);
+ const kept=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(kept.assetLimit,bound+20);assert.equal(Object.keys(kept.files).length,bound+1);
 });
 
 test('the deliberation reference reaches both Hosts through engineering-judgment; the retired optional Skill is removed on update (#2065)',t=>{
