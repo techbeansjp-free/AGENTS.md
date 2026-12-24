@@ -74,7 +74,15 @@ test('#2489: an octopus merge of two base commits is not a range merge-check acc
  assert.equal(git(f.repo,'rev-list','--parents','-n','1','HEAD').split(' ').length,4,'an octopus merge');
 }));
 
-test('#2489: a fast-forward to a base merge of the reviewed HEAD (it is the second parent) is not a range merge-check accepts: no exit 0',t=>notAccepted(t,f=>{
+// #2502: the base took the reviewed HEAD in, so the chain no longer starts at the PR's merge base: host-session stops it
+// before the re-check (ASC_HEAD_IN_BASE), and review-run names a new first review (--restart: nothing is open).
+test('#2489: a fast-forward to a base merge of the reviewed HEAD (it is the second parent) is not a range merge-check accepts: no exit 0',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
  git(f.repo,'checkout','-q','main');git(f.repo,'merge','-q','--no-ff','-m','merge feature into main','feature');
  git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--ff-only','main');
-}));
+ const merged=await f.run([]);
+ assert.equal(merged.exitCode,2,merged.stdout);assert.doesNotMatch(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）|次: merge-checkへ進む/);
+ assert.match(merged.stdout,/別の変更でbaseに入った/);
+ assert.match(merged.stdout,/次: 新しい初回からレビューする: .*review-run .*--restart/);
+});
