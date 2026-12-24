@@ -137,4 +137,13 @@ test('merge-check\'s open-findings read (openChain) passes over a detached revie
  assert.throws(()=>openChain(g.repo,{required:true,branches:['unrelated'],head}),REUSED);
  // The renamed branch's own judgement still stops on the reuse.
  assert.throws(()=>openChain(g.repo,{required:true,branches:['feature-renamed'],head,reuse:'include'}),REUSED);
+ // Another worktree's record (read as legacyOnly): the detached run is in a linked worktree, judged from the main one.
+ const h=setup(t);fs.writeFileSync(h.requestFile,'原文');h.review(INITIAL);
+ const linked=path.join(h.root,'linked');runGit(h.repo,'worktree','add','-q','--detach',linked,'feature');
+ assert.equal((await hostReview(h,linked,path.join(reviewStateDir(linked),'001','review'))).status,'completed');
+ runGit(h.repo,'checkout','-qb','unrelated','main');runGit(h.repo,'commit','--allow-empty','-qm','unrelated');const other=runGit(h.repo,'rev-parse','HEAD');
+ assert.equal(openChain(h.repo,{required:true,branches:['feature'],head:other})?.medium,1,'the linked worktree\'s detached review is owed by feature');
+ runGit(h.repo,'branch','-m','feature','feature-renamed');runGit(h.repo,'branch','feature','main');
+ assert.equal(openChain(h.repo,{required:true,branches:['unrelated'],head:other,reuse:'include'}),null);
+ assert.throws(()=>openChain(h.repo,{required:true,branches:['unrelated'],head:other}),REUSED);
 });
