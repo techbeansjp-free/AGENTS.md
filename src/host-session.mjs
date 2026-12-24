@@ -284,7 +284,9 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  */
 // What a re-check with no remediation committed checks: a question found reached (true), or the user's prompts added to
 // the request after the previous review ('additions').
-const sameHeadTask=kind=>kind==='additions'?'The request gained the user\'s additions after the previous review (the section of the request named as such). Independently verify them against the existing committed implementation and tests; an addition it does not meet is a finding.':'Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.';
+const ADDITIONS_TASK='The request gained the user\'s additions after the previous review (the section of the request named as such). Independently verify them against the existing committed implementation and tests; an addition it does not meet is a finding.';
+const QUESTION_TASK='Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.';
+const sameHeadTask=kind=>kind==='additions'?ADDITIONS_TASK:kind==='both'?`${QUESTION_TASK} ${ADDITIONS_TASK}`:QUESTION_TASK;
 export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
@@ -1690,7 +1692,7 @@ export async function runHostSession(options){
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
- const sameHeadQuestion=previous?.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0)?previous.inScope?.length?true:additions&&previous.delta?'additions':false:false;
+ const sameHeadQuestion=previous?.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0)?previous.inScope?.length?(additions?'both':true):additions&&previous.delta?'additions':false:false;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);

@@ -51,7 +51,9 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
  // One more commit: a prompt chosen after the review of a HEAD with a High or Medium open goes with the next fix (its
  // route is the test of that case in test_review_run_2491.mjs, which reads the chain's parts as printed).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,30,'the cmd(kind) sites');
+ // One more commit: a second check of additions at one HEAD goes with the next commit's re-check (its route is the test of
+ // that case in test_review_run_2491.mjs, which checks the printed chain's arguments).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -778,6 +780,7 @@ test('CodeRabbit 6: a prompt the user added after the first review goes to the r
  const f=setup(t);f.review(INITIAL);
  assert.equal((await f.run([],deps)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RECHECK_OPEN);
+ assert.equal((await f.run([],moreDeps)).exitCode,2,'the list is shown before a number is taken');
  const one=await f.run(['--include-utterance','1'],moreDeps);assert.equal(one.exitCode,0,one.stdout);assert.match(one.stdout,/選んだ利用者の発話1件/);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix again');f.review(RESOLVED_ALL);
  const two=await f.run([],moreDeps);assert.equal(two.exitCode,0,two.stdout);assert.equal(f.launches().length,3);

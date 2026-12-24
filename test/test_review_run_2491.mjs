@@ -12,7 +12,11 @@ import {sessionEntries,reviewStateDir,restartRequestText} from '../src/review-ru
 import * as sessionRequest from '../src/session-request.mjs';
 import {loadReviewStatus,verifyEvidenceChain,entryProblem} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {setup,INITIAL,CLEAN,RESOLVED_ALL,reviewStatusLists,chainOf,splitChain} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,reviewStatusLists,chainOf,splitChain} from './helpers/review-run-fixtures.mjs';
+const mergeBase=f=>{
+ git(f.repo,'checkout','-q','main');f.commit('docs/other.md','other\n','base advances');
+ git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--no-ff','-m','Merge main','main');
+};
 
 const SID='0123abcd-parent-2491';
 const sha=text=>createHash('sha256').update(text).digest('hex');
@@ -133,8 +137,10 @@ test('criterion 13: the line of the prompts not chosen comes only from a run tha
  const early={...deps,session:()=>({...deps.session(),entries:deps.session().entries.filter(e=>e.at<=2500)})};
  assert.equal((await f.run([],early)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
- const stopped=await f.run(['--include-utterance','2'],{...deps,runHostSession:async()=>{throw Error('the host stopped before the launch');}});
- assert.notEqual(stopped.exitCode,0);assert.doesNotMatch(stopped.stdout,/選ばれていない/,stopped.stdout);
+ assert.equal((await f.run([],deps)).exitCode,2,'the list is shown first');
+ let called=0;
+ const stopped=await f.run(['--include-utterance','2'],{...deps,runHostSession:async()=>{called++;throw Error('the host stopped before the launch');}});
+ assert.equal(called,1,stopped.stdout);assert.notEqual(stopped.exitCode,0);assert.doesNotMatch(stopped.stdout,/選ばれていない/,stopped.stdout);
  assert.deepEqual(ledgerOf(f).entries.map(e=>e.state),['listed','listed'],'a stopped run decides nothing');
  const retry=await f.run(['--include-utterance','2'],deps);
  assert.equal(retry.exitCode,0,retry.stdout);
@@ -246,11 +252,65 @@ test('criteria 11, 13 (re-check M3): a prompt numbered by a call that printed no
  assert.deepEqual(ledgerOf(f).entries.map(e=>[e.state,e.shown]),[['included',true],['declined',true]]);
 });
 
+test('a number is taken only once its text was shown and kept: unshown numbers, a broken ledger and a held lock stop the call',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(INITIAL);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'空欄もエラーにしてください。');
+ // Numbered by a call that printed no list (a Medium open at this HEAD): choosing it is not taking it.
+ assert.equal((await f.run([],deps)).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const unread=await f.run(['--include-utterance','1'],deps);
+ assert.equal(unread.exitCode,2,unread.stdout);assert.equal(f.launches().length,1);assert.match(unread.stdout,/選ばれなかったとも選ばれたとも扱わない/);
+ assert.deepEqual(listed(unread.stdout),[[1,'空欄もエラーにしてください。']]);
+ // A held lock: nothing is shown or decided.
+ const lock=path.join(reviewStateDir(f.repo),'utterances.json.lock');fs.writeFileSync(lock,'');
+ const busy=await f.run(['--include-utterance','1'],deps);fs.rmSync(lock);
+ assert.equal(busy.exitCode,2,busy.stdout);assert.match(busy.stdout,/番号を保存できない/);assert.equal(f.launches().length,1);
+ // A ledger that cannot be read is not taken for an empty one (the numbers shown would point elsewhere).
+ const file=path.join(reviewStateDir(f.repo),'utterances.json'),kept=fs.readFileSync(file,'utf8');fs.writeFileSync(file,'{');
+ const broken=await f.run(['--include-utterance','1'],deps);
+ assert.equal(broken.exitCode,2,broken.stdout);assert.match(broken.stdout,/番号を保存できない/);assert.equal(fs.readFileSync(file,'utf8'),'{','left as it is');
+ fs.writeFileSync(file,kept);
+ const ok=await f.run(['--include-utterance','1'],deps);assert.equal(ok.exitCode,0,ok.stdout);
+ assert(f.launches()[1].input.includes('空欄もエラーにしてください。'));
+});
+
+test('criterion 8 (CodeRabbit): a second check of additions at one HEAD is refused before anything runs, and the chain stays usable',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);assert.equal((await f.run(['--include-utterance','1'],deps)).exitCode,0);assert.equal(f.launches().length,2);
+ r.add(Date.now()+2000,'B の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ const again=await f.run(['--include-utterance','2'],deps);
+ assert.equal(again.exitCode,2,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/同じHEADで2回目の追記の確認はしない/);
+ assert.match(again.stdout,/--include-utterance 2 .*--pre-commit/);
+ assert.equal(ledgerOf(f).entries[1].state,'listed','not decided');
+ const replay=await f.run(['--include-utterance','none'],deps);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);
+ const files=reviewStatusLists(replay.stdout).at(-1);const chain=verifyEvidenceChain(loadReviewStatus(files));assert.equal(chain.ok,true,chain.reason);
+});
+
+test('CodeRabbit: additions chosen after a clean first review and a clean base merge are checked (a delta), and merge-check takes the chain',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ mergeBase(f);
+ r.add(Date.now()+1000,'負の数もエラーにしてください。');assert.equal((await f.run([],deps)).exitCode,2);
+ f.review(CLEAN);const checked=await f.run(['--include-utterance','1'],deps);
+ assert.equal(checked.exitCode,0,checked.stdout);assert.equal(f.launches().length,2);
+ assert(f.launches()[1].input.includes('負の数もエラーにしてください。'));
+ const files=reviewStatusLists(checked.stdout).at(-1);const chain=verifyEvidenceChain(loadReviewStatus(files));assert.equal(chain.ok,true,chain.reason);
+ assert.equal(loadReviewStatus([files.at(-1)])[0].status.review.kind,'delta');
+});
+
 test('criterion 6: with a High or Medium open at the same HEAD, a chosen prompt goes with the next fix, not a re-check of that HEAD',async t=>{
  const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
  const f=setup(t);f.review(INITIAL);
  assert.equal((await f.run([],deps)).exitCode,0);
  r.add(Date.now()+1000,'負の数もエラーにしてください。');
+ // The open review printed no list: the number is not taken until its text is shown.
+ const first=await f.run(['--include-utterance','1'],deps);assert.equal(first.exitCode,2,first.stdout);assert.deepEqual(listed(first.stdout),[[1,'負の数もエラーにしてください。']]);
  const open=await f.run(['--include-utterance','1'],deps);
  assert.equal(open.exitCode,2,open.stdout);assert.equal(f.launches().length,1);
  const parts=chainOf(open.stdout.split('\n').find(l=>l.includes('同じHEADで追記だけを確かめる再確認はしない')));
@@ -265,6 +325,7 @@ test('criterion 15: the chosen prompts are carried into the request of a new fir
  const early={...deps,session:()=>({...deps.session(),entries:deps.session().entries.filter(e=>e.at<=2500)})};
  assert.equal((await f.run([],early)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ assert.equal((await f.run([],deps)).exitCode,2);
  assert.equal((await f.run(['--include-utterance','1'],deps)).exitCode,0);
  const request=fs.readFileSync(path.join(reviewStateDir(f.repo),'002','request.md'),'utf8');
  const carried=restartRequestText(request);
@@ -290,6 +351,7 @@ test('criteria 10, 17: the inference from the record is gone (recheckScope, its 
  // A copy that does not match the hash it was given with is not reviewed.
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n','fix 2');
  const {r:r2,deps:d2}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。'],[3100,'#45 の空欄もエラーにしてください。']]);r2.add(Date.now()+1000,'負の数もエラーにしてください。');
+ assert.equal((await f.run([],d2)).exitCode,2,'the list is shown first');
  const tampered=await f.run(['--include-utterance','2'],{...d2,runHostSession:options=>{fs.appendFileSync(options.requestAdditions.file,'書き足し');return f.deps.runHostSession(options);}});
  assert.notEqual(tampered.exitCode,0);assert.match(tampered.stdout,/does not match the hash/);
 });
@@ -300,6 +362,7 @@ test('the review record of the additions is checked: a malformed one is no evide
  assert.equal((await f.run([],deps)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  r.add(Date.now()+1000,'負の数もエラーにしてください。');
+ assert.equal((await f.run([],deps)).exitCode,2);
  assert.equal((await f.run(['--include-utterance','1'],deps)).exitCode,0);
  const [entry]=loadReviewStatus([path.join(reviewStateDir(f.repo),'002','review')]);
  assert.equal(entryProblem(entry),null);
@@ -307,4 +370,12 @@ test('the review record of the additions is checked: a malformed one is no evide
   const problem=entryProblem({...entry,status:{...entry.status,review:{...entry.status.review,requestAdditions:bad}}});
   assert.match(String(problem),/review\.requestAdditions/);
  }
+});
+
+test('CodeRabbit: a same-HEAD check asked for a question and additions together tells the Reviewer to verify both',async t=>{
+ const {remediationScope}=await import('../src/host-session.mjs');
+ const f=setup(t);const head=git(f.repo,'rev-parse','HEAD').trim();
+ const note=kind=>remediationScope({targetDirectory:f.repo,targetHead:head,previousHead:head,base:'main',sameHeadQuestion:kind}).note;
+ assert.match(note('both'),/requested question.*The request gained the user's additions/s);
+ assert.doesNotMatch(note(true),/additions/);assert.doesNotMatch(note('additions'),/requested question/);
 });

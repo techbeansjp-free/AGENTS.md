@@ -41,7 +41,7 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest,ADDITIONS_FILE,ADDITIONS_HEADING,INCLUDE_NONE,additionsText,chooseUtterances,numberUtterances,parseInclude,readUtterances,settleUtterances,utteranceLines,markShown,utterancesOf,writeUtterances} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest,ADDITIONS_FILE,ADDITIONS_HEADING,INCLUDE_NONE,additionsText,chooseUtterances,numberUtterances,parseInclude,settleUtterances,utteranceLines,markShown,utterancesOf,updateUtterances} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
@@ -1080,6 +1080,8 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
 // #2410: a record of the chain that changed while it was read repeats the check (bounded).
 const reviewChainOnce=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
 const reviewChain=run=>retryOnConcurrentChange(()=>reviewChainOnce(run),{failed:evidence=>!evidence.ok});
+// Whether the chain of `run` holds a check of additions (a delta at the HEAD it followed) at `head`.
+const sameHeadDelta=(run,head)=>{try{return loadReviewStatus(chainStatusFiles(run)).some(entry=>entry.status?.review?.kind===DELTA_KIND&&entry.status.targetHead===head);}catch{return false;}};
 const noOpenFindings=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
 // Even locally answered questions need the PR disposition and owner decisions checked by merge-check.
 const submittable=(status,evidence)=>noOpenFindings(status)&&evidence?.ok===true&&evidence.questions.length===0;
@@ -1321,8 +1323,8 @@ export async function runReviewRun(args,deps={}){
   const all=utterancesOf(sources.flatMap(s=>s?.entries??[]));
   const floor=Math.max(since,Number.isFinite(found.origin?.createdAt)?found.origin.createdAt:-Infinity);
   const list=all.filter(u=>u.at>floor&&!heldBefore(u));
-  const ledger=readUtterances(stateDir);
-  if(numberUtterances(ledger,list))try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
+  // A number is shown only once it is kept: a ledger that cannot be read, kept or is being changed stops the call.
+  let ledger;try{ledger=updateUtterances(stateDir,l=>numberUtterances(l,list));}catch(error){return {problem:error.message};}
   return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include})};
  };
  // A command of this call with its --include-utterance replaced by `value`.
@@ -1330,13 +1332,14 @@ export async function runReviewRun(args,deps={}){
  const includeCmd=(value,kind)=>reviewRunCommands({cli,worktree,args:[...withoutInclude,'--include-utterance',value]})(kind);
  // Every list of numbers the Agent reads is printed here, and only here the prompts are marked as shown: a prompt is
  // declined only after its text was printed, and only where the mark was kept (not kept: it is shown again next time).
- const choiceLines=(list,kind)=>{if(later)try{writeUtterances(stateDir,markShown(later.ledger,list.map(u=>u.n)));}catch{/* not kept: not declined */}return [...utteranceLines(list),
+ const choiceLines=(list,kind)=>{if(later)try{later.ledger=updateUtterances(stateDir,l=>markShown(l,list.map(u=>u.n)));}catch{/* not kept: neither declined nor included */}return [...utteranceLines(list),
   `ASC review-run: この作業への追記を選ぶ（番号。複数は1,3）: ${includeCmd('<番号>',kind)}`,
   `ASC review-run: この作業への追記が無ければ: ${includeCmd(INCLUDE_NONE,kind)}`];};
  if(!recheck&&o.include!==null){stdout.push('ASC review-run: --include-utterance は再確認の依頼に足す番号で、この鎖には前回のレビューが無い（初回の依頼は会話の記録・Issue・fileから組み立てる）。Reviewerを起動していない。--include-utteranceを外して同じ命令を実行する。');return stopped();}
- let later=null,sameHeadAdditions=false;
+ let later=null,sameHeadAdditions=false,replayDeclined=[];
  if(recheck){
   later=laterPrompts();
+  if(later?.problem){stdout.push(`ASC review-run: 利用者の発話の番号を保存できない（${oneLine(later.problem,400)}）。番号を示さず、Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。台帳を直すか消してから、同じ命令を実行する。`);return stopped();}
   const choice=later?.choice;
   if(choice&&(choice.unknown.length||choice.stale.length)){
    const present=new Map(later.all.map(u=>[u.key,u])),open=later.ledger.entries.filter(e=>e.state!=='included'&&present.has(e.key)).map(e=>({n:e.n,text:present.get(e.key).text}));
@@ -1346,7 +1349,7 @@ export async function runReviewRun(args,deps={}){
   // Prompts never shown to the Agent (said after the list it chose from, or numbered by a call that printed no list):
   // nothing is decided (none is declined unseen); the list is shown with them, before anything runs.
   if(choice?.unseen.length){
-   stdout.push(`ASC review-run: まだ一覧で示していない利用者の発話が${choice.unseen.length}件ある（番号 ${choice.unseen.map(u=>u.n).join('、')}）。示していない発話は、選ばれなかったとは扱わない。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。選ぶ番号をすべて（前に選んだ番号も）付けて、同じ命令を実行する。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
+   stdout.push(`ASC review-run: まだ一覧で示していない利用者の発話が${choice.unseen.length}件ある（番号 ${choice.unseen.map(u=>u.n).join('、')}）。示していない発話は、選ばれなかったとも選ばれたとも扱わない。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。選ぶ番号をすべて（前に選んだ番号も）付けて、同じ命令を実行する。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
    return stopped();
   }
   const sameHead=!o.preCommit&&retryHead===last.status.targetHead;
@@ -1360,11 +1363,16 @@ export async function runReviewRun(args,deps={}){
    if(choice.chosen.length){
     // A prompt chosen after the review of this HEAD: its Reviewer has not read it, so no submission guidance; with no
     // High or Medium open, the same HEAD is checked against it (a re-check of later commits with no commit: no round).
+    // A HEAD the chain already checked against additions: a second check of it would be one more review of the same kind,
+    // round and HEAD, which the chain cannot tell from the parts of one (and its questions would get the same ids). It
+    // is refused before anything runs; the additions go with the next commit's re-check.
+    if(sameHeadDelta(last,last.status.targetHead)){stdout.push(`ASC review-run: このHEAD（${last.status.targetHead}）は、鎖の中で一度、追記で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。Reviewerを起動していない。選んだ発話は、次のcommitの再確認に入れる（同じ --include-utterance を付けた命令でcommitする）: ${cmd('commit')}`);return done(2);}
     if(!noOpenFindings(last.status)){stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）にHigh・Mediumが未解決なので、同じHEADで追記だけを確かめる再確認はしない。Reviewerを起動していない。指摘を直し、同じ --include-utterance を付けた命令でcommitして再確認する（選んだ発話はその再確認の依頼に入る）: ${cmd('commit')}`);return done(2);}
     sameHeadAdditions=true;
    }else if(o.include!==null&&choice.declined.length){
-    // `none` (or only numbers already in the request) at a HEAD already reviewed: decided, and the review is shown again.
-    try{writeUtterances(stateDir,settleUtterances(later.ledger,{declined:choice.declined}));}catch{/* not kept: asked again next time */}
+    // `none` (or only numbers already in the request) at a HEAD already reviewed: decided once the review is shown again
+    // (below), or by the re-check that completes; a call that stops decides nothing.
+    replayDeclined=choice.declined;
    }
   }
  }
@@ -1450,6 +1458,7 @@ export async function runReviewRun(args,deps={}){
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:nextArgs}):cmd;
   const options={cmd:nextCmd,cmdWith:extra=>reviewRunCommands({cli,worktree,args:[...nextArgs,...extra]}),declared:[...(o.inScopeQuestions??[]),...remembered,...(o.unreachedQuestions??[])],again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
   if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
+  if(replayDeclined.length)try{updateUtterances(stateDir,l=>settleUtterances(l,{declined:replayDeclined}));}catch{/* not kept: asked again next time */}
   stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
@@ -1834,7 +1843,7 @@ export async function runReviewRun(args,deps={}){
  // continues it), and said in one line with the command that still adds one.
  if(later&&run.status.review?.verdict){
   const {chosen,declined}=later.choice;
-  try{writeUtterances(stateDir,settleUtterances(later.ledger,{chosen,declined}));}catch{/* not kept: asked again next time */}
+  try{updateUtterances(stateDir,l=>settleUtterances(l,{chosen,declined}));}catch{/* not kept: asked again next time */}
   if(declined.length)stdout.push(`ASC review-run: 前回の依頼の後の利用者の発話のうち${declined.length}件（番号 ${declined.map(u=>u.n).join('、')}）は、選ばれていないため再確認の依頼に入れなかった。この作業への追記なら、番号を付けて実行する（${noOpenFindings(run.status)?'同じHEADのままなら、その追記を読む再確認になる':'指摘の是正をcommitする命令に付ける'}）: ${cmd(noOpenFindings(run.status)?'include':'includeFix')}`);
  }
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);

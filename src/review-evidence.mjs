@@ -1148,12 +1148,13 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds
  const carried=()=>{try{const left=disposition();return left.length?{pendingQuestions:left}:{};}catch(error){if(inScopeIds.length||unreachedIds.length)throw error;return {};}};
  // The user's prompts added to the request are checked by a re-check of the change (a delta), never passed over as a
  // check of base merge resolutions.
- const since=!inScopeIds.length&&!requestAdditions&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
+ const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
- if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
- // The user's prompts chosen after a first review that left none, at the HEAD it reviewed: nothing was committed to
- // re-check, so that HEAD is checked against them (a delta, round 0), as after any other review that left none.
- if(requestAdditions&&!inScopeIds.length&&kind==='initial'&&!next.delta.refused&&targetHead!==null&&targetHead===first.targetHead)return {items,round:next.delta.round,base,delta:true,...carried()};
+ if(since?.only&&!requestAdditions)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
+ // The user's prompts chosen after a first review that left none, at the HEAD it reviewed or after only clean merges of
+ // the base: no remediation was committed to re-check, so the change is checked against them (a delta, round 0), as
+ // after any other review that left none.
+ if(requestAdditions&&!inScopeIds.length&&kind==='initial'&&!next.delta.refused&&targetHead!==null&&(targetHead===first.targetHead||since?.only))return {items,round:next.delta.round,base,delta:true,...carried()};
  // A first review that left none still gets one re-check (a fixed Low); after any other review that left none, the
  // commits after it get a re-check of their diff (below).
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){

@@ -232,13 +232,38 @@ const textHash=text=>createHash('sha256').update(text).digest('hex');
  * completed without it, or by `none` at a HEAD already reviewed). shown: its line was printed to the Agent by a call that
  * kept the mark; only a shown prompt can be declined. A number is never given again to another prompt. */
 export function readUtterances(stateDir){
- const ledger=readJson(path.join(stateDir,UTTERANCES_FILE));
+ const file=path.join(stateDir,UTTERANCES_FILE);
+ if(!fs.existsSync(file))return {schema:UTTERANCES_SCHEMA,entries:[]};
+ const ledger=readJson(file);
  const ok=ledger?.schema===UTTERANCES_SCHEMA&&Array.isArray(ledger.entries)&&ledger.entries.every((e,i)=>e&&e.n===i+1&&typeof e.key==='string'&&typeof e.sha256==='string'&&['listed','included','declined'].includes(e.state)&&(e.shown===undefined||typeof e.shown==='boolean'));
- return ok?ledger:{schema:UTTERANCES_SCHEMA,entries:[]};
+ // A ledger that is there but cannot be read is never taken for an empty one: numbering again from 1 would make a number
+ // already shown point at another prompt.
+ if(!ok)throw Object.assign(Error(`${file} cannot be read as the numbers of this worktree's prompts; it is left as it is`),{code:'ASC_UTTERANCES_UNREADABLE'});
+ return ledger;
 }
 export function writeUtterances(stateDir,ledger){
  const file=path.join(stateDir,UTTERANCES_FILE),tmp=`${file}.${process.pid}.tmp`;
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(tmp,JSON.stringify(ledger)+'\n',{mode:0o600});fs.renameSync(tmp,file);
+}
+/**
+ * One change of the ledger by `change` (it edits the ledger it is given): the ledger is read again under a lock and
+ * written before the lock is let go, so two calls in one worktree (another session, a resumed work) never give one
+ * number to two prompts or put back a state the other wrote. Throws when the lock is held or the ledger cannot be
+ * read or written; the caller stops (nothing is shown or decided from a ledger that was not kept).
+ */
+export function updateUtterances(stateDir,change){
+ fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+ const lock=path.join(stateDir,`${UTTERANCES_FILE}.lock`);
+ let fd;
+ try{fd=fs.openSync(lock,'wx',0o600);}catch(error){
+  if(error.code!=='EEXIST')throw error;
+  // A lock left by a call that ended (older than a minute: a change takes milliseconds) is taken over once.
+  let old=false;try{old=Date.now()-fs.statSync(lock).mtimeMs>60000;}catch{/* gone: try once more */old=true;}
+  if(!old)throw Object.assign(Error(`another review-run call is changing ${path.join(stateDir,UTTERANCES_FILE)}`),{code:'ASC_UTTERANCES_BUSY'});
+  fs.rmSync(lock,{force:true});fd=fs.openSync(lock,'wx',0o600);
+ }
+ try{const ledger=readUtterances(stateDir);change(ledger);writeUtterances(stateDir,ledger);return ledger;}
+ finally{fs.closeSync(fd);fs.rmSync(lock,{force:true});}
 }
 /** Numbers for the prompts not numbered yet, after the highest one (oldest first): the ledger, and whether it changed. */
 export function numberUtterances(ledger,utterances){
@@ -263,27 +288,31 @@ export function parseInclude(values){
  * What a re-check does with the prompts after its chain's last request: {pending, chosen, declined, unknown, changed, stale}.
  * pending: the numbered prompts after it not decided yet; chosen: the prompts the numbers name (texts from the record,
  * not included yet); unknown: numbers this worktree never gave; stale: numbers whose prompt is no longer in the record as
- * it was numbered. Declined: the pending ones not chosen that were shown. unseen: the pending ones not chosen and never shown
- * (whichever call numbered them): the Agent that gave the numbers has not read them, so they are never declined.
+ * it was numbered. Declined: the pending ones not chosen that were shown. unseen: the pending ones never shown (whichever
+ * call numbered them), chosen or not: the Agent that gave the numbers has not read them, so they are neither declined nor
+ * included.
  */
 export function chooseUtterances(ledger,{later,all,include}){
  const byKey=new Map(all.map(u=>[u.key,u])),byN=new Map(ledger.entries.map(e=>[e.n,e]));
  const pending=later.map(u=>({...u,entry:ledger.entries.find(e=>e.key===u.key)})).filter(u=>u.entry&&u.entry.state==='listed').map(u=>({n:u.entry.n,key:u.key,at:u.at,text:u.text,shown:u.entry.shown===true})).sort((a,b)=>a.n-b.n);
- const numbers=Array.isArray(include)?include:[],unknown=numbers.filter(n=>!byN.has(n)),stale=[],chosen=[],already=[];
+ const numbers=Array.isArray(include)?include:[],unknown=numbers.filter(n=>!byN.has(n)),stale=[],chosen=[],already=[],unread=[];
  for(const n of numbers){
   const e=byN.get(n);if(!e)continue;
   if(e.state==='included'){already.push(n);continue;}
   const u=byKey.get(e.key);if(!u||textHash(u.text)!==e.sha256){stale.push(n);continue;}
+  // A number whose text was never shown (or whose mark was not kept) is not taken: the Agent has not read it.
+  if(e.shown!==true){unread.push(n);continue;}
   chosen.push({n,key:e.key,at:u.at,text:u.text});
  }
- const picked=new Set(chosen.map(u=>u.n));
- const unseen=include===null?[]:pending.filter(u=>!u.shown&&!picked.has(u.n));
+ const picked=new Set([...chosen.map(u=>u.n),...unread]);
+ const unseen=include===null?[]:pending.filter(u=>!u.shown&&(!picked.has(u.n)||unread.includes(u.n)));
  return {pending,chosen,already,unknown,stale,unseen,declined:include===null?[]:pending.filter(u=>u.shown&&!picked.has(u.n))};
 }
 /** The ledger after a completed run (or `none` at a reviewed HEAD): the chosen prompts included, the declined ones decided. */
 export function settleUtterances(ledger,{chosen=[],declined=[]}){
- const state=new Map([...declined.map(u=>[u.n,'declined']),...chosen.map(u=>[u.n,'included'])]);
- for(const e of ledger.entries)if(state.has(e.n)&&e.state!=='included')e.state=state.get(e.n);
+ // By number and prompt (the ledger is read again before this): a state another call wrote is not put back.
+ const state=new Map([...declined.map(u=>[u.n,['declined',u.key]]),...chosen.map(u=>[u.n,['included',u.key]])]);
+ for(const e of ledger.entries){const s=state.get(e.n);if(s&&s[1]===e.key&&(e.state==='listed'||s[0]==='included'&&e.state==='declined'))e.state=s[0];}
  return ledger;
 }
 /** The text of request-additions.md: the chosen prompts as the record holds them, oldest first. */
