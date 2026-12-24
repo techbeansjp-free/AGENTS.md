@@ -107,7 +107,7 @@ export function moveReusedBranch(worktree,name,tip){
  for(const place of checkedOut(worktree,name)){pointHead(place,name,moved);worktrees.push(place);}
  if(live.has(name)){
   const gone=git(worktree,['update-ref','-d',`${HEADS}${name}`,tip]);
-  if(gone.status!==0)throw fail(`${name} moved from ${tip} meanwhile, so it was kept; ${moved} is at ${tip}. Look at both, then run the same command again or delete ${moved}`);
+  if(gone.status!==0)throw fail(`${name} moved from ${tip} meanwhile, so it was kept; ${moved} is at ${tip}${worktrees.length?` and the HEAD of ${worktrees.join(', ')} names it`:''}. Look at both, then delete ${moved} (after switching those worktrees back) or run review-run again for the current command`);
  }
  for(const place of checkedOut(worktree,name)){pointHead(place,name,moved);worktrees.push(place);}
  moveConfig(worktree,name,moved);
