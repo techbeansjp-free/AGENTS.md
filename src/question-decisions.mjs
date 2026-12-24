@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,unfencedLines} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -8,6 +8,13 @@ import {questionRecordLines,reviewTimestamp} from './review-evidence.mjs';
  */
 export const OWNER=/^[A-Za-z0-9-]+$/;
 export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
+/**
+ * #2510: a High or Medium finding with the same content as a question the decision owner decided (or raised from it) is
+ * bound to that question by one line in a PR comment: "asc-question-finding <finding full id> <question id>". The finding
+ * then takes the question's decision as it stands: 対象外 or 保留 settles it, 対象内, none or a conflict leaves it open.
+ * A finding is never settled by a record alone: only a decision of the decision owner on a question settles it.
+ */
+export const FINDING_QUESTION_LINE='asc-question-finding';
 export const DECISIONS=['対象内','対象外','保留'];
 
 export function defaultGhRunner(args,spawn=spawnSync){
@@ -68,13 +75,12 @@ function commentLines(body,marker){
  const prefix=`${marker} `;
  return questionRecordLines(body).filter(line=>line.startsWith(prefix)).map(line=>line.slice(prefix.length).trim());
 }
-/**
- * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
- * ids with conflicting decisions at the same time, and the lines not taken (with why).
- */
-export function questionDecisions(gh,repo,pr,prData,byId){
- const decisions=new Map(),conflicts=new Set(),ignored=[];
- if(prData.comments?.totalCount===0)return {decisions,conflicts,ignored};
+// The PR comments, read once per PR record (merge-check reads the questions and the findings from the same comments).
+const commentCache=new WeakMap();
+function prComments(gh,repo,pr,prData){
+ if(prData.comments?.totalCount===0)return [];
+ const key=`${repo}#${pr}`,cached=commentCache.get(prData);
+ if(cached?.key===key)return cached.comments;
  const count=prData.comments?.totalCount??gh(['api',`repos/${repo}/issues/${pr}`]).comments;
  if(!Number.isSafeInteger(count)||count<0)throw Error('The PR comment count is missing or invalid');
  const comments=pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,count);
@@ -83,30 +89,78 @@ export function questionDecisions(gh,repo,pr,prData,byId){
   if(!c||typeof c.body!=='string'||!Number.isSafeInteger(c.id)||c.id<1||commentIds.has(c.id))throw Error('The PR comment list contains an unreadable body or invalid or duplicated comment identity');
   commentIds.add(c.id);
  }
+ commentCache.set(prData,{key,comments});
+ return comments;
+}
+// The decision owner's words go with a line an Agent writes for them (review.md「質問の処置」): a quoted line (">") of
+// prose outside code. Without it the binding is not taken.
+const quotesOwner=body=>unfencedLines(body).some(line=>/^[ \t]{0,3}>[ \t]*\S/.test(line)&&!/^[ \t]{0,3}>[ \t]*asc-question/.test(line));
+// Who wrote the comment and when, or why it decides nothing.
+function decider(c){
+ if(!DECIDERS.has(c.author_association))return {why:`author association ${c.author_association??'unknown'}`};
+ if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof c.user?.login!=='string'||!OWNER.test(c.user.login))
+  return {why:'the decision comment or author has no valid GitHub identity'};
+ const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
+ if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created)return {why:'the comment could not be dated'};
+ return {login:c.user.login,created,updated};
+}
+/**
+ * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
+ * ids with conflicting decisions at the same time, and the lines not taken (with why). With `findings` (full id ->
+ * {raisedAt}: the open High and Medium findings of the reviews), also the asc-question-finding lines that bind one of
+ * them to a question of byId: `findings` in the result maps each bound finding to its question and that question's
+ * decision now; it settles the finding only when that is a valid 対象外 or 保留 (settledFindings).
+ */
+export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
+ const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),boundConflicts=new Set();
+ const empty={decisions,conflicts,ignored,findings:new Map()};
+ if(prData.comments?.totalCount===0)return empty;
+ const comments=prComments(gh,repo,pr,prData);
  for(const c of comments){
-  const lines=commentLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
-  const sources=commentLines(c.body,QUESTION_SOURCE_LINE);
-  const login=c.user?.login;
-  const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
+  const lines=commentLines(c.body,QUESTION_DECISION_LINE),links=findings.size?commentLines(c.body,FINDING_QUESTION_LINE):[];
+  const where=`comment ${c.id}`;
+  // A binding line right after the quote is read as part of the quote (a lazy continuation) and so is not a record.
+  if(findings.size&&!links.length&&c.body.includes(FINDING_QUESTION_LINE))ignored.push({where,kind:'finding',why:`no "${FINDING_QUESTION_LINE}" line is read as a record: write it on its own line outside code and quotes, before the quote or after a blank line`});
+  if(!lines.length&&!links.length)continue;
+  const sources=commentLines(c.body,QUESTION_SOURCE_LINE),who=decider(c);
   for(const rest of lines){
-   const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
-   if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
-   else if(!Number.isSafeInteger(c.id)||c.id<1||!Number.isSafeInteger(c.user?.id)||c.user.id<1||typeof login!=='string'||!OWNER.test(login))
-    ignored.push({where,why:'the decision comment or author has no valid GitHub identity'});
+   const match=/^(\S+)\s+(\S+)$/.exec(rest);
+   if(who.why)ignored.push({where,why:who.why});
    else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
    else if(!byId.has(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
    else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
-   else if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created||!(created>reviewTimestamp(byId.get(match[1]).raisedAt)))
-    ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
+   else if(!(who.created>reviewTimestamp(byId.get(match[1]).raisedAt)))ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
    else{
     const previous=decisions.get(match[1]);
-    if(!previous||updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:login,at:new Date(updated).toISOString(),time:updated,where});conflicts.delete(match[1]);}
-    else if(updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,at:new Date(who.updated).toISOString(),time:who.updated,where});conflicts.delete(match[1]);}
+    else if(who.updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+   }
+  }
+  for(const rest of links){
+   const match=/^(\S+)\s+(\S+)$/.exec(rest);
+   if(who.why)ignored.push({where,kind:'finding',why:who.why});
+   else if(!match||links.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,kind:'finding',why:`not "${FINDING_QUESTION_LINE} <finding id> <question id>", once per finding`});
+   else if(!findings.has(match[1]))ignored.push({where,kind:'finding',why:`${match[1]} is not an open High or Medium finding of these reviews`});
+   else if(!byId.has(match[2]))ignored.push({where,kind:'finding',why:`${match[2]} is not a question of these reviews`});
+   else if(!quotesOwner(c.body))ignored.push({where,kind:'finding',why:'the comment quotes no words of the decision owner (a ">" line)'});
+   else if(!(who.created>reviewTimestamp(findings.get(match[1]).raisedAt)))ignored.push({where,kind:'finding',why:'the comment could not be dated after the review that raised this finding'});
+   else{
+    const previous=bound.get(match[1]);
+    if(!previous||who.updated>previous.time){bound.set(match[1],{id:match[1],question:match[2],by:who.login,at:new Date(who.updated).toISOString(),time:who.updated,where});boundConflicts.delete(match[1]);}
+    else if(who.updated===previous.time&&match[2]!==previous.question)boundConflicts.add(match[1]);
    }
   }
  }
- return {decisions,conflicts,ignored};
+ const linked=new Map();
+ for(const [id,link] of bound){
+  if(boundConflicts.has(id))continue;
+  const decision=conflicts.has(link.question)?null:decisions.get(link.question)?.decision??null;
+  linked.set(id,{...link,decision});
+ }
+ return {decisions,conflicts,ignored,findings:linked};
 }
+/** The bound findings whose question is decided 対象外 or 保留 now: only these are settled. */
+export const settledFindings=findings=>new Map([...findings].filter(([,f])=>f.decision==='対象外'||f.decision==='保留'));
 
 /**
  * The decisions that settle a question for the Reviewer: 対象外 (not fixed) and 保留 (merged with the decision open), for
@@ -114,8 +168,8 @@ export function questionDecisions(gh,repo,pr,prData,byId){
  * 対象内 is not one (it is a Medium to fix and re-check), and neither is a conflicting pair. Never throws: anything not
  * read leaves every question undecided, so the Reviewer is asked about it as before; merge-check reads GitHub again.
  */
-export function settledQuestionDecisions(gh,repo,branch,questions){
- const none=note=>({decided:new Map(),note});
+export function settledQuestionDecisions(gh,repo,branch,questions,findings=[]){
+ const none=note=>({decided:new Map(),findings:new Map(),note});
  if(!questions.length)return none(null);
  try{
   const owner=repo.split('/')[0];
@@ -123,7 +177,7 @@ export function settledQuestionDecisions(gh,repo,branch,questions){
   const found=Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
   // No PR yet (a review before the PR is made) is not worth a note.
   if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:null);
-  const {decisions,conflicts}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])));
-  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&(d.decision==='対象外'||d.decision==='保留'))),pr:found[0].number,note:null};
+  const {decisions,conflicts,findings:bound}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])),new Map(findings.map(f=>[f.id,f])));
+  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&(d.decision==='対象外'||d.decision==='保留'))),findings:settledFindings(bound),pr:found[0].number,note:null};
  }catch(error){return none(`the decisions were not read: ${String(error?.message??error).slice(0,200)}`);}
 }

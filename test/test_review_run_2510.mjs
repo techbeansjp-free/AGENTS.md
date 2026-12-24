@@ -1,0 +1,79 @@
+// #2510: a Medium with the same content as a question the decision owner decided 対象外 (the shape of a PR whose new first
+// review kept two such findings open with no way to settle them) is bound to that question by one PR comment line. The
+// binding is read by merge-check (test_merge_check.mjs), host-session and review-run with one validator
+// (question-decisions.mjs); here the three read the same fixture and settle the same findings.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {loadReviewStatus,openFindingsOf,findingFullId,verifyEvidenceChain} from '../src/review-evidence.mjs';
+import {questionDecisions,settledQuestionDecisions,settledFindings} from '../src/question-decisions.mjs';
+import {reviewRuns,chainFindingDecisions} from '../src/review-run.mjs';
+import {setup,git,catalogue,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
+
+const RESULT=['Checked the path.','','## ASC questions','Q1 whether the input reaches add','','## ASC findings','- M1 add ignores strings (the same content as Q1)',
+ catalogue([{id:'M1',severity:'Medium',basis:'requirement',where:'lib/calc.mjs:1',counterexample:"add('1',2) -> 3",expressible:'test',sameKind:[]}]),'ASC-REVIEW high=0 medium=1 low=0 question=1',''].join('\n');
+// A GitHub of one open PR of the branch whose comments are `comments` (the gh of host-session and review-run).
+const github=comments=>{
+ const calls=[];
+ const gh=args=>{
+  calls.push(args[1]);const route=args[1];
+  if(route.startsWith('repos/o/r/pulls?'))return [{number:7,head:{ref:'feature',repo:{full_name:'o/r'}}}];
+  if(route==='repos/o/r/issues/7')return {comments:comments().length};
+  if(route.startsWith('repos/o/r/issues/7/comments?'))return comments();
+  throw Error(`unexpected ${route}`);
+ };
+ return {gh,calls};
+};
+const at='2099-01-01T00:00:00Z';
+const comment=(id,body,as='OWNER')=>({id,body,author_association:as,user:{id:5,login:'owner'},created_at:at,updated_at:at});
+
+test('#2510: openFindingsOf names the open High and Medium exactly, or nothing',()=>{
+ const status=(kind,high,medium)=>({review:{kind,verdict:{high,medium,low:0}}});
+ const list=items=>catalogue(items.map(([id,severity])=>({id,severity})));
+ assert.deepEqual(openFindingsOf({status:status('initial',1,1),result:list([['H1','High'],['M1','Medium'],['L1','Low']])}),['H1','M1']);
+ assert.equal(openFindingsOf({status:status('initial',0,2),result:list([['M1','Medium']])}),null,'fewer than the verdict');
+ assert.equal(openFindingsOf({status:status('initial',0,2),result:list([['M1','Medium'],['M1','Medium']])}),null,'a repeated id');
+ assert.equal(openFindingsOf({status:status('initial',0,1),result:list([['H1','Medium']])}),null,'an id of another severity');
+ assert.equal(openFindingsOf({status:status('initial',0,1),result:'no catalogue'}),null);
+ assert.deepEqual(openFindingsOf({status:status('initial',0,0),result:''}),[]);
+ const recheck='## ASC findings\n- M1 old: resolved\n- r0-Q1: resolved (decided: 対象外)\n- M2 (the earlier C2, still holds. Medium)\nASC-REVIEW high=0 medium=1 low=0\n';
+ assert.deepEqual(openFindingsOf({status:status('remediation',0,1),result:recheck}),['M2']);
+ assert.equal(openFindingsOf({status:status('remediation',0,2),result:recheck}),null);
+});
+
+test('#2510: host-session and review-run settle the findings merge-check settles, and the re-check is told so',async t=>{
+ const f=setup(t);git(f.repo,'config','remote.origin.url','https://github.com/o/r.git');
+ let comments=[];const {gh}=github(()=>comments);
+ const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,gh});
+ fs.writeFileSync(f.requestFile,'原文');f.review(RESULT);
+ const first=await f.run(['--request-file',f.requestFile],{gh});
+ assert.equal(first.exitCode,0,first.stdout);assert.match(first.stdout,/未解決: M1。完了ではない/);
+ const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]),id=findingFullId(entry.statusSha256,'M1');
+ const source=`asc-question-source r0-Q1 ${entry.statusSha256}`;
+ comments=[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)];
+ // The same fixture through the readers: merge-check's (questionDecisions), and host-session's and review-run's
+ // (settledQuestionDecisions, chainFindingDecisions).
+ const chain=verifyEvidenceChain([entry],{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
+ const questions=chain.questions.map(q=>({id:q.id,source:q.source,raisedAt:q.raisedAt})),findings=[{id,raisedAt:entry.status.finishedAt??entry.status.completedAt}];
+ const byMergeCheck=[...settledFindings(questionDecisions(gh,'o/r',7,{},new Map(questions.map(q=>[q.id,q])),new Map(findings.map(x=>[x.id,x]))).findings).keys()];
+ const byHostSession=[...settledQuestionDecisions(gh,'o/r','feature',questions,findings).findings.keys()];
+ const byReviewRun=[...chainFindingDecisions(f.repo,chain,{gh}).settled.keys()];
+ assert.deepEqual(byMergeCheck,[id]);assert.deepEqual(byHostSession,byMergeCheck);assert.deepEqual(byReviewRun,byMergeCheck);
+ // review-run, run again at the same HEAD, says the open finding is settled and names merge-check, not a fix.
+ const again=await f.run([],{gh});
+ assert.match(again.stdout,new RegExp(`判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${id} → r0-Q1 対象外`));
+ assert.match(again.stdout,/すべて判断者の決定に結び付いている。是正も再確認もしない/);assert.doesNotMatch(again.stdout,/完了ではない/);
+ // A later commit (an external review's fix) is re-checked; the request gives M1 as settled, and the status records it.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n');f.review(CLEAN);
+ const recheck=await f.run(['--unreached-question','r0-Q1'],{gh});
+ assert.equal(recheck.exitCode,0,recheck.stdout);
+ const request=f.launches().at(-1).input;
+ assert.match(request,/## Earlier findings settled by the decision owner \(data\)/);
+ assert(request.includes(`M1 of ${entry.status.outputDir} (${id}): bound to r0-Q1, decided 対象外`),request.slice(request.indexOf('## Earlier findings settled')));
+ const [later]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);
+ assert.deepEqual(later.status.review.decidedFindings.map(x=>[x.id,x.question,x.decision]),[[id,'r0-Q1','対象外']]);
+ // Without the binding (or with the question decided 対象内) nothing is settled and the finding is fixed as before.
+ for(const decided of [[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`)],[comment(1,`asc-question-decision r0-Q1 対象内\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)]]){
+  comments=decided;assert.equal(chainFindingDecisions(f.repo,chain,{gh}).settled.size,0);
+ }
+});

@@ -242,8 +242,9 @@ export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Revie
 export const FINDINGS_HEADING='## ASC findings';
 /**
  * The info string of the fenced JSON block a first review is asked to end its findings with (#2179 design 2.1). ASC does
- * not read or record it: #2247 parsed it from free text twice and its review chain found misreadings both times, so a
- * consumer reads result.txt itself (asc probe, #2257). The request promises no check.
+ * not record it: #2247 parsed it from free text twice and its review chain found misreadings both times, so a consumer
+ * reads result.txt itself (asc probe, #2257). The request promises no check. It is read only to name the open findings a
+ * decision may be bound to (openFindingsOf), and only when it matches the verdict line exactly; otherwise none is named.
  */
 export const FINDINGS_BLOCK='asc-findings';
 // #2179 C3: question=<n> (inputs without a shown reach) is optional, so an older Reviewer's line and existing records read
@@ -311,6 +312,17 @@ export function decidedQuestionsSection(decided){
  // earlier alias was read as the answer to another question. The earlier alias is shown with the review that gave it.
  const lines=[...decided.values()].map(d=>`${d.id}: ${d.decision} (${d.where} by ${d.by}, ${d.at})${d.alias?`; named ${d.alias} only in the first review ${d.aliasIn}`:''}`);
  return `\n\n## Earlier questions the decision owner decided (data)\nThe decision owner decided these earlier questions in a PR comment; merge-check verifies each decision on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not raise them again as findings or as questions, and do not count them in the verdict. An earlier result may name one by the short alias (C1, C2, ...) shown after it, which named it only in that first review; a short alias in this request names one of the questions asked here, never one of these. In a re-check, a previous finding or answer line that only restates one of them is settled by that decision, so write it once with its full id as "- <its id>: resolved (decided: <decision>)", never with a short alias. A different problem at the same place is still judged as usual.`;
+}
+/**
+ * #2510: the earlier High and Medium findings the decision owner bound to a decided question (asc-question-finding;
+ * question-decisions.mjs), so that the Reviewer does not report them again: before this, a finding with the same content as
+ * a question decided 対象外 went to every later review as unresolved and came back as a Medium each time, and nothing could
+ * settle it. merge-check reads the decisions on GitHub again (review.decidedFindings).
+ */
+export function decidedFindingsSection(decided){
+ if(!decided?.size)return '';
+ const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): bound to ${f.question}, decided ${f.decision} (${f.where} by ${f.by}, ${f.at})`);
+ return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner bound these earlier findings to a question they decided, in a PR comment; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 /**
@@ -885,6 +897,54 @@ function openFindingIds(item){
  }
  return findingItems(text).filter(f=>!f.resolved).map(f=>f.id);
 }
+/** The asc-findings catalogue of a first review (the last such fenced block), or null when it is absent or unreadable. */
+export function findingsCatalogue(text){
+ const re=new RegExp(`^(\`{3,}|~{3,})[ \\t]*${FINDINGS_BLOCK}[ \\t]*\\r?\\n([\\s\\S]*?)^\\1[ \\t]*$`,'gm');
+ let last=null;for(const m of String(text).matchAll(re))last=m[2];
+ if(last===null)return null;
+ let list;try{list=JSON.parse(last);}catch{return null;}
+ if(!Array.isArray(list)||!list.every(f=>f&&typeof f==='object'&&['High','Medium','Low'].includes(f.severity)))return null;
+ return list;
+}
+/** The top-level `- ` lines under the findings heading of a re-check result: {resolved, open (the other lines)}. */
+export function recheckLines(text){
+ const lines=String(text).split('\n'),at=lines.findIndex(l=>l.trim()===FINDINGS_HEADING);
+ if(at<0)return null;
+ const items=[];for(const l of lines.slice(at+1)){if(/^#{1,2}\s/.test(l))break;if(/^- /.test(l))items.push(l.slice(2));}
+ const resolved=items.filter(l=>/:\s*resolved\s*$/i.test(l));
+ return {resolved,open:items.filter(l=>!resolved.includes(l))};
+}
+/**
+ * The full id of a High or Medium finding: the finding's id (H1, M2, ...) names it only in the review that gave it, and
+ * every review numbers its own from 1 again, so the id is bound to the SHA-256 of that review's status.json.
+ */
+export const findingFullId=(statusSha256,id)=>`f-${statusSha256}-${id}`;
+export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4})$/;
+/**
+ * The High and Medium findings one review (one part of a split review) leaves open, as ids, or null when they cannot be
+ * told exactly: the catalogue of a first review or a re-check of later commits, or the leading id of each open line of a
+ * re-check, must give as many distinct ids of each severity as its verdict line counts. A decision is bound to these ids
+ * (question-decisions.mjs), so anything short of an exact match identifies nothing and the findings stay open.
+ */
+export function openFindingsOf({status,result}){
+ const review=status?.review,verdict=review?.verdict;
+ if(!verdict||!Number.isSafeInteger(verdict.high)||!Number.isSafeInteger(verdict.medium))return null;
+ if(verdict.high+verdict.medium===0)return [];
+ const exact=ids=>ids.length===verdict.high+verdict.medium&&ids.every(id=>/^[HM]\d{1,4}$/.test(id))&&new Set(ids).size===ids.length?ids:null;
+ if(review.kind==='initial'||review.kind===DELTA_KIND){
+  const list=findingsCatalogue(result);if(!list)return null;
+  const of=severity=>list.filter(f=>f.severity===severity);
+  if(of('High').length!==verdict.high||of('Medium').length!==verdict.medium)return null;
+  if(!of('High').every(f=>/^H\d/.test(f.id))||!of('Medium').every(f=>/^M\d/.test(f.id)))return null;
+  return exact([...of('High'),...of('Medium')].map(f=>f.id));
+ }
+ const lines=recheckLines(result);if(!lines)return null;
+ const ids=lines.open.map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean);
+ if(ids.filter(id=>id.startsWith('H')).length!==verdict.high)return null;
+ return exact(ids);
+}
+/** When a review was done (its finding can be decided only after it). */
+export const reviewEndedAt=status=>status?.finishedAt??status?.completedAt??null;
 export function designEscalationOf(review,text,verifiedPrevious=null){
  if(!String(text).includes(DESIGN_ESCALATION_HEADING))return null;
  const lines=unfencedLines(text),indices=[];
@@ -1076,7 +1136,7 @@ export function readReviewOutput(dir,snapshots){
  * The review record host-session writes to status.json at preparation. The verdict and the result hash are filled in
  * when the result is saved. `previous` names the earlier review by the hash of its status.json.
  */
-export function reviewRecord({previous,base,round,worktree,resolution=null,delta=false,carried=null,inScope=[],targetHead=null,carriedQuestions=[],questionPhase=null}){
+export function reviewRecord({previous,base,round,worktree,resolution=null,delta=false,carried=null,inScope=[],targetHead=null,carriedQuestions=[],questionPhase=null,decidedFindings=new Map()}){
  // #2306: `resolution` (the base commit and the merges, newest first) makes it a check of base merge resolutions;
  // merge-check reads the same merges from GitHub.
  const prior=previous[0];
@@ -1088,6 +1148,8 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   ...(resolution?{resolution:{baseCommit:resolution.baseCommit,merges:resolution.merges}}:{}),
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
+  // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,decision:f.decision,raisedAt:f.raisedAt??null}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).
@@ -1389,7 +1451,7 @@ function linkNamesEntry(link,entry){
  }catch{return false;}
 }
 
-export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null,snapshots=new Map()}={}){
+export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches=null,snapshots=new Map(),settledFindings=null}={}){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
  for(const entry of entries){const problem=entryProblem(entry,{deferQuestionResponse:true});if(problem)return fail(problem);}
@@ -1481,7 +1543,9 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
   }
   // Once the asked identities name real earlier questions, verify their explicit answers.
   for(const item of group.items){const problem=questionResponseProblem(item.result,item.status.review);if(problem)return fail(`${item.file}: ${problem}`);}
-  const groupClean=openOf(group.items.map(item=>item.status.review.verdict))===0,repliesByItem=new Map();
+  // #2510: a High or Medium the decision owner settled (merge-check passes the ids it verified on GitHub) does not keep a
+  // review from confirming the questions it answered resolved; any finding it cannot name keeps the review open.
+  const groupClean=(settledFindings?.size?group.items.every(item=>(openFindingsOf(item)??[null]).every(id=>id!==null&&settledFindings.has(findingFullId(item.statusSha256,id)))):openOf(group.items.map(item=>item.status.review.verdict))===0),repliesByItem=new Map();
   const repliesFor=(item,id)=>{if(!repliesByItem.has(item))repliesByItem.set(item,questionReplies(item.result,new Map(questions.map(q=>[q.id,q.source])),{asked:item.status.review.inScopeQuestions}).replies);return repliesByItem.get(item).get(id)??[];};
   for(const q of questions.filter(q=>q.group<index&&!askedByGroup.has(q))){
    if(group.items.some(item=>repliesFor(item,q.id).some(line=>line.startsWith(`- ${q.id}: unresolved`))))q.askedBy.push({group:index,clean:false,endedAt:null});
@@ -1514,13 +1578,16 @@ export function verifyEvidenceChain(entries,{allowOpenLast=false,relatedBranches
  const last=groups.at(-1);
  const sum=key=>last.items.reduce((total,item)=>total+item.status.review.verdict[key],0);
  const counts={high:sum('high'),medium:sum('medium'),low:sum('low')};
- if(!allowOpenLast&&(counts.high||counts.medium)){
-  const dirs=last.items.map(item=>`--previous-review ${shellArg(path.dirname(item.file))}`).join(' ');
-  return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
- }
+ if(!allowOpenLast&&(counts.high||counts.medium))return fail(openLastProblem(last,counts));
  try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});}catch(error){return fail(error.message);}
  return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions:questions.filter(q=>!q.empty),settledQuestions:questions.filter(q=>q.empty),lastReview:{dirs:last.items.map(item=>path.dirname(item.file)),round:last.round},paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length,
   ...(group.kind===MERGE_RESOLUTION_KIND?{file:group.items[0].file,merges:group.items[0].status.review.resolution?.merges??null}:{})}))};
+}
+
+/** Why a chain whose last review leaves High or Medium open does not pass, and the next step. */
+export function openLastProblem(last,counts){
+ const dirs=last.items.map(item=>`--previous-review ${shellArg(path.dirname(item.file))}`).join(' ');
+ return `the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`;
 }
 
 /**

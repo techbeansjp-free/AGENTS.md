@@ -4,14 +4,14 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsOf,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput} from './source-limits.mjs';
-import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
+import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,readOnlyGh};
 
@@ -340,9 +340,49 @@ function recordGitDir(outputDir){
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map()){
- const chain=verifyEvidenceChain(entries,{relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots});
+/**
+ * #2510: the High and Medium findings the chain leaves open (those of its last review) and those an earlier request of the
+ * chain gave its Reviewer as settled (review.decidedFindings), each settled only by the decision owner's decision on a
+ * question it is bound to (asc-question-finding in a PR comment, question-decisions.mjs, as host-session and review-run
+ * read it). Returns {problem} when one is not settled, else {note, findings}; nothing to settle gives {}.
+ */
+const FINDING_ASK=`a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes it only for a statement of the decision owner in this conversation; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
+function findingSettlement(chain,entries,settle){
+ const open=chain.counts.high+chain.counts.medium,findings=new Map();
+ if(open){
+  for(const item of chain.last.items){
+   const ids=openFindingsOf(item);
+   if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified (the asc-findings catalogue or the open lines do not match its verdict line), so no decision is bound to them`};
+   for(const id of ids)findings.set(findingFullId(item.statusSha256,id),{id:findingFullId(item.statusSha256,id),raisedAt:reviewEndedAt(item.status),file:item.file});
+  }
+ }
+ const known=new Set(entries.flatMap(entry=>[entry.statusSha256,...(entry.status.review.carried?.statusSha256??[])]));
+ for(const entry of entries)for(const record of entry.status.review.decidedFindings??[]){
+  const match=FINDING_FULL_ID.exec(record?.id??'');
+  if(!match||!known.has(match[1]))return {problem:`${entry.file}: review.decidedFindings names ${String(record?.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
+  if(!findings.has(record.id))findings.set(record.id,{id:record.id,raisedAt:record.raisedAt??null,file:entry.file,given:true});
+ }
+ if(!findings.size)return {};
+ const questions=new Map(identifiedQuestions(chain).map(q=>[q.id,q]));
+ let bound,why;
+ try{const read=settle?settle(questions,findings):null;bound=read?.findings??null;why=(read?.ignored??[]).filter(entry=>entry.kind==='finding');}catch(error){return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}; `:''}the decisions bound to the findings cannot be read (${error.message})`};}
+ const settled=bound?settledFindings(bound):new Map(),left=[...findings.keys()].filter(id=>!settled.has(id));
+ if(left.length){
+  const given=left.filter(id=>findings.get(id).given);
+  return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}. `:''}${left.length} High or Medium finding(s) are not settled by a decision of the decision owner (${left.join(', ')})${given.length?`; ${given.join(', ')} went to a later Reviewer as settled, and the decision is no longer in force: fix it and re-check`:''}${why.length?`; lines not taken: ${why.slice(0,5).map(entry=>`${entry.where}: ${entry.why}`).join('; ')}`:''}. Otherwise ${FINDING_ASK}`};
+ }
+ const list=[...settled.values()].map(f=>`${f.id} -> ${f.question} ${f.decision}`),held=[...settled.values()].filter(f=>f.decision==='保留');
+ return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decided questions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,decision,by,at,where})=>({id,question,decision,by,at,where}))};
+}
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null){
+ const verify=settledFindings=>verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots,settledFindings});
+ let chain=verify(null);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
+ const settlement=findingSettlement(chain,entries,settle);
+ if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem),reviewed:null};
+ // #2510: with the open findings settled, a review that answered a question resolved confirms it as a review without High
+ // or Medium does (the questions are read from this chain).
+ if(settlement.findings?.length){chain=verify(new Set(settlement.findings.map(f=>f.id)));if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};}
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
  // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
  // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
@@ -398,7 +438,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
 }
 
 /**
@@ -967,7 +1007,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));

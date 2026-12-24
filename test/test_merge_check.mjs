@@ -838,7 +838,7 @@ function reviewChain(specs){
     // it; inScopeRaw any value as is (the fail-closed cases).
     ...(Array.isArray(spec.inScope)?{inScopeQuestions:spec.inScope.map(([at,question,id])=>({id,statusSha256:entries[at].statusSha256,question}))}:{}),
     ...('inScopeRaw' in spec?{inScopeQuestions:spec.inScopeRaw}:{}),
-    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result),...(spec.review??{})}};
 
   const bytes=JSON.stringify(status);
   const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
@@ -3062,4 +3062,78 @@ test('strict shared and legacy marker publication preserves a peer that appears 
   assert.deepEqual(fs.readFileSync(target),peerBytes,'the competing genuine marker is never replaced');const after=fs.statSync(target);assert.equal(after.ino,peerStat.ino);assert.equal(after.mtimeMs,peerStat.mtimeMs);assert.deepEqual(fs.readFileSync(f.owed.files[0]),before);receiptFiles.forEach((file,index)=>assert.deepEqual(fs.readFileSync(file),receiptBytes[index]));
   assert.equal(settleVerifiedReview(result,f.current),true,'the same marker is reusable after a transient read fault');assert.deepEqual(fs.readFileSync(target),peerBytes);assert.equal(fs.statSync(target).ino,peerStat.ino);
  }
+});
+
+// #2510 (the shape of a PR whose new first review kept, as Medium, two findings with the same content as questions the
+// decision owner had decided 対象外): a finding is settled only by binding it to a decided question in a PR comment
+// (asc-question-finding, with the owner's words quoted), and only while that question is decided 対象外 or 保留.
+const FINDING_RESULT=(medium,catalogue=medium)=>`## ASC questions\nQ1 an input the Reviewer could not show reached\n\n## ASC findings\n${Array.from({length:medium},(_,i)=>`- M${i+1}: the same content as Q1`).join('\n')}\n\n\`\`\`asc-findings\n${JSON.stringify(Array.from({length:catalogue},(_,i)=>({id:`M${i+1}`,severity:'Medium',where:'a:1',counterexample:'x -> y'})))}\n\`\`\`\nASC-REVIEW high=0 medium=${medium} low=0 question=1\n`;
+function settledFindingCase({medium=1,catalogue=medium,decision='対象外',bind=['M1'],quote='> 3件とも対象外でよい',as='OWNER',at='2026-12-09T00:00:00Z',question='r0-Q1'}={}){
+ const entries=reviewChain([{result:FINDING_RESULT(medium,catalogue)}]),sha=entries[0].statusSha256;
+ const lines=bind.map(id=>`asc-question-finding f-${sha}-${id} ${question}`).join('\n');
+ // The question's source is the review that raised it (merge-check names it in questions.sources).
+ const source=`asc-question-source r0-Q1 ${sha}`;
+ const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(bind.length?[comment(2,`${quote}\n\n${lines}`,as,at)]:[])];
+ const result=questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文、Issue #1\n- ${source}\n`,entries,w=>{withComments(...comments)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2510: a Medium bound to a question decided 対象外 or 保留 passes; without the binding it stops the merge as before',()=>{
+ const settled=settledFindingCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decided questions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.sha}-M1`,'r0-Q1','対象外']]);
+ // The comments are read once for the questions and the findings.
+ assert.equal(settled.log.filter(args=>args[1].startsWith('repos/o/r/issues/7/comments')).length,1);
+ const held=settledFindingCase({decision:'保留'});assert.equal(held.evidence.status,'pass');assert.match(held.evidence.detail,/1 of them 保留: the decision is still open/);
+ const none=settledFindingCase({bind:[]});
+ assert.equal(none.evidence.status,'fail');assert.match(none.evidence.detail,new RegExp(`^the last review \\(initial round 0\\) reports high=0 medium=1; fix all findings together.*1 High or Medium finding\\(s\\) are not settled by a decision of the decision owner \\(f-${none.sha}-M1\\)\\. Otherwise .*"asc-question-finding <finding id> <question id>", with the decision owner's words quoted on a ">" line`));
+});
+test('#2510: a binding settles nothing when the question is 対象内, the owner is not quoted, the author is not a decider, it predates the review, or another Medium is unbound',()=>{
+ for(const [why,spec] of [['対象内',{decision:'対象内'}],['no quote',{quote:'3件とも対象外でよい'}],['quoted record only',{quote:'> asc-question-finding x y'}],['contributor',{as:'CONTRIBUTOR'}],['before the review',{at:'2026-12-07T00:00:00Z'}],
+  ['a second Medium',{medium:2,bind:['M1']}],['an unknown question',{question:'r0-Q9'}],['an unknown finding',{bind:['M7']}]]){
+  const r=settledFindingCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
+ }
+ // Both Mediums bound: settled.
+ assert.equal(settledFindingCase({medium:2,bind:['M1','M2']}).evidence.status,'pass');
+ // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
+ const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
+});
+test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
+ const chain=reviewChain([{head:REVIEWED,result:FINDING_RESULT(1)},{result:'ok\nASC-REVIEW high=0 medium=0 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]);
+ const first=chain[0].statusSha256;
+ // The re-check's status records the finding it was given as settled (host-session writes review.decidedFindings).
+ const given=(decision,{rebind=true}={})=>{
+  const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-08T00:00:00Z'}];
+  const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+  const entries=[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}];
+  const source=`asc-question-source r0-Q1 ${first}`;
+  const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(rebind?[comment(2,`> 対象外でよい\n\nasc-question-finding f-${first}-M1 r0-Q1`)]:[])];
+  return questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文\n- ${source}\n`,entries,withComments(...comments),{bind:false}).result.items.find(i=>i.name==='reviewEvidence');
+ };
+ assert.equal(given('対象外').status,'pass',given('対象外').detail);
+ const revoked=given('対象内');assert.equal(revoked.status,'fail');assert.match(revoked.detail,new RegExp(`f-${first}-M1 went to a later Reviewer as settled, and the decision is no longer in force`));
+ assert.equal(given('対象外',{rebind:false}).status,'fail');
+});
+
+// #2510 (the shape of the new first review that stopped the PR, minimized): it carries an earlier review's questions; the
+// decision owner decided Q2 対象外, the review answers C1 (Q1) resolved and Q2 decided, and keeps two Mediums with Q2's
+// content. Bound to Q2, both are settled, and C1's resolved answer then confirms the 対象内 Q1 as a review without High or
+// Medium does, so the PR passes by the regular steps; without the bindings it stops on the two Mediums.
+test('#2510: a carried first review keeping two Mediums of a decided question passes once both are bound to it',()=>{
+ const source='1'.repeat(64),q=n=>`r0-${source}-Q${n}`;
+ const result=['## ASC questions','None','','## ASC findings','- C1: resolved',`- ${q(2)}: resolved (decided: 対象外)`,'- M1 (the earlier C2, still holds. Medium)','- M2 (the earlier C3, still holds. Medium)','',
+  '```asc-findings',JSON.stringify([{id:'M1',severity:'Medium',where:'a:1',counterexample:'x -> y'},{id:'M2',severity:'Medium',where:'b:1',counterexample:'x -> y'}]),'```','ASC-REVIEW high=0 medium=2 low=0 question=0',''].join('\n');
+ const entries=reviewChain([{result,review:{carriedQuestions:[{source,count:2,result:'## ASC questions\nQ1 the checks\nQ2 the workflow contents\nASC-REVIEW high=0 medium=0 low=0 question=2\n',raisedAt:'2026-12-07T00:00:00Z'}]}}]),sha=entries[0].statusSha256;
+ const sources=[1,2].map(n=>`asc-question-source ${q(n)} ${source}`);
+ const body=`Relates to #1\n\n- asc-question ${q(1)} 対象内: resolved by the review\n- ${sources[0]}\n- asc-question ${q(2)} 未確認 探した場所: the apply PR\n- ${sources[1]}\n`;
+ const decided=comment(1,`> 3件とも対象外でよい\n\nasc-question-decision ${q(2)} 対象外\n${sources[1]}`);
+ const check=(...more)=>questions(body,entries,w=>{withComments(decided,...more)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ const bound=check(comment(2,`asc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}\n\n> 同じ中身なので対象外でよい`));
+ assert.equal(bound.result.passed,true,JSON.stringify(bound.result.items.filter(i=>i.status!=='pass'&&i.status!=='info'&&i.status!=='not-applicable')));
+ assert.equal(bound.found.status,'pass');assert.match(bound.found.detail,/2 question\(s\) recorded: 1 対象内 and re-checked, 1 未確認 \(decided 1\)/);
+ const unbound=check();assert.equal(unbound.result.passed,false);
+ assert.match(detail(unbound.result,'reviewEvidence'),new RegExp(`not settled by a decision of the decision owner \\(f-${sha}-M1, f-${sha}-M2\\)`));
+ // A binding line right after the quote is part of the quote: not read, and the reason is named.
+ const lazy=check(comment(2,`> 同じ中身なので対象外でよい\nasc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}`));
+ assert.equal(lazy.result.passed,false);assert.match(detail(lazy.result,'reviewEvidence'),/lines not taken: comment 2: no "asc-question-finding" line is read as a record: write it on its own line outside code and quotes/);
 });
