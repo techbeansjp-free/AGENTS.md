@@ -62,13 +62,17 @@ function earlierMove(worktree,live,name,tip){
  const entries=settings(worktree);
  for(const branch of live.keys()){
   if(branch===name)continue;
+  // A run's marks: "deleted" wins when both are there (its plain mark could not be removed).
+  const runs=new Map();
   for(const [variable,value] of sectionOf(entries,branch)){
    const mark=variable===PENDING&&/^(\S+) ([0-9a-f]+) ([0-9a-f]{16})( deleted)?$/.exec(value??'');
-   if(!mark||mark[1]!==name||mark[2]!==tip)continue;
+   if(mark&&mark[1]===name&&mark[2]===tip)runs.set(mark[3],Boolean(runs.get(mark[3]))||Boolean(mark[4]));
+  }
+  for(const [run,deleted] of runs){
    const log=git(worktree,['reflog','show','--format=%gs',`${HEADS}${branch}`,'--']);
-   if(log.status!==0||log.stdout.trim().split('\n').at(-1)!==made(name,tip,mark[3]))continue;
+   if(log.status!==0||log.stdout.trim().split('\n').at(-1)!==made(name,tip,run))continue;
    if(git(worktree,['merge-base','--is-ancestor',tip,`${HEADS}${branch}`]).status!==0)continue;
-   return {branch,run:mark[3],deleted:Boolean(mark[4])};
+   return {branch,run,deleted};
   }
  }
  return null;
@@ -120,14 +124,21 @@ export function moveReusedBranch(worktree,name,tip){
  if(!validBranchName(name))throw fail('The branch name is not valid');
  if(!SHA.test(tip??'')||ZERO.test(tip))throw fail('--tip needs the full commit the stop showed');
  const common=commonDir(worktree);if(!common)throw fail(`${worktree} is not a Git worktree`);
- if(!checkedHeadUpdates(worktree))throw fail('branch-move needs Git 2.46 or later (update-ref --stdin symref-update); nothing was changed');
  const live=branches(worktree);
- const earlier=earlierMove(worktree,live,name,tip);
+ // Only a HEAD to move needs Git 2.46 (reviewer M1 on the 37355fa fix).
+ if(checkedOut(worktree,name).length&&!checkedHeadUpdates(worktree))throw fail(`${name} is checked out, and moving that HEAD needs Git 2.46 or later (update-ref --stdin symref-update); nothing was changed. Switch that worktree to another branch, or update Git`);
+ let earlier=earlierMove(worktree,live,name,tip);
  let moved=earlier?.branch??null,run=earlier?.run??null;
  // Before anything changes (also when an earlier run made the new name): the name, if still there, is at the tip.
  if(live.has(name)&&live.get(name)!==tip)throw fail(`${name} no longer points at ${tip}; nothing was changed${moved?` (${moved} is from an earlier run)`:''}. Run review-run again for the current command`);
  // The earlier run deleted the name: a branch of that name now is a later one, not this move's (CodeRabbit on 37355fa).
- if(earlier?.deleted&&live.has(name))throw fail(`${name} was made again after an earlier run moved it to ${moved}; nothing was changed. Run review-run again for the current command`);
+ // That run is finished first (the settings of the name are still the moved branch's: making a branch does not clear
+ // them), and the name now is then moved as a new move.
+ if(earlier?.deleted&&live.has(name)){
+  moveConfig(worktree,name,moved);
+  if(![0,5].includes(unmark(worktree,moved,name,tip,run).status))throw fail(`Git could not finish the configuration of ${moved}; run the same command again`);
+  earlier=null;moved=null;run=null;
+ }
  // A HEAD still naming the name moves to the new name only if both are the same commit (its index and files are that).
  if(earlier&&live.has(name)&&live.get(moved)!==tip&&checkedOut(worktree,name).length)throw fail(`${moved} has moved on from ${tip} while ${name} is still checked out; nothing was changed. Look at both`);
  if(!moved){
