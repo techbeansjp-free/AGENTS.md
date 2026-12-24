@@ -827,11 +827,12 @@ function readBranchAliases(worktree,common=commonDirOf(worktree)){
 }
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
+const aliasReadsOf=snapshots=>{let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());return reads;};
 function branchAliases(worktree,snapshots,pass){
  let reads=pass;
  if(!reads){
   if(!snapshots)return readBranchAliases(worktree);
-  reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
+  reads=aliasReadsOf(snapshots);
  }
  // The records are the repository's: every worktree of one common directory shares one read.
  const place=`branch aliases place:${worktree}`;if(!reads.has(place))reads.set(place,commonDirOf(worktree));
@@ -893,9 +894,18 @@ export function reviewWorktreeLocations(output,branches=null){
   .filter(([,branch])=>!branches||branch===null||branches.includes(branch)).sort());
 }
 /** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
+// #2504: one judgement (its captures, `snapshots`) reads a mapping and the repository's reads under it once; a later part
+// of the same judgement uses that read. Its boundary still reads them again (its own pass).
+const mappingReads=new WeakMap();
+const mappingReadsOf=snapshots=>{let reads=mappingReads.get(snapshots);if(!reads)mappingReads.set(snapshots,reads=new Map());return reads;};
 function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
+ if(snapshots){
+  const reads=mappingReadsOf(snapshots),key=`PR branch mapping:${worktree}:${repo}:${prBranch}`;
+  if(!reads.has(key))reads.set(key,readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass));
+  return reads.get(key);
+ }
  // #2475: one boundary (its pass) reads the mapping once, for every retained key that compares it.
- if(snapshots||!pass)return readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass);
+ if(!pass)return readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass);
  const key=`PR branch mapping:${worktree}:${repo}:${prBranch}`;
  if(!pass.has(key))pass.set(key,readPrReviewBranchMapping(worktree,repo,prBranch,undefined,pass));
  return pass.get(key);
@@ -903,11 +913,13 @@ function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
 function readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  // #2475: in a boundary, the mappings of every PR branch (this PR's, and a receipt's that a resolution depends on) share
  // the repository's reads (remotes, their URLs, the local branch rows).
+ // #2504: a judgement's reads are shared the same way, under its captures; the common directory is asked once per mapping.
+ const shared=pass??(snapshots&&mappingReadsOf(snapshots));let common;
  const read=args=>{
-  const key=pass&&`mapping read:${commonDirOf(worktree)}:${JSON.stringify(args)}`;
-  if(key&&pass.has(key))return pass.get(key);
+  const key=shared&&`mapping read:${common??=commonDirOf(worktree)}:${JSON.stringify(args)}`;
+  if(key&&shared.has(key))return shared.get(key);
   const r=gitRun(worktree,args),out=r.status===0?gitPathOutput(r.stdout):null;
-  if(key)pass.set(key,out);
+  if(key)shared.set(key,out);
   return out;
  };
  const remotes=read(['remote']);
@@ -970,13 +982,16 @@ function ledgerInventory(common,branches=null){
 // target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
 // in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
 // or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false}={}){
  const mapping=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=mapping;
  // #2462: only the records of this PR's branch and its aliases decide it, so only they are retained. The other branches'
  // records are read to stop on one that reaches this PR, as they are at the time of the scan; their later change is
  // another session's and does not stop this check (scan holds their snapshots apart from the judgement's).
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),own=[...selected],before=ledgerInventory(common,own),scan=new Map();
+ // #2504: the scan is part of this judgement, so it takes the judgement's one read of the rename records and branch names;
+ // what each keeps for the boundary stays apart (scan's inventories are not compared, the judgement's are).
+ branchAliasReads.set(scan,aliasReadsOf(snapshots));
  retainReviewInventory(snapshots,`ledger branches:${common}:${JSON.stringify([...own].sort())}`,()=>ledgerInventory(common,own),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
  const aliases=new Map();
@@ -1218,7 +1233,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return JSON.stringify(reaching);
  },'[]',{deferred:true});
  if(ledgerInventory(common,own)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
- try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
+ // A caller that compares the retained inventories at its own final boundary (deferBoundary: merge-check) reads the
+ // deferred Git inventories once there, later than every read of this judgement; the files are compared here as before.
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
 

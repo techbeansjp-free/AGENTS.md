@@ -201,6 +201,13 @@ test('#2421: a question only full commit ids decide is asked once per repository
  // CodeRabbit on #2423: configuration (diff.ignoreSubmodules) changes which paths differ between two commits, so that
  // answer is not kept for the process (a read pass still reads it once).
  n=0;ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});ask(['diff','--name-only','--no-renames','-z',a,b,'--'],{isolated:true});assert.equal(n,2,'the paths between two commits are asked each time');
+ // #2504: the tree of a commit id is asked once; a commit Git does not have, a name and replace objects are asked each time.
+ const tree=['--no-replace-objects','rev-parse','--verify',`${b}^{tree}`];
+ n=0;const found=ask(tree,{});assert.equal(ask(tree,{}).stdout,found.stdout);assert.equal(n,1,'a found tree is kept');
+ const missing=['--no-replace-objects','rev-parse','--verify',`${'0'.repeat(40)}^{tree}`];
+ n=0;assert.notEqual(ask(missing,{}).status,0);ask(missing,{});assert.equal(n,2,'a tree Git could not find is asked again');
+ n=0;ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});assert.equal(n,2,'HEAD is asked each time');
+ n=0;ask(['rev-parse','--verify',`${b}^{tree}`],{});ask(['rev-parse','--verify',`${b}^{tree}`],{});assert.equal(n,2,'replace objects may apply: asked each time');
 });
 
 // CodeRabbit on #2423: Git looks past a `.git` directory that is no Git directory, and core.worktree moves the top level
@@ -221,6 +228,36 @@ test('#2421: a location answer is not kept past an empty .git directory, nor pas
  const moved=main.ask(['rev-parse','--show-toplevel']);
  assert.equal(main.calls.length,2,'a configuration change asks again');
  assert.equal(fs.realpathSync(gitPathOutput(moved.stdout)),fs.realpathSync(elsewhere));
+});
+
+// #2504: in a Git directory itself (the `.git` of a checkout, a linked worktree's Git directory) where it is and its common
+// directory are asked once while the same directory with the same commondir file stays there; other questions run each time.
+test('#2504: a Git directory gives its location answers once, and again after it is replaced or its commondir changes',{skip:process.platform==='win32'},t=>{
+ const {root,repo,git}=repository(t);
+ const counted=cwd=>{const calls=[];return {calls,ask:args=>readGitOnce(cwd,args,{test:2504},()=>{calls.push(args.join(' '));return spawnSync('git',args,{cwd,encoding:'utf8'});})};};
+ const common=['rev-parse','--path-format=absolute','--git-common-dir'],dotGit=path.join(repo,'.git');
+ const inGit=counted(dotGit);
+ const first=inGit.ask(common).stdout;assert.equal(inGit.ask(common).stdout,first);
+ inGit.ask(['rev-parse','--absolute-git-dir']);inGit.ask(['rev-parse','--absolute-git-dir']);
+ assert.deepEqual(inGit.calls,[common.join(' '),'rev-parse --absolute-git-dir'],'each location question is asked once');
+ assert.equal(fs.realpathSync(gitPathOutput(first)),fs.realpathSync(dotGit));
+ inGit.ask(['rev-parse','--verify','HEAD']);inGit.ask(['rev-parse','--verify','HEAD']);
+ assert.equal(inGit.calls.filter(c=>c==='rev-parse --verify HEAD').length,2,'HEAD is read again every time');
+ const wt=path.join(root,'wt');git('worktree','add','-q','-b','side',wt);
+ const linkedDir=gitPathOutput(execFileSync('git',['rev-parse','--absolute-git-dir'],{cwd:wt,encoding:'utf8'}));
+ const linked=counted(linkedDir);
+ assert.equal(fs.realpathSync(gitPathOutput(linked.ask(common).stdout)),fs.realpathSync(dotGit));linked.ask(common);
+ assert.equal(linked.calls.length,1);
+ // Another common directory named by the commondir file: asked again.
+ const other=path.join(root,'other');execFileSync('git',['init','-q','--bare',other]);
+ fs.writeFileSync(path.join(linkedDir,'commondir'),`${other}\n`);
+ assert.equal(fs.realpathSync(gitPathOutput(linked.ask(common).stdout)),fs.realpathSync(other),'the new common directory, not the kept one');
+ assert.equal(linked.calls.length,2);
+ // A repository made again at the same path is another directory: asked again.
+ const again=path.join(root,'again');execFileSync('git',['init','-q',again]);
+ const inAgain=counted(path.join(again,'.git'));inAgain.ask(common);inAgain.ask(common);assert.equal(inAgain.calls.length,1);
+ fs.rmSync(path.join(again,'.git'),{recursive:true,force:true});execFileSync('git',['init','-q'],{cwd:again});
+ inAgain.ask(common);assert.equal(inAgain.calls.length,2,'a new Git directory at the same path is asked again');
 });
 
 // #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no
