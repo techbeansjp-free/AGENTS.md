@@ -287,10 +287,30 @@ export function lightJudgement(worktree,{stateDir,head,base}){
  },{failed:({open,questions})=>Boolean(open)||questions.length>0});
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
-function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
- const candidates=new Set(),bindings=[];
+function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],history=runs}){
+ const candidates=new Set(),bindings=[],failedFindings=new Set();
  const attempts=runs.slice(runs.findLastIndex(usable)+1).filter(run=>run.state==='failed');
  for(const run of attempts){
+  // #2493: a re-check that failed on its question evidence (a malformed answer line) cannot be continued by another
+  // re-check; its High and Medium stay recorded and go whole to the new first review (review.carried), which merge-check
+  // requires to carry them. Taking them over needs no approval, as nothing is dropped. A failed first review keeps its own
+  // retry at the same HEAD (above), and a different HEAD stays refused for it.
+  // (CodeRabbit on cc29f809f) Only the failed parts are taken over without an approval: a completed part of a split
+  // re-check is a completed review, whose High and Medium keep needing the decision owner's approval (fail closed). The
+  // new first review keeps that chain's original request and verification (its binding below), as a retry of a failed
+  // first review keeps its own.
+  const recheckParts=(run.completedParts??[]).filter(entry=>entry.status?.review?.kind!=='initial'&&entry.status?.branch===branch);
+  const questionFailed=entry=>entry.status.status==='failed'&&entry.status.failure?.cause==='review-question-evidence';
+  if(recheckParts.some(questionFailed)){
+   for(const entry of recheckParts)if(questionFailed(entry))failedFindings.add(entry.statusSha256);
+   // The chain is found in the whole record (history), as a re-check finds it (#2442): its first run may be settled.
+   const at=history.indexOf(run),start=at<0?-1:history.slice(0,at).findLastIndex(earlier=>usable(earlier)&&earlier.status.review.kind==='initial');
+   const chain=chainBinding(history,start),binding=chain?readJson(path.join(chain.dir,BINDING_FILE)):null;
+   // A chain begun without a command whose re-check took one (--test-command) was verified by that command since.
+   const adopted=binding?.schema===BINDING_SCHEMA&&!(typeof binding.test==='string'&&binding.test)?[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
+   if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true});
+   else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
+  }
   const raw=questionHashes.length?failedAttemptEntries(run):[];
   const questionEntries=raw.filter(entry=>questionHashes.includes(entry.statusSha256));
   const identity=run.retryIdentity??(questionEntries.length?splitRetryIdentity(questionEntries,null):null);
@@ -300,7 +320,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[]}){
   bindings.push({binding,requestFile:path.join(run.dir,'request.md')});
   for(const entry of [...(run.completedParts??[]),...questionEntries])if(!entryProblem(entry)||questionHashes.includes(entry.statusSha256))candidates.add(entry.statusSha256);
  }
- if(!bindings.length||open&&!open.statusSha256.every(hash=>candidates.has(hash)))return null;
+ if(!bindings.some(b=>!b.chain)&&!open?.statusSha256.some(hash=>failedFindings.has(hash))||open&&!open.statusSha256.every(hash=>candidates.has(hash)||failedFindings.has(hash)))return null;
  return {head,base,branch,hashes:[...new Set(open?.statusSha256??[])],bindings};
 }
 const RUN_TRIES=100;
@@ -1202,7 +1222,7 @@ export async function runReviewRun(args,deps={}){
   try{
    const base=git(worktree,['merge-base',o.base??originBase??REVIEW_RUN_DEFAULT_BASE,'HEAD']);
    const open=openChain(worktree,{stateDir,required:true,head:retryHead,base});
-   initialRetry=!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes});
+   initialRetry=!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes,history});
    if(open&&!initialRetry){
     stdout.push(`ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。${allowedRestart()}`);return done(2);
    }
@@ -1402,7 +1422,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
-   initialRetry=o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes});
+   initialRetry=o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes,history});
    if(open&&!initialRetry){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある。Reviewerを起動していない。記録のある鎖を再確認する。${allowedRestart()}`);return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
@@ -1658,9 +1678,11 @@ export async function runReviewRun(args,deps={}){
  // the binding itself (a binding that cannot be read stopped above), so a lost command is never "nothing to run".
  const requestSource=recheck?null:originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel}).join('\n');
  const requestSha256=requestSource===null?null:sha256Of(issueUnread?stableRequestSource(requestSource,issueNumber):requestSource);
- if(initialRetry&&initialRetry.bindings.some(({binding,requestFile})=>{
+ if(initialRetry&&initialRetry.bindings.some(({binding,requestFile,chain})=>{
   if(String(binding.issue??'')!==String(issueNumber??'')||binding.base!==base||binding.requestFile!==(o.requestFile!==undefined?digest(original):null)||binding.session?.start!==(o.requestFile===undefined&&identified?.ok?identified.startDigest:undefined))return true;
-  if(binding.requestSha256===requestSha256)return false;
+  // A failed re-check's chain is the same request when its origin is (the Issue, the request file, the session's start):
+  // the user's later words belong to that request (review.md), as for its re-checks, so they are not compared.
+  if(chain||binding.requestSha256===requestSha256)return false;
   // Older initial bindings lack the exact source hash. Only the original persisted request itself can establish it.
   try{
    const old=fs.readFileSync(requestFile,'utf8'),boundary=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}\n`;
@@ -1671,18 +1693,27 @@ export async function runReviewRun(args,deps={}){
    return issueUnread?stableRequestSource(prior,issueNumber)!==stableRequestSource(requestSource,issueNumber):prior!==requestSource;
   }catch{return true;}
  })){
-  stdout.push('ASC review-run: 未完了の分割初回レビューと元要求が一致しない。Reviewerを起動していない。');return stopped();
+  stdout.push(`ASC review-run: 未完了の分割初回レビュー、または引き継ぐ失敗した再確認の鎖と、元要求が一致しない。Reviewerを起動していない。${initialRetry.bindings.some(b=>b.chain)?allowedRestart():''}`);return stopped();
  }
  const storedTest=typeof bound?.test==='string'&&bound.test?bound.test:null;
  const headDeclares=()=>hasTestCommand(localConfig(worktree,r.head)),baseConfig=()=>localConfig(worktree,base);
  let verification=null;
  {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=(recheck?declaredIn(localConfig(worktree,r.head)):null)??declaredIn(baseConfig());
   const unused=unusedTestCommand(o.testCommand,{declared,stored:recheck?storedTest:null});if(unused)stdout.push(unused);}
+ // (CodeRabbit on cc29f809f) A new first review that takes over a failed re-check is verified as that chain was: by its
+ // command when neither HEAD nor the base declares one. A different command or --no-test is another verification,
+ // which needs the decision owner's approval of a new first review (host-session), not this automatic one.
+ const chainTest=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)?.binding.test;
+ const declared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,r.head))||hasTestCommand(baseConfig()));
+ const verifyOptions=chainTest&&!declared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
+  stdout.push(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。Reviewerを起動していない。同じ鎖の検証で続けるなら--test-commandと--no-testを外して実行する。検証を変えるなら、${allowedRestart()}`);return stopped();
+ }
  // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
- if(pre&&pre.head===r.head){
+ if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o,decide});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){
@@ -1710,7 +1741,7 @@ export async function runReviewRun(args,deps={}){
   session:o.requestFile===undefined&&identified?.ok?{start:identified.startDigest}:null,at:seenAt,
   // (CodeRabbit on #2313) How sure the verification was and what ran are kept apart: a command whose output showed no count
   // (no-evidence) is still the chain's command, run again before each re-check.
-  verification:verification?.unrun?(verification.unrunWhy??'unrun'):'run',test:verification?.source==='given'?o.testCommand:null})+'\n',{flag:'wx',mode:0o600});
+  verification:verification?.unrun?(verification.unrunWhy??'unrun'):'run',test:verification?.source==='given'?verifyOptions.testCommand:null})+'\n',{flag:'wx',mode:0o600});
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
  const adoptedTest=recheck&&!storedTest&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
