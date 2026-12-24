@@ -10,7 +10,7 @@ import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,valid
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {gitPathOutput} from './source-limits.mjs';
+import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
 
 export {defaultGhRunner,readOnlyGh};
@@ -234,10 +234,11 @@ function openRecordContext(targets,statuses,notes,options){
  if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
- const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
- verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
+ const deferBoundary=options.deferBoundary===true;
+ const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots,deferBoundary});
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});return {open,target,branches,questionInventory:locations[0].questionInventory};
 }
-function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map()}={}){
+function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map(),deferBoundary=false}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
  if(location===null)return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
  target=location;
@@ -249,7 +250,8 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
  // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
  const now=resolveReviewLocation(path.dirname(stateDir));
  const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
- const commonResult=spawnSync('git',['-C',target,'rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8',env:gitEnv,timeout:10000});
+ // #2504: the answer the later reads of this repository ask for again (commonDirOf), so it is asked once (readGitOnce).
+ const commonArgs=['rev-parse','--path-format=absolute','--git-common-dir'],commonResult=readGitOnce(target,commonArgs,{mergeCheck:true},()=>spawnSync('git',['-C',target,...commonArgs],{encoding:'utf8',env:gitEnv,timeout:10000}));
  if(commonResult.status!==0)return failRecord(`The Git common directory of ${target} could not be established`);
  const common=resolveReviewLocation(gitPathOutput(commonResult.stdout));
  if(statuses.some(status=>status?.gitCommonDir!==undefined&&resolveReviewLocation(status.gitCommonDir)!==common))return failRecord(`The recorded Git repository of ${target} does not match its current common directory`);
@@ -265,7 +267,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
-  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,mergedPrBranch,snapshots}):null;
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,mergedPrBranch,snapshots,deferBoundary}):null;
   const mapped=mapping?.branches??[];
   if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
@@ -308,7 +310,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   return failed('Run merge-check from the PR repository after fetching the PR HEAD so ASC can check its open review findings');
  const list=read(['worktree','list','--porcelain','-z']);
  if(!list)return failed('Git could not list the worktrees that may hold open review findings');
- let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,mergedPrBranch,snapshots});}catch(error){return failed(error.message);}
+ let mapping;try{mapping=prReviewBranches(worktree,repo,prBranch,{head,base:mergeBase,baseTip,mergedPrBranch,snapshots,deferBoundary:true});}catch(error){return failed(error.message);}
  const branches=mapping.branches;
  const locations=output=>reviewWorktreeLocations(output,branches);
  retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify([...branches].sort())}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
@@ -318,7 +320,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots});
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots,deferBoundary:true});
   if(owes)open.push(owes);
  }
  open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
@@ -353,7 +355,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  let open,openContext;const notes=[];
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{
-  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots}];
+  const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots,deferBoundary:true}];
   if(readOpen===openRecord){openContext=openRecordContext(...args);open=openContext.open;}
   else open=readOpen(...args);
  }
@@ -1019,6 +1021,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
+ // The final boundary: the parts above leave the Git inventories they keep (deferBoundary) to it, so each is read
+ // again once, after every read of the judgement and of GitHub; a change it sees fails the item that kept it.
  try{verifyRetainedSplitSnapshots(snapshots);}catch(error){
   const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
   if(index>=0)items[index]=failure;else items.push(failure);

@@ -336,7 +336,7 @@ export function openChain(worktree,options={}){
  // an answer that owes something, given after a change was seen, is read again too.
  return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
 }
-function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots}){
+function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots,deferBoundary=false}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
@@ -454,7 +454,8 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
   ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
  }
  const result=joinOpen([...local,...ledger]);
- try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
+ // deferBoundary: the caller (merge-check) compares the deferred Git inventories at its own final boundary, after this read.
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly&&!deferBoundary});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
  return result;
 }
 /** #2324: aggregate each open review once, preserving its evidence identity and scope. */
