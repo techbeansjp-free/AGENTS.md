@@ -62,7 +62,9 @@ const notAccepted=async(t,change)=>{
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
  change(f);
  const merged=await f.run([]);
- assert.notEqual(merged.exitCode,0,merged.stdout);assert.doesNotMatch(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）|次: merge-checkへ進む/);
+ assert.equal(merged.exitCode,1,merged.stdout);assert.doesNotMatch(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）|次: merge-checkへ進む/);
+ // (review L1) It stopped where the bug was: host-session's refusal, with the guidance of a real stop.
+ assert.match(merged.stdout,/起動前に止めた）: .*there is nothing to re-check/);assert.match(merged.stdout,/次: 上の診断を直して同じ命令を実行する/);
 };
 
 test('#2489: an octopus merge of two base commits is not a range merge-check accepts: no exit 0',t=>notAccepted(t,f=>{
