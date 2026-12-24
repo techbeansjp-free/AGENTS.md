@@ -207,6 +207,15 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  const fresh=sh(m.repo,commandsFor(reuseMessage(m.repo,'y'),'x'));assert.equal(fresh.status,0,fresh.stdout+fresh.stderr);
  assert.equal(JSON.parse(fresh.stdout).moved,'x-moved-2');assert.equal(m.git('rev-parse','x-moved'),m.base);
  assert.equal(spawnSync('git',['-C',m.repo,'config','--get','branch.x-moved.merge']).status,1,'the unrelated branch gets no settings');
+ // The create fails (the new name's ref is locked): the mark goes too, and the run again moves x.
+ const c=fixture(t);
+ c.git('branch','x');c.git('branch','-m','x','y');c.git('branch','x');
+ const cshown=commandsFor(reuseMessage(c.repo,'y'),'x'),refLock=path.join(c.repo,'.git','refs','heads','x-moved.lock');
+ fs.writeFileSync(refLock,'');
+ assert.equal(sh(c.repo,cshown).status,2);
+ assert.equal(spawnSync('git',['-C',c.repo,'config','--get','branch.x-moved.ascMoveFrom']).status,1,'no mark is left');
+ fs.rmSync(refLock);
+ assert.equal(sh(c.repo,cshown).status,0);
  // Settings already moved and only the mark left: the run again finishes without a note (reviewer M2).
  const n=fixture(t);
  n.git('branch','x');n.git('branch','-m','x','y');n.git('branch','x');
