@@ -124,7 +124,7 @@ test('the printed commands do not guess the side, even when only the name made a
  }
  // Run for w, it resolves the stop and leaves y with the chain.
  const run=sh(g.repo,commandsFor(reuseMessage(g.repo,'y'),'w'));assert.equal(run.status,0,run.stdout+run.stderr);
- assert.equal(JSON.parse(run.stdout).moved,'w-moved');assert.deepEqual(sorted(relatedReviewBranches(g.repo,['y'])),['x','y']);
+ assert.equal(JSON.parse(run.stdout).moved,'w-moved');assert.match(JSON.parse(run.stdout).note,/no upstream or push setting.*--set-upstream-to='<remote>\/w' 'w-moved'/);assert.deepEqual(sorted(relatedReviewBranches(g.repo,['y'])),['x','y']);
  // The renamed side moved by mistake (USAGE.md): its rename record goes with its reflog, so the name made again alone
  // takes the old name's records. Moving that one out too and renaming the moved one through the old names restores it.
  const f=fixture(t);
@@ -192,12 +192,20 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  const old=spawnSync('sh',['-c',commandsFor(reuseMessage(o.repo,'y'),'x')],{cwd:o.repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`}});
  assert.equal(old.status,0,old.stdout+old.stderr);assert.equal(o.git('symbolic-ref','HEAD'),'refs/heads/x-moved');
  assert.ok(fs.existsSync(path.join(bin,'refused')),'the older Git was the one run');
+ // A commit to the name between the check of its tip and the HEAD's move (a git that moves x right after it moves
+ // HEAD): the HEAD goes back to x, x keeps the commit and the run stops.
+ const r=fixture(t),rbin=path.join(r.repo,'.racing-git');
+ fs.mkdirSync(rbin);fs.writeFileSync(path.join(rbin,'git'),`#!/bin/sh\ncase " $* " in *" update-ref --no-deref --stdin "*) input=$(cat); printf '%s\\n' "$input" | ${real} "$@" || exit $?; case "$input" in *"ref refs/heads/x") ${real} -C ${JSON.stringify(r.repo)} update-ref refs/heads/x ${JSON.stringify(r.base)};; esac; exit 0;; esac\nexec ${real} "$@"\n`,{mode:0o755});
+ r.git('branch','x');r.git('branch','-m','x','y');r.git('switch','-q','-c','x');
+ const raced=spawnSync('sh',['-c',commandsFor(reuseMessage(r.repo,'y'),'x')],{cwd:r.repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${rbin}:${path.dirname(process.execPath)}:${process.env.PATH}`}});
+ assert.equal(raced.status,2,raced.stdout);assert.match(raced.stdout,/pointed back at x/);
+ assert.equal(r.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(r.git('rev-parse','x'),r.base);
  // An earlier run made the new name and stopped; the name then advanced and is checked out: the run again changes
  // nothing (reviewer M1 on the branch-move commit).
  const e=fixture(t);
  e.git('branch','x');e.git('branch','-m','x','y');e.git('branch','x');
  const first=commandsFor(reuseMessage(e.repo,'y'),'x'),start=e.git('rev-parse','x');
- e.git('update-ref','--create-reflog','-m',`asc branch-move: x at ${start} moved out of its rename chain`,'refs/heads/x-moved',start,'0'.repeat(start.length));
+ e.git('config','branch.x-moved.ascMoveFrom',`x ${start}`);e.git('branch','x-moved',start);
  e.git('switch','-q','x');const ahead=e.commit('ahead');
  assert.equal(sh(e.repo,first).status,2);
  assert.equal(e.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(e.git('rev-parse','x'),ahead);assert.equal(e.git('rev-parse','x-moved'),start);
@@ -207,10 +215,27 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  const shown=commandsFor(reuseMessage(f.repo,'y'),'x'),lock=path.join(f.repo,'.git','config.lock');
  f.git('config','core.logAllRefUpdates','false');fs.writeFileSync(lock,'');
  assert.equal(sh(f.repo,shown).status,2);
+ assert.ok(shown.endsWith(`--tip ${f.git('rev-parse','x')}`),'x is where it was');assert.equal(spawnSync('git',['-C',f.repo,'rev-parse','--verify','--quiet','refs/heads/x-moved']).status,1,'nothing moved');
  fs.rmSync(lock);
  const again=sh(f.repo,shown);assert.equal(again.status,0,again.stdout+again.stderr);
  assert.equal(f.git('config','branch.x-moved.merge'),'refs/heads/x');assert.equal(spawnSync('git',['-C',f.repo,'config','--get','branch.x.merge']).status,1);
+ assert.equal(spawnSync('git',['-C',f.repo,'config','--get','branch.x-moved.ascMoveFrom']).status,1,'the pending mark is removed');
+ // Stopped after the name was deleted (its settings not moved yet), and a commit made on the new name: the pending
+ // mark still finds it and the run again moves the settings (CodeRabbit on 8fe1609).
+ const p=fixture(t);
+ p.git('branch','x');p.git('branch','-m','x','y');p.git('branch','x');p.git('config','branch.x.remote','origin');p.git('config','branch.x.merge','refs/heads/x');
+ const pshown=commandsFor(reuseMessage(p.repo,'y'),'x'),ptip=p.git('rev-parse','x');
+ p.git('config','branch.x-moved.ascMoveFrom',`x ${ptip}`);p.git('branch','x-moved',ptip);p.git('update-ref','-d','refs/heads/x',ptip);
+ p.git('switch','-q','x-moved');const onMoved=p.commit('on the new name');p.git('switch','-q','main');
+ const resumed=sh(p.repo,pshown);assert.equal(resumed.status,0,resumed.stdout+resumed.stderr);
+ assert.equal(p.git('rev-parse','x-moved'),onMoved);assert.equal(p.git('config','branch.x-moved.merge'),'refs/heads/x');
+ assert.equal(spawnSync('git',['-C',p.repo,'config','--get','branch.x-moved.ascMoveFrom']).status,1);
  assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y']);
+ // A finished move is not resumed (CodeRabbit on 8fe1609): x made again at the same tip moves to a new name, and the
+ // earlier one keeps its settings.
+ const tipNow=f.git('rev-parse','x-moved^');f.git('branch','x',tipNow);f.git('config','branch.x.remote','origin');f.git('config','branch.x.merge','refs/heads/other');
+ const second=sh(f.repo,commandsFor(reuseMessage(f.repo,'y'),'x'));assert.equal(second.status,0,second.stdout+second.stderr);
+ assert.equal(JSON.parse(second.stdout).moved,'x-moved-2');assert.equal(f.git('config','branch.x-moved.merge'),'refs/heads/x');assert.equal(f.git('config','branch.x-moved-2.merge'),'refs/heads/other');
 });
 
 test('CodeRabbit on 3fdd3de: another branch\'s reused chain excluded by its destinations is excluded as the same chain without the reuse',t=>{
