@@ -3063,3 +3063,54 @@ test('strict shared and legacy marker publication preserves a peer that appears 
   assert.equal(settleVerifiedReview(result,f.current),true,'the same marker is reusable after a transient read fault');assert.deepEqual(fs.readFileSync(target),peerBytes);assert.equal(fs.statSync(target).ino,peerStat.ino);
  }
 });
+
+// #2504: merge-check reads the Git inventories its judgement keeps (the PR branch mapping, the aliases, the worktrees)
+// once for the judgement and once at its final boundary, not again at the end of each part. The boundary still reads
+// later than the judgement: a change made after the record was judged, while GitHub is still read, fails the check.
+test('#2504: a branch mapping changed after the record was judged fails at the final boundary, with or without --review-status',t=>{
+ const root=tempDir('asc-late-mapping-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const git=(...args)=>{const p=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
+ git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
+ const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
+ // The change is made when the base rules are read: after the review record and the open findings were judged.
+ let change=null;
+ w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/rules/branches/main`)){const c=change;change=null;c();}return false;};
+ const upstream=()=>{git('config','branch.feature.remote','origin');git('config','branch.feature.merge','refs/heads/feature');};
+ const reset=()=>{spawnSync('git',['-C',repo,'config','--unset','branch.feature.remote']);spawnSync('git',['-C',repo,'config','--unset','branch.feature.merge']);};
+ const withStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common}])},{runner:runner(w),sleep:()=>{}});
+ const withoutStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:repo});
+ for(const [check,name] of [[withStatus,'reviewEvidence'],[withoutStatus,'openFindings']]){
+  reset();
+  const same=check();assert.equal(status(same,name),'pass',detail(same,name));
+  change=upstream;
+  const changed=check();assert.equal(change,null,'the change was not made');
+  assert.equal(changed.passed,false);assert.equal(status(changed,name),'fail');assert.match(detail(changed,name),/PR branch mapping:.*changed during validation/);
+ }
+});
+
+// CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With
+// extensions.worktreeConfig two worktrees of one repository track differently, so each is read on its own.
+test('#2504: worktrees with their own configuration are not mapped from another worktree\'s reads',t=>{
+ const root=tempDir('asc-worktree-config-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),a=path.join(root,'a'),b=path.join(root,'b');fs.mkdirSync(repo);
+ const git=(cwd,...args)=>{const p=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git(repo,'init','-q','-b','main');git(repo,'config','user.name','test');git(repo,'config','user.email','test@example.invalid');git(repo,'remote','add','origin',`https://github.com/${REPO}.git`);
+ git(repo,'commit','--allow-empty','-qm','base');git(repo,'config','extensions.worktreeConfig','true');
+ git(repo,'worktree','add','-q','-b','feature',a);git(repo,'worktree','add','-q','--detach',b);
+ git(a,'config','--worktree','branch.feature.remote','origin');git(a,'config','--worktree','branch.feature.merge','refs/heads/feature');
+ git(b,'config','--worktree','branch.feature.remote','origin');git(b,'config','--worktree','branch.feature.merge','refs/heads/not-feature');
+ const snapshots=new Map();
+ assert.deepEqual(prReviewBranches(a,REPO,'feature',{snapshots,deferBoundary:true}).branches,['feature']);
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots,deferBoundary:true}),/mapped to a different remote ref/,'b is read with its own tracking');
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots:new Map()}),/mapped to a different remote ref/);
+ // The final boundary reads each worktree on its own too: c does not track the PR branch, so its mapping differs from a's,
+ // and the boundary that reads both again finds each unchanged (CodeRabbit on #2507).
+ const c=path.join(root,'c');git(repo,'worktree','add','-q','--detach',c);
+ const both=new Map();
+ assert.equal(prReviewBranches(a,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,true);
+ assert.equal(prReviewBranches(c,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,false);
+ verifyRetainedSplitSnapshots(both);
+});
