@@ -55,9 +55,9 @@ test('#2502: host-session refuses a re-check of that chain before launching, and
  assert.equal(f.launches().length,before);
 });
 
-// A first review run with host-session --diff-base <commit SHA> recorded a base that never moves. The base it was taken
-// from is read instead: the remote's default branch that contains that commit.
-test('#2502: host-session also refuses the re-check when the first review recorded its base as a commit SHA',async t=>{
+// A first review run with host-session --diff-base <commit> (a SHA, a tag) recorded a base that never moves. The base it
+// was taken from is read too: the remote's default branch that contains that commit, whatever form the revision has.
+test('#2502: host-session also refuses the re-check when the first review recorded its base as a commit (a SHA of any length, a tag)',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  const {sessionOptions,headInBaseStop}=await import('../src/host-session.mjs');
  const fixed=git(f.repo,'merge-base','main','HEAD'),first=path.join(f.root,'first');
@@ -74,11 +74,12 @@ test('#2502: host-session also refuses the re-check when the first review record
  assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,fixed));
  git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','main'));git(f.repo,'symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
  const before=f.launches().length;
- await assert.rejects(recheck(),error=>error.code==='ASC_HEAD_IN_BASE'&&/origin\/main now contains/.test(error.message)&&new RegExp(`commit ${fixed}`).test(error.message)&&/--diff-base origin\/main/.test(error.message));
+ await assert.rejects(recheck(),error=>error.code==='ASC_HEAD_IN_BASE'&&/origin\/main now contains/.test(error.message)&&new RegExp(`as ${fixed} \\(${fixed}\\)`).test(error.message)&&/--diff-base origin\/main/.test(error.message));
  assert.equal(f.launches().length,before);
- // A default branch that does not contain the recorded commit, or not the reviewed HEAD, is no such base.
- git(f.repo,'update-ref','refs/remotes/origin/main',reviewed);
- assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,git(f.repo,'rev-parse','main')),'the default branch does not contain the recorded base');
+ // The form of a revision that does not move is not read: a short SHA and a tag recorded as the base stop alike.
+ git(f.repo,'tag','reviewed-base',fixed);
+ for(const recorded of [fixed.slice(0,9),'reviewed-base'])assert.throws(()=>headInBaseStop(f.repo,reviewed,recorded),error=>error.code==='ASC_HEAD_IN_BASE'&&/--diff-base origin\/main/.test(error.message),recorded);
+ // A default branch that does not contain the reviewed HEAD is no such base.
  git(f.repo,'update-ref','refs/remotes/origin/main',fixed);
  assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,fixed),'the default branch does not contain the reviewed HEAD');
 });

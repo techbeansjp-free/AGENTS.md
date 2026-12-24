@@ -276,21 +276,22 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  }
 }
 
-/** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). A base
- * recorded as a branch name is read as it is now. A base recorded as a commit SHA does not move, so the base it was taken
- * from is read instead: a remote's default branch (refs/remotes/<remote>/HEAD) that contains that SHA. A base Git cannot
- * resolve, or a SHA no default branch contains, shows nothing here (the re-check goes on as before). */
+/** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). The
+ * recorded base is any revision (a branch, a SHA of any length, a tag), and a revision that does not move cannot show this
+ * by its form. So the base is read as two candidates, without telling the forms apart: the recorded revision as it resolves
+ * now, and each remote default branch (refs/remotes/<remote>/HEAD) that contains that commit (the base it was taken from).
+ * A base Git cannot resolve, or no candidate containing the first reviewed HEAD, stops nothing (the re-check goes on). */
 export function headInBaseStop(targetDirectory,initialHead,base){
  if(typeof base!=='string'||!base||base.startsWith('-')||!/^[0-9a-f]{40,64}$/.test(initialHead??''))return;
  const read=args=>{try{return git(targetDirectory,args).trim();}catch{return null;}};
+ const commit=ref=>read(['rev-parse','--verify','--quiet','--end-of-options',`${ref}^{commit}`]);
  const contains=(before,after)=>{try{git(targetDirectory,['merge-base','--is-ancestor',before,after]);return true;}catch{return false;}};
- const baseCommit=read(['rev-parse','--verify','--quiet','--end-of-options',`${base}^{commit}`]);
+ const baseCommit=commit(base);
  if(!baseCommit)return;
- const fixed=/^[0-9a-f]{40,64}$/.test(base)&&baseCommit===base;
- const defaults=fixed?(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean):[];
- const now=fixed?defaults.find(ref=>{const tip=read(['rev-parse','--verify','--quiet','--end-of-options',`${ref}^{commit}`]);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);}):contains(initialHead,baseCommit)?base:null;
+ const defaults=(read(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD'])??'').split('\n').filter(Boolean);
+ const now=contains(initialHead,baseCommit)?base:defaults.find(ref=>{const tip=commit(ref);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);});
  if(!now)return;
- throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${fixed?`; the chain recorded its base as the commit ${base}, which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
+ throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${now!==base?`; the chain recorded its base as ${base} (${baseCommit}), which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
 }
 /**
  * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
