@@ -259,7 +259,9 @@ export function updateUtterances(stateDir,change){
  // and each take one, and an age does not show that its owner ended. A lock older than a minute (a change takes
  // milliseconds) is named, with the way on; the release removes the lock only while it still holds this call's token.
  const token=`${process.pid}-${randomUUID()}`;
- try{fd=fs.openSync(lock,'wx',0o600);fs.writeSync(fd,token);}catch(error){
+ // (CodeRabbit on e8ad9bf3e) The whole token is written (writeFileSync on the fd writes it all or throws), and a failed
+ // write removes the lock this call made, so the release's comparison never meets a partial token.
+ try{fd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(fd,token);}catch(error){
   if(error.code!=='EEXIST'){if(fd!==undefined){fs.closeSync(fd);fs.rmSync(lock,{force:true});}throw error;}
   let age=null;try{age=Date.now()-fs.statSync(lock).mtimeMs;}catch{/* gone since: the next call takes it */}
   throw Object.assign(Error(age!==null&&age>60000

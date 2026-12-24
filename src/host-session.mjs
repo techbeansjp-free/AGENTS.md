@@ -49,7 +49,10 @@ export function sessionOptions(args){
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
  const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],inScopeQuestions:[],unreachedQuestions:[],legacyClaims:[]},seen=new Set();
- const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead'};
+ const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead',
+  // (CodeRabbit on e8ad9bf3e) The user's additions review-run copied and hashed, given on the command line so that route 2
+  // (claude-subagent) continues a failed re-check with them: the file, its SHA-256 and count (status.json's review.requestAdditions).
+  '--request-additions':'requestAdditionsFile','--request-additions-sha256':'requestAdditionsSha256','--request-additions-count':'requestAdditionsCount'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
@@ -76,6 +79,14 @@ export function sessionOptions(args){
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
+ {const given=['requestAdditionsFile','requestAdditionsSha256','requestAdditionsCount'].filter(key=>seen.has(key));
+  if(given.length&&given.length<3)throw Error(`host-session options --request-additions, --request-additions-sha256 and --request-additions-count go together. ${usage(options.host)}`);
+  if(given.length){
+   const count=Number(options.requestAdditionsCount);
+   if(!/^[1-9]\d{0,5}$/.test(options.requestAdditionsCount))throw Error(`host-session option --request-additions-count takes the count of status.json's review.requestAdditions. ${usage(options.host)}`);
+   options.requestAdditions={file:path.resolve(options.requestAdditionsFile),sha256:options.requestAdditionsSha256,count};
+  }
+  for(const key of ['requestAdditionsFile','requestAdditionsSha256','requestAdditionsCount'])delete options[key];}
  const subagent=options.host==='claude-subagent';
  // #2260: Claude Code may omit --model (ASC uses opus); Codex needs it (ASC knows no strength order of Codex models).
  for(const key of ['cwd','name',...(options.host==='codex'?['model']:[]),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?': host-session codex needs --model <model>':''));
@@ -705,7 +716,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。経路1が利用者の追記つきの再確認なら（status.jsonのreview.requestAdditions）、同じ--request-additions <経路1のrunのrequest-additions.md> --request-additions-sha256 <sha256> --request-additions-count <count>も付ける。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.

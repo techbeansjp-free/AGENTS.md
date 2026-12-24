@@ -518,3 +518,43 @@ test('review r0-Q1 of the delta: --pre-commit on an empty tree with only numbers
  assert.equal(again.exitCode,2,again.stdout);assert.match(again.stdout,/commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた/);
  assert.doesNotMatch(again.stdout,/allow-empty/);
 });
+
+// (CodeRabbit on e8ad9bf3e) Route 2 (claude-subagent) after a failed launch of a re-check with the user's additions: the
+// copied file, its hash and count go on the command line, so the request and the record keep them (a delta at the HEAD).
+test('CodeRabbit: route 2 continues a re-check with the additions review-run copied and hashed',async t=>{
+ const {sessionOptions,runHostSession}=await import('../src/host-session.mjs');
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ let given=null;
+ // A launch that fails (the Host cannot be started): the run keeps its failed record and its copy of the additions.
+ const failed=await f.run(['--include-utterance','1'],{...deps,runHostSession:options=>{given=options;return runHostSession({...options,executable:path.join(f.root,'no-such-claude')});}});
+ assert.notEqual(failed.exitCode,0,failed.stdout);assert(given?.requestAdditions,'review-run gave the additions');
+ const {file,sha256,count}=given.requestAdditions;assert(fs.readFileSync(file,'utf8').includes('A の追記'));
+ const out=path.join(f.root,'route2');
+ const flags=['--request-additions',file,'--request-additions-sha256',sha256,'--request-additions-count',String(count)];
+ assert.throws(()=>sessionOptions(['claude-subagent',f.repo,'--name','r2','--previous-review',given.previousReviews[0],'--prompt-file',given.promptFile,...flags.slice(0,2)]),/go together/);
+ const options=sessionOptions(['claude-subagent',f.repo,'--name','r2','--previous-review',given.previousReviews[0],'--prompt-file',given.promptFile,'--output-dir',out,...flags]);
+ assert.deepEqual(options.requestAdditions,{file:path.resolve(file),sha256,count});
+ // The parent's place holds the distributed subagent definition (as project-assets registers it); outside the repository,
+ // so the tree stays clean.
+ const {REVIEW_AGENT_PATH,reviewAgentBytes}=await import('../src/project-assets.mjs');
+ const parent=path.join(f.root,'parent'),config=path.join(f.root,'claude-config');fs.mkdirSync(config);
+ fs.mkdirSync(path.dirname(path.join(parent,REVIEW_AGENT_PATH)),{recursive:true});fs.writeFileSync(path.join(parent,REVIEW_AGENT_PATH),reviewAgentBytes());
+ const prepared=await runHostSession({...options,parentCwd:parent,configDirectory:config});
+ const state=prepared.result??prepared;assert.equal(state.status,'prepared',JSON.stringify(state.failure??state).slice(0,600));
+ assert.deepEqual(state.review.requestAdditions,{sha256,count});assert.equal(state.review.kind,'delta');
+ assert.match(fs.readFileSync(path.join(out,'request.md'),'utf8'),/A の追記[\s\S]*Independently verify them/);
+});
+
+// (CodeRabbit on e8ad9bf3e) A token that cannot be written whole (EFBIG under a file size limit) leaves no lock behind:
+// the next call takes the ledger as usual.
+test('CodeRabbit: a failed write of the lock token removes the lock',t=>{
+ const dir=tempDir('asc-2491-lock-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const write=fs.writeFileSync;let failed=0;
+ fs.writeFileSync=(file,...rest)=>{if(typeof file==='number'&&!failed++)throw Object.assign(Error('EFBIG (test)'),{code:'EFBIG'});return write(file,...rest);};
+ try{assert.throws(()=>sessionRequest.updateUtterances(dir,()=>{}),/EFBIG/);}finally{fs.writeFileSync=write;}
+ assert.equal(fs.existsSync(path.join(dir,'utterances.json.lock')),false);
+ assert.deepEqual(sessionRequest.updateUtterances(dir,()=>{}).entries,[]);
+});
