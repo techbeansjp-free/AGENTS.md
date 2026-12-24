@@ -200,6 +200,19 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  const raced=spawnSync('sh',['-c',commandsFor(reuseMessage(r.repo,'y'),'x')],{cwd:r.repo,encoding:'utf8',env:{...isolatedGitEnv(),PATH:`${rbin}:${path.dirname(process.execPath)}:${process.env.PATH}`}});
  assert.equal(raced.status,2,raced.stdout);assert.match(raced.stdout,/pointed back at x/);
  assert.equal(r.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(r.git('rev-parse','x'),r.base);
+ // A mark left on a branch that no longer contains the tip (reset elsewhere) is not taken for the move (reviewer M1).
+ const m=fixture(t);
+ m.git('branch','x');m.git('branch','-m','x','y');m.git('branch','x');m.git('config','branch.x.merge','refs/heads/x');m.git('config','branch.x.remote','origin');
+ const mtip=m.git('rev-parse','x');m.git('branch','x-moved',m.base);m.git('config','branch.x-moved.ascMoveFrom',`x ${mtip}`);
+ const fresh=sh(m.repo,commandsFor(reuseMessage(m.repo,'y'),'x'));assert.equal(fresh.status,0,fresh.stdout+fresh.stderr);
+ assert.equal(JSON.parse(fresh.stdout).moved,'x-moved-2');assert.equal(m.git('rev-parse','x-moved'),m.base);
+ assert.equal(spawnSync('git',['-C',m.repo,'config','--get','branch.x-moved.merge']).status,1,'the unrelated branch gets no settings');
+ // Settings already moved and only the mark left: the run again finishes without a note (reviewer M2).
+ const n=fixture(t);
+ n.git('branch','x');n.git('branch','-m','x','y');n.git('branch','x');
+ const ntip=n.git('rev-parse','x'),nshown=commandsFor(reuseMessage(n.repo,'y'),'x');
+ n.git('branch','x-moved',ntip);n.git('update-ref','-d','refs/heads/x',ntip);n.git('config','branch.x-moved.ascMoveFrom',`x ${ntip}`);n.git('config','branch.x-moved.remote','origin');n.git('config','branch.x-moved.merge','refs/heads/x');
+ const finished=sh(n.repo,nshown);assert.equal(finished.status,0,finished.stdout+finished.stderr);assert.equal(JSON.parse(finished.stdout).note,undefined);
  // An earlier run made the new name and stopped; the name then advanced and is checked out: the run again changes
  // nothing (reviewer M1 on the branch-move commit).
  const e=fixture(t);
@@ -233,7 +246,7 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  assert.deepEqual(sorted(relatedReviewBranches(f.repo,['y'])),['x','y']);
  // A finished move is not resumed (CodeRabbit on 8fe1609): x made again at the same tip moves to a new name, and the
  // earlier one keeps its settings.
- const tipNow=f.git('rev-parse','x-moved^');f.git('branch','x',tipNow);f.git('config','branch.x.remote','origin');f.git('config','branch.x.merge','refs/heads/other');
+ const tipNow=f.git('rev-parse','x-moved');f.git('branch','x',tipNow);f.git('config','branch.x.remote','origin');f.git('config','branch.x.merge','refs/heads/other');
  const second=sh(f.repo,commandsFor(reuseMessage(f.repo,'y'),'x'));assert.equal(second.status,0,second.stdout+second.stderr);
  assert.equal(JSON.parse(second.stdout).moved,'x-moved-2');assert.equal(f.git('config','branch.x-moved.merge'),'refs/heads/x');assert.equal(f.git('config','branch.x-moved-2.merge'),'refs/heads/other');
 });

@@ -52,10 +52,11 @@ function settings(worktree){
  return (out.status===0?out.stdout.split('\0'):[]).filter(Boolean).map(item=>{const at=item.indexOf('\n');return at<0?[item,null]:[item.slice(0,at),item.slice(at+1)];});
 }
 const sectionOf=(entries,name)=>{const prefix=`branch.${name}.`;return entries.filter(([key])=>key.startsWith(prefix)&&!key.slice(prefix.length).includes('.')).map(([key,value])=>[key.slice(prefix.length),value]);};
-/** The branch of an unfinished earlier run of this move: the one whose pending mark names <name> at <tip>. */
+/** The branch of an unfinished earlier run of this move: the one whose pending mark names <name> at <tip> and that
+ * still contains <tip> (a branch reset elsewhere since is not the move's, whatever its mark says). */
 function earlierMove(worktree,live,name,tip){
  const entries=settings(worktree);
- return [...live.keys()].find(branch=>branch!==name&&sectionOf(entries,branch).some(([variable,value])=>variable===PENDING&&value===`${name} ${tip}`))??null;
+ return [...live.keys()].find(branch=>branch!==name&&sectionOf(entries,branch).some(([variable,value])=>variable===PENDING&&value===`${name} ${tip}`)&&git(worktree,['merge-base','--is-ancestor',tip,`${HEADS}${branch}`]).status===0)??null;
 }
 function newName(worktree,live,name){
  const {groups}=readBranchRenames(worktree),taken=new Set([...live.keys(),...groups.flat()]);
@@ -96,7 +97,6 @@ function moveConfig(worktree,from,to){
   }
  }
  if(sectionOf(settings(worktree),from).length&&git(worktree,['config','--local','--remove-section',`branch.${from}`]).status!==0)throw fail(`Git could not remove the configuration of ${from}; run the same command again`);
- return own.some(([variable])=>['remote','merge','pushremote'].includes(variable));
 }
 
 /** Move <name> (at <tip>, as the reuse stop showed it) out of its rename chain; returns {name,moved,tip,worktrees}. */
@@ -117,7 +117,11 @@ export function moveReusedBranch(worktree,name,tip){
   const pending=git(worktree,['config','--local','--replace-all',`branch.${moved}.${PENDING}`,`${name} ${tip}`]);
   if(pending.status!==0)throw fail(`Git could not write the configuration; nothing was moved`);
   const made=git(worktree,['update-ref','--create-reflog','-m',`asc branch-move: ${name} at ${tip}`,'--stdin'],`create ${HEADS}${moved} ${tip}\nverify ${HEADS}${name} ${tip}\n`);
-  if(made.status!==0)throw fail(`${moved} could not be made at ${tip} (${name} may have moved): ${made.stderr.trim()}`);
+  if(made.status!==0){
+   // Nothing was made: the mark goes too, so that no later run takes another branch of that name for this move.
+   git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`]);
+   throw fail(`${moved} could not be made at ${tip} (${name} may have moved): ${made.stderr.trim()}`);
+  }
  }
  const worktrees=[];
  if(branches(worktree).has(name)){
@@ -130,7 +134,9 @@ export function moveReusedBranch(worktree,name,tip){
   if(gone.status!==0)throw back(`${name} could not be deleted at ${tip}: ${gone.stderr.trim()}`);
  }
  for(const place of checkedOut(worktree,name)){pointHead(place,common,name,moved);worktrees.push(place);}
- const tracking=moveConfig(worktree,name,moved);
+ moveConfig(worktree,name,moved);
+ // Read from the new name: also right when an earlier run already moved the settings.
+ const tracking=sectionOf(settings(worktree),moved).some(([variable])=>['remote','merge','pushremote'].includes(variable));
  if(git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`]).status!==0)throw fail(`Git could not finish the configuration of ${moved}; run the same command again`);
  // Without its own upstream or push setting, a PR of the name was mapped by the same name, which the move ends.
  return {name,moved,tip,worktrees,...(tracking?{}:{note:`${name} had no upstream or push setting; for a PR of ${name}, set one: git branch --set-upstream-to=${shellQuote(`<remote>/${name}`)} ${shellQuote(moved)}`})};
