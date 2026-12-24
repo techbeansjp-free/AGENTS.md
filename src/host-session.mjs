@@ -282,6 +282,9 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
+// What a re-check with no remediation committed checks: a question found reached (true), or the user's prompts added to
+// the request after the previous review ('additions').
+const sameHeadTask=kind=>kind==='additions'?'The request gained the user\'s additions after the previous review (the section of the request named as such). Independently verify them against the existing committed implementation and tests; an addition it does not meet is a finding.':'Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.';
 export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
@@ -290,7 +293,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
  if(previousHead===targetHead){
-  if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:'The HEAD did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.'};
+  if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:`The HEAD did not change. ${sameHeadTask(sameHeadQuestion)}`};
   throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
  }
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
@@ -360,7 +363,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // nothing changes.
  if(!paths.size&&sameHeadQuestion){
   const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
-  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. ${sameHeadTask(sameHeadQuestion)}`};
  }
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
@@ -1664,7 +1667,15 @@ export async function runHostSession(options){
  if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
- const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
+ // The user's prompts the Agent chose for this re-check (review-run copies them to a file and gives its hash): the file
+ // read here must be that one, and the record keeps the hash. A re-check only: a first review's request holds its own.
+ const additions=options.requestAdditions??null;
+ if(additions){
+  if(!previousDirs.length)throw Error('Request additions belong to a re-check (--previous-review). Nothing was launched');
+  let bytes;try{bytes=fs.readFileSync(additions.file);}catch{throw Error(`The request additions file ${JSON.stringify(additions.file)} cannot be read. Nothing was launched`);}
+  if(!/^[a-f0-9]{64}$/.test(additions.sha256)||createHash('sha256').update(bytes).digest('hex')!==additions.sha256||!Number.isSafeInteger(additions.count)||additions.count<1)throw Error('The request additions file does not match the hash it was given with. Nothing was launched');
+ }
+ const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],requestAdditions:Boolean(additions),baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
  if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
@@ -1679,7 +1690,7 @@ export async function runHostSession(options){
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
- const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
+ const sameHeadQuestion=previous?.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0)?previous.inScope?.length?true:additions&&previous.delta?'additions':false:false;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
@@ -1743,7 +1754,7 @@ export async function runHostSession(options){
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous,detachedBranches??[]):[];
  const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions));
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase,requestAdditions:additions}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a

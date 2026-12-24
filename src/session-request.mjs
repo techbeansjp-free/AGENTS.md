@@ -209,47 +209,79 @@ export function nextStartOf(entries,{origin,until=Infinity}={}){
  return entries.filter(e=>Number.isFinite(e.at)&&e.at>origin.createdAt&&e.at<=until).at(-1)??null;
 }
 /**
- * #2474: which of the user's prompts after the last request a re-check adds to it. The record a subagent's call reads is
- * the parent's, so the same line as the start's (#2448) is drawn: a prompt from before this worktree was made, a prompt
- * naming other Issues and not this one, the start prompt of the origin session's next worktree (next, as sessionRequest
- * leaves it out) and a prompt of the origin session after it made that worktree (until) are another work's; a prompt
- * naming this worktree's Issue is this one's. A prompt of another session (resumed: the work went on there) is not
- * bounded by the origin session's next worktree. What is left out is counted by reason, never dropped in silence:
- * {kept, left:{before, other, next, later}}. Without an origin nothing can be placed and all are kept.
- * (CodeRabbit on 42963e18) A prompt of several text blocks (one uuid) is one prompt: the Issues it names are those of all
- * its blocks in `all` (the record before any other filter), so a block is never judged apart from the rest. A reference
- * naming a repository is this work's only where isOwn(ref) says so (the worktree's repository: an Issue of another
- * repository with the same number is another work's); by default only #N is.
+ * The user's prompts after the first review, which a re-check adds to its request only where the working Agent chose them
+ * by number (--include-utterance). Nothing is chosen from the record by itself: a subagent's Bash gets the parent's session
+ * id and no agent id, so the record cannot tell this work's prompts from the parent's other matters, and every clue
+ * tried (the times of the worktrees, the Issues a prompt names) left cases out. The Agent knows its work; the CLI copies
+ * the prompts it names from the record, one character unchanged, and keeps their hash.
+ * A prompt is one row of the record (one uuid): its text blocks are one prompt with one number.
  */
-export function recheckScope(entries,{origin,until=Infinity,next=null,all=entries,isOwn=ref=>ref.repository===null}={}){
- const left={before:0,other:0,next:0,later:0};
- const isNext=e=>next!==null&&!e.resumed&&(e.uuid!=null&&next.uuid!=null?e.uuid===next.uuid:e.at===next.at&&e.text===next.text);
- if(!origin||!Number.isFinite(origin.createdAt))return {kept:[...entries],left};
- const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?String(origin.issue):null,kept=[];
- const counted={before:new Set(),other:new Set(),next:new Set(),later:new Set()};
- const blocks=e=>e.uuid!=null?[e,...all.filter(x=>x!==e&&x.uuid===e.uuid)]:[e];
- for(const e of entries){
-  const refs=blocks(e).flatMap(x=>issueRefs(x.text));
-  if(issue!==null&&refs.some(r=>r.number===issue&&isOwn(r))){kept.push(e);continue;}
-  const why=e.at<=origin.createdAt?'before':refs.length&&issue!==null?'other':isNext(e)?'next':!e.resumed&&e.at>until?'later':null;
-  if(!why){kept.push(e);continue;}
-  // Counted once per prompt (review M3): its blocks are one prompt the user reads the count of.
-  const key=e.uuid??e;if(!counted[why].has(key)){counted[why].add(key);left[why]++;}
+export const UTTERANCES_FILE='utterances.json',UTTERANCES_SCHEMA='asc-review-utterances/v1',INCLUDE_NONE='none';
+export const ADDITIONS_FILE='request-additions.md',ADDITIONS_SEPARATOR='\n\n---\n\n';
+export const ADDITIONS_HEADING='### 初回のレビューの後の利用者の発話（作業するAgentが番号で選び、review-runが会話の記録から一字も変えずに写した原文。元要求への追記として扱う。古い順）';
+const keyOf=e=>e.uuid!=null?`u:${e.uuid}`:`t:${e.at}:${createHash('sha256').update(e.text).digest('hex')}`;
+/** The prompts of a list of text blocks, oldest first: {key, at, text} with the blocks of one row joined (the first time of them). */
+export function utterancesOf(entries){
+ const byKey=new Map();
+ for(const e of entries){if(!Number.isFinite(e.at))continue;const key=keyOf(e),u=byKey.get(key);if(u){if(e.uuid!=null)u.texts.push(e.text);continue;}byKey.set(key,{key,at:e.at,texts:[e.text]});}
+ return [...byKey.values()].map(({key,at,texts})=>({key,at,text:texts.join('\n\n')})).sort((a,b)=>a.at-b.at);
+}
+const textHash=text=>createHash('sha256').update(text).digest('hex');
+/** The numbers given to prompts in this worktree: {schema, entries:[{n, key, at, sha256, state}]}. state: listed (shown,
+ * not decided), included (in a request of a completed run), declined (shown to a run that completed without it, or
+ * `none` at a HEAD already reviewed). A number is never given again to another prompt. */
+export function readUtterances(stateDir){
+ const ledger=readJson(path.join(stateDir,UTTERANCES_FILE));
+ const ok=ledger?.schema===UTTERANCES_SCHEMA&&Array.isArray(ledger.entries)&&ledger.entries.every((e,i)=>e&&e.n===i+1&&typeof e.key==='string'&&typeof e.sha256==='string'&&['listed','included','declined'].includes(e.state));
+ return ok?ledger:{schema:UTTERANCES_SCHEMA,entries:[]};
+}
+export function writeUtterances(stateDir,ledger){
+ const file=path.join(stateDir,UTTERANCES_FILE),tmp=`${file}.${process.pid}.tmp`;
+ fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(tmp,JSON.stringify(ledger)+'\n',{mode:0o600});fs.renameSync(tmp,file);
+}
+/** Numbers for the prompts not numbered yet, after the highest one (oldest first): the ledger, and whether it changed. */
+export function numberUtterances(ledger,utterances){
+ const known=new Set(ledger.entries.map(e=>e.key));let changed=false;
+ for(const u of utterances)if(!known.has(u.key)){ledger.entries.push({n:ledger.entries.length+1,key:u.key,at:u.at,sha256:textHash(u.text),state:'listed'});known.add(u.key);changed=true;}
+ return changed;
+}
+/** --include-utterance: 'none', or the numbers (1,3 or repeated flags), each once. */
+export function parseInclude(values){
+ if(!values?.length)return null;
+ if(values.includes(INCLUDE_NONE)){if(values.length>1)throw Error(`--include-utterance ${INCLUDE_NONE} is given with numbers; give the numbers, or ${INCLUDE_NONE} alone`);return INCLUDE_NONE;}
+ const numbers=values.flatMap(v=>String(v).split(',')).map(s=>s.trim());
+ if(numbers.some(s=>!/^[1-9]\d{0,5}$/.test(s)))throw Error(`--include-utterance takes the numbers review-run listed (1,3) or ${INCLUDE_NONE}`);
+ return [...new Set(numbers.map(Number))].sort((a,b)=>a-b);
+}
+/**
+ * What a re-check does with the prompts after its chain's last request: {pending, chosen, declined, unknown, changed, stale}.
+ * pending: the numbered prompts after it not decided yet; chosen: the prompts the numbers name (texts from the record,
+ * not included yet); unknown: numbers this worktree never gave; stale: numbers whose prompt is no longer in the record as
+ * it was numbered. Declined: the pending ones not chosen.
+ */
+export function chooseUtterances(ledger,{later,all,include}){
+ const byKey=new Map(all.map(u=>[u.key,u])),byN=new Map(ledger.entries.map(e=>[e.n,e]));
+ const pending=later.map(u=>({...u,entry:ledger.entries.find(e=>e.key===u.key)})).filter(u=>u.entry&&u.entry.state==='listed').map(u=>({n:u.entry.n,key:u.key,at:u.at,text:u.text})).sort((a,b)=>a.n-b.n);
+ const numbers=Array.isArray(include)?include:[],unknown=numbers.filter(n=>!byN.has(n)),stale=[],chosen=[],already=[];
+ for(const n of numbers){
+  const e=byN.get(n);if(!e)continue;
+  if(e.state==='included'){already.push(n);continue;}
+  const u=byKey.get(e.key);if(!u||textHash(u.text)!==e.sha256){stale.push(n);continue;}
+  chosen.push({n,key:e.key,at:u.at,text:u.text});
  }
- return {kept,left};
+ const picked=new Set(chosen.map(u=>u.n));
+ return {pending,chosen,already,unknown,stale,declined:include===null?[]:pending.filter(u=>!picked.has(u.n))};
 }
-/** The line that says how many prompts recheckScope left out and why ('' when none), naming the request file the next
- * re-check reads (this run's): a prompt left out is not read again, so an addition among them goes in that file. */
-/** The number of the user's prompts in a list of text blocks: the blocks of one prompt (one uuid) count once (review M3). */
-export const promptCount=list=>new Set(list.map(e=>e.uuid??e)).size;
-/** The heading the user puts a left-out original back under: a heading the request of a new first review carries
- * (restartRequestText), so the original is not lost there (CodeRabbit on 42963e18). */
-export const RESTORED_HEADING='### 初回のレビューの後の利用者の発話（利用者が戻した原文）';
-export function recheckLeftLine({before=0,other=0,next=0,later=0},requestFile){
- const n=before+other+next+later;if(!n)return '';
- const why=[before&&`このworktreeを作る前の発話${before}件`,other&&`別のIssueだけを挙げる発話${other}件`,next&&`同じsessionの次のworktreeの開始の発話${next}件`,later&&`同じsessionが次のworktreeを作った後の発話${later}件`].filter(Boolean).join('、');
- return `ASC review-run: 前回の依頼の後の利用者の発話のうち${n}件は、この作業の追記と決められないため再確認の依頼に入れなかった（${why}）。この作業への追記なら、その原文を、次の再確認が読む依頼file（${requestFile}）の末尾に「${RESTORED_HEADING}」の見出しを付けて足し、commitを足した次の再確認で読ませる（同じHEADで同じ命令を実行し直しても、前回の判定を再提示するだけで足した原文を読まない）。`;
+/** The ledger after a completed run (or `none` at a reviewed HEAD): the chosen prompts included, the declined ones decided. */
+export function settleUtterances(ledger,{chosen=[],declined=[]}){
+ const state=new Map([...declined.map(u=>[u.n,'declined']),...chosen.map(u=>[u.n,'included'])]);
+ for(const e of ledger.entries)if(state.has(e.n)&&e.state!=='included')e.state=state.get(e.n);
+ return ledger;
 }
+/** The text of request-additions.md: the chosen prompts as the record holds them, oldest first. */
+export const additionsText=chosen=>[...chosen].sort((a,b)=>a.at-b.at).map(u=>u.text).join(ADDITIONS_SEPARATOR)+'\n';
+/** One line per prompt: its number and its first words. */
+export const utteranceLines=list=>list.map(u=>`  [${u.n}] 「${clip(u.text,60)}」`);
 /** The sections of the user's later prompts: this work's own under `heading`, the unsure ones under UNSURE_HEADING. */
 export function additionParts(additions,heading){
  const own=additions.filter(e=>!e.unsure),unsure=additions.filter(e=>e.unsure),parts=[];

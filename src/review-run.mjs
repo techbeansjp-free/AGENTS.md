@@ -41,11 +41,11 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest,ADDITIONS_FILE,ADDITIONS_HEADING,INCLUDE_NONE,additionsText,chooseUtterances,numberUtterances,parseInclude,readUtterances,settleUtterances,utteranceLines,utterancesOf,writeUtterances} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
-export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs,recheckScope} from './session-request.mjs';
+export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs} from './session-request.mjs';
 
 function failedAttemptEntries(run){
  const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];
@@ -79,7 +79,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--include-utterance <番号,…|none>（再確認で、一覧の番号の利用者の発話を追記として入れる）]... [--authorization-read] [--restart] [--host claude]';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
@@ -97,10 +97,12 @@ export function reviewRunArgs(args){
   if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git -C <worktree> commit\` in the Bash call (its permission rules and hooks judge it; no cd in that call): ${COMMIT_CHAIN_SHAPE}. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
-  if(!(a in once)&&a!=='--uncertain'&&a!=='--in-scope-question'&&a!=='--unreached-question')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
+  if(!(a in once)&&a!=='--uncertain'&&a!=='--in-scope-question'&&a!=='--unreached-question'&&a!=='--include-utterance')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
   if(v===undefined||v.startsWith('--')||!v.trim())throw Error(`review-run option ${a} needs a value. ${REVIEW_RUN_USAGE}`);
   i++;
   if(a==='--uncertain'){o.uncertain.push(v);continue;}
+  // The user's prompts after the first review that the Agent chose for this work, by the numbers review-run listed.
+  if(a==='--include-utterance'){(o.includeUtterance??=[]).push(v);continue;}
   if(a==='--in-scope-question'){
    if(!QUESTION_ID.test(v)||o.inScopeQuestions?.includes(v))throw Error(`Invalid or repeated --in-scope-question ${JSON.stringify(v)}`);
    (o.inScopeQuestions??=[]).push(v);
@@ -124,6 +126,8 @@ export function reviewRunArgs(args){
  if(o.restart&&o.inScopeQuestions?.length)throw Error('--in-scope-question continues an existing review and cannot be used with --restart');
  if(o.restart&&o.unreachedQuestions?.length)throw Error('--unreached-question continues an existing review and cannot be used with --restart');
  if(o.unreachedQuestions?.some(id=>o.inScopeQuestions?.includes(id)))throw Error('a question is given with both --in-scope-question and --unreached-question; give each question one disposition');
+ o.include=parseInclude(o.includeUtterance);
+ if(o.restart&&o.include!==null)throw Error('--include-utterance adds to a re-check and cannot be used with --restart');
  return o;
 }
 
@@ -922,7 +926,8 @@ export function findingLines(status,resultText,entries){
  return [`- 前回の指摘でresolved: ${r.resolved.length}件`,...r.open.map(l=>`- ${oneLine(l)}`)];
 }
 
-const roundLabel=review=>review.kind==='initial'?'初回':review.kind===DELTA_KIND?'後のcommitの差分の再確認':`再確認${review.round}/${MAX_RECHECKS}`;
+// A re-check of later commits at the HEAD already reviewed checks only the user's prompts added to the request.
+const roundLabel=(review,head)=>review.kind==='initial'?'初回':review.kind===DELTA_KIND?(review.requestAdditions&&review.previous?.[0]?.targetHead===head?'同じHEADでの追記の確認':'後のcommitの差分の再確認'):`再確認${review.round}/${MAX_RECHECKS}`;
 /** The ids of the High and Medium findings left open (the catalogue's ids, a re-check line's leading id), or counts. */
 export function openIds(status,resultText){
  const v=status.review.verdict,counts=`High ${v.high}件・Medium ${v.medium}件`;
@@ -955,7 +960,7 @@ export function reviewRunCommands({cli,worktree,args}){
  const hostArg=words.includes('--host')?' --host claude':'';
  const questionArgs=words.flatMap((word,index)=>word==='--in-scope-question'||word==='--unreached-question'?[word,shellArg(words[index+1])]:[]).join(' ');
  const nextArgs=hostArg+(questionArgs?` ${questionArgs}`:'');
- const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${nextArgs}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
+ const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${nextArgs}`,line=list=>`node ${shellArg(cli)} review-run ${list.map(a=>shellArg(a)).join(' ')}`,given=line(words);
   // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
   // --restart kept), and this call with the one argument that gives a request (placeholders: the parent fills them in).
   // (CodeRabbit 2nd on #2313) A call that has --request-file gets the placeholder in its place for `file`, not a second flag.
@@ -966,8 +971,10 @@ export function reviewRunCommands({cli,worktree,args}){
   // #2179 (x2179i): fix, dispute and commit follow an edit: the chain of the test, the Host's own commit and this review.
   const own=words.slice(1).map(a=>shellArg(a)).join(' '),args1=own?` ${own}`:'';
   const all={next:chain,fix:commitChain(cli,worktree,{args:nextArgs}),dispute:commitChain(cli,worktree,{args:nextArgs,after:`${nextArgs} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
-   restart:plus(given,'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
-   bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`};
+   restart:plus(line(words.filter((a,i,list)=>a!=='--include-utterance'&&list[i-1]!=='--include-utterance')),'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
+   bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`,
+   // The next re-check with a prompt the Agent chooses by number: at this HEAD, or after a fix it commits.
+   include:`${chain} --include-utterance '<番号>'`,includeFix:commitChain(cli,worktree,{args:`${nextArgs} --include-utterance '<番号>'`})};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
@@ -1029,7 +1036,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
   out.push(hostSessionSummary(status),...notes);
   return out;
  }
- out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review)}）`);
+ out.push(`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}${v.question>0?` question=${v.question}`:''}（${roundLabel(status.review,status.targetHead)}）`);
  out.push(...questionReportLines(status,questions));
  let text=verified?.entries[0]?.result??'';
  if(!verified)try{text=fs.readFileSync(path.join(status.outputDir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
@@ -1264,6 +1271,95 @@ export async function runReviewRun(args,deps={}){
    return done(2);
   }
  }
+ // The request. A first review: the file the parent names, the Issue, or (#2179, astra H7) the request this command takes
+ // from the session's record itself, so the parent writes no file. A re-check: the request of the chain.
+ // deps.sessionTexts (texts without times) is the older test seam: such a record has no start to identify.
+ const current=()=>deps.session?deps.session():deps.sessionTexts?(t=>({sessionId:null,entries:t.texts?t.texts.map(text=>({text,at:NaN,uuid:null})):null,reason:t.reason}))(deps.sessionTexts()):sessionEntries();
+ const originOf=()=>deps.origin?deps.origin():readOrigin(stateDir);
+ // #2179 (astra A-M1, C-M1, B-H4): the start of the work is read from the record of the session that made the worktree
+ // (origin.sessionId), also when another session runs this call (a resumed or handed-over work): the request needs no
+ // file there, and a file is checked against the real start. What the current session's user said is then given as
+ // prompts that may belong to this work (never dropped).
+ const recordOf=id=>deps.sessionOf?deps.sessionOf(id):deps.session||deps.sessionTexts?null:sessionEntries({sessionId:id});
+ const identify=()=>{
+  const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
+  const until=(deps.until??originNext)(worktree,origin);
+  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[]});
+  return {request,checked:made.entries?made:cur,cur,origin,until};
+ };
+
+ // The user's prompts after the chain's last request (a re-check), each with the number review-run gives it in this
+ // worktree (utterances.json; a number keeps its prompt). None is added by itself: the record a subagent's call reads is
+ // the parent's, and nothing in it tells this work's prompts from the parent's other matters. The Agent names this work's
+ // by number (--include-utterance), or none; the chosen ones are copied from the record unchanged.
+ const laterPrompts=()=>{
+  const promptFile=last.status.promptFile;if(typeof promptFile!=='string'||!fs.existsSync(promptFile))return null;
+  const found=identify(),identified=found.request;
+  // (CodeRabbit on #2313) The re-check extends the request of `last` (its promptFile), so it reads the prompts after the
+  // last one that request holds (kept beside it in that run directory), not after the first review's: each once.
+  const seen=readJson(path.join(last.dir,SEEN_FILE))?.at;
+  // #2442 (CodeRabbit on 23d58a2f2 and 686238ae5): a chain whose first review host-session wrote into the record (with
+  // no binding, or the binding of the chain it carried) has no point its request file was read to: the time of that
+  // binding belongs to the older request, which the new file need not hold. Every prompt of this work after its start
+  // is a candidate; the ones from before that first review that its request holds in full are left out (it was written
+  // then), and nothing after it is (a prompt repeated later is a new instruction). Without an identified start, the
+  // prompts after that first review began.
+  const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&!bound.adopted&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
+  // A first review asked with the request file the guidance wrote for its run (restart-<NNN>.md) holds what the review
+  // in force had read: the next prompts are the ones after that point (restart-<NNN>.json), as when that chain went on.
+  const sameFile=(x,y)=>{try{return fs.realpathSync(x)===fs.realpathSync(y);}catch{return false;}};
+  const restartFile=hostFirst&&firstRun?path.join(stateDir,`restart-${path.basename(firstRun.dir)}.md`):null;
+  const sourceAt=restartFile&&sameFile(restartFile,firstRun.status?.promptFile)?readJson(restartFile.replace(/\.md$/,'.json'))?.at:undefined;
+  const since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:Number.isFinite(sourceAt)?sourceAt:hostFirst&&identified.ok?-Infinity:Number.isFinite(firstAt)?firstAt:Infinity;
+  // A long prompt is held when the request holds its text; a short one ("はい、進めて") only as a whole line, so a short
+  // word inside another sentence is never taken for it (CodeRabbit on e9b5a58e5). What is left out is in the request.
+  let held='',heldLines=new Set();if(hostFirst)try{const text=fs.readFileSync(promptFile,'utf8');held=flat(text);heldLines=new Set(text.split(/\r?\n/).map(norm));}catch{/* unreadable: stopped later */}
+  const heldBefore=e=>hostFirst&&!Number.isFinite(sourceAt)&&!(e.at>=firstAt)&&(norm(e.text).length>=MIN_TEXT?held.includes(flat(e.text)):heldLines.has(norm(e.text)));
+  // The prompts of the session that made the worktree and, where another session runs this call (a resumed work), of that
+  // one too; none from before the worktree was made.
+  const sources=[found.checked,...(found.cur&&found.cur!==found.checked&&found.cur.sessionId!==found.checked?.sessionId?[found.cur]:[])];
+  const all=utterancesOf(sources.flatMap(s=>s?.entries??[]));
+  const floor=Math.max(since,Number.isFinite(found.origin?.createdAt)?found.origin.createdAt:-Infinity);
+  const list=all.filter(u=>u.at>floor&&!heldBefore(u));
+  const ledger=readUtterances(stateDir);
+  if(numberUtterances(ledger,list))try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
+  return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include})};
+ };
+ // A command of this call with its --include-utterance replaced by `value`.
+ const withoutInclude=args.filter((a,i,list)=>a!=='--include-utterance'&&list[i-1]!=='--include-utterance');
+ const includeCmd=(value,kind)=>reviewRunCommands({cli,worktree,args:[...withoutInclude,'--include-utterance',value]})(kind);
+ const choiceLines=(list,kind)=>[...utteranceLines(list),
+  `ASC review-run: この作業への追記を選ぶ（番号。複数は1,3）: ${includeCmd('<番号>',kind)}`,
+  `ASC review-run: この作業への追記が無ければ: ${includeCmd(INCLUDE_NONE,kind)}`];
+ if(!recheck&&o.include!==null){stdout.push('ASC review-run: --include-utterance は再確認の依頼に足す番号で、この鎖には前回のレビューが無い（初回の依頼は会話の記録・Issue・fileから組み立てる）。Reviewerを起動していない。--include-utteranceを外して同じ命令を実行する。');return stopped();}
+ let later=null,sameHeadAdditions=false;
+ if(recheck){
+  later=laterPrompts();
+  const choice=later?.choice;
+  if(choice&&(choice.unknown.length||choice.stale.length)){
+   const present=new Map(later.all.map(u=>[u.key,u])),open=later.ledger.entries.filter(e=>e.state!=='included'&&present.has(e.key)).map(e=>({n:e.n,text:present.get(e.key).text}));
+   stdout.push(`ASC review-run: --include-utterance の番号 ${[...choice.unknown,...choice.stale].join('、')} は、${choice.unknown.length?'この作業場所でreview-runが示した番号に無い':''}${choice.unknown.length&&choice.stale.length?'か、':''}${choice.stale.length?'番号を付けた時の発話が会話の記録に無い（記録が変わった）':''}。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。${open.length?'選べる番号:':'選べる発話は無い。'}`,...(open.length?choiceLines(open,o.preCommit?'commit':'retry'):[`ASC review-run: --include-utterance を外して同じ命令を実行する: ${reviewRunCommands({cli,worktree,args:withoutInclude})(o.preCommit?'commit':'retry')}`]));
+   return stopped();
+  }
+  const sameHead=!o.preCommit&&retryHead===last.status.targetHead;
+  // Not decided yet: the list comes before the test, the commit and the Reviewer (no round is spent). At a HEAD already
+  // reviewed with a High or Medium open the call only shows that review again; the next re-check (after the fix) asks.
+  if(choice?.pending.length&&o.include===null&&(!sameHead||noOpenFindings(last.status))){
+   stdout.push(`ASC review-run: 前回の依頼の後に、利用者の発話が${choice.pending.length}件ある。この作業への追記かは、ASCは決めない（会話の記録では親の別件と区別できない）。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':sameHead?'前回の判定の提出案内も出していない':'再確認の回数は使っていない'}）。この作業への追記の番号を選んで、--include-utterance を付けて同じ命令を実行する（選んだ発話は、ASCが会話の記録から一字も変えずに写す）。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
+   return stopped();
+  }
+  if(sameHead&&choice&&!retryHashes.length){
+   if(choice.chosen.length){
+    // A prompt chosen after the review of this HEAD: its Reviewer has not read it, so no submission guidance; with no
+    // High or Medium open, the same HEAD is checked against it (a re-check of later commits with no commit: no round).
+    if(!noOpenFindings(last.status)){stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）にHigh・Mediumが未解決なので、同じHEADで追記だけを確かめる再確認はしない。Reviewerを起動していない。指摘を直し、同じ --include-utterance を付けた命令でcommitして再確認する（選んだ発話はその再確認の依頼に入る）: ${cmd('commit')}`);return done(2);}
+    sameHeadAdditions=true;
+   }else if(o.include!==null&&choice.declined.length){
+    // `none` (or only numbers already in the request) at a HEAD already reviewed: decided, and the review is shown again.
+    try{writeUtterances(stateDir,settleUtterances(later.ledger,{declined:choice.declined}));}catch{/* not kept: asked again next time */}
+   }
+  }
+ }
  // #2179 (x2179i): --pre-commit: the test on the working tree before the Host's own commit (commitChain); every stop
  // above this line ends the chain before the commit too (exit 2). The call after the commit takes the recorded test
  // when HEAD holds the tested tree.
@@ -1336,7 +1432,7 @@ export async function runReviewRun(args,deps={}){
  };
  // Replay an unchanged HEAD unless the caller explicitly requests a reached question to be rechecked.
  const sameHeadQuestion=last&&last.status.targetHead===r.head&&noOpenFindings(last.status)&&Boolean(o.inScopeQuestions?.length);
- if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion){
+ if(last&&last.status.targetHead===r.head&&!retryHashes.length&&!sameHeadQuestion&&!sameHeadAdditions){
   {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=declaredIn(localConfig(worktree,r.head))??declaredIn(localConfig(worktree,base));
    const unused=unusedTestCommand(o.testCommand,{declared,stored:typeof bound?.test==='string'?bound.test:null,replay:true});if(unused)stdout.push(unused);}
   const evidence=reviewChain(last);
@@ -1381,67 +1477,15 @@ export async function runReviewRun(args,deps={}){
   stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない${o.authorizationRead?'（--authorization-readは、この命令が規則を示した後の呼出しでだけ数える。今示した）':''}。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら、testの後にcommitする形で: ${cmd('authorized')}）: ${cmd('authorization')}`);
   return done(2);
  }
- // The request. A first review: the file the parent names, the Issue, or (#2179, astra H7) the request this command takes
- // from the session's record itself, so the parent writes no file. A re-check: the request of the chain.
- // deps.sessionTexts (texts without times) is the older test seam: such a record has no start to identify.
- const current=()=>deps.session?deps.session():deps.sessionTexts?(t=>({sessionId:null,entries:t.texts?t.texts.map(text=>({text,at:NaN,uuid:null})):null,reason:t.reason}))(deps.sessionTexts()):sessionEntries();
- const originOf=()=>deps.origin?deps.origin():readOrigin(stateDir);
- // #2179 (astra A-M1, C-M1, B-H4): the start of the work is read from the record of the session that made the worktree
- // (origin.sessionId), also when another session runs this call (a resumed or handed-over work): the request needs no
- // file there, and a file is checked against the real start. What the current session's user said is then given as
- // prompts that may belong to this work (never dropped).
- const recordOf=id=>deps.sessionOf?deps.sessionOf(id):deps.session||deps.sessionTexts?null:sessionEntries({sessionId:id});
- const identify=()=>{
-  const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
-  const until=(deps.until??originNext)(worktree,origin);
-  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[]});
-  return {request,checked:made.entries?made:cur,cur,origin,until};
- };
- let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;const recovery=[];
+ let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;
  if(recheck){
   promptFile=last.status.promptFile;
   if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。${openOf(last)>0?'依頼fileを元に戻して同じ命令を実行する。戻せなければ、未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる。未解決の指摘がある間は--restartを受け付けない）。'+restart():'新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。'}`);return done(2);}
-  // What the user said after the first review is part of the request the re-check judges against (never dropped in
-  // silence), whatever the first request came from (the record, a file, an Issue: astra A-H6).
-  const found=identify();identified=found.request;
+  const {found}=later;identified=found.request;
   if(bound?.session&&identified.ok&&identified.startDigest!==bound.session.start){stdout.push(`ASC review-run: この会話の記録の作業開始の発話が、前回のレビュー（${last.outputDir}）の鎖の初回の依頼と違う。古い依頼のまま再確認しない。Reviewerを起動していない。別の作業なら、前の鎖のHigh・Mediumを解決した後に--restartで初回からレビューする。`);return done(2);}
-  // (CodeRabbit on #2313) The re-check extends the request of `last` (its promptFile), so it adds the prompts after the
-  // last one that request holds (kept beside it in that run directory), not after the first review's: each once.
-  const seen=readJson(path.join(last.dir,SEEN_FILE))?.at;
-  // #2442 (CodeRabbit on 23d58a2f2 and 686238ae5): a chain whose first review host-session wrote into the record (with
-  // no binding, or the binding of the chain it carried) has no point its request file was read to: the time of that
-  // binding belongs to the older request, which the new file need not hold. Every prompt of this work after its start
-  // is a candidate; the ones from before that first review that its request holds in full are left out (it was written
-  // then), and nothing after it is (a prompt repeated later is a new instruction). Without an identified start nothing
-  // can be placed: said, not dropped.
-  const firstRun=runs[Math.max(0,chainStart)],hostFirst=!(bound&&!bound.adopted&&chainDir===firstRun?.dir),firstAt=Date.parse(firstRun?.status?.startedAt??'');
-  // A first review asked with the request file the guidance wrote for its run (restart-<NNN>.md) holds what the review
-  // in force had read: the next prompts are the ones after that point (restart-<NNN>.json), as when that chain went on.
-  const sameFile=(a,b)=>{try{return fs.realpathSync(a)===fs.realpathSync(b);}catch{return false;}};
-  const restartFile=hostFirst&&firstRun?path.join(stateDir,`restart-${path.basename(firstRun.dir)}.md`):null;
-  const sourceAt=restartFile&&sameFile(restartFile,firstRun.status?.promptFile)?readJson(restartFile.replace(/\.md$/,'.json'))?.at:undefined;
-  since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:Number.isFinite(sourceAt)?sourceAt:hostFirst&&identified.ok?-Infinity:Infinity;
-  // #2474 (review M2): the file named is the one the next re-check reads (this run's request, known once it is written).
-  if(hostFirst&&!Number.isFinite(seen)&&!Number.isFinite(sourceAt)&&!identified.ok)recovery.push(file=>`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば、次の再確認が読む依頼file（${file}）の末尾に「${RESTORED_HEADING}」の見出しを付けて足し、commitを足した次の再確認で読ませる（同じHEADで同じ命令を実行し直しても、前回の判定を再提示するだけで足した原文を読まない）。`);
-  // A long prompt is held when the request holds its text; a short one ("はい、進めて") only as a whole line, so a short
-  // word inside another sentence is never taken for it (CodeRabbit on e9b5a58e5). What is left out is in the request.
-  let held='',heldLines=new Set();if(hostFirst)try{const text=fs.readFileSync(promptFile,'utf8');held=flat(text);heldLines=new Set(text.split(/\r?\n/).map(norm));}catch{/* unreadable: stopped above */}
-  const heldBefore=e=>hostFirst&&!Number.isFinite(sourceAt)&&!(e.at>=firstAt)&&(norm(e.text).length>=MIN_TEXT?held.includes(flat(e.text)):heldLines.has(norm(e.text)));
-  const resumedCur=Boolean(found.origin?.sessionId&&found.cur.sessionId!==found.origin.sessionId);
-  // #2474: only this work's prompts (the parent's other matters in the same record are not its additions); the ones left
-  // out still move the point the next re-check reads from, so they are said once. The start prompt of the session's next
-  // worktree, which sessionRequest leaves out of the additions, is a candidate too, so it is counted (review M1).
-  const next=identified.ok?identified.nextStart:resumedCur?null:nextStartOf((found.cur.entries??[]).filter(e=>Number.isFinite(e.at)),{origin:found.origin,until:found.until});
-  // (CodeRabbit on 42963e18) Every block of the next start prompt (one uuid), from the record the start was read from.
-  const nextBlocks=next?(found.checked.entries??[]).filter(e=>next.uuid!=null?e.uuid===next.uuid:e===next):[];
-  const recorded=identified.ok?[...identified.additions,...nextBlocks].sort((a,b)=>a.at-b.at):(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true,...(resumedCur?{resumed:true}:{})}));
-  const candidates=recorded.filter(e=>e.at>since&&!heldBefore(e));
-  // (CodeRabbit on 42963e18) The worktree's repository is read once, only for a reference that names one; unknown, such
-  // a reference is not this work's (as foreignIssue).
-  let ownRepo;const isOwn=ref=>{if(ref.repository===null)return true;if(ownRepo===undefined)try{ownRepo=repositoryOf(worktree);}catch{ownRepo=null;}return sameRepository(ref.repository,ownRepo);};
-  const scoped=recheckScope(candidates,{origin:found.origin,until:found.until,next,all:recorded,isOwn});additions=scoped.kept;
-  leftAt=Math.max(-Infinity,...candidates.map(e=>e.at));
-  recovery.push(file=>recheckLeftLine(scoped.left,file));
+  // Only the prompts the Agent chose (never one the record seemed to tie to this work); every prompt read moves the point
+  // the next re-check reads from, and the ones not chosen are said once the run completes.
+  additions=later.choice.chosen;since=later.since;leftAt=later.leftAt;
  }else{
   // (CodeRabbit on #2313) The next call reads the record from the last prompt this request holds: with an identified start,
   // every prompt after it is in the request (taken with the start, or beside a file), so that is lastAt. (CodeRabbit 2nd)
@@ -1663,15 +1707,19 @@ export async function runReviewRun(args,deps={}){
  // establish that a previous warning is absent in the current check; old prompt headings are not warning items.
  const designBase=r.mergeBase,designScopes=reviewDesignScopes(worktree,designBase,recheck?last.status.targetHead:null,deps.designWarnings);
  const design=recheck?compareDesignWarnings({...designScopes,previous:priorDesignSnapshot(last,designBase)}):designScopes.current.lines.filter(l=>l!==DESIGN_QUESTION);
+ // The chosen prompts, copied from the record (request-additions.md beside this run's request; its hash goes to the
+ // review record, so the chain holds what the Reviewer was given).
+ let copied=null;
+ if(recheck&&additions.length){const text=additionsText(additions),file=path.join(runDir,ADDITIONS_FILE);fs.writeFileSync(file,text,{flag:'wx',mode:0o600});copied={file,text,sha256:sha256Of(text),count:additions.length};}
  if(recheck&&(o.uncertain.length||additions.length||verification||design.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`
-   +(additions.length?additionParts(additions,'### 初回のレビューの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。元要求への追記として扱う。古い順）').join('\n')+'\n':'')
+   +(additions.length?`${ADDITIONS_HEADING}\n\n${copied.text}\n`:'')
    +(verification?`### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n${bullets(verification.request,'- （記載なし）')}\n`:'')
    +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
    +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'');
   const own=path.join(runDir,'request.md');fs.writeFileSync(own,fs.readFileSync(promptFile,'utf8')+notes,{flag:'wx',mode:0o600});promptFile=own;
-  if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${promptCount(additions)}件を、追記として再確認の依頼に入れた。`);
+  if(additions.length)stdout.push(`ASC review-run: 選んだ利用者の発話${additions.length}件（番号 ${additions.map(u=>u.n).join('、')}）を、会話の記録から一字も変えずに写して再確認の依頼に入れた（${copied.file}、sha256 ${copied.sha256}）。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
@@ -1716,6 +1764,8 @@ export async function runReviewRun(args,deps={}){
   if(initialRetry)options.retryInitialBase=initialRetry.base;
   // (x2179i) The test --pre-commit ran is the gate's test at this HEAD when the tree declares it: not run again.
   if(recheck&&pre?.gate&&pre.head===r.head)options.recheckTestDone=r.head;
+  // The prompts the Agent chose, copied for this run: host-session checks the file against the hash and records both.
+  if(copied)options.requestAdditions={file:copied.file,sha256:copied.sha256,count:copied.count};
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
   // result, and only HEAD's own declaration of that command counts.
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
@@ -1772,7 +1822,13 @@ export async function runReviewRun(args,deps={}){
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
  // (CodeRabbit on 42963e18) Said once the run is complete: a run that stopped or failed is not the one the next re-check
  // continues (its request is removed or not read), and its retry places the same prompts again and says it then.
- for(const line of recovery.map(f=>f(promptFile)))if(line)stdout.push(line);
+ // The prompts this run listed and the Agent did not choose: decided once the run has a verdict (the next re-check
+ // continues it), and said in one line with the command that still adds one.
+ if(later&&run.status.review?.verdict){
+  const {chosen,declined}=later.choice;
+  try{writeUtterances(stateDir,settleUtterances(later.ledger,{chosen,declined}));}catch{/* not kept: asked again next time */}
+  if(declined.length)stdout.push(`ASC review-run: 前回の依頼の後の利用者の発話のうち${declined.length}件（番号 ${declined.map(u=>u.n).join('、')}）は、選ばれていないため再確認の依頼に入れなかった。この作業への追記なら、番号を付けて実行する（${noOpenFindings(run.status)?'同じHEADのままなら、その追記を読む再確認になる':'指摘の是正をcommitする命令に付ける'}）: ${cmd(noOpenFindings(run.status)?'include':'includeFix')}`);
+ }
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
  const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])]},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}

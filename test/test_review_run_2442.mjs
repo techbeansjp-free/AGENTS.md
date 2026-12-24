@@ -65,7 +65,12 @@ test('#2442: the allowed new first review the guidance names is the next run of 
  assert.equal(outputDir,path.join(stateOf(f),'004','review'),'the next run of the worktree\'s review-run record');
  assert.equal(state.review.kind,'initial');assert(state.review.carried?.statusSha256?.length,'it carries the open Medium');
  // The same HEAD: review-run reads the new first review as the chain (no launch), not the capped chain.
- const launched=f.launches().length,replay=await plain(f);
+ // #2491: the prompts after the request the new first review was asked with are listed for the Agent (the one said again
+ // after it too, as a new instruction); what that request holds is not (r0-Q2). Nothing is added by itself.
+ const launched=f.launches().length,ask=await plain(f);
+ assert.equal(ask.exitCode,2,ask.stdout);assert.equal(f.launches().length,launched);
+ assert.deepEqual([...ask.stdout.matchAll(/^ {2}\[(\d+)\] 「(.*)」$/gm)].map(m=>[Number(m[1]),m[2]]),[[1,LATER],[2,LATER]]);
+ const replay=await runReviewRun([f.repo,'--base','main','--include-utterance','none'],f.deps);
  assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,launched);
  assert.doesNotMatch(replay.stdout,/2回の再確認を終えても/);
  assert.match(replay.stdout,/\/004\/review\/status\.json/);
@@ -81,7 +86,7 @@ test('#2442: the allowed new first review the guidance names is the next run of 
  assert.equal(resolution.review.previous[0].outputDir,fs.realpathSync(outputDir));
  assert.equal(f.testRuns(),tested+1,'the chain\'s test (the --test-command of the capped chain) runs again: its binding goes on');
  const input=f.launches().at(-1).input;
- assert.equal(input.split(LATER).length-1,2,'a prompt after the request the new first review was asked with: added once; said again after it: added again');
+ assert.equal(input.split(LATER).length-1,0,'a prompt the Agent did not choose is not added');
  assert.equal(input.split(START).length-1,1,'what the request holds is not added again (r0-Q2)');
  assert.equal(input.split(ADDED).length-1,1,'a prompt of the older request reaches the Reviewer once (CodeRabbit on 686238ae5)');
  // A later commit: the re-check of its diff, by review-run.
@@ -159,18 +164,23 @@ test('#2442 r0-Q1: a chain without a binding is not re-checked as verified witho
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  // CodeRabbit on 686238ae5: the commit before the re-check waits for a test too.
  fs.writeFileSync(path.join(f.repo,'lib','extra.mjs'),'export const extra=1;\n');
- const early=await runReviewRun([f.repo,'--base','main','--pre-commit'],f.deps);
+ // #2491: the prompts the request file lacks are listed by number (the one it holds as a line is not); the Agent
+ // chooses them, and the stops below come after that choice.
+ const ask=await runReviewRun([f.repo,'--base','main','--pre-commit'],f.deps);
+ assert.equal(ask.exitCode,2,ask.stdout);assert.deepEqual([...ask.stdout.matchAll(/^ {2}\[(\d+)\] 「(.*)」$/gm)].map(m=>m[2]),[EXTRA,OK]);
+ const CHOSEN=['--include-utterance','1,2'];
+ const early=await runReviewRun([f.repo,'--base','main','--pre-commit',...CHOSEN],f.deps);
  assert.equal(early.exitCode,2,early.stdout);assert.match(early.stdout,/検証の命令の記録が無く[\s\S]*--test-command '<testの命令>'/);
  // A --no-test is refused where the project has tests (independent review 006 M1).
  fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test','calc.test.mjs'),'import test from "node:test";test("x",()=>{});\n');
- const skipped=await runReviewRun([f.repo,'--base','main','--pre-commit','--no-test','none'],f.deps);
+ const skipped=await runReviewRun([f.repo,'--base','main','--pre-commit','--no-test','none',...CHOSEN],f.deps);
  assert.equal(skipped.exitCode,2,skipped.stdout);assert.match(skipped.stdout,/--no-testを受け付けない/);
  fs.rmSync(path.join(f.repo,'test'),{recursive:true,force:true});
  fs.rmSync(path.join(f.repo,'lib','extra.mjs'));
- const launched=f.launches().length,stop=await plain(f);
+ const launched=f.launches().length,stop=await runReviewRun([f.repo,'--base','main',...CHOSEN],f.deps);
  assert.equal(stop.exitCode,2,stop.stdout);assert.equal(f.launches().length,launched,'nothing launched');
  assert.match(stop.stdout,/--test-command '<testの命令>'/);
- const tested=f.testRuns(),went=await f.run([]);
+ const tested=f.testRuns(),went=await f.run(CHOSEN);
  assert.equal(went.exitCode,0,went.stdout);assert.equal(f.testRuns(),tested+1,'the given command verifies the re-check');
  // CodeRabbit on 23d58a2f2: with no point the request was read to, the prompts of this work its request file lacks go in.
  const START_AT=f.launches().at(-1).input;
