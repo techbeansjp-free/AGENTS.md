@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
-import {shellQuote} from './source-limits.mjs';
 
 /**
  * Opt-in, read-only check of a user's spec tree against its own placement table (#1830, table from #1827).
@@ -198,6 +197,9 @@ export function specDirectoryOf(file,root){
  }
  return null;
 }
+
+/** A POSIX shell single-quoted word: no expansion of $, backquotes or quotes inside. */
+const shellQuote=text=>`'${text.replaceAll("'","'\\''")}'`;
 
 /** The additionalContext text for the findings that concern the edited file; null when there are none. */
 export function hookMessage(result,edited,shownSpecs){

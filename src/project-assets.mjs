@@ -75,8 +75,7 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The review record, the captured request and the session location, moved below review-run and host-session, add
 // src/review-record.mjs, src/session-request.mjs and src/session-location.mjs: 367 (same reserve).
 // review-run's test in its own process group, src/test-process-group.mjs: 368 (same reserve).
-// #2499 adds the move of a reused branch name, src/branch-move.mjs: 369 (same reserve).
-const maxAssets=369;
+const maxAssets=368;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

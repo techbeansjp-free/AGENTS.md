@@ -29,7 +29,7 @@ test('#2301 M2: review-run continues and replays a Git-verified renamed branch, 
  const last=loadReviewStatus([statusFile(f,'002')])[0].status;assert.equal(last.review.kind,'remediation');assert.equal(openChain(f.repo),null);assert.equal(last.branch,'renamed');assert.equal(last.review.previous[0].statusSha256,first.statusSha256);
  git(f.repo,'branch','-m','renamed-again');const replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);
  git(f.repo,'switch','-qc','unrelated');const other=await f.run([]);assert.equal(other.exitCode,2,other.stdout);assert.doesNotMatch(other.stdout,/前回レビュー済み/);assert.equal(f.launches().length,2);git(f.repo,'switch','-q','renamed-again');
- git(f.repo,'branch','feature');const reused=await f.run([]);assert.equal(reused.exitCode,2,reused.stdout);assert.match(reused.stdout,/previously renamed branch name has been reused/);assert.match(reused.stdout,/existing now: feature, renamed-again/);assert.match(reused.stdout,/feature \(at [0-9a-f]{40}\): node '[^']*asc-v05\.mjs' branch-move '[^']*' 'feature' --tip [0-9a-f]{40}/);assert.equal(f.launches().length,2);
+ git(f.repo,'branch','feature');const reused=await f.run([]);assert.equal(reused.exitCode,2,reused.stdout);assert.match(reused.stdout,/previously renamed branch name has been reused/);assert.match(reused.stdout,/existing now: feature, renamed-again/);assert.match(reused.stdout,/feature at [0-9a-f]{40} \(upstream: /);assert.doesNotMatch(reused.stdout,/branch-move/);assert.equal(f.launches().length,2);
 });
 test('#2340: a finding published during verification stops an unapproved fresh review',async t=>{
  const {recordReview}=await import('../src/review-ledger.mjs');

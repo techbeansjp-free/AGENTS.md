@@ -64,7 +64,6 @@
   "src/review-result.mjs",
   "src/review-evidence.mjs",
   "src/base-merge.mjs",
-  "src/branch-move.mjs",
   "src/review-context.mjs",
   "src/review-run.mjs",
   "src/test-process-group.mjs",
