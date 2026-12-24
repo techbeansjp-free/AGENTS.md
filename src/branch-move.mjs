@@ -56,9 +56,16 @@ function newName(worktree,live,name){
  }
  throw fail(`No new name for ${name} could be found`);
 }
+/** Point the HEAD of a worktree from <from> to <to>, only if it still names <from>: one checked update (symref-update),
+ * or, with a Git older than that command (before 2.46), a read of HEAD just before git symbolic-ref (reviewer M2). */
 function pointHead(place,from,to){
  const result=git(place,['update-ref','--no-deref','--stdin'],`symref-update HEAD ${HEADS}${to} ref ${HEADS}${from}\n`);
- if(result.status!==0)throw fail(`The HEAD of ${place} could not be moved from ${from} to ${to}: ${result.stderr.trim()}`);
+ if(result.status===0)return;
+ if(/unknown command/i.test(result.stderr)){
+  const now=git(place,['symbolic-ref','-q','HEAD']);
+  if(now.status===0&&now.stdout.trim()===`${HEADS}${from}`&&git(place,['symbolic-ref','HEAD',`${HEADS}${to}`]).status===0)return;
+ }
+ throw fail(`The HEAD of ${place} could not be moved from ${from} to ${to}: ${result.stderr.trim()}`);
 }
 function moveConfig(worktree,from,to){
  const out=git(worktree,['config','--local','-z','--get-regexp','^branch\\.']);
@@ -94,6 +101,8 @@ export function moveReusedBranch(worktree,name,tip){
   if(made.status!==0)throw fail(`${moved} could not be made: ${made.stderr.trim()}`);
   live=branches(worktree);
  }
+ // Before anything else changes (also when an earlier run made the new name): the name, if still there, is at the tip.
+ if(live.has(name)&&live.get(name)!==tip)throw fail(`${name} no longer points at ${tip}; nothing was changed (${moved} is at ${tip}); look at both, then run review-run again for the current command`);
  const worktrees=[];
  for(const place of checkedOut(worktree,name)){pointHead(place,name,moved);worktrees.push(place);}
  if(live.has(name)){

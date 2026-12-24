@@ -185,6 +185,15 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
   assert.equal(spawnSync('git',['-C',h.repo,'rev-parse','--verify','--quiet','refs/heads/x']).status,1,where);
   assert.deepEqual(sorted(relatedReviewBranches(h.repo,['y'])),['x','y'],where);
  }
+ // An earlier run made the new name and stopped; the name then advanced and is checked out: the run again changes
+ // nothing (reviewer M1 on the branch-move commit).
+ const e=fixture(t);
+ e.git('branch','x');e.git('branch','-m','x','y');e.git('branch','x');
+ const first=commandsFor(reuseMessage(e.repo,'y'),'x'),start=e.git('rev-parse','x');
+ e.git('update-ref','--create-reflog','-m',`asc branch-move: x at ${start} moved out of its rename chain`,'refs/heads/x-moved',start,'0'.repeat(start.length));
+ e.git('switch','-q','x');const ahead=e.commit('ahead');
+ assert.equal(sh(e.repo,first).status,2);
+ assert.equal(e.git('symbolic-ref','HEAD'),'refs/heads/x');assert.equal(e.git('rev-parse','x'),ahead);assert.equal(e.git('rev-parse','x-moved'),start);
  // The configuration cannot be written (a lock): the run fails after the move, and the same command finishes it.
  const f=fixture(t);
  f.git('branch','x');f.git('branch','-m','x','y');f.git('branch','x');f.git('config','branch.x.remote','origin');f.git('config','branch.x.merge','refs/heads/x');
