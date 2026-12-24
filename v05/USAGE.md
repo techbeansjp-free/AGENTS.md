@@ -176,6 +176,8 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 初回レビューで detached HEAD を使った場合は、作業ブランチをチェックアウトし、判断者が認めた新しい初回レビューで未解決の指摘を引き継ぐ。`merge-check --light` と `--reviewed` は、PR の HEAD を取得済みの対象リポジトリ内で実行する。同じ作業に未解決の High・Medium がある場合は、`--review-status` に独立レビューの証跡を指定する。以前のレビューの差分起点を確認できない場合、引き継いだ全体レビューについて `merge-check` が実際の PR の merge base と全証跡を照合して合格するまで、元の指摘の記録を保全する。
 
+**改名したbranchの旧名を作り直した場合**：ASCは、Gitが記録したbranchの改名（`git branch -m`）を辿り、旧名で残したレビューの記録も新しい名前の記録として扱う。改名の前後の名前のうち2つ以上が今あるとき（改名した後に旧名でbranchを作り直したとき等）は、旧名の記録がどちらのbranchのものかを決められないため、そのbranchの`review-run`・`merge-check`は止まる。止まったときの出力には、改名で繋がる名前、そのうち今ある名前、根拠のGitの記録（reflogの行）、解消の命令が出る。解消の手順は、作り直した側のbranchを、改名を使わずに別の名前へ移すことである：`git branch <新しい名前> <作り直した名前> && git branch -D <作り直した名前>`（そのbranchをcheckoutしているworktreeでは、1つ目の命令の代わりに`git switch -c <新しい名前>`を実行してから2つ目を実行する）。作り直したbranchの作業が要らなければ、`git branch -D <作り直した名前>`だけでよい。作り直した側を`git branch -m`で改名しても、新しい名前が同じ連なりに加わるため解消しない。両方の名前がある間は、作り直した名前の`review-run`も止まるため、その名前にASCのレビューの記録は増えない。旧名の記録は改名した側のbranchのものとして残るので、この手順で別のbranchの記録が混ざることはない。改名の連なりにPRのbranchを含まない別のbranchだけが作り直しを含むときは、そのbranchの指摘がこのPRに届かない限り、このPRの`merge-check`は止まらない。
+
 **GitHubの必須checkがない場合**
 
 baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredChecks` は `missing` になる。GitHubのcheck runやcommit statusを求める場合は `--require-check <name>` を必要な数だけ付ける。ローカルで検証する場合は次の手順を使う。設定済みの必須checkがある場合は、ローカルの証拠を渡してもGitHubでの全成功が必要になる。どの経路（`--require-check`・`--local-check`・設定済みの必須check）でも、rulesetsとbranchの応答が型どおりに読めなければ（ruleの`type`が文字列でない、必須checkの規則の`required_status_checks`が一覧でないか`strict_required_status_checks_policy`が真偽値でない、branchの`protected`が真偽値でない等）、`requiredChecks`と`upToDate`は`unreadable`になり失敗する。同じ名前のcheck runの`id`が整数でなければ最新を決められないため、`requiredChecks`は`unreadable`になる。

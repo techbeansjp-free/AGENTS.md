@@ -804,11 +804,17 @@ function entryProblem(entry,branch,name){
  * never hold a rename, are not, so their count does not change the read. */
 const branchAliasReads=new WeakMap();
 const RENAME_RECORD=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s;
-const renameGroup=subject=>{const match=RENAME_RECORD.exec(subject);return match?[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)]:null;};
+// Each line is the reflog entry (%gD; a ref name has no tab) and its subject. A group is [old, new], with the line as its
+// evidence (`record`), shown when a reuse stops.
+const renameGroup=line=>{
+ const tab=line.indexOf('\t'),subject=line.slice(tab+1),match=RENAME_RECORD.exec(subject);
+ if(tab<0||!match)return null;
+ const group=[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)];group.record=`${line.slice(0,tab)}: ${subject}`;return group;
+};
 function readBranchAliases(worktree,common=commonDirOf(worktree)){
  let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
  // Match the exact ref names, preserving significant whitespace.
- const read=refs=>gitRun(worktree,['reflog','show','--format=%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
+ const read=refs=>gitRun(worktree,['reflog','show','--format=%gD%x09%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
  let log=read(['--branches','main-worktree/HEAD',...ids.map(id=>`worktrees/${id}/HEAD`)]);
  // A HEAD Git cannot name (unborn, or a worktree removed meanwhile): every reflog, as before #2462.
  if(log.status!==0||log.error)log=read(['--all']);
@@ -832,8 +838,21 @@ function branchAliases(worktree,snapshots,pass){
  return reads.get(key);
 }
 
-/** Resolve local aliases recorded by Git, without using commit equality as branch identity. */
-export function relatedReviewBranches(worktree,branches,snapshots,pass){
+/** The stop when a chain of renames has more than one existing name: its names, the existing ones, the Git records and
+ * the command that moves a name made again out of the chain (a rename would join the new name to it). The name made
+ * again is an earlier name of a rename that exists now; the branch judged is kept unless it is that name. */
+function reusedNameStop(seed,aliases,groups,liveNames){
+ const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),earlier=new Set(groups.filter(group=>group.some(name=>aliases.has(name))).map(([old])=>old));
+ const reused=live.filter(name=>earlier.has(name)),keep=liveNames.has(seed)&&!reused.includes(seed)?seed:null;
+ const move=keep?(reused.length?reused:live.filter(name=>name!==keep)):reused.includes(seed)?[seed]:null;
+ const records=[...new Set(groups.filter(group=>group.some(name=>aliases.has(name))).map(group=>group.record))].slice(0,6);
+ const how=move?`move ${move.join(', ')} out of it under a new name, without a rename: ${move.map(name=>`git branch <new-name> ${name} && git branch -D ${name}`).join('; ')}`:`keep one of ${live.join(', ')} and move each other one out of it under a new name, without a rename: git branch <new-name> <name> && git branch -D <name>`;
+ return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}). To resolve, ${how} (where it is checked out, git switch -c <new-name> replaces the first command)`);
+}
+/** Resolve local aliases recorded by Git, without using commit equality as branch identity. With reuse 'include', a chain
+ * with more than one existing name does not stop and is taken whole: only for a caller to which more aliases can only add
+ * a reason to stop (another branch's findings, prReviewBranches). */
+export function relatedReviewBranches(worktree,branches,snapshots,pass,{reuse='stop'}={}){
  const selected=new Set(branches.filter(validBranchName));
  if(!selected.size)return [...branches];
  const {groups,liveNames}=branchAliases(worktree,snapshots,pass);
@@ -842,12 +861,12 @@ export function relatedReviewBranches(worktree,branches,snapshots,pass){
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
  for(const seed of branches.filter(validBranchName)){
   const aliases=new Set([seed]);let old;do{old=aliases.size;for(const group of groups)if(group.some(name=>aliases.has(name)))for(const name of group)aliases.add(name);}while(old!==aliases.size);
-  if([...aliases].filter(name=>liveNames.has(name)).length>1)throw stop('ASC_CHAIN_UNREADABLE','A previously renamed branch name has been reused; establish the review branch identity');
+  if(reuse!=='include'&&[...aliases].filter(name=>liveNames.has(name)).length>1)throw reusedNameStop(seed,aliases,groups,liveNames);
  }
  const result=[...selected];
  if(snapshots){
   const identity=values=>JSON.stringify([...values].sort());
-  retainReviewInventory(snapshots,`review aliases:${worktree}:${identity(branches)}`,pass=>identity(relatedReviewBranches(worktree,branches,undefined,pass)),identity(result),{deferred:true});
+  retainReviewInventory(snapshots,`review aliases${reuse==='include'?' including reuse':''}:${worktree}:${identity(branches)}`,pass=>identity(relatedReviewBranches(worktree,branches,undefined,pass,{reuse})),identity(result),{deferred:true});
  }
  return result;
 }
@@ -948,7 +967,10 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  retainReviewInventory(snapshots,`ledger branches:${common}:${JSON.stringify([...own].sort())}`,()=>ledgerInventory(common,own),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
  const aliases=new Map();
- const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],scan));return aliases.get(name);};
+ // #2499: another branch's aliases are taken whole even when a name of its chain was made again. Every use below only
+ // excludes its findings when all of its aliases' refs allow it, or stops when any of them reaches this PR, so more names
+ // can only keep the stop; the PR branch's own chain (selected) still stops on a reuse.
+ const aliasesOf=name=>{if(!aliases.has(name))aliases.set(name,relatedReviewBranches(worktree,[name],scan,undefined,{reuse:'include'}));return aliases.get(name);};
  // #2475: a view is what one read of the branches says (the scan's, or a boundary's fresh one): its rows, its local
  // branch names, the aliases and tips of a name. The judgement of another branch takes the view it is made from.
  const independentBranch=(name,v=view)=>{const refs=v.branches.filter(([ref])=>v.aliasesOf(name).includes(ref.slice(HEADS_PREFIX.length)));return Boolean(refs.length&&refs.every(ref=>destinations(ref).length&&destinations(ref).every(([remote,destination])=>remote&&destination&&(independent.has(remote)||(matching.has(remote)&&destination!==target)))));};
@@ -1161,7 +1183,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  const REACHING=`other branches reaching this PR:${worktree}:${repo}:${prBranch}`;
  retainReviewInventory(snapshots,REACHING,pass=>{
   const fresh=prReviewBranchMapping(worktree,repo,prBranch,undefined,pass),known=new Map();
-  const aliasesNow=name=>{if(!known.has(name))known.set(name,relatedReviewBranches(worktree,[name],undefined,pass));return known.get(name);};
+  const aliasesNow=name=>{if(!known.has(name))known.set(name,relatedReviewBranches(worktree,[name],undefined,pass,{reuse:'include'}));return known.get(name);};
   // (CodeRabbit) The history may have become shallow or grafted meanwhile: a judgement here reads it again, once.
   let partialNow;
   const now={branches:fresh.branches,localBranches:fresh.localBranches,aliasesOf:aliasesNow,branchTip:tipOf(fresh.branches),shallow:()=>partialNow??=partialHistory(worktree,common)},reaching=[];
