@@ -12,6 +12,12 @@ import {validBranchName} from './source-limits.mjs';
 import {parse,preprocess,postprocess} from '../vendor/markdown-parser.mjs';
 
 export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
+/** #2510 (CodeRabbit on 01513982e): a review record whose verdict left out findings given as settled by the decision owner
+ * (review.decidedFindings) has its own schema, so an ASC before it, which does not read the decisions again, refuses the
+ * record instead of taking its verdict as an ordinary clean one. */
+export const DECIDED_REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v2';
+export const reviewSchemaOk=review=>review?.schema===REVIEW_EVIDENCE_SCHEMA&&review.decidedFindings===undefined
+ ||review?.schema===DECIDED_REVIEW_EVIDENCE_SCHEMA&&Array.isArray(review.decidedFindings)&&review.decidedFindings.length>0;
 const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const fullGitSha=value=>typeof value==='string'&&SHA.test(value);
 const statusHash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -922,7 +928,7 @@ export const findingFullId=(statusSha256,id)=>`f-${statusSha256}-${id}`;
 export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4})$/;
 /**
  * The High and Medium findings one review (one part of a split review) leaves open, as ids, or null when they cannot be
- * told exactly: the catalogue of a first review or a re-check of later commits, or the leading id of each open line of a
+ * told exactly: the catalogue of a first review, a re-check of later commits or a check of base merge resolutions, or the leading id of each open line of a
  * re-check, must give as many distinct ids of each severity as its verdict line counts. A decision is bound to these ids
  * (question-decisions.mjs), so anything short of an exact match identifies nothing and the findings stay open.
  */
@@ -931,7 +937,9 @@ export function openFindingsOf({status,result}){
  if(!verdict||!Number.isSafeInteger(verdict.high)||!Number.isSafeInteger(verdict.medium))return null;
  if(verdict.high+verdict.medium===0)return [];
  const exact=ids=>ids.length===verdict.high+verdict.medium&&ids.every(id=>/^[HM]\d{1,4}$/.test(id))&&new Set(ids).size===ids.length?ids:null;
- if(review.kind==='initial'||review.kind===DELTA_KIND){
+ // A check of base merge resolutions and a re-check of later commits are written as a first review (verdictSection), so
+ // their findings are read from the catalogue as well; only a remediation re-check lists open lines.
+ if(review.kind!=='remediation'){
   const list=findingsCatalogue(result);if(!list)return null;
   const of=severity=>list.filter(f=>f.severity===severity);
   if(of('High').length!==verdict.high||of('Medium').length!==verdict.medium)return null;
@@ -1141,7 +1149,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
  // merge-check reads the same merges from GitHub.
  const prior=previous[0];
  const phase=resolution||delta?targetHead:questionPhase??prior?.status?.review?.questionPhase??(startsPhase(prior?.status?.review?.kind)?prior.targetHead:null);
- return {schema:REVIEW_EVIDENCE_SCHEMA,kind:resolution?MERGE_RESOLUTION_KIND:delta?DELTA_KIND:previous.length?'remediation':'initial',round,base:base??null,
+ return {schema:decidedFindings?.size?DECIDED_REVIEW_EVIDENCE_SCHEMA:REVIEW_EVIDENCE_SCHEMA,kind:resolution?MERGE_RESOLUTION_KIND:delta?DELTA_KIND:previous.length?'remediation':'initial',round,base:base??null,
   ...(phase?{questionPhase:phase}:{}),
   ...(carriedQuestions.length?{carriedQuestions}:{}),
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
@@ -1190,7 +1198,7 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds
   const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
   if(!fullGitSha(status.targetHead))throw Error(`The previous review ${real} has no Git target HEAD`);
-  if(!status.review||status.review.schema!==REVIEW_EVIDENCE_SCHEMA)throw Error(`The previous review ${real} has no review record (an older ASC); run a full review without --previous-review`);
+  if(!reviewSchemaOk(status.review))throw Error(`The previous review ${real} has no review record (an older ASC); run a full review without --previous-review`);
   if(typeof result!=='string'||!result.trim())throw Error(`The previous review ${real} has no result.txt`);
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
   // Without a verdict line nobody knows whether High or Medium remain; a review of uncommitted changes did not review its HEAD.
@@ -1351,7 +1359,7 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
  if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
  const identity=reviewIdentityProblem(status,file);if(identity)return identity;
  if(status.status!=='completed'&&!(allowQuestionFailure&&status.status==='failed'&&status.failure?.cause==='review-question-evidence'))return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
- if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
+ if(!reviewSchemaOk(review))return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
  // (astra・Fable on 970122229, M2) The record's kind, round and links are checked here, once for every reader (merge-check,
  // review-run, the Stop hook): a malformed link ({} or an object with a length) is an unusable record, never a TypeError
  // later in the walk of the chain.

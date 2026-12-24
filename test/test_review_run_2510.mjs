@@ -79,6 +79,23 @@ test('#2510: host-session and review-run settle the findings merge-check settles
  for(const decided of [[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`)],[comment(1,`asc-question-decision r0-Q1 対象内\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)]]){
   comments=decided;assert.equal(chainFindingDecisions(f.repo,chain,{gh}).settled.size,0);
  }
+ // (CodeRabbit on 01513982e) A record that leaves a finding out as settled has its own schema, which an older ASC refuses.
+ assert.equal(later.status.review.schema,'asc-review-evidence/v2');
+ // The next re-check is given M1 again (from the previous review's decidedFindings), read again on GitHub.
+ comments=[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)];
+ f.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0+0;\n');f.review(CLEAN);
+ const second=await f.run(['--unreached-question','r0-Q1'],{gh});
+ assert.equal(second.exitCode,0,second.stdout);
+ assert(f.launches().at(-1).input.includes(`(${id}): bound to r0-Q1, decided 対象外`),'the settled finding goes on to the next re-check');
+ // The binding revoked: a clean re-check that left M1 out did not resolve the first review, so a new first review of the
+ // whole PR carries M1 again.
+ comments=[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`)];
+ const before=f.launches().length;
+ await hostReview(f,f.repo,path.join(stateOf(f),'009','review'),'repo 新しい初回',[],{gh});
+ const fresh=f.launches().slice(before).map(l=>l.input).join('\n');
+ assert.match(fresh,/## ASC open findings of an earlier review of this work/);
+ assert(fresh.includes(entry.status.outputDir),'the first review that raised M1 is carried');
+ assert.doesNotMatch(fresh,/## Earlier findings settled by the decision owner/);
 });
 
 test('#2510: bindings of one finding at the same time to different questions settle nothing',()=>{
@@ -113,4 +130,25 @@ test('#2510: a new first review carrying a split review gives its bound findings
  }
  const later=loadReviewStatus([path.join(stateOf(f),'002','review')]);
  for(const part of later)assert.deepEqual(part.status.review.decidedFindings.map(x=>x.id).sort(),[...ids].sort());
+});
+
+test('#2510: a binding whose quote shows no words (an HTML comment, quote marks alone) is not taken',()=>{
+ const source='a'.repeat(64),id=`f-${'b'.repeat(64)}-M1`,q=`r0-${source}-Q1`;
+ const questions=[{id:q,source,raisedAt:'2026-12-01T00:00:00Z'}],findings=[{id,raisedAt:'2026-12-01T00:00:00Z'}];
+ const decide=comment(1,`asc-question-decision ${q} 対象外\nasc-question-source ${q} ${source}`);
+ const settledBy=quote=>settledQuestionDecisions(github(()=>[decide,comment(2,`asc-question-finding ${id} ${q}\n\n${quote}`)]).gh,'o/r','feature',questions,findings).findings.size;
+ for(const quote of ['> ','> <!-- 対象外でよい -->','>> >','<!--\n> 対象外でよい\n-->','> <!-- 閉じない'])assert.equal(settledBy(quote),0,JSON.stringify(quote));
+ for(const quote of ['> 対象外でよい','>> 対象外でよい','> <!-- x --> 対象外でよい'])assert.equal(settledBy(quote),1,JSON.stringify(quote));
+});
+
+test('#2510: a check of base merge resolutions and a re-check of later commits name their findings from the catalogue',()=>{
+ const list=catalogue([{id:'H1',severity:'High'},{id:'M1',severity:'Medium'}]);
+ for(const kind of ['merge-resolution','delta'])assert.deepEqual(openFindingsOf({status:{review:{kind,verdict:{high:1,medium:1,low:0}}},result:`### H1 x\n### M1 y\n${list}`}),['H1','M1'],kind);
+});
+
+test('#2510: the next step does not tell to fix findings the decision owner settled',async()=>{
+ const {nextStep}=await import('../src/review-run.mjs');
+ const status={review:{kind:'initial',round:0,verdict:{high:0,medium:2,low:0,question:0}}};
+ assert.match(nextStep(status,[],null,1),/High・Mediumと同じ種類の箇所も確認して直し/,'one is still open');
+ assert.doesNotMatch(nextStep(status,[],null,2),/直し/,'both are settled');
 });

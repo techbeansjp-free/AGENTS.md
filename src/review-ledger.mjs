@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -286,7 +286,7 @@ function cleanReviewScope(commonDir,open,snapshots){
   // All preceding groups and the successor used by merge-check still need completed evidence.
   if(group.some(entry=>{
    const {status,statusSha256}=entry,diagnostic=depth===0&&knownClean&&verifiedQuestionFailure(entry);
-   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
+   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||!reviewSchemaOk(status.review)||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
   }))return false;
   for(const entry of group)seen.add(entry.statusSha256);
   const first=group[0].status;

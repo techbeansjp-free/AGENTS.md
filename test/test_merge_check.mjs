@@ -3103,7 +3103,7 @@ test('#2510: a finding a later request gave as settled is verified again: a deci
  const first=chain[0].statusSha256;
  // The re-check's status records the finding it was given as settled (host-session writes review.decidedFindings).
  const given=(decision,{rebind=true}={})=>{
-  const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-08T00:00:00Z'}];
+  const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-08T00:00:00Z'}];
   const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
   const entries=[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}];
   const source=`asc-question-source r0-Q1 ${first}`;
@@ -3114,10 +3114,17 @@ test('#2510: a finding a later request gave as settled is verified again: a deci
  const revoked=given('対象内');assert.equal(revoked.status,'fail');assert.match(revoked.detail,new RegExp(`f-${first}-M1 went to a later Reviewer as settled, and the decision is no longer in force`));
  assert.equal(given('対象外',{rebind:false}).status,'fail');
  // A recorded id whose review is neither in the chain nor carried by it is refused.
- const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.decidedFindings=[{id:`f-${'9'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${'9'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
  const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
  const unknown=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}]);
  assert.match(detail(unknown,'reviewEvidence'),/review\.decidedFindings names f-9{64}-M1, which is not a finding of a review this chain continues or carries/);
+ // (CodeRabbit on 01513982e) The record that leaves findings out has its own schema: an older ASC, which reads only
+ // asc-review-evidence/v1, refuses it, and the old schema with decidedFindings is refused here.
+ const old=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));old.review.schema='asc-review-evidence/v1';old.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const oldBytes=JSON.stringify(old);fs.writeFileSync(chain[1].file,oldBytes);
+ const refused=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status:old,statusSha256:sha256(oldBytes)}]);
+ assert.match(detail(refused,'reviewEvidence'),/no review record \(written by an older ASC\)/);
+ assert.match(revoked.detail,/run a new first review of the whole PR/);
 });
 
 // #2510 (the shape of the new first review that stopped the PR, minimized): it carries an earlier review's questions; the

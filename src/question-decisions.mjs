@@ -93,8 +93,12 @@ function prComments(gh,repo,pr,prData){
  return comments;
 }
 // The decision owner's words go with a line an Agent writes for them (review.md「質問の処置」): a quoted line (">") of
-// prose outside code. Without it the binding is not taken.
-const quotesOwner=body=>unfencedLines(body).some(line=>/^[ \t]{0,3}>[ \t]*\S/.test(line)&&!/^[ \t]{0,3}>[ \t]*asc-question/.test(line));
+// prose outside code. Without it the binding is not taken. (CodeRabbit on 01513982e) The quote shows words: an HTML
+// comment (not shown on GitHub) and nested quote marks alone are no words.
+const quotesOwner=body=>unfencedLines(String(body??'').replace(/<!--[\s\S]*?(?:-->|$)/g,'')).some(line=>{
+ const quoted=/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'';
+ return /[^\s>]/.test(quoted)&&!/^asc-question/.test(quoted);
+});
 // Who wrote the comment and when, or why it decides nothing.
 function decider(c){
  if(!DECIDERS.has(c.author_association))return {why:`author association ${c.author_association??'unknown'}`};
