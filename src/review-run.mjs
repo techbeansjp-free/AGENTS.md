@@ -41,11 +41,11 @@ import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementC
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,sessionOrigins,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
-export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs} from './session-request.mjs';
+export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs,recheckScope} from './session-request.mjs';
 
 function failedAttemptEntries(run){
  const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];
@@ -1393,10 +1393,11 @@ export async function runReviewRun(args,deps={}){
  const recordOf=id=>deps.sessionOf?deps.sessionOf(id):deps.session||deps.sessionTexts?null:sessionEntries({sessionId:id});
  const identify=()=>{
   const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
-  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until:(deps.until??originNext)(worktree,origin),resumed:other&&cur.entries?cur.entries:[]});
-  return {request,checked:made.entries?made:cur,cur};
+  const until=(deps.until??originNext)(worktree,origin);
+  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[]});
+  return {request,checked:made.entries?made:cur,cur,origin,until};
  };
- let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity;
+ let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;const recovery=[];
  if(recheck){
   promptFile=last.status.promptFile;
   if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。${openOf(last)>0?'依頼fileを元に戻して同じ命令を実行する。戻せなければ、未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる。未解決の指摘がある間は--restartを受け付けない）。'+restart():'新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。'}`);return done(2);}
@@ -1420,12 +1421,27 @@ export async function runReviewRun(args,deps={}){
   const restartFile=hostFirst&&firstRun?path.join(stateDir,`restart-${path.basename(firstRun.dir)}.md`):null;
   const sourceAt=restartFile&&sameFile(restartFile,firstRun.status?.promptFile)?readJson(restartFile.replace(/\.md$/,'.json'))?.at:undefined;
   since=Number.isFinite(seen)?seen:!hostFirst&&Number.isFinite(bound?.at)?bound.at:Number.isFinite(sourceAt)?sourceAt:hostFirst&&identified.ok?-Infinity:Infinity;
-  if(hostFirst&&!Number.isFinite(seen)&&!Number.isFinite(sourceAt)&&!identified.ok)stdout.push(`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば初回の依頼file（${promptFile}）に足してから同じ命令を実行する。`);
+  // #2474 (review M2): the file named is the one the next re-check reads (this run's request, known once it is written).
+  if(hostFirst&&!Number.isFinite(seen)&&!Number.isFinite(sourceAt)&&!identified.ok)recovery.push(file=>`ASC review-run: この鎖の初回はreview-runが始めたものでなく、会話の記録からも作業の開始を特定できない（${identified.reason}）。初回の後の利用者の発話を再確認の依頼に加えていない。追記があれば、次の再確認が読む依頼file（${file}）の末尾に「${RESTORED_HEADING}」の見出しを付けて足し、commitを足した次の再確認で読ませる（同じHEADで同じ命令を実行し直しても、前回の判定を再提示するだけで足した原文を読まない）。`);
   // A long prompt is held when the request holds its text; a short one ("はい、進めて") only as a whole line, so a short
   // word inside another sentence is never taken for it (CodeRabbit on e9b5a58e5). What is left out is in the request.
   let held='',heldLines=new Set();if(hostFirst)try{const text=fs.readFileSync(promptFile,'utf8');held=flat(text);heldLines=new Set(text.split(/\r?\n/).map(norm));}catch{/* unreadable: stopped above */}
   const heldBefore=e=>hostFirst&&!Number.isFinite(sourceAt)&&!(e.at>=firstAt)&&(norm(e.text).length>=MIN_TEXT?held.includes(flat(e.text)):heldLines.has(norm(e.text)));
-  additions=(identified.ok?identified.additions:(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true}))).filter(e=>e.at>since&&!heldBefore(e));
+  const resumedCur=Boolean(found.origin?.sessionId&&found.cur.sessionId!==found.origin.sessionId);
+  // #2474: only this work's prompts (the parent's other matters in the same record are not its additions); the ones left
+  // out still move the point the next re-check reads from, so they are said once. The start prompt of the session's next
+  // worktree, which sessionRequest leaves out of the additions, is a candidate too, so it is counted (review M1).
+  const next=identified.ok?identified.nextStart:resumedCur?null:nextStartOf((found.cur.entries??[]).filter(e=>Number.isFinite(e.at)),{origin:found.origin,until:found.until});
+  // (CodeRabbit on 42963e18) Every block of the next start prompt (one uuid), from the record the start was read from.
+  const nextBlocks=next?(found.checked.entries??[]).filter(e=>next.uuid!=null?e.uuid===next.uuid:e===next):[];
+  const recorded=identified.ok?[...identified.additions,...nextBlocks].sort((a,b)=>a.at-b.at):(found.cur.entries??[]).filter(e=>Number.isFinite(e.at)).map(e=>({...e,unsure:true,...(resumedCur?{resumed:true}:{})}));
+  const candidates=recorded.filter(e=>e.at>since&&!heldBefore(e));
+  // (CodeRabbit on 42963e18) The worktree's repository is read once, only for a reference that names one; unknown, such
+  // a reference is not this work's (as foreignIssue).
+  let ownRepo;const isOwn=ref=>{if(ref.repository===null)return true;if(ownRepo===undefined)try{ownRepo=repositoryOf(worktree);}catch{ownRepo=null;}return sameRepository(ref.repository,ownRepo);};
+  const scoped=recheckScope(candidates,{origin:found.origin,until:found.until,next,all:recorded,isOwn});additions=scoped.kept;
+  leftAt=Math.max(-Infinity,...candidates.map(e=>e.at));
+  recovery.push(file=>recheckLeftLine(scoped.left,file));
  }else{
   // (CodeRabbit on #2313) The next call reads the record from the last prompt this request holds: with an identified start,
   // every prompt after it is in the request (taken with the start, or beside a file), so that is lastAt. (CodeRabbit 2nd)
@@ -1639,7 +1655,7 @@ export async function runReviewRun(args,deps={}){
  const adoptedTest=recheck&&!storedTest&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
  fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
- const heldAt=recheck?Math.max(since,...additions.map(e=>e.at)):seenAt;
+ const heldAt=recheck?Math.max(since,leftAt,...additions.map(e=>e.at)):seenAt;
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
  // A re-check with the parent's notes (a finding it disputes with its basis) or the user's later prompts: a request of
  // this run, the previous request unchanged plus them, so the Reviewer of the re-check judges them.
@@ -1655,7 +1671,7 @@ export async function runReviewRun(args,deps={}){
    +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
    +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'');
   const own=path.join(runDir,'request.md');fs.writeFileSync(own,fs.readFileSync(promptFile,'utf8')+notes,{flag:'wx',mode:0o600});promptFile=own;
-  if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${additions.length}件を、追記として再確認の依頼に入れた。`);
+  if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${promptCount(additions)}件を、追記として再確認の依頼に入れた。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
@@ -1754,6 +1770,9 @@ export async function runReviewRun(args,deps={}){
  }
  // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
  const run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ // (CodeRabbit on 42963e18) Said once the run is complete: a run that stopped or failed is not the one the next re-check
+ // continues (its request is removed or not read), and its retry places the same prompts again and says it then.
+ for(const line of recovery.map(f=>f(promptFile)))if(line)stdout.push(line);
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
  const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])]},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}

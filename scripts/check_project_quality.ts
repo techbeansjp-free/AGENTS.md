@@ -431,6 +431,48 @@ function exactKeys(value: Record<string, unknown>, keys: string[]): boolean {
   );
 }
 
+/**
+ * proposal targetの名前の形を確かめる。fileはrepo内の相対path（`/`区切り、
+ * `.`・`..`・空の段なし）、packageFieldは`.`区切りの識別子に限る。
+ * **保護対象の一覧とは照合しない。** 一覧との照合は新規proposalだけが受ける。
+ */
+function targetNameShape(kind: "file" | "packageField", name: string): boolean {
+  if (kind === "packageField")
+    return /^[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*$/u.test(name);
+  return name
+    .split("/")
+    .every(
+      (segment) =>
+        segment !== "" &&
+        segment !== "." &&
+        segment !== ".." &&
+        /^[\w.@+-]+$/u.test(segment),
+    );
+}
+
+/**
+ * 新規proposal（trusted側のregistryに無いもの）のtargetが、今の保護対象の中にあるかを確かめる。
+ *
+ * **履歴のproposalには問わない。** 保護から外したfileを指す登録済みproposalが残っていても、
+ * 後のPRを拒否しない（Issue #2469）。外すこと自体は`scripts/check_project_quality.ts`の変更なので、
+ * 事前の登録が無ければ`validateTrustedQualityMigration`の照合で拒否される。
+ */
+function newProposalTargetErrors(
+  proposal: QualityContractProposal,
+  files: readonly string[],
+): string[] {
+  return proposal.targets
+    .filter((target) =>
+      target.kind === "file"
+        ? !files.some((item) => item === target.name)
+        : !PROTECTED_PACKAGE_FIELDS.some((item) => item === target.name),
+    )
+    .map(
+      (target) =>
+        `${proposal.proposalId}.${target.kind}:${target.name}は現在の保護対象ではありません`,
+    );
+}
+
 function readProposalRegistry(file: string): QualityContractProposalRegistry {
   const value = readObject(file, path.dirname(path.dirname(file)));
   if (
@@ -493,14 +535,14 @@ function readProposalRegistry(file: string): QualityContractProposalRegistry {
         rawTarget.beforeSha256 === rawTarget.afterSha256
       )
         throw new Error(`${file}のtrusted品質proposal targetが不正です`);
-      const allowed =
-        rawTarget.kind === "file"
-          ? [...PROTECTED_FILES, ...V05_PROTECTED_FILES].some(
-              (item) => item === rawTarget.name,
-            )
-          : PROTECTED_PACKAGE_FIELDS.some((item) => item === rawTarget.name);
+      // 登録済みのproposalは削除も変更もできないので、後で保護から外したtargetも
+      // 履歴に残る。ここでは名前の形だけを確かめ、今の保護対象かどうかは
+      // 新規proposalにだけ`newProposalTargetErrors`で問う（Issue #2469）。
       const key = `${rawTarget.kind}:${rawTarget.name}`;
-      if (!allowed || targetKeys.has(key))
+      if (
+        !targetNameShape(rawTarget.kind, rawTarget.name) ||
+        targetKeys.has(key)
+      )
         throw new Error(`${file}のtrusted品質proposal target境界が不正です`);
       targetKeys.add(key);
       targets.push({
@@ -665,6 +707,7 @@ function validateTrustedQualityMigration(
   errors.push(...validateProtectionBootstrap(root, trustedRoot, files));
   for (const proposal of candidateRegistry.proposals) {
     if (trustedById.has(proposal.proposalId)) continue;
+    errors.push(...newProposalTargetErrors(proposal, files));
     if (
       proposal.fromVersion !== trustedVersion ||
       proposal.toVersion !== trustedVersion + 1
