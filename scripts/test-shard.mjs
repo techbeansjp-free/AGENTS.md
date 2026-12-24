@@ -1,7 +1,12 @@
 /** CI only (run `node scripts/test-shard.mjs <index>/<total>`): runs one of <total> shards of `npm test` (#2488).
  * Every shard reads the same list of test files, the one `npm test` runs, and splits it the same way, so the shards
  * together run each file exactly once. Only the split uses the recorded times (test-shard-weights.json): stale or
- * missing times make the shards uneven, never drop or repeat a file. Not itself distributed. */
+ * missing times make the shards uneven, never drop or repeat a file. Not itself distributed.
+ * Nothing calls it yet. .github/workflows/ci.yml is a protected file of the quality contract, so the switch is its own
+ * step: quality contract 47, registered and then applied after contract 46 (#2498, merge_group) reaches main. That ci.yml
+ * runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the engines floor), lint and
+ * `npm pack --dry-run` once, and keeps the required check names `linux` and `linux (engines floor)` on a job that needs
+ * every shard and fails unless all passed, in pull_request and merge_group alike. Until then CI runs `npm test` whole. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
