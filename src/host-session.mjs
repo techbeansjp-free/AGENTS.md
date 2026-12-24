@@ -1351,6 +1351,10 @@ function assertInitialRetry(options,target,base){
  * a PR or a readable answer, none is decided and the Reviewer is asked as before (options.gh: tests replace gh).
  */
 function ownerDecidedQuestions(target,branch,previous,carriedQuestions,options){
+ // The cheap checks first: without a branch or a GitHub origin no decision can be read, so the chain is not read again.
+ if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return new Map();
+ const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
+ if(found.host!=='github.com'||!found.repo)return new Map();
  // The short alias (C1, ...) a first review's request paired with a carried question, which its result answers with: a
  // re-check sees only that result, so the decided question is named by the same alias (aliasOf).
  const candidates=new Map(),aliasOf=new Map(),aliases=records=>{for(const e of carriedQuestionAnswerEntries(records))aliasOf.set(e.id,e.alias);};
@@ -1362,9 +1366,7 @@ function ownerDecidedQuestions(target,branch,previous,carriedQuestions,options){
   if(chain.ok){for(const q of chain.questions)candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});for(const entry of entries)if(entry.status.review.kind==='initial')aliases(entry.status.review.carriedQuestions??[]);}
  }catch{/* the chain's questions stay undecided */}
  for(const q of previous?.inScope??[])candidates.delete(q.id);
- if(!candidates.size||!validBranchName(branch))return new Map();
- const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
- if(found.host!=='github.com'||!found.repo)return new Map();
+ if(!candidates.size)return new Map();
  const {decided,note}=settledQuestionDecisions(options.gh??readOnlyGh(),found.repo,branch,[...candidates.values()]);
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
  return new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,alias:aliasOf.get(id)}:d]));
