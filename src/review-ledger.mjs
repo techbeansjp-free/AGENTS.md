@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
+import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,shellQuote} from './source-limits.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
@@ -810,7 +810,7 @@ const renameGroup=line=>{
  const tab=line.indexOf('\t'),subject=line.slice(tab+1),match=RENAME_RECORD.exec(subject);
  if(tab<0||!match)return null;
  const group=[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)],selector=line.slice(0,tab);
- group.record=`${selector}: ${subject}`;group.ref=selector.replace(/@\{[^}]*\}$/,'').replace(/^refs\/heads\//,'');return group;
+ group.record=`${selector}: ${subject}`;return group;
 };
 function readBranchAliases(worktree,common=commonDirOf(worktree)){
  let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
@@ -839,18 +839,32 @@ function branchAliases(worktree,snapshots,pass){
  return reads.get(key);
 }
 
-/** The stop when a chain of renames has more than one existing name: its names, the existing ones, the Git records and
- * the command that moves a name made again out of the chain (a rename would join the new name to it). Git moves a
- * branch's reflog with it on a rename, so the renamed branch is the one whose own reflog holds the chain's records. Only
- * when exactly one existing name holds them are the others the names made again; otherwise (the records are only in a
- * HEAD's reflog, or two branches hold them) the output asks to keep one. */
-function reusedNameStop(seed,aliases,groups,liveNames){
+/** The stop when a chain of renames has more than one existing name: its names, the existing ones, the Git records and,
+ * for each existing name, the commands that move it out of the chain (a rename would join the new name to it). Which
+ * one was made again is the user's to say: a rename record may be only in a HEAD's reflog, and the name made again may
+ * itself have been renamed since, so the records do not tell it (CodeRabbit on 54a7baa). The commands are bound to the
+ * tip shown (update-ref -d deletes nothing once the name has moved), leave the worktree that has the name checked out on
+ * the new name first (update-ref, unlike branch -D, does not refuse a checked-out branch), carry the branch's local
+ * configuration (its upstream and push destination, which map a PR to it) to the new name, and quote every value as one
+ * POSIX shell word. */
+function reusedNameStop(worktree,aliases,groups,liveNames){
  const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),own=groups.filter(group=>group.some(name=>aliases.has(name)));
- const holders=live.filter(name=>own.some(group=>group.ref===name)),made=holders.length===1?live.filter(name=>name!==holders[0]):[];
- const move=made.length?(made.includes(seed)?[seed]:made):null;
  const records=[...new Set(own.map(group=>group.record))].slice(0,6);
- const how=move?`move ${move.join(', ')} out of it under a new name, without a rename: ${move.map(name=>`git branch <new-name> ${name} && git branch -D ${name}`).join('; ')}`:`keep one of ${live.join(', ')} and move each other one out of it under a new name, without a rename: git branch <new-name> <name> && git branch -D <name>`;
- return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}). To resolve, ${how} (where it is checked out, git switch -c <new-name> replaces the first command)`);
+ const heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)%00%(worktreepath)','refs/heads']);
+ const at=new Map(heads.status===0?heads.stdout.split('\n').filter(Boolean).map(line=>line.split('\0')).map(([ref,sha,place])=>[ref,{sha,place}]):[]);
+ // A key without a value (no newline) cannot be written back by git config, so it is not copied.
+ const config=gitRun(worktree,['config','--local','-z','--get-regexp','^branch\\.']),settings=config.status===0?config.stdout.split('\0').filter(item=>item.includes('\n')).map(item=>[item.slice(0,item.indexOf('\n')),item.slice(item.indexOf('\n')+1)]):[];
+ const q=shellQuote,move=name=>{
+  const {sha,place}=at.get(`refs/heads/${name}`)??{};
+  if(!validHead(sha))return `${name}: its tip cannot be read; look at it again`;
+  let next=`${name}-moved`;for(let n=2;liveNames.has(next);n++)next=`${name}-moved-${n}`;
+  const prefix=`branch.${name}.`,kept=settings.filter(([key])=>key.startsWith(prefix)&&!key.slice(prefix.length).includes('.'));
+  const copy=kept.map(([key,value])=>`git config --add ${q(`branch.${next}.${key.slice(prefix.length)}`)} ${q(value)}`);
+  const first=place?`git -C ${q(place)} switch -c ${q(next)}`:`git branch ${q(next)} ${sha}`;
+  return `${name} (at ${sha}${place?`, checked out in ${place}`:''}): ${[first,...copy,`git update-ref -d ${q(`refs/heads/${name}`)} ${sha}`,...(kept.length?[`git config --remove-section ${q(`branch.${name}`)}`]:[])].join(' && ')}`;
+ };
+ const how=`keep the renamed branch the review records belong to (the one with the reviewed commits) and move each name made again out of the chain under a new name, without a rename. Git's records do not tell ASC which one was made again. The commands for each existing name, to run only for a name made again: ${live.map(move).join('; ')}. They keep the branch's upstream and push settings, so a PR of it maps to the new name, and delete nothing when the name no longer points at the commit shown`;
+ return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}). To resolve, ${how}`);
 }
 /** Resolve local aliases recorded by Git, without using commit equality as branch identity. With reuse 'include', a chain
  * with more than one existing name does not stop and is taken whole: only for a caller to which more aliases can only add
@@ -864,7 +878,7 @@ export function relatedReviewBranches(worktree,branches,snapshots,pass,{reuse='s
  do{size=selected.size;for(const group of groups)if(group.some(branch=>selected.has(branch)))for(const branch of group)if(validBranchName(branch))selected.add(branch);}while(size!==selected.size);
  for(const seed of branches.filter(validBranchName)){
   const aliases=new Set([seed]);let old;do{old=aliases.size;for(const group of groups)if(group.some(name=>aliases.has(name)))for(const name of group)aliases.add(name);}while(old!==aliases.size);
-  if(reuse!=='include'&&[...aliases].filter(name=>liveNames.has(name)).length>1)throw reusedNameStop(seed,aliases,groups,liveNames);
+  if(reuse!=='include'&&[...aliases].filter(name=>liveNames.has(name)).length>1)throw reusedNameStop(worktree,aliases,groups,liveNames);
  }
  const result=[...selected];
  if(snapshots){

@@ -6,6 +6,8 @@ export const SOURCE_BATCH_BYTES=12_000_000;
    They live here because a new runtime file needs a staged package inventory change (#1679, #1685). */
 /* No call has been observed near this limit; a longer one does not cure the stdin hang of #1682. */
 export const LOCAL_GIT_TIMEOUT_MILLISECONDS=20000;
+// A single-quoted POSIX shell word: a printed command keeps the value as one argument, whatever its characters.
+export const shellQuote=s=>`'${s.replace(/'/g,"'\\''")}'`;
 /* Null device for Git config, hooks and attributes paths given to local Git children (#1711). */
 export const GIT_NULL_DEVICE=process.platform==='win32'?'NUL':'/dev/null';
 /** Git without inherited routing/config overrides, hooks, global or system attributes or config, or the user's home:

@@ -4,6 +4,7 @@
  * A block that is missing gives a line saying so, never a silent nothing. */
 import {guidanceOf,defaultPackageRoot,sectionText,blockText,skillFile} from './guidance-section.mjs';
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
+import {shellQuote} from './source-limits.mjs';
 
 export const MERGE_GRANT='skills/asc/references/merge-grant.md';
 export const POST_MERGE='skills/asc/references/post-merge.md';
@@ -149,7 +150,7 @@ const EXITS=/^(?:(?:then|else|elif|do|\{|!)\s+)*(?:exit|return|exec)(?:\s|$)/;
 const CD=/^(?:cd|pushd|popd)(?:\s+(.*))?$/;
 // The values that switch an ASC hook off (an environment variable the hook reads), and a single-quoted shell word.
 export const OFF_VALUES='0|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]';
-export const shellQuote=s=>`'${s.replace(/'/g,"'\\''")}'`;
+export {shellQuote};
 /** ASC's prompt hook for a candidate list (project-assets registers it with its own list). Made here so that the
  * registration test knows ASC's own form: its guards exit on purpose before the launch (CodeRabbit 2nd on 79e33eda1). */
 export const promptHookCommand=candidates=>`i=$(cat 2>/dev/null); case "\${ASC_PROMPT_CONTEXT-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(candidates)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" prompt-context --hook 2>/dev/null; :`;
