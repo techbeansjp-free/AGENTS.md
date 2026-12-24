@@ -68,7 +68,7 @@ test('the PR branch\'s own chain with a reused name still stops, from either nam
   assert.match(error.message,/existing now: feature\/x, feature\/y/);
   assert.match(error.message,/feature\/y@\{0\}: Branch: renamed refs\/heads\/feature\/x to refs\/heads\/feature\/y/);
   // Each existing name has its commands, bound to its tip; which one was made again is not guessed.
-  for(const name of ['feature/x','feature/y'])assert.ok(commandsFor(error.message,name).includes(`git update-ref -d 'refs/heads/${name}' ${f.git('rev-parse',name)}`),name);
+  for(const name of ['feature/x','feature/y'])assert.ok(commandsFor(error.message,name).includes(`'delete refs/heads/${name} ${f.git('rev-parse',name)}' | git update-ref --stdin`),name);
   assert.match(error.message,/do not tell ASC which one was made again/);
  }
  // A PR of the renamed branch stops as before.
@@ -155,6 +155,16 @@ test('the printed commands, run by a shell, move the chosen name with its PR tra
  g.git('branch','x');g.git('branch','-m','x','y');g.git('branch','x');
  const shown=commandsFor(message(g.repo,'y'),'x');g.git('switch','-q','x');const later=g.commit('later');g.git('switch','-q','main');
  assert.notEqual(sh(g.repo,shown).status,0);assert.equal(g.git('rev-parse','x'),later);
+ assert.equal(spawnSync('git',['-C',g.repo,'rev-parse','--verify','--quiet','refs/heads/x-moved']).status,1,'nothing is created');
+ // The new name is in no rename record: x-moved was renamed away, so x made again moves to x-moved-2 (a new chain
+ // would start otherwise).
+ const k=fixture(t);
+ k.git('branch','x');k.git('branch','-m','x','y');k.git('branch','x');
+ assert.equal(sh(k.repo,commandsFor(message(k.repo,'y'),'x')).status,0);
+ k.git('branch','-m','x-moved','feature/z');k.git('branch','x');
+ const again=commandsFor(message(k.repo,'y'),'x');assert.match(again,/create refs\/heads\/x-moved-2 /);
+ assert.equal(sh(k.repo,again).status,0);
+ assert.deepEqual(sorted(relatedReviewBranches(k.repo,['y'])),['x','y']);assert.deepEqual(relatedReviewBranches(k.repo,['x-moved-2']),['x-moved-2']);
  // The name checked out, in the main worktree and in a linked one: that worktree is left on the new name first (a
  // plain delete would leave it on an unborn branch), then the name is deleted.
  for(const linked of [false,true]){

@@ -199,8 +199,6 @@ export function specDirectoryOf(file,root){
  return null;
 }
 
-/** A POSIX shell single-quoted word: no expansion of $, backquotes or quotes inside. */
-
 /** The additionalContext text for the findings that concern the edited file; null when there are none. */
 export function hookMessage(result,edited,shownSpecs){
  const all=edited===GUIDE,mine=location=>all||location.file===edited;
