@@ -97,7 +97,7 @@ function checkCount(out,expected,route,total){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -151,7 +151,8 @@ function baseRules(gh,repo,base,extra){
  const strict=rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict;
  // #2488: the base's merge queue settings from its rulesets (a queue set in classic branch protection has none here).
  const queue=allRules.find(r=>r?.type==='merge_queue')?.parameters??null;
- return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited,queue};
+ // #2488 M1: the rule types and whether classic protection is on, to tell whether a BLOCKED PR waits only for the queue.
+ return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited,queue,types:allRules.map(r=>r.type),classic:branch.protected===true&&branch.protection?.enabled!==false};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
@@ -889,6 +890,31 @@ function queueItem(repo,pr,head,base,queue,settings){
   {queue:true,...(method?{mergeMethod:method}:{}),...(timeout!==null?{checkTimeoutMinutes:timeout}:{}),next:[merge,`${after} (again every minute or two while it reports pending, for at most ${timeout!==null?`${timeout+10} minutes (the queue's check timeout ${timeout} plus 10)`:'the queue\'s check timeout plus 10 minutes'}; then follow what it reports)`]});
 }
 
+// #2488 M1: rule types whose requirements the items here read (pull_request: reviews by reviewDecision, threads by the
+// threads item) or that do not block a merge. Any other type (signatures, deployments, linear history, update, code
+// scanning, a type added later) may be what keeps a PR BLOCKED, so it is not read as waiting only for the queue.
+const QUEUE_READ_RULES=new Set(['deletion','non_fast_forward','creation','pull_request','required_status_checks','merge_queue']);
+/** #2488 M1: on a merge-queue base BLOCKED is info only when nothing but the queue is read to block it; otherwise gh pr merge
+ * would leave auto-merge enabled, which merges the PR later on its own without a new merge-check. */
+function queueBlocked(prData,rules){
+ const reasons=[];
+ if(prData.mergeable!=='MERGEABLE')reasons.push(`mergeable ${prData.mergeable??'unread'}`);
+ if(prData.reviewDecision!==null&&prData.reviewDecision!=='APPROVED')reasons.push(`reviewDecision ${prData.reviewDecision??'unread'}`);
+ if(!rules)reasons.push('the base rules could not be read');
+ else{
+  const other=[...new Set(rules.types.filter(t=>!QUEUE_READ_RULES.has(t)))];
+  if(other.length)reasons.push(`base rules merge-check does not read: ${other.join(', ')}`);
+  if(rules.classic)reasons.push('classic branch protection is on and its other requirements are not read');
+ }
+ return reasons.length?item('mergeState','fail',`mergeStateStatus BLOCKED on a base that requires a merge queue, and it may wait for more than the queue (${reasons.join('; ')}): gh pr merge would leave auto-merge enabled, which merges it later on its own; meet or report the requirement first`)
+  :item('mergeState','info','mergeStateStatus BLOCKED on a base that requires a merge queue; mergeable, the review decision and the base rules read show nothing else blocking it, and the required checks and threads are checked by the items here');
+}
+
+/** #2488 M3: stopping a queued merge (the grant was revoked, or it must not merge): leave the queue and disable auto-merge. */
+const stopQueued=(repo,pr,prData)=>[...(/^[A-Za-z0-9_=-]+$/.test(prData.id??'')?[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${prData.id}`]:[]),`gh pr merge ${pr} --disable-auto --repo ${repo}`];
+// #2488 Q1: right after gh pr merge, GitHub may not show the PR in the queue yet; auto-merge enabled this recently waits.
+export const AUTO_MERGE_GRACE_MS=2*60_000;
+
 /** #2488: a merge commit merges the checked HEAD: with the merge method its second parent is that HEAD. */
 function mergeParent(gh,repo,oid,head){
  const parents=(gh(['api',`repos/${repo}/commits/${oid}`]).parents??[]).map(p=>p?.sha);
@@ -914,7 +940,10 @@ function notMerged(gh,repo,pr,head,base,prData){
  const state=`PR state is ${prData.state} (merged ${prData.merged})`;
  if(prData.state!=='OPEN')return item('merged','fail',state);
  const recheck=`run merge-check ${repo} ${pr} --head <HEAD> --base ${base} with the review evidence again before queueing it again`;
- if(prData.isInMergeQueue===true)return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged`,{queued:true});
+ if(prData.isInMergeQueue===true)return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged. If the merge permission is revoked meanwhile, run stop to take it out of the queue`,{queued:true,stop:stopQueued(repo,pr,prData)});
+ const enabled=Date.parse(prData.autoMergeRequest?.enabledAt??'');
+ if(prData.autoMergeRequest&&prData.isMergeQueueEnabled===true&&Number.isFinite(enabled)&&Math.abs(Date.now()-enabled)<AUTO_MERGE_GRACE_MS)
+  return item('merged','pending',`${state}; auto-merge was enabled at ${prData.autoMergeRequest.enabledAt} and GitHub has not shown the PR in the merge queue of ${base} yet: run this again in a minute; after ${AUTO_MERGE_GRACE_MS/60_000} minutes without it this fails and asks to disable auto-merge. If the merge permission is revoked meanwhile, run stop`,{autoMerge:true,stop:stopQueued(repo,pr,prData)});
  if(prData.autoMergeRequest)return item('merged','fail',`${state}; auto-merge is enabled but the PR is not in a merge queue, so it waits for a requirement merge-check did not read and would merge later on its own: disable it and report the requirement`,{autoMerge:true,next:[`gh pr merge ${pr} --disable-auto --repo ${repo}`]});
  const removed=prData.isMergeQueueEnabled===true?`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`:'';
  return item('merged','fail',`${state}${removed}`,prData.isMergeQueueEnabled===true?{mergeGroupRuns:mergeGroupRuns(gh,repo,pr,head,base)}:{});
@@ -993,7 +1022,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   // #2488: on a merge-queue base a direct merge is blocked, so BLOCKED cannot tell that from another requirement. The other
   // items are read here on their own, and a requirement they do not read keeps the PR out of the queue (after-merge reports it).
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`)
-   :queue===true&&ms==='BLOCKED'?item('mergeState','info','mergeStateStatus BLOCKED on a base that requires a merge queue; the required checks, threads and reviews are checked by the items here, and a requirement they do not read keeps the PR out of the queue (merge-check --after-merge reports it)')
+   :queue===true&&ms==='BLOCKED'?item('mergeState','unreadable','mergeStateStatus BLOCKED on a base that requires a merge queue; decided after the base rules are read')
    :item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
@@ -1032,6 +1061,9 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(!questionCheck&&(unsettled(QUESTION_LINE).length||unsettled(QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
+  // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
+  const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
+  if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules);
   if(questionCheck)items.push(attempt('questions',()=>{
    if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
    return questionCheck(prData.baseRefOid);

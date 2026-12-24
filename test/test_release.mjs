@@ -168,15 +168,23 @@ test('every required check is a job of the workflow release binds it to, and mac
 
 // #2488: a merge queue moves main to the merge group commit it tested, whose tree may differ from the PR HEAD's. The
 // required checks then ran on the source itself as merge_group runs, and those are what the release reuses.
+// The base validator alone stays bound to its pull_request_target run on the PR HEAD (the base's workflow, M2).
 test('after a merge queue the release reuses the merge_group checks on the source, not the PR HEAD tree',async()=>{
  const onSource=`/repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=1`;
  const runsOnSource={check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}))};
  const queue=(event='merge_group',overrides={})=>{const base=verification({[onSource]:runsOnSource,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...overrides});
-  return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)?{...r,head_sha:sha,event}:r;};};
+  return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)&&!r.path.endsWith('/trusted-quality.yml')?{...r,head_sha:sha,event}:r;};};
+ const validator=checks.findIndex(name=>name.startsWith('base validator')),validatorRun=`/repos/${repo}/actions/runs/${validator}`;
  const result=await verify({api:queue(),repo,sha,version:'0.5.1'});
  assert.equal(result.testedHead,sha);assert.equal(result.mergeQueue,true);assert.equal(result.prHead,head);assert.equal(result.pr,12);
  // Runs of another event on the source (not the queue's) do not authorize it.
  await assert.rejects(verify({api:queue('pull_request'),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
+ // A base validator run from the merged result's workflow (merge_group on the source, which the PR can define) does not
+ // authorize it, nor does one missing on the PR HEAD; a failed one on the PR HEAD fails it.
+ await assert.rejects(verify({api:queue('merge_group',{[validatorRun]:{path:'.github/workflows/trusted-quality.yml',head_sha:sha,event:'merge_group',status:'completed',conclusion:'success'}}),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
+ const onHead=`/repos/${repo}/commits/${head}/check-runs?filter=latest&per_page=100&page=1`,headRuns=verification()(onHead);
+ await assert.rejects(verify({api:queue('merge_group',{[onHead]:{check_runs:(await headRuns).check_runs.filter(r=>r.id!==validator)}}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: base validator/);
+ await assert.rejects(verify({api:queue('merge_group',{[onHead]:{check_runs:(await headRuns).check_runs.map(r=>r.id===validator?{...r,conclusion:'failure'}:r)}}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: base validator/);
  // A failed merge_group check fails the release.
  const failed={check_runs:runsOnSource.check_runs.map(r=>r.name==='macos'?{...r,conclusion:'failure'}:r)};
  await assert.rejects(verify({api:queue('merge_group',{[onSource]:failed}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: macos/);

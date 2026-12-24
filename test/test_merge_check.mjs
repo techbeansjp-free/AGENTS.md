@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {readReviewSettlement,writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
@@ -381,7 +381,8 @@ test('after merge the state, merge commit, HEAD and base are read back',()=>{
 
 // #2488: the base's merge queue decides how the checked HEAD is merged (Issue #2488 のシナリオ表の番号).
 const QUEUE_RULE={type:'merge_queue',parameters:{check_response_timeout_minutes:60,grouping_strategy:'ALLGREEN',max_entries_to_build:5,max_entries_to_merge:5,merge_method:'MERGE',min_entries_to_merge:1,min_entries_to_merge_wait_minutes:0}};
-const queued=()=>{const w=world();w.pr.isMergeQueueEnabled=true;w.rules.push(QUEUE_RULE);return w;};
+// Like this repo's main: rulesets only (classic protection off), no required review, and mergeable.
+const queued=()=>{const w=world();Object.assign(w.pr,{id:'PR_kwDOtest7',isMergeQueueEnabled:true,mergeable:'MERGEABLE',reviewDecision:null});w.protection.enabled=false;w.rules.unshift({type:'deletion'},{type:'non_fast_forward'});w.rules.push(QUEUE_RULE);return w;};
 test('#2488 1・14: without a merge queue the check is as before and says the HEAD is merged directly',()=>{
  const result=run(world()),q=result.items.find(i=>i.name==='mergeQueue');
  assert.equal(result.passed,true);assert.equal(q.status,'info');assert.equal(q.queue,false);assert.match(q.detail,/does not require a merge queue: gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r merges this HEAD directly/);
@@ -404,8 +405,22 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  const behind=queued();behind.pr.mergeStateStatus='BEHIND';behind.compare[`main...${HEAD}`]='diverged';
  const b=run(behind);assert.equal(status(b,'mergeState'),'fail');assert.equal(status(b,'upToDate'),'fail');
  // Not strict: the queue tests the PR on the latest base, so a PR behind it is not taken in.
- const loose=queued();loose.rules[1].parameters.strict_required_status_checks_policy=false;loose.compare[`main...${HEAD}`]='diverged';
+ const loose=queued();loose.rules.find(r=>r.type==='required_status_checks').parameters.strict_required_status_checks_policy=false;loose.compare[`main...${HEAD}`]='diverged';
  const l=run(loose),u=l.items.find(i=>i.name==='upToDate');assert.equal(l.passed,true);assert.equal(u.status,'info');assert.match(u.detail,/the merge queue tests it merged with the latest base/);
+ // M1: BLOCKED is info only when nothing but the queue is read to block it. A missing approval, a conflict, a rule
+ // merge-check does not read, classic protection on, or a field not read leaves it a failure (gh would leave auto-merge on).
+ const blockedBy=(change,pattern)=>{const w=queued();w.pr.mergeStateStatus='BLOCKED';change(w);const m=run(w).items.find(i=>i.name==='mergeState');assert.equal(m.status,'fail',pattern.source);assert.match(m.detail,pattern);};
+ blockedBy(w=>{w.pr.reviewDecision='REVIEW_REQUIRED';},/reviewDecision REVIEW_REQUIRED/);
+ blockedBy(w=>{w.pr.reviewDecision='CHANGES_REQUESTED';},/reviewDecision CHANGES_REQUESTED/);
+ blockedBy(w=>{delete w.pr.reviewDecision;},/reviewDecision unread/);
+ blockedBy(w=>{w.pr.mergeable='CONFLICTING';},/mergeable CONFLICTING/);
+ blockedBy(w=>{delete w.pr.mergeable;},/mergeable unread/);
+ for(const type of ['required_signatures','required_deployments','required_linear_history','update','code_scanning','a_rule_added_later'])blockedBy(w=>{w.rules.push({type});},new RegExp(`does not read: ${type}`));
+ blockedBy(w=>{delete w.protection.enabled;},/classic branch protection is on/);
+ blockedBy(w=>{w.rulesError='HTTP 502';},/base rules could not be read/);
+ const approved=queued();approved.pr.mergeStateStatus='BLOCKED';approved.pr.reviewDecision='APPROVED';assert.equal(status(run(approved),'mergeState'),'info');
+ // Without a queue BLOCKED fails as before.
+ const direct=world();direct.pr.mergeStateStatus='BLOCKED';Object.assign(direct.pr,{mergeable:'MERGEABLE',reviewDecision:null});assert.equal(status(run(direct),'mergeState'),'fail');
  const unknown=world();delete unknown.pr.isMergeQueueEnabled;
  const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
 });
@@ -419,6 +434,14 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
  const inQueue=queued();Object.assign(inQueue.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:2}});
  const p=after(inQueue),merged=p.items.find(i=>i.name==='merged');
  assert.equal(p.passed,false);assert.equal(p.pending,true,'waiting, not failed (#2488 25)');assert.equal(merged.status,'pending');assert.match(merged.detail,/AWAITING_CHECKS, position 2[\s\S]*only after it is merged/);
+ // M3: a revoked grant while queued: the way to take it out of the queue and disable auto-merge is given.
+ assert.match(merged.detail,/merge permission is revoked/);assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`,'gh pr merge 7 --disable-auto --repo o/r']);
+ const oddId=queued();Object.assign(oddId.pr,{isInMergeQueue:true,id:"x' ; rm -rf /"});assert.deepEqual(after(oddId).items.find(i=>i.name==='merged').stop,['gh pr merge 7 --disable-auto --repo o/r'],'an id that is not a node id is not put in a command');
+ // Q1: auto-merge enabled just now (GitHub may not show the queue entry yet) waits for at most AUTO_MERGE_GRACE_MS.
+ const fresh=queued();fresh.pr.autoMergeRequest={enabledAt:new Date(Date.now()-30_000).toISOString()};
+ const f=after(fresh),fm=f.items.find(i=>i.name==='merged');assert.equal(f.pending,true);assert.equal(fm.status,'pending');assert.match(fm.detail,/has not shown the PR in the merge queue of main yet/);assert.equal(fm.stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');
+ const stale=queued();stale.pr.autoMergeRequest={enabledAt:new Date(Date.now()-AUTO_MERGE_GRACE_MS-1000).toISOString()};assert.equal(status(after(stale),'merged'),'fail');
+ const plainAuto=world();plainAuto.pr.autoMergeRequest={enabledAt:new Date().toISOString()};assert.equal(status(after(plainAuto),'merged'),'fail','without a queue auto-merge alone fails at once');
  const auto=queued();auto.pr.autoMergeRequest={enabledAt:'2026-12-24T00:00:00Z'};
  assert.equal(after(auto).pending,false,'a failure is not waiting');const a=after(auto).items.find(i=>i.name==='merged');assert.equal(a.status,'fail');assert.deepEqual(a.next,['gh pr merge 7 --disable-auto --repo o/r']);
  const removed=queued();removed.groupRuns=[

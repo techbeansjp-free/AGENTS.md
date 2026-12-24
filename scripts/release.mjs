@@ -69,7 +69,11 @@ export async function verify({api,repo,sha,version,wait={}}){
  // #2488: a merge queue tests the merge group commit and moves main to that commit, so its required checks ran on the
  // source itself (merge_group runs). Without them (a direct merge) the PR HEAD's checks are reused, and only for the same tree.
  const queued=(await checkRuns(api,prefix,sha)).some(r=>checks.includes(r.name)&&r.app?.slug==='github-actions'&&r.head_sha===sha);
- const tested=queued?sha:pr.head.sha,eventOf=workflow=>queued?'merge_group':workflow==='trusted-quality.yml'?'pull_request_target':'pull_request';
+ // The base validator stays bound to its pull_request_target run on the PR HEAD even then: that workflow is the base's,
+ // while a merge_group run executes the workflow of the merged result, which the PR can change (#2488 M2).
+ const trusted=name=>workflowFor(name)==='trusted-quality.yml';
+ const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':queued?'merge_group':'pull_request';
+ const tested=queued?sha:pr.head.sha;
  const head=await api(`${prefix}/commits/${pr.head.sha}`);
  if(!queued)demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
  // CI checkout must bind to the PR HEAD, not an implicit synthetic merge ref.
@@ -86,8 +90,9 @@ export async function verify({api,repo,sha,version,wait={}}){
  const started=now();
  let selected,verifiedRuns,waited=false;
  for(;;){
-  const runs=await checkRuns(api,prefix,tested);
-  selected=new Map(checks.map(name=>[name,runs.filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===tested).sort((a,b)=>b.id-a.id)[0]]));
+  const runsOf=new Map();
+  for(const commit of new Set(checks.map(testedOf)))runsOf.set(commit,await checkRuns(api,prefix,commit));
+  selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)).sort((a,b)=>b.id-a.id)[0]]));
   verifiedRuns=new Map();
   let pending=false,failed=false;
   for(const check of selected.values()){
@@ -109,7 +114,7 @@ export async function verify({api,repo,sha,version,wait={}}){
   demand(check?.status==='completed'&&check?.conclusion==='success',`Required check not successful: ${name} (${check?.status??'missing'}/${check?.conclusion??'none'})`);
   const runId=/\/actions\/runs\/(\d+)\//.exec(check.details_url??'')?.[1];demand(runId,'Missing workflow run binding');
   const run=verifiedRuns.get(runId),workflow=workflowFor(name);
-  demand(run.path===`.github/workflows/${workflow}`&&run.head_sha===tested&&run.event===eventOf(workflow)&&run.status==='completed'&&run.conclusion==='success','Workflow run binding mismatch');
+  demand(run.path===`.github/workflows/${workflow}`&&run.head_sha===testedOf(name)&&run.event===eventOf(name)&&run.status==='completed'&&run.conclusion==='success','Workflow run binding mismatch');
  }
  return {sha,version,pr:pr.number,testedHead:tested,tree:main.commit.tree.sha,...(queued?{mergeQueue:true,prHead:pr.head.sha}:{})};
 }
