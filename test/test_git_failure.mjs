@@ -258,6 +258,24 @@ test('#2504: a Git directory gives its location answers once, and again after it
  const inAgain=counted(path.join(again,'.git'));inAgain.ask(common);inAgain.ask(common);assert.equal(inAgain.calls.length,1);
  fs.rmSync(path.join(again,'.git'),{recursive:true,force:true});execFileSync('git',['init','-q'],{cwd:again});
  inAgain.ask(common);assert.equal(inAgain.calls.length,2,'a new Git directory at the same path is asked again');
+ // CodeRabbit on #2507: a directory Git does not take as a Git directory (a HEAD it rejects) keeps nothing, and a
+ // commondir that names a link gives another answer when the link leads elsewhere.
+ const bare=path.join(repo,'bare');execFileSync('git',['init','-q','--bare',bare]);
+ const head=fs.readFileSync(path.join(bare,'HEAD'),'utf8');fs.writeFileSync(path.join(bare,'HEAD'),'not a head\n');
+ const inBare=counted(bare);
+ assert.equal(fs.realpathSync(gitPathOutput(inBare.ask(common).stdout)),fs.realpathSync(dotGit),'Git looks past it to the parent');
+ fs.writeFileSync(path.join(bare,'HEAD'),head);
+ assert.equal(fs.realpathSync(gitPathOutput(inBare.ask(common).stdout)),fs.realpathSync(bare),'the repaired directory itself, not a kept parent');
+ assert.equal(inBare.calls.length,2);
+ const linkedAgain=path.join(root,'wt2');git('worktree','add','-q','-b','side2',linkedAgain);
+ const linkedAgainDir=gitPathOutput(execFileSync('git',['rev-parse','--absolute-git-dir'],{cwd:linkedAgain,encoding:'utf8'}));
+ const second=path.join(root,'second');execFileSync('git',['init','-q','--bare',second]);
+ const link=path.join(root,'common-link');fs.symlinkSync(dotGit,link);fs.writeFileSync(path.join(linkedAgainDir,'commondir'),`${link}\n`);
+ const viaLink=counted(linkedAgainDir);
+ assert.equal(fs.realpathSync(gitPathOutput(viaLink.ask(common).stdout)),fs.realpathSync(dotGit));viaLink.ask(common);assert.equal(viaLink.calls.length,1);
+ fs.unlinkSync(link);fs.symlinkSync(second,link);
+ assert.equal(fs.realpathSync(gitPathOutput(viaLink.ask(common).stdout)),fs.realpathSync(second),'the link leads elsewhere now: asked again');
+ assert.equal(viaLink.calls.length,2);
 });
 
 // #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no

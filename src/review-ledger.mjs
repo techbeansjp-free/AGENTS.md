@@ -913,11 +913,12 @@ function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
 }
 function readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  // #2475: in a boundary, the mappings of every PR branch (this PR's, and a receipt's that a resolution depends on) share
- // the repository's reads (remotes, their URLs, the local branch rows).
- // #2504: a judgement's reads are shared the same way, under its captures; the common directory is asked once per mapping.
- const shared=pass??(snapshots&&mappingReadsOf(snapshots));let common;
+ // the reads of one worktree (remotes, their URLs, the local branch rows). #2504: a judgement's reads are shared the same
+ // way, under its captures. The key is the worktree, not the common directory: with extensions.worktreeConfig each
+ // worktree has its own remotes and tracking (CodeRabbit on #2507).
+ const shared=pass??(snapshots&&mappingReadsOf(snapshots)),place=path.resolve(worktree);
  const read=args=>{
-  const key=shared&&`mapping read:${common??=commonDirOf(worktree)}:${JSON.stringify(args)}`;
+  const key=shared&&`mapping read:${place}:${JSON.stringify(args)}`;
   if(key&&shared.has(key))return shared.get(key);
   const r=gitRun(worktree,args),out=r.status===0?gitPathOutput(r.stdout):null;
   if(key)shared.set(key,out);

@@ -3090,3 +3090,20 @@ test('#2504: a branch mapping changed after the record was judged fails at the f
   assert.equal(changed.passed,false);assert.equal(status(changed,name),'fail');assert.match(detail(changed,name),/PR branch mapping:.*changed during validation/);
  }
 });
+
+// CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With
+// extensions.worktreeConfig two worktrees of one repository track differently, so each is read on its own.
+test('#2504: worktrees with their own configuration are not mapped from another worktree\'s reads',t=>{
+ const root=tempDir('asc-worktree-config-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),a=path.join(root,'a'),b=path.join(root,'b');fs.mkdirSync(repo);
+ const git=(cwd,...args)=>{const p=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git(repo,'init','-q','-b','main');git(repo,'config','user.name','test');git(repo,'config','user.email','test@example.invalid');git(repo,'remote','add','origin',`https://github.com/${REPO}.git`);
+ git(repo,'commit','--allow-empty','-qm','base');git(repo,'config','extensions.worktreeConfig','true');
+ git(repo,'worktree','add','-q','-b','feature',a);git(repo,'worktree','add','-q','--detach',b);
+ git(a,'config','--worktree','branch.feature.remote','origin');git(a,'config','--worktree','branch.feature.merge','refs/heads/feature');
+ git(b,'config','--worktree','branch.feature.remote','origin');git(b,'config','--worktree','branch.feature.merge','refs/heads/not-feature');
+ const snapshots=new Map();
+ assert.deepEqual(prReviewBranches(a,REPO,'feature',{snapshots,deferBoundary:true}).branches,['feature']);
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots,deferBoundary:true}),/mapped to a different remote ref/,'b is read with its own tracking');
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots:new Map()}),/mapped to a different remote ref/);
+});

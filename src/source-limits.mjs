@@ -95,12 +95,18 @@ function checkoutMark(directory){
    where it is (--absolute-git-dir) and its common directory (--git-common-dir) are fixed while the same directory, with
    the same commondir file, stays at the same place. A directory that holds a `.git` is a checkout's (checkoutMark). */
 const GIT_DIRECTORY_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir']].map(args=>args.join('\0')));
+// Only a directory Git takes as a Git directory (CodeRabbit on #2507): a HEAD Git accepts (a symbolic ref under refs/ or a
+// full object id), and objects and refs directories in its common directory. Otherwise Git looks past it, so nothing is kept.
+const VALID_HEAD=/^(?:ref: refs\/[^\n]+|[0-9a-f]{40}|[0-9a-f]{64})\r?\n?$/;
 function gitDirectoryMark(directory){
  try{
   const real=fs.realpathSync(directory);
-  if(!gitDirectory(real)||fs.existsSync(path.join(real,'.git')))return null;
-  let common='-';try{common=fs.readFileSync(path.join(real,'commondir'),'utf8');}catch(error){if(error.code!=='ENOENT')return null;}
-  return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${common}`;
+  if(fs.existsSync(path.join(real,'.git'))||!fs.lstatSync(path.join(real,'HEAD')).isFile()||!VALID_HEAD.test(fs.readFileSync(path.join(real,'HEAD'),'utf8')))return null;
+  let text='-',common=real;
+  try{text=fs.readFileSync(path.join(real,'commondir'),'utf8');common=fs.realpathSync(path.resolve(real,gitPathFile(text)));}catch(error){if(error.code!=='ENOENT'||text!=='-')return null;}
+  if(!fs.statSync(path.join(common,'objects')).isDirectory()||!fs.statSync(path.join(common,'refs')).isDirectory())return null;
+  // The common directory is named by its real path, so a commondir whose link now leads elsewhere gives another mark.
+  return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${text}\0${common}\0${identity(fs.statSync(common,{bigint:true}))}`;
  }catch{return null;}
 }
 /** The checkout of `directory` (checkoutMark), or a Git directory itself with the identity of its object directory. */
