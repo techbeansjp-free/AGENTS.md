@@ -1537,6 +1537,9 @@ export function carriedScopeMatches(open,chainBase,{verifiedBase=null,scopeConta
  // A wider initial review may cover an earlier scope only if the caller establishes the actual repository ancestry.
  return typeof scopeContains==='function'&&fullGitSha(open.targetHead)&&fullGitSha(initialHead)&&scopeContains(open,chainBase,initialHead)===true;
 }
+/** #2502: the way on when the first reviewed HEAD of a chain is already in the base (another change merged it): the chain
+ * cannot be continued, and a new first review from the PR's merge base takes over what it left open. */
+export const headInBaseWay=base=>`Start a new first review from the PR's merge base in a worktree of this branch: host-session <host> <worktree> --diff-base ${base} --prompt-file <request file> --output-dir <dir> (under review-run, the host-session command review-run prints). It takes the High and Medium the earlier chain left open over (review.carried) and judges each at the new HEAD; merge-check accepts that chain once it ends with High 0 and Medium 0. Where the earlier chain left High or Medium open, start it only with the decision owner's approval (review.md).`;
 export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase=null,scopeContains=null}={}){
  if(!open)return null;
  // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is

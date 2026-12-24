@@ -1345,7 +1345,9 @@ export async function runReviewRun(args,deps={}){
    let baseNote=null;
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
     if(!pendingBase||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains:pendingBase}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
-    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
+    // #2502: the earlier reviewed HEAD itself is in this chain's base (another change merged it), not only a base advance.
+    const merged=(open.entries??[open]).every(one=>isAncestor(worktree,one.targetHead,chainBase));
+    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。${merged?`前の鎖がレビューしたHEADは、別の変更でこのレビューの起点（${chainBase.slice(0,9)}）に入っている。`:`前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。`}それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
    }
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
@@ -1770,6 +1772,13 @@ export async function runReviewRun(args,deps={}){
     `次: merge-checkへ進む。merge-checkには --review-status ${chainStatusFiles(last).map(f=>shellArg(f)).join(' ')}`,
     'ASC review-run: merge-checkが取込みを衝突の無いものと読まなければ、GitHubとこのcloneの読みが違う（手元のbaseが古い等）。baseを更新して同じ命令を実行する。');
    return done(0);
+  }
+  // #2502: the chain's first reviewed HEAD is in the base now (another change merged it): no re-check of it can be merge
+  // evidence. The way on is a new first review from the merge base, written into this record so review-run continues it.
+  if(error?.code==='ASC_HEAD_IN_BASE'&&recheck&&last){
+   stdout.push(`ASC review-run: この鎖の初回がレビューしたHEADは、別の変更でbaseに入った。この鎖はPRのmerge baseから始まらないため、再確認を続けてもmerge-checkは受け付けない。Reviewerを起動していない。前の鎖の未解決の指摘は、merge baseからの新しい初回のレビューが引き継ぎ、新しいHEADで1件ずつ確かめる。その鎖がHigh 0・Medium 0で終わればmerge-checkが前の記録を解決する。`,
+    openOf(last)>0?`次: ${allowedRestart()}`:`次: 新しい初回からレビューする: ${cmd('restart')}`);
+   return done(2);
   }
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
