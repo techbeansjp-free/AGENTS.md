@@ -59,7 +59,7 @@ test('#2502: host-session refuses a re-check of that chain before launching, and
 // was taken from is read too: the remote's default branch that contains that commit, whatever form the revision has.
 test('#2502: host-session also refuses the re-check when the first review recorded its base as a commit (a SHA of any length, a tag)',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- const {sessionOptions,headInBaseStop}=await import('../src/host-session.mjs');
+ const {sessionOptions,headInBaseStop,remediationScope}=await import('../src/host-session.mjs');
  const fixed=git(f.repo,'merge-base','main','HEAD'),first=path.join(f.root,'first');
  f.review(INITIAL);
  const launched=await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 初回','--prompt-file',f.requestFile,'--diff-base',fixed,'--output-dir',first]));
@@ -82,4 +82,6 @@ test('#2502: host-session also refuses the re-check when the first review record
  // A default branch that does not contain the reviewed HEAD is no such base.
  git(f.repo,'update-ref','refs/remotes/origin/main',fixed);
  assert.doesNotThrow(()=>headInBaseStop(f.repo,reviewed,fixed),'the default branch does not contain the reviewed HEAD');
+ // Where the base cannot be told here, a re-check stop that sends the parent to a full review names the same way on.
+ assert.throws(()=>remediationScope({targetDirectory:f.repo,targetHead:fixed,previousHead:reviewed,base:'main'}),error=>/branch was rewritten/.test(error.message)&&/host-session <host> <worktree> --diff-base main/.test(error.message)&&/decision owner's approval/.test(error.message));
 });
