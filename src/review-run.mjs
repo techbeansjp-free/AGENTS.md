@@ -1322,8 +1322,9 @@ export async function runReviewRun(args,deps={}){
   const floor=Math.max(since,Number.isFinite(found.origin?.createdAt)?found.origin.createdAt:-Infinity);
   const list=all.filter(u=>u.at>floor&&!heldBefore(u));
   const ledger=readUtterances(stateDir);
-  if(numberUtterances(ledger,list))try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
-  return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include})};
+  const fresh=numberUtterances(ledger,list);
+  if(fresh.length)try{writeUtterances(stateDir,ledger);}catch{/* not kept: the numbers are given again from the same order */}
+  return {found,since,ledger,all,list,leftAt:Math.max(-Infinity,...list.map(u=>u.at)),choice:chooseUtterances(ledger,{later:list,all,include:o.include,fresh})};
  };
  // A command of this call with its --include-utterance replaced by `value`.
  const withoutInclude=args.filter((a,i,list)=>a!=='--include-utterance'&&list[i-1]!=='--include-utterance');
@@ -1339,6 +1340,12 @@ export async function runReviewRun(args,deps={}){
   if(choice&&(choice.unknown.length||choice.stale.length)){
    const present=new Map(later.all.map(u=>[u.key,u])),open=later.ledger.entries.filter(e=>e.state!=='included'&&present.has(e.key)).map(e=>({n:e.n,text:present.get(e.key).text}));
    stdout.push(`ASC review-run: --include-utterance の番号 ${[...choice.unknown,...choice.stale].join('、')} は、${choice.unknown.length?'この作業場所でreview-runが示した番号に無い':''}${choice.unknown.length&&choice.stale.length?'か、':''}${choice.stale.length?'番号を付けた時の発話が会話の記録に無い（記録が変わった）':''}。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。${open.length?'選べる番号:':'選べる発話は無い。'}`,...(open.length?choiceLines(open,o.preCommit?'commit':'retry'):[`ASC review-run: --include-utterance を外して同じ命令を実行する: ${reviewRunCommands({cli,worktree,args:withoutInclude})(o.preCommit?'commit':'retry')}`]));
+   return stopped();
+  }
+  // The user spoke after the list the numbers came from: those prompts were numbered in this call and the Agent has not
+  // seen them, so nothing is decided (none is declined unseen); the list is shown again with them, before anything runs.
+  if(choice?.unseen.length){
+   stdout.push(`ASC review-run: --include-utterance の番号を選んだ一覧の後に、利用者の発話が${choice.unseen.length}件増えた（番号 ${choice.unseen.map(u=>u.n).join('、')}）。まだ示していない発話は、選ばれなかったとは扱わない。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':'再確認の回数は使っていない'}）。選ぶ番号をすべて（前に選んだ番号も）付けて、同じ命令を実行する。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
    return stopped();
   }
   const sameHead=!o.preCommit&&retryHead===last.status.targetHead;

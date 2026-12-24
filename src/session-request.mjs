@@ -239,11 +239,11 @@ export function writeUtterances(stateDir,ledger){
  const file=path.join(stateDir,UTTERANCES_FILE),tmp=`${file}.${process.pid}.tmp`;
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(tmp,JSON.stringify(ledger)+'\n',{mode:0o600});fs.renameSync(tmp,file);
 }
-/** Numbers for the prompts not numbered yet, after the highest one (oldest first): the ledger, and whether it changed. */
+/** Numbers for the prompts not numbered yet, after the highest one (oldest first): the keys numbered now (none: unchanged). */
 export function numberUtterances(ledger,utterances){
- const known=new Set(ledger.entries.map(e=>e.key));let changed=false;
- for(const u of utterances)if(!known.has(u.key)){ledger.entries.push({n:ledger.entries.length+1,key:u.key,at:u.at,sha256:textHash(u.text),state:'listed'});known.add(u.key);changed=true;}
- return changed;
+ const known=new Set(ledger.entries.map(e=>e.key)),added=[];
+ for(const u of utterances)if(!known.has(u.key)){ledger.entries.push({n:ledger.entries.length+1,key:u.key,at:u.at,sha256:textHash(u.text),state:'listed'});known.add(u.key);added.push(u.key);}
+ return added;
 }
 /** --include-utterance: 'none', or the numbers (1,3 or repeated flags), each once. */
 export function parseInclude(values){
@@ -257,9 +257,10 @@ export function parseInclude(values){
  * What a re-check does with the prompts after its chain's last request: {pending, chosen, declined, unknown, changed, stale}.
  * pending: the numbered prompts after it not decided yet; chosen: the prompts the numbers name (texts from the record,
  * not included yet); unknown: numbers this worktree never gave; stale: numbers whose prompt is no longer in the record as
- * it was numbered. Declined: the pending ones not chosen.
+ * it was numbered. Declined: the pending ones not chosen. unseen: the pending ones numbered in this call (`fresh`, their keys)
+ * and not chosen: the Agent that gave the numbers has not seen them, so they are never declined (the call shows them).
  */
-export function chooseUtterances(ledger,{later,all,include}){
+export function chooseUtterances(ledger,{later,all,include,fresh=[]}){
  const byKey=new Map(all.map(u=>[u.key,u])),byN=new Map(ledger.entries.map(e=>[e.n,e]));
  const pending=later.map(u=>({...u,entry:ledger.entries.find(e=>e.key===u.key)})).filter(u=>u.entry&&u.entry.state==='listed').map(u=>({n:u.entry.n,key:u.key,at:u.at,text:u.text})).sort((a,b)=>a.n-b.n);
  const numbers=Array.isArray(include)?include:[],unknown=numbers.filter(n=>!byN.has(n)),stale=[],chosen=[],already=[];
@@ -269,8 +270,9 @@ export function chooseUtterances(ledger,{later,all,include}){
   const u=byKey.get(e.key);if(!u||textHash(u.text)!==e.sha256){stale.push(n);continue;}
   chosen.push({n,key:e.key,at:u.at,text:u.text});
  }
- const picked=new Set(chosen.map(u=>u.n));
- return {pending,chosen,already,unknown,stale,declined:include===null?[]:pending.filter(u=>!picked.has(u.n))};
+ const picked=new Set(chosen.map(u=>u.n)),now=new Set(fresh);
+ const unseen=include===null?[]:pending.filter(u=>now.has(u.key)&&!picked.has(u.n));
+ return {pending,chosen,already,unknown,stale,unseen,declined:include===null?[]:pending.filter(u=>!picked.has(u.n)&&!now.has(u.key))};
 }
 /** The ledger after a completed run (or `none` at a reviewed HEAD): the chosen prompts included, the declined ones decided. */
 export function settleUtterances(ledger,{chosen=[],declined=[]}){

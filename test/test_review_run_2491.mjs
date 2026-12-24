@@ -178,6 +178,52 @@ test('criteria 6-8: a prompt chosen after the review of the same HEAD is checked
  const after=await f.run([],deps);assert.equal(after.exitCode,0,after.stdout);assert.match(after.stdout,/前回レビュー済み/);
 });
 
+test('criteria 6-8 (review M1): a prompt chosen after a first review that left none is checked at its HEAD, and merge-check takes the chain',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ const first=await f.run([],deps);assert.equal(first.exitCode,0,first.stdout);assert.equal(f.launches().length,1);
+ r.add(Date.now()+1000,'負の数もエラーにしてください。');
+ const ask=await f.run([],deps);assert.equal(ask.exitCode,2,ask.stdout);assert.equal(f.launches().length,1);
+ assert.deepEqual(listed(ask.stdout),[[1,'負の数もエラーにしてください。']]);
+ f.review(CLEAN);
+ const checked=await f.run(['--include-utterance','1'],deps);
+ assert.equal(checked.exitCode,0,checked.stdout);assert.equal(f.launches().length,2);
+ assert(f.launches()[1].input.includes('負の数もエラーにしてください。'));assert.match(f.launches()[1].input,/The request gained the user's additions after the previous review/);
+ const [status]=loadReviewStatus([path.join(reviewStateDir(f.repo),'002','review')]);
+ assert.equal(status.status.review.kind,'delta');assert.equal(status.status.review.round,0);assert.equal(status.status.targetHead,status.status.review.previous[0].targetHead);
+ const files=reviewStatusLists(checked.stdout).at(-1);assert.equal(files.length,2,checked.stdout);
+ const chain=verifyEvidenceChain(loadReviewStatus(files));assert.equal(chain.ok,true,chain.reason);
+});
+
+test('criteria 11, 13 (review M2): a prompt numbered after the list the Agent chose from is shown, never declined unseen',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。'],[3100,'空欄もエラーにしてください。']]);
+ const f=setup(t);f.review(INITIAL);
+ const early={...deps,session:()=>({...deps.session(),entries:deps.session().entries.filter(e=>e.at<=2500)})};
+ assert.equal((await f.run([],early)).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const one=await f.run([],deps);assert.equal(one.exitCode,2);assert.deepEqual(listed(one.stdout),[[1,'空欄もエラーにしてください。']]);
+ // The parent's user says more between the list and the Agent's choice.
+ r.add(3200,'負の数もエラーにしてください。');
+ const unseen=await f.run(['--include-utterance','1'],deps);
+ assert.equal(unseen.exitCode,2,unseen.stdout);assert.equal(f.launches().length,1);
+ assert.match(unseen.stdout,/利用者の発話が1件増えた（番号 2）/);
+ assert.deepEqual(listed(unseen.stdout),[[1,'空欄もエラーにしてください。'],[2,'負の数もエラーにしてください。']]);
+ assert.equal(ledgerOf(f).entries[1].state,'listed','not declined unseen');
+ // Shown now: the same choice declines it, and the line of the prompts not chosen names it.
+ const ok=await f.run(['--include-utterance','1'],deps);assert.equal(ok.exitCode,0,ok.stdout);
+ assert(f.launches()[1].input.includes('空欄もエラーにしてください。'));assert(!f.launches()[1].input.includes('負の数もエラー'));
+ assert.match(ok.stdout,/1件（番号 2）は、選ばれていない/);
+ // The same at a reviewed HEAD with `none` (the same kind of place).
+ r.add(Date.now()+1000,'ありがとう。');
+ assert.equal((await f.run([],deps)).exitCode,2);
+ r.add(Date.now()+2000,'帳票の余白も直して。');
+ const noneUnseen=await f.run(['--include-utterance','none'],deps);
+ assert.equal(noneUnseen.exitCode,2,noneUnseen.stdout);assert.match(noneUnseen.stdout,/番号 4/);assert.equal(ledgerOf(f).entries[3].state,'listed');
+ assert.equal(ledgerOf(f).entries[2].state,'listed','nothing is decided by a stopped call');
+ const none=await f.run(['--include-utterance','none'],deps);assert.equal(none.exitCode,0,none.stdout);assert.equal(f.launches().length,2);
+ assert.deepEqual(ledgerOf(f).entries.map(e=>e.state),['included','declined','declined','declined']);
+});
+
 test('criterion 6: with a High or Medium open at the same HEAD, a chosen prompt goes with the next fix, not a re-check of that HEAD',async t=>{
  const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
  const f=setup(t);f.review(INITIAL);
@@ -214,7 +260,9 @@ test('criteria 10, 17: the inference from the record is gone (recheckScope, its 
  const early={...deps,session:()=>({...deps.session(),entries:deps.session().entries.filter(e=>e.at<=2500)})};
  assert.equal((await f.run([],early)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
- // Even a prompt naming this Issue is not added by itself: none chosen, none in the request.
+ // Even a prompt naming this Issue is not added by itself: none chosen, none in the request (after the list showed it:
+ // a prompt first numbered in the call that gives `none` is shown, not declined unseen).
+ assert.equal((await f.run([],deps)).exitCode,2);
  const none=await f.run(['--include-utterance','none'],deps);assert.equal(none.exitCode,0,none.stdout);
  assert(!f.launches()[1].input.includes('#45 の空欄もエラーにしてください。'));
  // A copy that does not match the hash it was given with is not reviewed.

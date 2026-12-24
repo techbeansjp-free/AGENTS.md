@@ -1109,7 +1109,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  * baseCommit}; host-session reads it from Git). It is asked only when the previous review left no High or Medium; then
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
-export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds=[],requestAdditions=false,snapshots=new Map()}={}){
+export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds=[],requestAdditions=false,targetHead=null,snapshots=new Map()}={}){
  const items=loadReviewStatus(dirs,{snapshots}).map(entry=>{
   if(entry.error)throw Error(entry.error);
   const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
@@ -1151,6 +1151,9 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds
  const since=!inScopeIds.length&&!requestAdditions&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
  if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
+ // The user's prompts chosen after a first review that left none, at the HEAD it reviewed: nothing was committed to
+ // re-check, so that HEAD is checked against them (a delta, round 0), as after any other review that left none.
+ if(requestAdditions&&!inScopeIds.length&&kind==='initial'&&!next.delta.refused&&targetHead!==null&&targetHead===first.targetHead)return {items,round:next.delta.round,base,delta:true,...carried()};
  // A first review that left none still gets one re-check (a fixed Low); after any other review that left none, the
  // commits after it get a re-check of their diff (below).
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){

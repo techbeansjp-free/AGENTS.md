@@ -1675,7 +1675,7 @@ export async function runHostSession(options){
   let bytes;try{bytes=fs.readFileSync(additions.file);}catch{throw Error(`The request additions file ${JSON.stringify(additions.file)} cannot be read. Nothing was launched`);}
   if(!/^[a-f0-9]{64}$/.test(additions.sha256)||createHash('sha256').update(bytes).digest('hex')!==additions.sha256||!Number.isSafeInteger(additions.count)||additions.count<1)throw Error('The request additions file does not match the hash it was given with. Nothing was launched');
  }
- const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],requestAdditions:Boolean(additions),baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
+ const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],requestAdditions:Boolean(additions),targetHead,baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
  if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
