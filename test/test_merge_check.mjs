@@ -47,6 +47,7 @@ function runner(w,log=[]){
   log.push(args);
   const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
+  if(args[1]==='graphql'&&args[3].includes('commits(first')){const nodes=w.prCommits??[{commit:{author:{user:{login:'a'}},committer:{user:{login:'a'}}}}];return ok({data:{repository:{pullRequest:{commits:{totalCount:w.prCommitsTotal??nodes.length,nodes}}}}});}
   if(args[1]==='graphql'&&args[3].includes('reviews(first')){const nodes=w.reviews??[];return ok({data:{repository:{pullRequest:{reviews:{totalCount:nodes.length,pageInfo:{hasNextPage:false,endCursor:null},nodes}}}}});}
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
@@ -382,7 +383,7 @@ test('after merge the state, merge commit, HEAD and base are read back',()=>{
 // #2488: the base's merge queue decides how the checked HEAD is merged (Issue #2488 のシナリオ表の番号).
 const QUEUE_RULE={type:'merge_queue',parameters:{check_response_timeout_minutes:60,grouping_strategy:'ALLGREEN',max_entries_to_build:5,max_entries_to_merge:5,merge_method:'MERGE',min_entries_to_merge:1,min_entries_to_merge_wait_minutes:0}};
 // Like this repo's main: rulesets only (classic protection off), no required review, and mergeable.
-const queued=()=>{const w=world();Object.assign(w.pr,{id:'PR_kwDOtest7',isMergeQueueEnabled:true,mergeable:'MERGEABLE',reviewDecision:null});w.protection.enabled=false;w.rules.unshift({type:'deletion'},{type:'non_fast_forward'});w.rules.push(QUEUE_RULE);return w;};
+const queued=()=>{const w=world();Object.assign(w.pr,{id:'PR_kwDOtest7',isMergeQueueEnabled:true,mergeable:'MERGEABLE',reviewDecision:null});w.protection.enabled=false;w.rules.unshift({type:'deletion'},{type:'non_fast_forward'});w.rules.find(r=>r.type==='pull_request').parameters={required_approving_review_count:0,require_code_owner_review:false};w.rules.push(QUEUE_RULE);return w;};
 test('#2488 1・14: without a merge queue the check is as before and says the HEAD is merged directly',()=>{
  const result=run(world()),q=result.items.find(i=>i.name==='mergeQueue');
  assert.equal(result.passed,true);assert.equal(q.status,'info');assert.equal(q.queue,false);assert.match(q.detail,/does not require a merge queue: gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r merges this HEAD directly/);
@@ -417,6 +418,24 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  blockedBy(w=>{delete w.pr.mergeable;},/mergeable unread/);
  for(const type of ['required_signatures','required_deployments','required_linear_history','update','code_scanning','a_rule_added_later'])blockedBy(w=>{w.rules.push({type});},new RegExp(`does not read: ${type}`));
  blockedBy(w=>{delete w.protection.enabled;},/classic branch protection is on/);
+ // N1: a pull_request rule parameter that reviewDecision may not reflect is a requirement not read, whatever its name.
+ const prRule=w=>w.rules.find(r=>r.type==='pull_request');
+ blockedBy(w=>{prRule(w).parameters={require_last_push_approval:true};w.pr.reviewDecision='APPROVED';},/require_last_push_approval true is not read/);
+ blockedBy(w=>{prRule(w).parameters={required_reviewers:[{reviewer:{id:1,type:'Team'},file_patterns:['src/**'],minimum_approvals:1}]};},/required_reviewers/);
+ blockedBy(w=>{prRule(w).parameters={a_parameter_added_later:'on'};},/a_parameter_added_later "on" is not read/);
+ // The extra approval for unattributed changes: met only when every PR commit is attributed (read, all of them).
+ const unattributed=w=>{prRule(w).parameters={require_extra_approval_for_unattributed_changes:true};};
+ blockedBy(w=>{unattributed(w);w.prCommits=[{commit:{author:{user:null},committer:{user:{login:'a'}}}}];},/unattributed_changes is on/);
+ blockedBy(w=>{unattributed(w);w.prCommitsTotal=101;},/unattributed_changes is on/);
+ blockedBy(w=>{unattributed(w);w.fail=a=>a[1]==='graphql'&&a[3].includes('commits(first');},/unattributed_changes is on/);
+ // A null review decision passes only when no pull_request rule asks for an approval; a rule without parameters is not read.
+ blockedBy(w=>{prRule(w).parameters.required_approving_review_count=1;},/reviewDecision null while a pull_request rule asks/);
+ blockedBy(w=>{prRule(w).parameters.require_code_owner_review=true;},/reviewDecision null while a pull_request rule asks/);
+ blockedBy(w=>{delete prRule(w).parameters;},/a pull_request rule without readable parameters/);
+ const counted=queued();counted.pr.mergeStateStatus='BLOCKED';counted.pr.reviewDecision='APPROVED';prRule(counted).parameters.required_approving_review_count=1;assert.equal(status(run(counted),'mergeState'),'info');
+ // This repo's pull_request rule, with attributed commits: nothing else read blocks it.
+ const live=queued();live.pr.mergeStateStatus='BLOCKED';prRule(live).parameters={allowed_merge_methods:['merge','squash','rebase'],dismiss_stale_reviews_on_push:true,dismissal_restriction:{allowed_actors:[],enabled:false},require_code_owner_review:false,require_extra_approval_for_unattributed_changes:true,require_last_push_approval:false,required_approving_review_count:0,required_review_thread_resolution:true,required_reviewers:[]};
+ assert.equal(status(run(live),'mergeState'),'info');
  blockedBy(w=>{w.rulesError='HTTP 502';},/base rules could not be read/);
  const approved=queued();approved.pr.mergeStateStatus='BLOCKED';approved.pr.reviewDecision='APPROVED';assert.equal(status(run(approved),'mergeState'),'info');
  // Without a queue BLOCKED fails as before.

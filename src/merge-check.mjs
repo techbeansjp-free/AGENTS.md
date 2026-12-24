@@ -152,7 +152,7 @@ function baseRules(gh,repo,base,extra){
  // #2488: the base's merge queue settings from its rulesets (a queue set in classic branch protection has none here).
  const queue=allRules.find(r=>r?.type==='merge_queue')?.parameters??null;
  // #2488 M1: the rule types and whether classic protection is on, to tell whether a BLOCKED PR waits only for the queue.
- return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited,queue,types:allRules.map(r=>r.type),classic:branch.protected===true&&branch.protection?.enabled!==false};
+ return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited,queue,types:allRules.map(r=>r.type),pullRequest:allRules.filter(r=>r?.type==='pull_request').map(r=>r.parameters),classic:branch.protected===true&&branch.protection?.enabled!==false};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
@@ -890,21 +890,41 @@ function queueItem(repo,pr,head,base,queue,settings){
   {queue:true,...(method?{mergeMethod:method}:{}),...(timeout!==null?{checkTimeoutMinutes:timeout}:{}),next:[merge,`${after} (again every minute or two while it reports pending, for at most ${timeout!==null?`${timeout+10} minutes (the queue's check timeout ${timeout} plus 10)`:'the queue\'s check timeout plus 10 minutes'}; then follow what it reports)`]});
 }
 
-// #2488 M1: rule types whose requirements the items here read (pull_request: reviews by reviewDecision, threads by the
-// threads item) or that do not block a merge. Any other type (signatures, deployments, linear history, update, code
+// #2488 M1: rule types whose requirements the items here read (pull_request: its parameters by PULL_REQUEST_READ) or that
+// do not block a merge. Any other type (signatures, deployments, linear history, update, code
 // scanning, a type added later) may be what keeps a PR BLOCKED, so it is not read as waiting only for the queue.
 const QUEUE_READ_RULES=new Set(['deletion','non_fast_forward','creation','pull_request','required_status_checks','merge_queue']);
+// #2488 N1: pull_request rule parameters read here: by reviewDecision (approvals, code owners), by the threads item, or not
+// a merge requirement. Any other parameter that is on (not false, 0, null or empty) is a requirement not read, except
+// the extra approval for unattributed changes, which is read as met only when every PR commit is attributed to a user.
+const PULL_REQUEST_READ=new Set(['allowed_merge_methods','dismiss_stale_reviews_on_push','dismissal_restriction','required_approving_review_count','require_code_owner_review','required_review_thread_resolution']);
+const UNATTRIBUTED='require_extra_approval_for_unattributed_changes';
+const off=v=>v===false||v===null||v===0||Array.isArray(v)&&!v.length;
+/** Whether every commit of the PR has a GitHub user as author and committer (more than 100 commits are not read: false). */
+function commitsAttributed(gh,repo,pr){
+ const [owner,name]=repo.split('/');
+ const c=gh(['api','graphql','-f',`query={repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${pr}){commits(first:100){totalCount,nodes{commit{author{user{login}},committer{user{login}}}}}}}}`])?.data?.repository?.pullRequest?.commits;
+ return Number.isSafeInteger(c?.totalCount)&&Array.isArray(c.nodes)&&c.totalCount===c.nodes.length&&c.nodes.length>0&&c.nodes.every(n=>n?.commit?.author?.user?.login&&n.commit.committer?.user?.login);
+}
 /** #2488 M1: on a merge-queue base BLOCKED is info only when nothing but the queue is read to block it; otherwise gh pr merge
  * would leave auto-merge enabled, which merges the PR later on its own without a new merge-check. */
-function queueBlocked(prData,rules){
+function queueBlocked(prData,rules,attributed){
  const reasons=[];
  if(prData.mergeable!=='MERGEABLE')reasons.push(`mergeable ${prData.mergeable??'unread'}`);
- if(prData.reviewDecision!==null&&prData.reviewDecision!=='APPROVED')reasons.push(`reviewDecision ${prData.reviewDecision??'unread'}`);
  if(!rules)reasons.push('the base rules could not be read');
  else{
+  // A null review decision (no review required) is read as met only when no pull_request rule asks for an approval.
+  const asks=rules.pullRequest.some(p=>!p||typeof p!=='object'||Array.isArray(p)||p.required_approving_review_count!==0||p.require_code_owner_review!==false);
+  if(prData.reviewDecision!=='APPROVED'&&!(prData.reviewDecision===null&&!asks))reasons.push(`reviewDecision ${prData.reviewDecision===undefined?'unread':prData.reviewDecision}${prData.reviewDecision===null?' while a pull_request rule asks for an approval or is not read':''}`);
   const other=[...new Set(rules.types.filter(t=>!QUEUE_READ_RULES.has(t)))];
   if(other.length)reasons.push(`base rules merge-check does not read: ${other.join(', ')}`);
   if(rules.classic)reasons.push('classic branch protection is on and its other requirements are not read');
+  if(rules.pullRequest.some(p=>!p||typeof p!=='object'||Array.isArray(p)))reasons.push('a pull_request rule without readable parameters');
+  for(const params of rules.pullRequest.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)))for(const [key,value] of Object.entries(params)){
+   if(PULL_REQUEST_READ.has(key)||off(value))continue;
+   if(key===UNATTRIBUTED&&value===true){let ok=false;try{ok=attributed();}catch{/* unread: not met */}if(!ok)reasons.push(`pull_request rule ${key} is on and not every PR commit was read as attributed to a user`);continue;}
+   reasons.push(`pull_request rule parameter ${key} ${JSON.stringify(value)} is not read`);
+  }
  }
  return reasons.length?item('mergeState','fail',`mergeStateStatus BLOCKED on a base that requires a merge queue, and it may wait for more than the queue (${reasons.join('; ')}): gh pr merge would leave auto-merge enabled, which merges it later on its own; meet or report the requirement first`)
   :item('mergeState','info','mergeStateStatus BLOCKED on a base that requires a merge queue; mergeable, the review decision and the base rules read show nothing else blocking it, and the required checks and threads are checked by the items here');
@@ -1063,7 +1083,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
   const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
-  if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules);
+  if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules,()=>commitsAttributed(gh,repo,pr));
   if(questionCheck)items.push(attempt('questions',()=>{
    if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
    return questionCheck(prData.baseRefOid);
