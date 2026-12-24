@@ -62,6 +62,8 @@ test('the rerun is skipped for an invalid attempt, a fork, other events, a newer
   [{run:{...run,head_repository:{full_name:'fork/AGENTS.md'}},jobs},/a run of a fork/],
   [{run:{...run,head_repository:null},jobs},/a run of a fork/],
   [{run:{...run,event:'push'},jobs},/event push/],
+  // #2488: a failed merge group check has already removed its PR from the queue, so a rerun cannot merge it: the PR is queued again.
+  [{run:{...run,event:'merge_group',head_branch:'gh-readonly-queue/main/pr-1-'+'a'.repeat(40)},jobs},/event merge_group/],
   [{run,jobs,runs:{workflow_runs:[{id:run.id+1,run_number:run.run_number+1},{id:run.id,run_number:run.run_number}]}},/a newer run/],
   [{run,jobs,runs:{}},/the run list is missing/],
   // A job that failed in a step: the run fails again anyway, so it waits for a fix instead.

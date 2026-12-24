@@ -1732,6 +1732,14 @@ export async function runReviewRun(args,deps={}){
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   if(error?.code==='ASC_DESIGN_ESCALATION'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
   if(error?.code==='ASC_QUESTION_UNDECLARED'&&Array.isArray(error.pending)&&error.pending.length){stdout.push(...questionChoiceLines(error.pending,cmdWith,'retry'));return done(2);}
+  // #2489: only clean merges of the base follow a chain with no High or Medium open: nothing to fix or re-check, so this
+  // is no stop. merge-check accepts that chain for the merged HEAD; a chain with one open still stops below (fix it first).
+  if(error?.code==='ASC_NOTHING_TO_RECHECK'&&recheck&&last&&openOf(last)===0&&!o.inScopeQuestions?.length){
+   stdout.push('ASC review-run: 再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける（鎖が求めるPR本文の記録は今までどおり）。',
+    `次: merge-checkへ進む。merge-checkには --review-status ${chainStatusFiles(last).map(f=>shellArg(f)).join(' ')}`,
+    'ASC review-run: merge-checkが取込みを衝突の無いものと読まなければ、GitHubとこのcloneの読みが違う（手元のbaseが古い等）。baseを更新して同じ命令を実行する。');
+   return done(0);
+  }
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;

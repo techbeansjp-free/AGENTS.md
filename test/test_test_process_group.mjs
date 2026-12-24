@@ -1,7 +1,8 @@
 // #2430: review-run's test command leads its own process group; at the limit the group gets SIGTERM and then SIGKILL,
 // and none of its processes is left behind. Real processes: the boundary under test is the process group itself.
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';import {tempDir} from './helpers/temp-dir.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {publishSource,waitForFile} from './helpers/peer-file.mjs';
 import {groupSpawnSync,liveMembers} from '../src/test-process-group.mjs';
 const posix={skip:process.platform==='win32'};
 // Whether pid is a process that still runs. kill(pid, 0) also answers for an unreaped zombie (under a PID 1 or a subreaper
@@ -18,8 +19,9 @@ const running=(fs,pid,procDir='/proc')=>{
 // A process just sent SIGKILL may be there for a moment before it is reaped: it is waited on for up to 2 s.
 const alive=pid=>{const until=Date.now()+2000;while(running(fs,pid)){if(Date.now()>=until)return true;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);}return false;};
 const node=JSON.stringify(process.execPath);
-// A process that ignores SIGTERM and writes its pid: only SIGKILL ends it.
-const STUBBORN="process.on('SIGTERM',()=>{});require('node:fs').writeFileSync(process.argv[2],String(process.pid));setInterval(()=>{},1000);";
+// A process that ignores SIGTERM and publishes its pid: only SIGKILL ends it. The pid file appears only whole (a rename,
+// #2449), so the shell's wait for it and the reads of it never see it empty or partly written.
+const STUBBORN=`process.on('SIGTERM',()=>{});${publishSource('process.argv[2]','String(process.pid)')};setInterval(()=>{},1000);`;
 function setup(t){
  const dir=tempDir('asc-test-group-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.writeFileSync(path.join(dir,'stubborn.cjs'),STUBBORN);
@@ -85,10 +87,8 @@ console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','pipe','inherit']});
  let out='';child.stdout.on('data',d=>{out+=d;});
  const closed=new Promise(resolve=>child.on('close',resolve));
- const until=Date.now()+30000;
- while(!(fs.existsSync(path.join(g.dir,'pid'))&&fs.statSync(path.join(g.dir,'pid')).size>0)){
-  assert(Date.now()<until,'the stubborn member did not start');await delay(50);
- }
+ // The driver is the peer: if it ends before the member has published its pid, the wait fails at once.
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
  // The driver and its helper share the driver's group; the test command leads a group of its own.
  process.kill(-child.pid,'SIGTERM');
  await closed;
