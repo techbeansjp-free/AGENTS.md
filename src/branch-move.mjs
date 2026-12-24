@@ -77,8 +77,9 @@ function earlierMove(worktree,live,name,tip){
  }
  return null;
 }
-/** Remove the pending mark of this run only (another run's mark on the same name stays). */
-const unmark=(worktree,moved,name,tip,run)=>git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} ${tip} ${run}( deleted)?$`]);
+const escape=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+/** Remove the pending marks of this run only (another run's mark on the same name stays). */
+const unmark=(worktree,moved,name,tip,run)=>git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${escape(name)} ${tip} ${run}( deleted)?$`]);
 function newName(worktree,live,name){
  const {groups}=readBranchRenames(worktree),taken=new Set([...live.keys(),...groups.flat()]);
  // A ref may not be a parent or a child path of another (refs/heads/x-moved and refs/heads/x-moved/a).
@@ -132,10 +133,9 @@ export function moveReusedBranch(worktree,name,tip){
  // Before anything changes (also when an earlier run made the new name): the name, if still there, is at the tip.
  if(live.has(name)&&live.get(name)!==tip)throw fail(`${name} no longer points at ${tip}; nothing was changed${moved?` (${moved} is from an earlier run)`:''}. Run review-run again for the current command`);
  // The earlier run deleted the name: a branch of that name now is a later one, not this move's (CodeRabbit on 37355fa).
- // That run is finished first (the settings of the name are still the moved branch's: making a branch does not clear
- // them), and the name now is then moved as a new move.
+ // That run's mark is removed, and the name now is moved as a new move, with the settings it has now (whose they
+ // are, the earlier branch's or ones written for the later one, cannot be told, so they stay with the name; reviewer L2).
  if(earlier?.deleted&&live.has(name)){
-  moveConfig(worktree,name,moved);
   if(![0,5].includes(unmark(worktree,moved,name,tip,run).status))throw fail(`Git could not finish the configuration of ${moved}; run the same command again`);
   earlier=null;moved=null;run=null;
  }
@@ -164,11 +164,16 @@ export function moveReusedBranch(worktree,name,tip){
   // changes. (The ref lock of a branch also locks a HEAD that names it, so it cannot be held across the HEAD's move.)
   const back=reason=>{for(const place of worktrees)try{pointHead(place,common,moved,name);}catch{/* reported below */}return fail(`${reason}; ${worktrees.length?`the HEAD of ${worktrees.join(', ')} was pointed back at ${name}, and `:''}${moved} is kept at ${tip}. Look at both, then run review-run again for the current command`);};
   if(branches(worktree).get(name)!==tip)throw back(`${name} moved from ${tip} meanwhile`);
+  // Recorded before the delete (reviewer M4): once the name may be gone, a later branch of the name is never taken
+  // for this move. If the delete then fails, the record goes again; if that fails too, a later run only moves the
+  // name as a new move, which is safe.
+  if(git(worktree,['config','--local','--add',`branch.${moved}.${PENDING}`,`${name} ${tip} ${run} deleted`]).status!==0)throw back(`Git could not write the configuration of ${moved}`);
   const gone=git(worktree,['update-ref','--no-deref','-d',`${HEADS}${name}`,tip]);
-  if(gone.status!==0)throw back(`${name} could not be deleted at ${tip}: ${gone.stderr.trim()}`);
-  // Recorded: a later branch of the name is then not taken for this move.
-  if(git(worktree,['config','--local','--add',`branch.${moved}.${PENDING}`,`${name} ${tip} ${run} deleted`]).status!==0)throw fail(`Git could not write the configuration of ${moved}; run the same command again`);
-  git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} ${tip} ${run}$`]);
+  if(gone.status!==0){
+   git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${escape(name)} ${tip} ${run} deleted$`]);
+   throw back(`${name} could not be deleted at ${tip}: ${gone.stderr.trim()}`);
+  }
+  git(worktree,['config','--local','--unset-all',`branch.${moved}.${PENDING}`,`^${escape(name)} ${tip} ${run}$`]);
  }
  for(const place of checkedOut(worktree,name)){pointHead(place,common,name,moved);worktrees.push(place);}
  moveConfig(worktree,name,moved);

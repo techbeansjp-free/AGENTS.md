@@ -230,15 +230,15 @@ test('branch-move moves the HEAD of each worktree that has the name checked out 
  a.git('branch','x');a.git('branch','-m','x','y');a.git('branch','x');const atip=a.git('rev-parse','x');
  a.git('config','--add','branch.x-moved.ascMoveFrom',`x ${atip} 0123456789abcdef`);a.git('branch','x-moved',atip);
  const alone=sh(a.repo,commandsFor(reuseMessage(a.repo,'y'),'x'));assert.equal(alone.status,0,alone.stdout+alone.stderr);assert.equal(JSON.parse(alone.stdout).moved,'x-moved-2');
- // The earlier run deleted x and stopped before moving its settings; x was made again at the same tip: that run's
- // settings go to its branch, and x now moves as a new move (also with both of that run's marks left).
+ // The earlier run deleted x and stopped before moving its settings; x was made again at the same tip: that run's mark
+ // goes, and x now moves as a new move with the settings it has (also with both of that run's marks left).
  for(const both of [false,true]){
   const d=fixture(t);
   d.git('branch','x');d.git('branch','-m','x','y');d.git('branch','x');d.git('config','branch.x.merge','refs/heads/x');d.git('config','branch.x.remote','origin');
   const dtip=d.git('rev-parse','x'),dshown=commandsFor(reuseMessage(d.repo,'y'),'x');
   earlierRun(d,'x','x-moved',dtip,{deleted:true});if(both)d.git('config','--add','branch.x-moved.ascMoveFrom',`x ${dtip} 0123456789abcdef`);
   const done=sh(d.repo,dshown);assert.equal(done.status,0,done.stdout+done.stderr);
-  assert.equal(JSON.parse(done.stdout).moved,'x-moved-2',String(both));assert.equal(d.git('config','branch.x-moved.merge'),'refs/heads/x');
+  assert.equal(JSON.parse(done.stdout).moved,'x-moved-2',String(both));assert.equal(d.git('config','branch.x-moved-2.merge'),'refs/heads/x');
   assert.equal(spawnSync('git',['-C',d.repo,'config','--get-all','branch.x-moved.ascMoveFrom']).status,1,'the earlier run is finished');
  }
  // The new name moved on while x is still checked out: refused, so no HEAD is put on another commit.
