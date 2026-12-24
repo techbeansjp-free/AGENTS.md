@@ -276,6 +276,15 @@ test('#2504: a Git directory gives its location answers once, and again after it
  fs.unlinkSync(link);fs.symlinkSync(second,link);
  assert.equal(fs.realpathSync(gitPathOutput(viaLink.ask(common).stdout)),fs.realpathSync(second),'the link leads elsewhere now: asked again');
  assert.equal(viaLink.calls.length,2);
+ // The same for a checkout whose `.git` has a HEAD Git rejects: Git looks past it to the parent, and the repaired one is
+ // asked again (review r0-b185e1a68 Q1).
+ const nested=path.join(repo,'nested');execFileSync('git',['init','-q',nested]);
+ const nestedHead=fs.readFileSync(path.join(nested,'.git','HEAD'),'utf8');fs.writeFileSync(path.join(nested,'.git','HEAD'),'not a head\n');
+ const inNested=counted(nested);
+ assert.equal(fs.realpathSync(gitPathOutput(inNested.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(repo),'Git looks past it to the parent');
+ fs.writeFileSync(path.join(nested,'.git','HEAD'),nestedHead);
+ assert.equal(fs.realpathSync(gitPathOutput(inNested.ask(['rev-parse','--show-toplevel']).stdout)),fs.realpathSync(nested),'the repaired checkout, not the kept parent');
+ assert.equal(inNested.calls.length,2);
 });
 
 // #2421 r0-Q1: `.git/shallow` cuts a shallow clone's history, and another process may deepen it during a run, so no

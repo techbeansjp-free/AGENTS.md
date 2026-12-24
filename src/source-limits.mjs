@@ -53,8 +53,18 @@ function objectQuery(args,options){
 const OID_TREE=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{tree\}$/;
 let readPass=null;
 const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
-/** Whether `dir` is a Git directory as Git's discovery takes one (HEAD, and objects and refs here or in its commondir). */
-const gitDirectory=dir=>fs.existsSync(path.join(dir,'HEAD'))&&(fs.existsSync(path.join(dir,'commondir'))||fs.existsSync(path.join(dir,'objects'))&&fs.existsSync(path.join(dir,'refs')));
+/** Whether `dir` is a Git directory as Git's discovery takes one: a HEAD Git accepts (a symbolic ref under refs/ or a full
+ * object id), and objects and refs directories here or in the common directory its commondir names. Git looks past any
+ * other directory to a parent, so nothing is kept for it (CodeRabbit on #2507). A HEAD that is a link is not read here. */
+const VALID_HEAD=/^(?:ref: refs\/[^\n]+|[0-9a-f]{40}|[0-9a-f]{64})\r?\n?$/;
+function gitDirectory(dir){
+ try{
+  if(!fs.lstatSync(path.join(dir,'HEAD')).isFile()||!VALID_HEAD.test(fs.readFileSync(path.join(dir,'HEAD'),'utf8')))return false;
+  let common=dir;
+  try{common=path.resolve(dir,gitPathFile(fs.readFileSync(path.join(dir,'commondir'),'utf8')));}catch(error){if(error.code!=='ENOENT')return false;}
+  return fs.statSync(path.join(common,'objects')).isDirectory()&&fs.statSync(path.join(common,'refs')).isDirectory();
+ }catch{return false;}
+}
 /** The identity, change times and size of the configuration files of Git directory `gitDir` (its common config and its
  * config.worktree), or null when they cannot be read: a changed configuration gives another mark. */
 function configMark(gitDir){
@@ -95,16 +105,13 @@ function checkoutMark(directory){
    where it is (--absolute-git-dir) and its common directory (--git-common-dir) are fixed while the same directory, with
    the same commondir file, stays at the same place. A directory that holds a `.git` is a checkout's (checkoutMark). */
 const GIT_DIRECTORY_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir']].map(args=>args.join('\0')));
-// Only a directory Git takes as a Git directory (CodeRabbit on #2507): a HEAD Git accepts (a symbolic ref under refs/ or a
-// full object id), and objects and refs directories in its common directory. Otherwise Git looks past it, so nothing is kept.
-const VALID_HEAD=/^(?:ref: refs\/[^\n]+|[0-9a-f]{40}|[0-9a-f]{64})\r?\n?$/;
+// Only a directory Git takes as a Git directory (gitDirectory).
 function gitDirectoryMark(directory){
  try{
   const real=fs.realpathSync(directory);
-  if(fs.existsSync(path.join(real,'.git'))||!fs.lstatSync(path.join(real,'HEAD')).isFile()||!VALID_HEAD.test(fs.readFileSync(path.join(real,'HEAD'),'utf8')))return null;
+  if(fs.existsSync(path.join(real,'.git'))||!gitDirectory(real))return null;
   let text='-',common=real;
   try{text=fs.readFileSync(path.join(real,'commondir'),'utf8');common=fs.realpathSync(path.resolve(real,gitPathFile(text)));}catch(error){if(error.code!=='ENOENT'||text!=='-')return null;}
-  if(!fs.statSync(path.join(common,'objects')).isDirectory()||!fs.statSync(path.join(common,'refs')).isDirectory())return null;
   // The common directory is named by its real path, so a commondir whose link now leads elsewhere gives another mark.
   return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${text}\0${common}\0${identity(fs.statSync(common,{bigint:true}))}`;
  }catch{return null;}
