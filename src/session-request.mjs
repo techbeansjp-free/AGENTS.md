@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {STATE_DIR,gitPath,readJson,reviewStateDir} from './review-record.mjs';
 import {claudeConfigDirectory} from './session-location.mjs';
 
@@ -255,15 +255,19 @@ export function updateUtterances(stateDir,change){
  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
  const lock=path.join(stateDir,`${UTTERANCES_FILE}.lock`);
  let fd;
- try{fd=fs.openSync(lock,'wx',0o600);}catch(error){
-  if(error.code!=='EEXIST')throw error;
-  // A lock left by a call that ended (older than a minute: a change takes milliseconds) is taken over once.
-  let old;try{old=Date.now()-fs.statSync(lock).mtimeMs>60000;}catch{/* gone: try once more */old=true;}
-  if(!old)throw Object.assign(Error(`another review-run call is changing ${path.join(stateDir,UTTERANCES_FILE)}`),{code:'ASC_UTTERANCES_BUSY'});
-  fs.rmSync(lock,{force:true});fd=fs.openSync(lock,'wx',0o600);
+ // (CodeRabbit on e99122821) A lock is never taken over: two calls that judged the same old lock could both remove it
+ // and each take one, and an age does not show that its owner ended. A lock older than a minute (a change takes
+ // milliseconds) is named, with the way on; the release removes the lock only while it still holds this call's token.
+ const token=`${process.pid}-${randomUUID()}`;
+ try{fd=fs.openSync(lock,'wx',0o600);fs.writeSync(fd,token);}catch(error){
+  if(error.code!=='EEXIST'){if(fd!==undefined){fs.closeSync(fd);fs.rmSync(lock,{force:true});}throw error;}
+  let age=null;try{age=Date.now()-fs.statSync(lock).mtimeMs;}catch{/* gone since: the next call takes it */}
+  throw Object.assign(Error(age!==null&&age>60000
+   ?`a lock of ${path.join(stateDir,UTTERANCES_FILE)} is left (${lock}, ${Math.round(age/1000)} s old); when no other review-run runs in this worktree, remove that file and run the same command`
+   :`another review-run call is changing ${path.join(stateDir,UTTERANCES_FILE)}`),{code:'ASC_UTTERANCES_BUSY'});
  }
  try{const ledger=readUtterances(stateDir);change(ledger);writeUtterances(stateDir,ledger);return ledger;}
- finally{fs.closeSync(fd);fs.rmSync(lock,{force:true});}
+ finally{fs.closeSync(fd);let own=false;try{own=fs.readFileSync(lock,'utf8')===token;}catch{/* gone */}if(own)fs.rmSync(lock,{force:true});}
 }
 /** Numbers for the prompts not numbered yet, after the highest one (oldest first): the ledger, and whether it changed. */
 export function numberUtterances(ledger,utterances){

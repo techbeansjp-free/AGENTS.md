@@ -33,7 +33,7 @@ import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
+import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,startsPhase,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain,MESSAGE_FILE_PLACEHOLDER} from './guidance-section.mjs';
@@ -733,8 +733,10 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。Reviewerを起動していない。`);
   // (review r0-Q1) The HEAD cannot be reviewed again with the prompts chosen: the next commit is an empty one.
   const head=git(worktree,['rev-parse','HEAD']);
-  if(Array.isArray(o.include)&&last&&noOpenFindings(last.status)&&last.status.targetHead===head&&sameHeadDelta(last,head))return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。${SAME_HEAD_DELTA_DONE(head)}選んだ発話にコードの変更が要らなければ、空のcommitを次のcommitにする（後のcommitの差分の再確認が、その発話を読む。testもその呼出しが実行する）: ${cmd('emptyCommit')}`);
-  return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
+  // The empty commit's own chain (emptyCommit) goes on: the test runs on the tree and the commit after it is an empty one.
+  const emptyNext=Array.isArray(o.include)&&last&&noOpenFindings(last.status)&&last.status.targetHead===head&&sameHeadDelta(last,head);
+  if(emptyNext)lines.push(`ASC review-run: commitする変更が無い。${SAME_HEAD_DELTA_DONE(head)}選んだ発話にコードの変更が要らなければ、空のcommitを次のcommitにする（後のcommitの差分の再確認が、その発話を読む。続くgit commitが--allow-empty --onlyでなければ、そのcommitは失敗する）: ${cmd('emptyCommit')}`);
+  else return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
@@ -975,6 +977,7 @@ export const disputeLine=dispute=>`ASC review-run: 指摘が成立しないと�
  * next and dispute continue a chain (its base, request and test come from the state); retry and authorization repeat
  * this call's own arguments (the request, the test and --restart kept; a relative --request-file made absolute).
  */
+const emptyChain=(worktree,call)=>`${call} --pre-commit && git -C ${shellArg(worktree)} commit --allow-empty --only -F ${MESSAGE_FILE_PLACEHOLDER} && ${call}`;
 export function reviewRunCommands({cli,worktree,args}){
  // --pre-commit is the first call of a chain (commitChain), never an argument of a printed review-run of its own.
  const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a).filter((a,i,all)=>a!=='--pre-commit'||all[i-1]==='--request-file'||all[i-1]==='--uncertain');
@@ -998,11 +1001,11 @@ export function reviewRunCommands({cli,worktree,args}){
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`,
    // The next re-check with a prompt the Agent chooses by number: at this HEAD, or after a fix it commits.
    include:`${chain} --include-utterance '<番号>'`,includeFix:commitChain(cli,worktree,{args:`${nextArgs} --include-utterance '<番号>'`}),
-   // A chosen prompt at a HEAD the chain already checked with a delta, when it needs no change of the code: an empty
-   // commit is the next commit (a delta at the new HEAD; the record keeps its shape). No --pre-commit: it stops on a tree
-   // with nothing to commit, and the review-run after the commit runs the test itself.
-   emptyCommit:`git -C ${shellArg(worktree)} commit --allow-empty -F ${MESSAGE_FILE_PLACEHOLDER} && ${given}`,
-   emptyCommitInclude:`git -C ${shellArg(worktree)} commit --allow-empty -F ${MESSAGE_FILE_PLACEHOLDER} && ${chain} --include-utterance '<番号>'`};
+   // A chosen prompt at a HEAD the chain already checked (a delta or a check of base merge resolutions), when it needs no
+   // change of the code: an empty commit is the next commit (a delta at the new HEAD; the record keeps its shape). The
+   // chain keeps --pre-commit (the hook applies the commit rules to it; the step lets an empty tree through in this case),
+   // and --only keeps anything staged after it out of the commit (CodeRabbit on e99122821).
+   emptyCommit:emptyChain(worktree,given),emptyCommitInclude:emptyChain(worktree,`${chain} --include-utterance '<番号>'`)};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
@@ -1109,9 +1112,11 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
 const reviewChainOnce=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
 const reviewChain=run=>retryOnConcurrentChange(()=>reviewChainOnce(run),{failed:evidence=>!evidence.ok});
 // Whether the chain of `run` holds a check of additions (a delta at the HEAD it followed) at `head`.
-const sameHeadDelta=(run,head)=>{try{return loadReviewStatus(chainStatusFiles(run)).some(entry=>entry.status?.review?.kind===DELTA_KIND&&entry.status.targetHead===head);}catch{return false;}};
+// A HEAD that already starts a phase of the chain's question ids (a delta, or a check of base merge resolutions;
+// startsPhase): a second check there would give its questions the same ids (CodeRabbit on e99122821).
+const sameHeadDelta=(run,head)=>{try{return loadReviewStatus(chainStatusFiles(run)).some(entry=>startsPhase(entry.status?.review?.kind)&&entry.status.targetHead===head);}catch{return false;}};
 // The delta counted is any of the chain at that HEAD: the check of the user's additions, or a re-check of later commits.
-const SAME_HEAD_DELTA_DONE=head=>`このHEAD（${head}）は、鎖の中で一度、後のcommitの差分の再確認（追記の確認を含む）で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。`;
+const SAME_HEAD_DELTA_DONE=head=>`このHEAD（${head}）は、鎖の中で一度、後のcommitの差分の再確認（追記の確認を含む）かbaseの取込みの解消の確認で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。`;
 const noOpenFindings=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
 // Even locally answered questions need the PR disposition and owner decisions checked by merge-check.
 const submittable=(status,evidence)=>noOpenFindings(status)&&evidence?.ok===true&&evidence.questions.length===0;

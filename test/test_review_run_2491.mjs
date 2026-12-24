@@ -416,18 +416,25 @@ test('r0-Q1: a prompt that needs no code change after a same-HEAD additions chec
  r.add(Date.now()+2000,'B の追記');assert.equal((await f.run([],deps)).exitCode,2);
  const refused=await f.run(['--include-utterance','2'],deps);
  assert.equal(refused.exitCode,2,refused.stdout);assert.equal(f.launches().length,2);
- assert.match(refused.stdout,/コードの変更が要らなければ、空のcommitを次のcommitにする.*commit --allow-empty -F .* review-run .*--include-utterance 2/);
- // The commit chain on a tree with nothing to commit names the empty commit too, not the same HEAD's review (refused).
+ assert.match(refused.stdout,/コードの変更が要らなければ、空のcommitを次のcommitにする.*--include-utterance 2 .*--pre-commit && git -C \S+ commit --allow-empty --only -F .* review-run .*--include-utterance 2/);
+ // The commit chain on a tree with nothing to commit goes on (the test runs) and names the empty commit, not the same
+ // HEAD's review (refused); a plain git commit after it fails, so nothing unchecked is committed.
  const pre=await f.run(['--include-utterance','2','--pre-commit'],deps);
- assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/commit --allow-empty/);assert.doesNotMatch(pre.stdout,/commitせずに次を実行する/);
- const empty=pre.stdout.split('\n').find(l=>l.includes('--allow-empty')).split(': ').slice(1).join(': ');
- assert.doesNotMatch(empty,/--pre-commit/);assert.match(empty,/review-run .*--include-utterance 2/);
- // The printed empty commit, run as printed: one commit, and its delta reads the prompt.
+ assert.equal(pre.exitCode,0,pre.stdout);assert.match(pre.stdout,/commit --allow-empty --only/);assert.doesNotMatch(pre.stdout,/commitせずに次を実行する/);
+ // The printed empty commit, run as printed (the hook judges its git commit after --pre-commit): one empty commit, a
+ // file staged meanwhile stays out (--only), and its delta reads the prompt and is asked to verify it.
+ fs.writeFileSync(path.join(f.repo,'staged.txt'),'not reviewed\n');git(f.repo,'add','staged.txt');
  const head=git(f.repo,'rev-parse','HEAD');f.review(CLEAN);
- const checked=await runChain(pre.stdout.split('\n').find(l=>l.includes('--allow-empty')),{...f.deps,...deps});
- assert.deepEqual(checked.ran,['git commit','review-run']);assert.equal(git(f.repo,'rev-parse','HEAD~1'),head);
+ const line=refused.stdout.split('\n').find(l=>l.includes('--allow-empty'));
+ const staged=await runChain(line,{...f.deps,...deps});
+ assert.equal(git(f.repo,'diff','--name-only','HEAD~1','HEAD'),'','the staged file stays out of the commit');
+ assert.equal(staged.exitCode,2,'the review-run after it stops on the change left uncommitted');assert.equal(f.launches().length,2);
+ git(f.repo,'reset','-q','--soft',head);git(f.repo,'rm','-q','--cached','staged.txt');fs.rmSync(path.join(f.repo,'staged.txt'));
+ const checked=await runChain(line,{...f.deps,...deps});
+ assert.deepEqual(checked.ran,['review-run --pre-commit','git commit','review-run']);assert.equal(git(f.repo,'rev-parse','HEAD~1'),head);
+ assert.equal(git(f.repo,'diff','--name-only','HEAD~1','HEAD'),'','an empty commit');
  assert.equal(checked.exitCode,0,checked.stdout);assert.equal(f.launches().length,3);
- assert(f.launches()[2].input.includes('B の追記'));
+ assert(f.launches()[2].input.includes('B の追記'));assert.match(f.launches()[2].input,/Independently verify them against the existing committed implementation/);
  const files=reviewStatusLists(checked.stdout).at(-1);const chain=verifyEvidenceChain(loadReviewStatus(files));assert.equal(chain.ok,true,chain.reason);
 });
 
@@ -445,9 +452,9 @@ test('L1: after a same-HEAD additions check, the line of a prompt not chosen nam
  assert.match(line,/--pre-commit .*--include-utterance '<番号>'$/);
  // The empty commit it names, run as printed with the number filled in, reads the prompt at the next HEAD.
  r.add(Date.now()+2000,'D の追記');assert.equal((await f.run([],deps)).exitCode,2,'D is shown first');
- const empty=line.slice(line.indexOf('空のcommitにする: ')+'空のcommitにする: '.length,line.lastIndexOf('）: ')).replace("'<番号>'",'2,3');
+ const empty=line.slice(line.indexOf('空のcommitにする: ')+'空のcommitにする: '.length,line.lastIndexOf('）: ')).replaceAll("'<番号>'",'2,3');
  f.review(CLEAN);const checked=await runChain(`: ${empty}`,{...f.deps,...deps});
- assert.deepEqual(checked.ran,['git commit','review-run']);assert.equal(checked.exitCode,0,checked.stdout);
+ assert.deepEqual(checked.ran,['review-run --pre-commit','git commit','review-run']);assert.equal(checked.exitCode,0,checked.stdout);
  assert(f.launches().at(-1).input.includes('C の別件'));
 });
 
@@ -466,4 +473,35 @@ test('r0-Q2: a ledger that cannot keep the decision of a completed run is said i
  assert.equal(done.exitCode,0,done.stdout);
  assert.match(done.stdout,/番号の台帳に保存できなかった.*このrunの判定と依頼は有効/);
  fs.rmSync(lock,{force:true});
+});
+
+// (CodeRabbit on e99122821) A check of base merge resolutions starts a phase of the question ids at its HEAD too: an
+// additions check there would give its questions the same ids, so it is refused before the launch like a second delta.
+test('CodeRabbit: additions chosen at the HEAD of a check of base merge resolutions go with the next commit',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ git(f.repo,'checkout','-q','main');f.commit('lib/calc.mjs','export const add=(a,b)=>a-b;\n','base change');git(f.repo,'checkout','-q','feature');
+ assert.throws(()=>git(f.repo,'merge','-q','main'),'the merge conflicts');
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)||NaN;\n');git(f.repo,'add','.');git(f.repo,'commit','-q','--no-edit');
+ const merged=await f.run([],deps);assert.equal(merged.exitCode,0,merged.stdout);
+ const [resolution]=loadReviewStatus([path.join(reviewStateDir(f.repo),'002','review')]);assert.equal(resolution.status.review.kind,'merge-resolution');
+ r.add(Date.now()+1000,'A の追記');assert.equal((await f.run([],deps)).exitCode,2);
+ const launched=f.launches().length,again=await f.run(['--include-utterance','1'],deps);
+ assert.equal(again.exitCode,2,again.stdout);assert.equal(f.launches().length,launched,'no Reviewer is started');
+ assert.match(again.stdout,/同じHEADで2回目の追記の確認はしない/);assert.match(again.stdout,/commit --allow-empty --only/);
+});
+
+// (CodeRabbit on e99122821) A lock of the ledger is never taken over by its age: two calls could each take one. A lock
+// older than a minute is named with the way on, and nothing is shown or decided.
+test('CodeRabbit: an old lock of the ledger is named, not taken over',async t=>{
+ const {r,deps}=delegated(t,[[2400,'#45 を直して。空文字列はエラーにする。']]);
+ const f=setup(t);f.review(CLEAN);
+ assert.equal((await f.run([],deps)).exitCode,0);
+ r.add(Date.now()+1000,'A の追記');
+ const lock=path.join(reviewStateDir(f.repo),'utterances.json.lock');fs.writeFileSync(lock,'other');const old=new Date(Date.now()-120000);fs.utimesSync(lock,old,old);
+ const stopped=await f.run([],deps);
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.match(stopped.stdout,/is left .*remove that file and run the same command/);
+ assert.equal(fs.readFileSync(lock,'utf8'),'other','the lock is left as it is');
+ fs.rmSync(lock);assert.equal((await f.run([],deps)).exitCode,2,'listed once the lock is gone');assert.equal(fs.existsSync(lock),false,'released');
 });

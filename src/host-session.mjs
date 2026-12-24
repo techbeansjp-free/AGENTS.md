@@ -1729,6 +1729,9 @@ export async function runHostSession(options){
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const sameHeadQuestion=previous?.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0)?previous.inScope?.length?(additions?'both':true):additions&&previous.delta?'additions':false:false;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
+ // (CodeRabbit on e99122821) The user's additions are verified on every re-check that carries them, not only at the same
+ // HEAD: after a commit (an empty one included) the diff alone would leave them unchecked.
+ if(scope&&additions&&!String(scope.note??'').includes(ADDITIONS_TASK))scope.note=[scope.note,ADDITIONS_TASK].filter(Boolean).join(' ');
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs

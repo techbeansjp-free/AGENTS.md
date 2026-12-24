@@ -158,3 +158,20 @@ test('#2326 (review L1): the settings rules are applied only to a chain that sta
  assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'ask');
 });
+
+// (CodeRabbit on e99122821) The empty commit review-run prints as the next commit (a chosen prompt that needs no change
+// of the code) keeps --pre-commit, so the commit rules the Host reads apply to it as to the printed chain.
+test('CodeRabbit: the empty-commit chain review-run prints is judged by the same commit rules',async()=>{
+ const {reviewRunCommands}=await import('../src/review-run.mjs');
+ const root=tempDir('asc-2491-empty-'),start=path.join(root,'start'),wt=path.join(root,'repo','.worktrees','w');
+ fs.mkdirSync(path.join(start,'.claude'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
+ const cmd=reviewRunCommands({cli:'/pkg/bin/asc-v05.mjs',worktree:wt,args:[wt,'--include-utterance','2']});
+ for(const kind of ['emptyCommit','emptyCommitInclude']){
+  const chain=cmd(kind).replace("'<commit messageのfile（worktreeの外）>'",path.join(root,'msg.txt'));
+  assert.match(chain,/--pre-commit && git -C \S+ commit --allow-empty --only -F /,chain);
+  fs.writeFileSync(path.join(start,'.claude','settings.json'),'{}');
+  assert.equal(decide(chain,start),null,kind);
+  fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
+  assert.equal(decide(chain,start)?.decision,'deny',kind);
+ }
+});
