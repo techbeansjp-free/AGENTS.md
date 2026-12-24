@@ -15,7 +15,7 @@ import {promptContext} from '../src/prompt-context.mjs';
 import {ruleGate} from '../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../src/notice-delivery.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishSource,waitSource} from './helpers/peer-file.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -319,24 +319,23 @@ test('both concurrent gate decisions refuse when only one notice claim succeeds'
   given:actual.given,source:actual.source,state:rule=>{
    const state=actual.state(rule);
    if(first){first=false;initial=state;
-    fs.writeFileSync(path.join(dir,id),'ready');
-    // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
-    const deadline=Date.now()+${WAIT_BOUND_MS};
-    while(!fs.existsSync(path.join(dir,peer))){
-     if(Date.now()>deadline)throw new Error('synthetic claim partner did not arrive');
-     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
-    }
+    ${publishSource("path.join(dir,id)","'ready'")};
+    // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
+    // pass. #2449: the partner's pid is not known here; a partner that ends first is stopped with this one by the test.
+    ${waitSource({file:'path.join(dir,peer)',what:'synthetic claim partner did not arrive'})};
    }
    return state;
   }
  });
  const result=ruleGate(input,{once});
  console.log(JSON.stringify({initial,claimed,decision:result?.decision}));`;
+ // #2449: a gate that fails stops its partner, which would otherwise wait for it up to the bound
+ const started=[];
  const run=(id,peer)=>new Promise((resolve,reject)=>{
-  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);
+  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);started.push(p);
   let out='',err='';p.stdout.on('data',c=>{out+=c;});p.stderr.on('data',c=>{err+=c;});
   p.on('error',reject);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(new Error(`synthetic gate exit ${code}: ${err}`)));
- });
+ }).catch(error=>{for(const other of started)other.kill('SIGKILL');throw error;});
  const results=await Promise.all([run('first','second'),run('second','first')]);
  assert.deepEqual(results.map(r=>r.initial),['none','none']);
  assert.equal(results.filter(r=>r.claimed===true).length,1);

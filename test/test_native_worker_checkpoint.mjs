@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {publishSource} from './helpers/peer-file.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';
 import {interruptSavedAttempt} from '../scripts/native-interrupted-attempt.mjs';
 import {workerCheckpointObserver} from '../scripts/native-worker-checkpoint.mjs';
@@ -31,10 +32,10 @@ test('worker checkpoint requires distinct registered worktrees and rejects linke
   if(process.platform!=='linux'||spawnSync('/usr/bin/systemctl',['--user','show','--property=Version'],{env:managerEnv}).status!==0){sub.skip('Linux user service required for fault injection');return;}
   for(const workspace of [one,two])for(const name of ['a','b'])fs.writeFileSync(path.join(workspace,name),'original');
   // Each child saves partial work and remains alive. Neither can finish before interruption.
-  // The save is atomic (a temporary file renamed over the output): writeFileSync truncates first, and the observer, which
-  // signals as soon as both outputs differ from the original, could otherwise see an empty file and interrupt mid-write.
+  // The save and the pid are atomic (a temporary file renamed over the output, #2449): writeFileSync truncates first, and
+  // the observer, which signals as soon as both outputs differ from the original, could otherwise see an empty file.
   const workers=[[path.join(one,'a'),'unfinished A'],[path.join(two,'b'),'unfinished B']];
-  const workerCode=`const fs=require('fs');const [file,text]=process.argv.slice(1);fs.writeFileSync(file+'.pid',String(process.pid));fs.writeFileSync(file+'.tmp',text);fs.renameSync(file+'.tmp',file);setInterval(()=>{},1000);`;
+  const workerCode=`${publishSource("process.argv[1]+'.pid'",'String(process.pid)')};${publishSource('process.argv[1]','process.argv[2]')};setInterval(()=>{},1000);`;
   const code=`const {spawn}=require('child_process');for(const [file,text] of ${JSON.stringify(workers)})spawn(process.execPath,['-e',${JSON.stringify(workerCode)},file,text],{stdio:'inherit'});setInterval(()=>{},1000);`;
   const checkpoint=await interruptSavedAttempt({directory:path.join(root,'interrupted'),executable:process.execPath,argv:['-e',code],env,input:'',files:['a','b'].map(n=>path.join(integration,n)),observeWorkers:observe});
   assert.equal(checkpoint.checkpoint,true);assert.equal(checkpoint.stopped,true);assert.equal(checkpoint.workerWorktrees.length,2);

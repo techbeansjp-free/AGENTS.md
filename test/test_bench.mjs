@@ -8,6 +8,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/bench-work-root.mjs';
 import {settlesWithin, spawnBounded, WAIT_BOUND_MS, CHILD_BOUND_MS, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
+import {publishSource} from './helpers/peer-file.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
@@ -931,13 +932,19 @@ test('claudeShimSource: signal・本物の無い起動・大きな出力・stdou
     // 本物がstdoutを握る孫を残して終わっても、待ち続けずに終わる。#2427: 孫は試験が止めるまで握り続けるので、shimが返った時に
     // 孫がまだ動いていること（出来事の順序）で、孫の終わりを待たないことを確かめる。上限は止まった試験を残さないためだけ。
     const grandPid = path.join(d, 'grand.pid');
-    const grand = shim(make('grand', `const g = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}); require('fs').writeFileSync(${JSON.stringify(grandPid)}, String(g.pid)); g.unref(); process.stdout.write('done\\n');`), 'grand');
+    const grand = shim(make('grand', `const g = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'ignore'], detached: true}); ${publishSource(JSON.stringify(grandPid), 'String(g.pid)')}; g.unref(); process.stdout.write('done\\n');`), 'grand');
     const pg = spawnSync(grand.bin, ['-p'], {encoding: 'utf8', timeout: WAIT_BOUND_MS, killSignal: 'SIGKILL'}); // shimはSIGTERMを本物へ渡して自分は終わらない
     try {
       assert.notEqual(pg.error?.code, 'ETIMEDOUT', `shimが${WAIT_BOUND_MS}msの上限までに終わらない（試験の結果ではない）`);
       assert.equal(pg.stdout, 'done\n');
       assert.equal(alive(Number(fs.readFileSync(grandPid, 'utf8'))), true, '孫の終わりを待たない（shimが返った時に孫はまだ動いている）');
-    } finally { try { process.kill(Number(fs.readFileSync(grandPid, 'utf8')), 'SIGKILL'); } catch { /* 起動していないか、止まっている。 */ } }
+    } finally {
+      // 公開（rename）の前に止まった場合も、一時ファイル（grand.pid.<pid>.tmp）のpidで孫を止める。孫は自分では終わらない。
+      for (const name of fs.readdirSync(d).filter(n => n === 'grand.pid' || /^grand\.pid\.\d+\.tmp$/.test(n))) {
+        const pid = Number(fs.readFileSync(path.join(d, name), 'utf8'));
+        if (Number.isSafeInteger(pid) && pid > 1) try { process.kill(pid, 'SIGKILL'); } catch { /* 止まっている。 */ }
+      }
+    }
     assert.equal(readLedger(grand.ledger)[0].meta.finished, true);
     // SIGTERMは本物へ渡し、本物がsignalで終われば、shimも同じsignalで終わる。
     const sig = shim(make('sig', "process.stdout.write('ready\\n'); setTimeout(() => {}, 30000);"), 'sig');
