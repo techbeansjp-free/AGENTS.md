@@ -1176,6 +1176,35 @@
           "afterSha256": "71ee45a3c0db9a9865f7313dd3372cf60dca6479d46261f3542eb9346e4a04d6"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-HISTORICAL-TARGETS-WINDOWS-RISK-CHECK-001",
+      "status": "staged",
+      "fromVersion": 44,
+      "toVersion": 45,
+      "owner": "repository maintainer (owner instruction on 2026-12-23 for Issues #2469 and #2457: 「問題は全て直したほうがいいのでは？対象外としないほうがいいように思うが？」。PR #2467 でCodeRabbitが指摘したMajorと、PR #2452 で戻したWindows CIの試験を直す)",
+      "rationale": "Issue #2469: 登録済みproposalは削除も変更もできないため、登録した後で保護の一覧から外したfile（または保護から外したpackage field）を指すproposalが履歴に残ると、scripts/check_project_quality.tsのreadProposalRegistryが今の保護一覧との照合で例外を投げ、後のPRがすべて止まる。registryの読取りではtarget名の形（repo内の相対path、packageFieldは識別子）だけを確かめ、今の保護一覧との照合は新規proposal（trusted側のregistryに無いもの）にだけvalidateTrustedQualityMigrationで行い、例外ではなくerrorとして返す。保護から外すこと自体はscripts/check_project_quality.tsの変更なので、事前登録が無ければ今までどおり拒否する。Issue #2457: PR #2452（#2429）で足したrisk-checkのlocalFilesの前後比較の試験（test/test_risk_check.mjsの「#2429」）を、.github/workflows/ci.ymlのHost protocol jobに1 stepだけ足してwindows-latestでも流す。ci.ymlのtrigger、permissions、concurrency、job・check名、checkoutの数とPR HEADへの固定、他のstepは変えない。2つを1つのproposalにまとめ、versionの番号がぶつからないようにする。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、scripts/check_project_quality.tsのtarget照合と.github/workflows/ci.ymlのstepを適用前の形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。登録済みproposalと品質保護を維持する。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "scripts/check_project_quality.ts",
+          "beforeSha256": "b1df286ff40906964f8df24c71605aee98c1ab29e43600ff4bbaaf8604e4314f",
+          "afterSha256": "b5a90e4973aeeb8f96f207f18dbee8b6daaa01832553243f9bc41d2060cb6988"
+        },
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "0fe5385ac7ceb546d3c69759dbe8ecd388ae77862e69e366d4db78edcd9c546e",
+          "afterSha256": "bf27215f10c71aaecb6138cdb5b65c174edc11026b072e08b671c7a5b43a2e21"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "71ee45a3c0db9a9865f7313dd3372cf60dca6479d46261f3542eb9346e4a04d6",
+          "afterSha256": "811786ad1ae74adfdd20dd0372abaaebc6246e343aebd01da0bfc4c02bf0106c"
+        }
+      ]
     }
   ]
 }
