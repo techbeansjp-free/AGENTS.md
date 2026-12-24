@@ -188,7 +188,7 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 作り直したbranchの作業が要らなければ、checkoutしているworktreeを別のbranchへ`git switch`してから`git branch -D '<名前>'`で消してもよい。取り違えて改名した側を移すと、旧名の記録（未解決の指摘を含む）は残った作り直した側のものとして扱われ、移した側の判定には届かない。そのときは`git branch --copy '<新しい名前>' '<名前>'`で元の名前へ戻す。reflogも写るので改名の記録も戻り、両方の名前が再びあるため止まる状態に戻る。写した名前は手順3・4で消し、その後、作り直した側を移す。
 
-改名の連なりにPRのbranchを含まない別のbranch（detached HEADのレビューが結び付けたbranchを含む）だけが作り直しを含むときは、そのbranchの指摘・質問がこのPRに届かない限り、このPRの`merge-check`は止まらない（別のbranchの指摘を宛先で除く規則は、作り直しの無い連なりと同じに働く）。
+改名の連なりにPRのbranchを含まない別のbranch（detached HEADのレビューが結び付けたbranchを含む）だけが作り直しを含むときは、そのbranchの指摘・質問がこのPRに届かない限り、このPRのbranchの`review-run`・`merge-check`は止まらない（別のbranchの指摘を宛先で除く規則は、作り直しの無い連なりと同じに働く）。
 
 **GitHubの必須checkがない場合**
 

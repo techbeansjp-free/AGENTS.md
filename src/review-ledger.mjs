@@ -654,7 +654,7 @@ export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snaps
  * after the PR merged its target. A question whose record states it reviewed committed content only and whose HEAD that
  * tip contains is about the merged target, not this change. A legacy record, one without the committed scope, or a tip
  * Git does not have establishes nothing, and the question stays. */
-export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots,reuse='stop'}={}){
+export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots}={}){
  const standalone=!snapshots;snapshots??=new Map();
  const {legacy,records}=questionLedger(commonDirOf(worktree),expectedInventory,snapshots);
  const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
@@ -669,7 +669,7 @@ export function questionRecordsInRange(worktree,head,base,branches=[],{expectedI
    if(questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
    selected.push(record);
   }else if(record.branch===null&&(!record.claimedBranch||branches.includes(null)&&record.head===head)){
-   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches,snapshots,{reuse}))selected.push(record);
+   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches,snapshots))selected.push(record);
   }else if(!branches.length&&inside(record.head,record.committedOnly!==false))selected.push(record);
  }
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return selected;
@@ -847,7 +847,8 @@ function branchAliases(worktree,snapshots,pass){
  * owner's decision on #2499 keeps ASC from changing branches here: the plain Git steps are in v05/USAGE.md. */
 function reusedNameStop(worktree,aliases,groups,liveNames){
  const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),own=groups.filter(group=>group.some(name=>aliases.has(name)));
- const records=[...new Set(own.map(group=>group.record))].slice(0,6);
+ const all=[...new Set(own.map(group=>group.record))],records=all.slice(0,6);
+ if(all.length>records.length)records.push(`and ${all.length-records.length} more (git reflog show)`);
  // A Git without %(worktreepath) (before 2.23) still gives the tips.
  let heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)%00%(upstream)%00%(push)%00%(worktreepath)','refs/heads']);
  if(heads.status!==0)heads=gitRun(worktree,['for-each-ref','--format=%(refname)%00%(objectname)','refs/heads']);
@@ -1398,7 +1399,7 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
  }catch{return null;}
 }
 
-export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots,{reuse='stop'}={}){
+export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots){
  const standalone=!snapshots;snapshots??=new Map();
  const entries=readLedger(worktree,[DETACHED_LEDGER],{snapshots});
  if(!entries.length){verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return [];}
@@ -1407,14 +1408,12 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
   if(current.status!==0)throw stop('ASC_CHAIN_UNREADABLE',`the HEAD of ${worktree} cannot be checked for detached review findings`);
   head=gitPathOutput(current.stdout);
  }
- const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches,snapshots,{reuse}));
+ const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches,snapshots));
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return relevant;
 }
 
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
-// With reuse 'include' (only where relevance stops: merge-check's open findings and questions), a reused chain of another
-// branch is taken whole, as more names can only make the record relevant (#2499).
-export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots,{reuse='stop'}={}){
+export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots){
  const associations=recordedDetachedBranches(entry);
  if(!validHead(entry.targetHead))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
  const missingTarget=()=>{if(!associations.length)return false;const object=gitRun(worktree,['--no-replace-objects','cat-file','--batch-check'],{input:entry.targetHead+'\n'});return object.status===0&&object.stdout.trim()===`${entry.targetHead} missing`;};
@@ -1435,9 +1434,12 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches,snapsho
  if(branches.includes(null)){
   const candidates=detachedBranchesAt(worktree,head),identity=names=>JSON.stringify([...names].sort());
   if(snapshots)retainReviewInventory(snapshots,`detached branches:${worktree}:${head}`,()=>identity(detachedBranchesAt(worktree,head)),identity(candidates),{deferred:true});
-  selected=relatedReviewBranches(worktree,candidates,snapshots,undefined,{reuse});
+  selected=relatedReviewBranches(worktree,candidates,snapshots);
  }
- const associated=relatedReviewBranches(worktree,associations,snapshots,undefined,{reuse});
+ // #2499: the associated branches' chain is taken whole even when a name of it was made again. The judged branches
+ // (selected) are a closed chain that stops on its own reuse, so a chain that meets them is theirs and has stopped
+ // already; one that does not meet them stays apart however its reuse is resolved. Taking it whole gives that answer.
+ const associated=relatedReviewBranches(worktree,associations,snapshots,undefined,{reuse:'include'});
  if(!associated.length||!selected.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
  return associated.some(branch=>selected.includes(branch));
 }

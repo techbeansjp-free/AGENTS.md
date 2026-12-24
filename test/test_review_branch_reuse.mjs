@@ -11,7 +11,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {DETACHED_LEDGER,prReviewBranches,questionRecordsInRange,readDetachedLedger,recordReview,rememberQuestionHead,relatedReviewBranches} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {openChain,reviewStateDir} from '../src/review-run.mjs';
-import {git as runGit,setup,INITIAL,hostReview} from './helpers/review-run-fixtures.mjs';
+import {git as runGit,setup,INITIAL,CLEAN,hostReview} from './helpers/review-run-fixtures.mjs';
 
 function fixture(t){
  const repo=tempDir('asc-branch-reuse-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
@@ -78,6 +78,11 @@ test('the PR branch\'s own chain with a reused name still stops, from either nam
  }
  // A PR of the renamed branch stops as before.
  assert.throws(()=>prReviewBranches(f.repo,'o/r','feature/y',{head:f.head,base:f.base,baseTip:f.tip}),REUSED);
+ // More than 6 records (renames done while checked out are in the branch's and HEAD's reflog): the rest are counted.
+ const g=fixture(t);
+ g.git('switch','-q','-c','r0');for(let i=0;i<4;i++)g.git('branch','-m',`r${i}`,`r${i+1}`);g.git('switch','-q','main');g.git('branch','r0');
+ const text=reuseMessage(g.repo,'r4');
+ assert.match(text,/; and [1-9]\d* more \(git reflog show\); branches: /,text);
 });
 
 test('the plain Git steps of USAGE.md move the reused name out with its settings, and a mistaken move can be undone',t=>{
@@ -111,23 +116,28 @@ test('the plain Git steps of USAGE.md move the reused name out with its settings
  assert.deepEqual(relatedReviewBranches(h.repo,['x-2']),['x-2']);
 });
 
-test('a detached review associated with another branch\'s reused chain does not stop merge-check\'s reads unless it reaches the PR',t=>{
+test('a detached review associated with another branch\'s reused chain does not stop the reads of an unrelated branch (review-run, host-session and merge-check alike)',t=>{
  // A detached review whose associated branch was renamed and its name made again, outside this PR.
  const f=fixture(t);
  f.git('switch','-q','-c','side-topic',f.base);const side=f.git('rev-parse','HEAD');f.git('commit','--allow-empty','-m','side');const reviewed=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
  f.question(reviewed,{detachedBranches:['side-topic']});f.findings(DETACHED_LEDGER,reviewed,{detachedBranches:['side-topic']});
  f.git('branch','-m','side-topic','renamed-side');f.git('branch','side-topic',side);
  const branches=['published-topic'];
- // The judgements that only stop (merge-check) take the chain whole; the others still stop on the reuse.
- assert.deepEqual(questionRecordsInRange(f.repo,f.head,f.base,branches,{reuse:'include'}),[]);
- assert.deepEqual(readDetachedLedger(f.repo,f.head,f.base,branches,undefined,{reuse:'include'}),[]);
- assert.throws(()=>questionRecordsInRange(f.repo,f.head,f.base,branches),REUSED);
- assert.throws(()=>readDetachedLedger(f.repo,f.head,f.base,branches),REUSED);
- // A detached HEAD on top of the review, pointed at by the name made again: the records are relevant through the
- // chain, so merge-check stops on them.
+ // The associated chain is taken whole: it does not meet the judged branch, so the records are not relevant.
+ assert.deepEqual(questionRecordsInRange(f.repo,f.head,f.base,branches),[]);
+ assert.deepEqual(readDetachedLedger(f.repo,f.head,f.base,branches),[]);
+ // Resolved with the USAGE steps (copy the name made again out, delete it at its tip), the answer is the same.
+ const g=fixture(t);
+ g.git('switch','-q','-c','side-topic',g.base);const sideG=g.git('rev-parse','HEAD');g.git('commit','--allow-empty','-m','side');const reviewedG=g.git('rev-parse','HEAD');g.git('switch','-q','published-topic');
+ g.question(reviewedG,{detachedBranches:['side-topic']});g.findings(DETACHED_LEDGER,reviewedG,{detachedBranches:['side-topic']});
+ g.git('branch','-m','side-topic','renamed-side');g.git('branch','side-topic',sideG);g.git('branch','--copy','side-topic','side-made');g.git('update-ref','-d','refs/heads/side-topic',sideG);
+ assert.deepEqual(questionRecordsInRange(g.repo,g.head,g.base,branches),[]);
+ assert.deepEqual(readDetachedLedger(g.repo,g.head,g.base,branches),[]);
+ // A detached HEAD on top of the review, pointed at by the name made again: the judged HEAD is on the reused chain
+ // itself, so the reads stop (fail closed).
  f.git('switch','-q','--detach',reviewed);f.git('commit','--allow-empty','-m','later');const later=f.git('rev-parse','HEAD');f.git('branch','-f','side-topic',later);
- assert.equal(readDetachedLedger(f.repo,later,f.base,[null],undefined,{reuse:'include'}).length,1);
- assert.equal(questionRecordsInRange(f.repo,later,f.base,[null],{reuse:'include'}).length,1);
+ assert.throws(()=>readDetachedLedger(f.repo,later,f.base,[null]),REUSED);
+ assert.throws(()=>questionRecordsInRange(f.repo,later,f.base,[null]),REUSED);
 });
 
 test('the stop names no side, even when only the name made again holds a rename record of its own',t=>{
@@ -161,15 +171,14 @@ test('CodeRabbit on 3fdd3de: another branch\'s reused chain excluded by its dest
  }
 });
 
-test('merge-check\'s open-findings read (openChain) passes over a detached review of another branch\'s reused chain, in the shared ledger and in a worktree record',async t=>{
+test('the open-findings read (openChain) passes over a detached review of another branch\'s reused chain, in the shared ledger and in a worktree record',async t=>{
  // The shared ledger: a detached entry associated with a branch whose name was made again.
  const f=fixture(t);
  f.git('switch','-q','-c','side-topic',f.base);f.git('commit','--allow-empty','-m','side');const reviewed=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
  f.findings(DETACHED_LEDGER,reviewed,{detachedBranches:['side-topic']});
  f.git('branch','-m','side-topic','renamed-side');f.git('branch','side-topic',f.base);
  const options={required:true,branches:['published-topic'],head:f.head,base:f.base};
- assert.equal(openChain(f.repo,{...options,reuse:'include'}),null);
- assert.throws(()=>openChain(f.repo,options),REUSED);
+ assert.equal(openChain(f.repo,options),null);
  // A worktree record: a review run on a detached HEAD of feature, then feature renamed and its name made again.
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
  runGit(g.repo,'checkout','-q','--detach');
@@ -177,10 +186,12 @@ test('merge-check\'s open-findings read (openChain) passes over a detached revie
  runGit(g.repo,'checkout','-qb','unrelated','main');runGit(g.repo,'commit','--allow-empty','-qm','unrelated');const head=runGit(g.repo,'rev-parse','HEAD');
  assert.equal(openChain(g.repo,{required:true,branches:['feature'],head})?.medium,1,'the detached review is owed by feature');
  runGit(g.repo,'branch','-m','feature','feature-renamed');runGit(g.repo,'branch','feature','main');
- assert.equal(openChain(g.repo,{required:true,branches:['unrelated'],head,reuse:'include'}),null);
- assert.throws(()=>openChain(g.repo,{required:true,branches:['unrelated'],head}),REUSED);
+ assert.equal(openChain(g.repo,{required:true,branches:['unrelated'],head}),null);
  // The renamed branch's own judgement still stops on the reuse.
- assert.throws(()=>openChain(g.repo,{required:true,branches:['feature-renamed'],head,reuse:'include'}),REUSED);
+ assert.throws(()=>openChain(g.repo,{required:true,branches:['feature-renamed'],head}),REUSED);
+ // review-run on the unrelated branch is not stopped by the other branch's reuse.
+ // It goes on to the risk check, which needs a review of the change.
+ g.review(CLEAN);const run=await g.run([]);assert.doesNotMatch(run.stdout,REUSED);assert.match(run.stdout,/ASC risk-check: path=normal/,run.stdout);
  // Another worktree's record (read as legacyOnly): the detached run is in a linked worktree, judged from the main one.
  const h=setup(t);fs.writeFileSync(h.requestFile,'原文');h.review(INITIAL);
  const linked=path.join(h.root,'linked');runGit(h.repo,'worktree','add','-q','--detach',linked,'feature');
@@ -188,6 +199,5 @@ test('merge-check\'s open-findings read (openChain) passes over a detached revie
  runGit(h.repo,'checkout','-qb','unrelated','main');runGit(h.repo,'commit','--allow-empty','-qm','unrelated');const other=runGit(h.repo,'rev-parse','HEAD');
  assert.equal(openChain(h.repo,{required:true,branches:['feature'],head:other})?.medium,1,'the linked worktree\'s detached review is owed by feature');
  runGit(h.repo,'branch','-m','feature','feature-renamed');runGit(h.repo,'branch','feature','main');
- assert.equal(openChain(h.repo,{required:true,branches:['unrelated'],head:other,reuse:'include'}),null);
- assert.throws(()=>openChain(h.repo,{required:true,branches:['unrelated'],head:other}),REUSED);
+ assert.equal(openChain(h.repo,{required:true,branches:['unrelated'],head:other}),null);
 });

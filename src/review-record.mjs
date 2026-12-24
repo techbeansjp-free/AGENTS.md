@@ -288,7 +288,7 @@ export function settledTerminals(runs,gitDir,worktree,snapshots=new Map()){
   return !hashes.some(hash=>linked.has(hash))&&legacyResolved(gitDir,hashes,source,worktree,snapshots);
  }).map(run=>run.outputDir));
 }
-export function relevantReviewRun(worktree,run,selected,head,base,snapshots,{reuse='stop'}={}){
+export function relevantReviewRun(worktree,run,selected,head,base,snapshots){
   const status=run.status;
   // Broken or unowned records cannot be excluded on the basis of untrusted identity or current history.
   if(run.state==='broken')return true;
@@ -299,7 +299,7 @@ export function relevantReviewRun(worktree,run,selected,head,base,snapshots,{reu
   // A clean detached review is not an open obligation and does not become a named branch's review.
   if(run.state==='ok'&&openOf(run)===0)return selected?.includes(null)&&status.targetHead===head;
   if(!head)return true;
-  return detachedReviewRelevant(worktree,{...status,committedOnly:Boolean(status.diff?.mergeBase)&&status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0},head,base,selected??[],snapshots,{reuse});
+  return detachedReviewRelevant(worktree,{...status,committedOnly:Boolean(status.diff?.mergeBase)&&status.review?.worktree?.tracked===0&&status.review?.worktree?.untracked===0},head,base,selected??[],snapshots);
 }
 /** #2313 (CodeRabbit 4th on 4098d42f9, review-run:177; lost when the split reviews took one shape in 89b165340): two
  * completed re-checks of the same review (the same links back) since the newest first review, or null. Which one the
@@ -336,15 +336,13 @@ export function openChain(worktree,options={}){
  // an answer that owes something, given after a change was seen, is read again too.
  return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
 }
-// #2499: reuse 'include' (merge-check only, where an open finding only stops) takes another branch's reused rename chain
-// whole for a detached review's associations; the branches of this judgement (selected) still stop on a reuse.
-function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots,reuse='stop'}){
+function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
  try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
  // #2389: another worktree's record (legacyOnly) is read only for the runs this judgement depends on (reviewRuns).
- const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own,{reuse}),context:JSON.stringify([worktree,selected??null,head,base,...reuse==='include'?[reuse]:[]])}:undefined);
- const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots,{reuse}));
+ const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base])}:undefined);
+ const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
  const twins=twinRechecks(runs.filter(run=>!settledRoots.has(run.outputDir)));
@@ -402,7 +400,7 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
   for(const entry of parts){
   const v=entry.status.review.verdict;
   if(!v.high&&!v.medium)continue;
-  if(!relevantReviewRun(worktree,{status:entry.status,state:'ok',outputDir:path.dirname(entry.file)},selected,head,base,snapshots,{reuse}))continue;
+  if(!relevantReviewRun(worktree,{status:entry.status,state:'ok',outputDir:path.dirname(entry.file)},selected,head,base,snapshots))continue;
   const source=resolutionSource({status:entry.status,outputDir:path.dirname(entry.file)},snapshots);
   if(legacyResolved(path.dirname(stateDir),[entry.statusSha256],source,worktree,snapshots)||ledgerResolved(worktree,[entry.statusSha256],source,snapshots)||linked.has(entry.statusSha256))continue;
   const record={...source,dir:path.dirname(entry.file),files:[entry.file],statusSha256:[entry.statusSha256],high:v.high,medium:v.medium,results:[entry.result]};
@@ -450,10 +448,10 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
    }
    if(!otherState)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
    if(otherState===stateDir)continue;
-   const legacy=openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots,reuse});
+   const legacy=openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
    if(legacy)ledger.push(...legacy.entries);
   }
-  ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots,{reuse}),...readLedger(worktree,selected,{snapshots}));
+  ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
  }
  const result=joinOpen([...local,...ledger]);
  try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}

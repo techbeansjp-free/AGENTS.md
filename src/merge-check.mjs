@@ -272,7 +272,7 @@ function openRecordContext(targets,statuses,notes,options){
  if(locations.some(location=>location.common!==locations[0].common))return failRecord('The reviews name different Git repositories');
  // One common directory holds the shared ledger and all worktree records; do not count it once per reviewed worktree.
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
- const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots,reuse:'include'});
+ const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots});
  verifyRetainedSplitSnapshots(snapshots);return {open,target,branches,questionInventory:locations[0].questionInventory};
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map()}={}){
@@ -350,16 +350,16 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
  const branches=mapping.branches;
  const locations=output=>reviewWorktreeLocations(output,branches);
  retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify([...branches].sort())}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
- if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots,reuse:'include'}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots,reuse:'include'});
+  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots});
   if(owes)open.push(owes);
  }
- open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots,{reuse:'include'}),...readLedger(worktree,branches,{snapshots}));
+ open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
  return open.length?failed('Earlier reviews left open High or Medium findings. Resolve them and supply the complete review chain with --review-status'):item('openFindings','pass','No open High or Medium findings were found in the PR branch record or its local review worktrees');
 }
 const UNKNOWN_BRANCH='the branch whose record of open review findings is checked is not known: the evidence names no branch (status.branch: the first review ran on a detached HEAD, or an old record) and the PR gives no head branch name (headRefName), so whether an earlier review of this branch left High or Medium open cannot be checked. Run the first review again with the PR branch checked out (git switch <branch> in the worktree), then run merge-check with its status.json files';
@@ -417,7 +417,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  if(openContext){
   try{
-   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,baseTip,snapshots,reuse:'include'});
+   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,baseTip,snapshots});
    const missing=questionCoverageProblem(records,entries,chain);
    if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
   }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
