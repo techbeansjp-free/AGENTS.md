@@ -1379,14 +1379,14 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`ASC review-run: 前回の依頼の後に、利用者の発話が${choice.pending.length}件ある。この作業への追記かは、ASCは決めない（会話の記録では親の別件と区別できない）。Reviewerを起動していない（${o.preCommit?'testもcommitもしていない':sameHead?'前回の判定の提出案内も出していない':'再確認の回数は使っていない'}）。この作業への追記の番号を選んで、--include-utterance を付けて同じ命令を実行する（選んだ発話は、ASCが会話の記録から一字も変えずに写す）。`,...choiceLines(choice.pending,o.preCommit?'commit':'retry'));
    return stopped();
   }
+  // A HEAD the chain already checked against additions: a second check of it would be one more review of the same kind,
+  // round and HEAD, which the chain cannot tell from the parts of one (and its questions would get the same ids). It
+  // is refused before anything runs, also on the retry of a failed run; the additions go with the next commit's re-check.
+  if(sameHead&&choice?.chosen.length&&sameHeadDelta(last,last.status.targetHead)){stdout.push(`ASC review-run: このHEAD（${last.status.targetHead}）は、鎖の中で一度、追記で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。Reviewerを起動していない。選んだ発話は、次のcommitの再確認に入れる（同じ --include-utterance を付けた命令でcommitする）: ${cmd('commit')}`);return done(2);}
   if(sameHead&&choice&&!retryHashes.length){
    if(choice.chosen.length){
     // A prompt chosen after the review of this HEAD: its Reviewer has not read it, so no submission guidance; with no
     // High or Medium open, the same HEAD is checked against it (a re-check of later commits with no commit: no round).
-    // A HEAD the chain already checked against additions: a second check of it would be one more review of the same kind,
-    // round and HEAD, which the chain cannot tell from the parts of one (and its questions would get the same ids). It
-    // is refused before anything runs; the additions go with the next commit's re-check.
-    if(sameHeadDelta(last,last.status.targetHead)){stdout.push(`ASC review-run: このHEAD（${last.status.targetHead}）は、鎖の中で一度、追記で確かめた。同じHEADで2回目の追記の確認はしない（merge-checkの鎖の検査が、同じ種類・回数・HEADの2回のレビューを区別できない）。Reviewerを起動していない。選んだ発話は、次のcommitの再確認に入れる（同じ --include-utterance を付けた命令でcommitする）: ${cmd('commit')}`);return done(2);}
     if(!noOpenFindings(last.status)){stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）にHigh・Mediumが未解決なので、同じHEADで追記だけを確かめる再確認はしない。Reviewerを起動していない。指摘を直し、同じ --include-utterance を付けた命令でcommitして再確認する（選んだ発話はその再確認の依頼に入る）: ${cmd('commit')}`);return done(2);}
     sameHeadAdditions=true;
    }else if(o.include!==null&&choice.declined.length){

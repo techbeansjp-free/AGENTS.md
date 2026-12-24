@@ -258,7 +258,7 @@ export function updateUtterances(stateDir,change){
  try{fd=fs.openSync(lock,'wx',0o600);}catch(error){
   if(error.code!=='EEXIST')throw error;
   // A lock left by a call that ended (older than a minute: a change takes milliseconds) is taken over once.
-  let old=false;try{old=Date.now()-fs.statSync(lock).mtimeMs>60000;}catch{/* gone: try once more */old=true;}
+  let old;try{old=Date.now()-fs.statSync(lock).mtimeMs>60000;}catch{/* gone: try once more */old=true;}
   if(!old)throw Object.assign(Error(`another review-run call is changing ${path.join(stateDir,UTTERANCES_FILE)}`),{code:'ASC_UTTERANCES_BUSY'});
   fs.rmSync(lock,{force:true});fd=fs.openSync(lock,'wx',0o600);
  }
