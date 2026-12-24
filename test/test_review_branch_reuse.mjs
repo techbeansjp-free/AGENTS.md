@@ -165,8 +165,8 @@ test('the printed commands, run by a shell, move the chosen name with its PR tra
  const again=commandsFor(message(k.repo,'y'),'x');assert.match(again,/create refs\/heads\/x-moved-2 /);
  assert.equal(sh(k.repo,again).status,0);
  assert.deepEqual(sorted(relatedReviewBranches(k.repo,['y'])),['x','y']);assert.deepEqual(relatedReviewBranches(k.repo,['x-moved-2']),['x-moved-2']);
- // The name checked out, in the main worktree and in a linked one: that worktree is left on the new name first (a
- // plain delete would leave it on an unborn branch), then the name is deleted.
+ // The name checked out, in the main worktree and in a linked one: one update creates the new name and deletes the
+ // name, then that worktree's HEAD is pointed at the new name (update-ref alone would leave it on an unborn branch).
  for(const linked of [false,true]){
   const h=fixture(t);
   h.git('branch','x');h.git('branch','-m','x','y');h.git('branch','x');
