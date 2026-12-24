@@ -112,8 +112,10 @@ function gitDirectoryMark(directory){
   if(fs.existsSync(path.join(real,'.git'))||!gitDirectory(real))return null;
   let text='-',common=real;
   try{text=fs.readFileSync(path.join(real,'commondir'),'utf8');common=fs.realpathSync(path.resolve(real,gitPathFile(text)));}catch(error){if(error.code!=='ENOENT'||text!=='-')return null;}
-  // The common directory is named by its real path, so a commondir whose link now leads elsewhere gives another mark.
-  return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${text}\0${common}\0${identity(fs.statSync(common,{bigint:true}))}`;
+  // The common directory is named by its real path, so a commondir whose link now leads elsewhere gives another mark. Its
+  // configuration files are in it as in checkoutMark: a configuration Git refuses (an unknown extension) fails the question.
+  const config=configMark(real);if(config===null)return null;
+  return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${text}\0${common}\0${identity(fs.statSync(common,{bigint:true}))}\0${config}`;
  }catch{return null;}
 }
 /** The checkout of `directory` (checkoutMark), or a Git directory itself with the identity of its object directory. */

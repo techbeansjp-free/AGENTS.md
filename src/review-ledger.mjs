@@ -825,15 +825,13 @@ function readBranchAliases(worktree,common=commonDirOf(worktree)){
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
  return {groups,liveNames:new Set(live.stdout.split('\n'))};
 }
-/** The alias reads of one judgement (its captures, `snapshots`), made on first use. */
-const aliasReadsOf=snapshots=>{let reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());return reads;};
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
 function branchAliases(worktree,snapshots,pass){
  let reads=pass;
  if(!reads){
   if(!snapshots)return readBranchAliases(worktree);
-  reads=aliasReadsOf(snapshots);
+  reads=branchAliasReads.get(snapshots);if(!reads)branchAliasReads.set(snapshots,reads=new Map());
  }
  // The records are the repository's: every worktree of one common directory shares one read.
  const place=`branch aliases place:${worktree}`;if(!reads.has(place))reads.set(place,commonDirOf(worktree));
@@ -991,9 +989,6 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // records are read to stop on one that reaches this PR, as they are at the time of the scan; their later change is
  // another session's and does not stop this check (scan holds their snapshots apart from the judgement's).
  const common=commonDirOf(worktree),root=path.join(common,LEDGER_DIR),own=[...selected],before=ledgerInventory(common,own),scan=new Map();
- // #2504: the scan is part of this judgement, so it takes the judgement's one read of the rename records and branch names;
- // what each keeps for the boundary stays apart (scan's inventories are not compared, the judgement's are).
- branchAliasReads.set(scan,aliasReadsOf(snapshots));
  retainReviewInventory(snapshots,`ledger branches:${common}:${JSON.stringify([...own].sort())}`,()=>ledgerInventory(common,own),before);
  const names=dir=>{try{return fs.readdirSync(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
  const aliases=new Map();

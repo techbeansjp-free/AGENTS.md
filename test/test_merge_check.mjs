@@ -3106,4 +3106,11 @@ test('#2504: worktrees with their own configuration are not mapped from another 
  assert.deepEqual(prReviewBranches(a,REPO,'feature',{snapshots,deferBoundary:true}).branches,['feature']);
  assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots,deferBoundary:true}),/mapped to a different remote ref/,'b is read with its own tracking');
  assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots:new Map()}),/mapped to a different remote ref/);
+ // The final boundary reads each worktree on its own too: c does not track the PR branch, so its mapping differs from a's,
+ // and the boundary that reads both again finds each unchanged (CodeRabbit on #2507).
+ const c=path.join(root,'c');git(repo,'worktree','add','-q','--detach',c);
+ const both=new Map();
+ assert.equal(prReviewBranches(a,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,true);
+ assert.equal(prReviewBranches(c,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,false);
+ verifyRetainedSplitSnapshots(both);
 });

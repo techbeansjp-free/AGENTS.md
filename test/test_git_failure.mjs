@@ -267,6 +267,13 @@ test('#2504: a Git directory gives its location answers once, and again after it
  fs.writeFileSync(path.join(bare,'HEAD'),head);
  assert.equal(fs.realpathSync(gitPathOutput(inBare.ask(common).stdout)),fs.realpathSync(bare),'the repaired directory itself, not a kept parent');
  assert.equal(inBare.calls.length,2);
+ // A configuration Git refuses (an unknown extension) makes the question fail, and putting it back asks again (CodeRabbit on #2507).
+ inBare.ask(common);assert.equal(inBare.calls.length,2,'kept while the configuration stays the same');
+ const config=fs.readFileSync(path.join(bare,'config'),'utf8');
+ fs.writeFileSync(path.join(bare,'config'),config.replace('repositoryformatversion = 0','repositoryformatversion = 1')+'[extensions]\n\tunknownExtensionForTest = true\n');
+ assert.notEqual(inBare.ask(common).status,0,'Git refuses the repository now');
+ fs.writeFileSync(path.join(bare,'config'),config);
+ assert.equal(inBare.ask(common).status,0);assert.equal(inBare.calls.length,4,'each configuration is asked about');
  const linkedAgain=path.join(root,'wt2');git('worktree','add','-q','-b','side2',linkedAgain);
  const linkedAgainDir=gitPathOutput(execFileSync('git',['rev-parse','--absolute-git-dir'],{cwd:linkedAgain,encoding:'utf8'}));
  const second=path.join(root,'second');execFileSync('git',['init','-q','--bare',second]);
