@@ -654,7 +654,7 @@ export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snaps
  * after the PR merged its target. A question whose record states it reviewed committed content only and whose HEAD that
  * tip contains is about the merged target, not this change. A legacy record, one without the committed scope, or a tip
  * Git does not have establishes nothing, and the question stays. */
-export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots}={}){
+export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots,reuse='stop'}={}){
  const standalone=!snapshots;snapshots??=new Map();
  const {legacy,records}=questionLedger(commonDirOf(worktree),expectedInventory,snapshots);
  const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
@@ -669,7 +669,7 @@ export function questionRecordsInRange(worktree,head,base,branches=[],{expectedI
    if(questionInBase(worktree,record.head,head,base,record.committedOnly!==false))continue;
    selected.push(record);
   }else if(record.branch===null&&(!record.claimedBranch||branches.includes(null)&&record.head===head)){
-   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches,snapshots))selected.push(record);
+   if(detachedReviewRelevant(worktree,{targetHead:record.head,detachedBranches:record.detachedBranches,committedOnly:record.committedOnly!==false},head,base,branches,snapshots,{reuse}))selected.push(record);
   }else if(!branches.length&&inside(record.head,record.committedOnly!==false))selected.push(record);
  }
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return selected;
@@ -809,7 +809,8 @@ const RENAME_RECORD=/^Branch: renamed (refs\/heads\/.+) to (refs\/heads\/.+)$/s;
 const renameGroup=line=>{
  const tab=line.indexOf('\t'),subject=line.slice(tab+1),match=RENAME_RECORD.exec(subject);
  if(tab<0||!match)return null;
- const group=[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)];group.record=`${line.slice(0,tab)}: ${subject}`;return group;
+ const group=[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)],selector=line.slice(0,tab);
+ group.record=`${selector}: ${subject}`;group.ref=selector.replace(/@\{[^}]*\}$/,'').replace(/^refs\/heads\//,'');return group;
 };
 function readBranchAliases(worktree,common=commonDirOf(worktree)){
  let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
@@ -839,13 +840,15 @@ function branchAliases(worktree,snapshots,pass){
 }
 
 /** The stop when a chain of renames has more than one existing name: its names, the existing ones, the Git records and
- * the command that moves a name made again out of the chain (a rename would join the new name to it). The name made
- * again is an earlier name of a rename that exists now; the branch judged is kept unless it is that name. */
+ * the command that moves a name made again out of the chain (a rename would join the new name to it). Git moves a
+ * branch's reflog with it on a rename, so the renamed branch is the one whose own reflog holds the chain's records. Only
+ * when exactly one existing name holds them are the others the names made again; otherwise (the records are only in a
+ * HEAD's reflog, or two branches hold them) the output asks to keep one. */
 function reusedNameStop(seed,aliases,groups,liveNames){
- const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),earlier=new Set(groups.filter(group=>group.some(name=>aliases.has(name))).map(([old])=>old));
- const reused=live.filter(name=>earlier.has(name)),keep=liveNames.has(seed)&&!reused.includes(seed)?seed:null;
- const move=keep?(reused.length?reused:live.filter(name=>name!==keep)):reused.includes(seed)?[seed]:null;
- const records=[...new Set(groups.filter(group=>group.some(name=>aliases.has(name))).map(group=>group.record))].slice(0,6);
+ const chain=[...aliases].sort(),live=chain.filter(name=>liveNames.has(name)),own=groups.filter(group=>group.some(name=>aliases.has(name)));
+ const holders=live.filter(name=>own.some(group=>group.ref===name)),made=holders.length===1?live.filter(name=>name!==holders[0]):[];
+ const move=made.length?(made.includes(seed)?[seed]:made):null;
+ const records=[...new Set(own.map(group=>group.record))].slice(0,6);
  const how=move?`move ${move.join(', ')} out of it under a new name, without a rename: ${move.map(name=>`git branch <new-name> ${name} && git branch -D ${name}`).join('; ')}`:`keep one of ${live.join(', ')} and move each other one out of it under a new name, without a rename: git branch <new-name> <name> && git branch -D <name>`;
  return stop('ASC_CHAIN_UNREADABLE',`A previously renamed branch name has been reused; establish the review branch identity (rename chain: ${chain.join(', ')}; existing now: ${live.join(', ')}; Git records: ${records.join('; ')}). To resolve, ${how} (where it is checked out, git switch -c <new-name> replaces the first command)`);
 }
@@ -1388,7 +1391,7 @@ export function legacyReviewClaim(worktree,hashes,snapshots){
  }catch{return null;}
 }
 
-export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots){
+export function readDetachedLedger(worktree,head=null,base=null,branches=[currentBranch(worktree)],snapshots,{reuse='stop'}={}){
  const standalone=!snapshots;snapshots??=new Map();
  const entries=readLedger(worktree,[DETACHED_LEDGER],{snapshots});
  if(!entries.length){verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return [];}
@@ -1397,12 +1400,14 @@ export function readDetachedLedger(worktree,head=null,base=null,branches=[curren
   if(current.status!==0)throw stop('ASC_CHAIN_UNREADABLE',`the HEAD of ${worktree} cannot be checked for detached review findings`);
   head=gitPathOutput(current.stdout);
  }
- const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches,snapshots));
+ const relevant=entries.filter(entry=>detachedReviewRelevant(worktree,entry,head,base,branches,snapshots,{reuse}));
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return relevant;
 }
 
 /** Evaluate detached evidence from the recorded HEAD and launch-time associations only. */
-export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots){
+// With reuse 'include' (only where relevance stops: merge-check's open findings and questions), a reused chain of another
+// branch is taken whole, as more names can only make the record relevant (#2499).
+export function detachedReviewRelevant(worktree,entry,head,base,branches,snapshots,{reuse='stop'}={}){
  const associations=recordedDetachedBranches(entry);
  if(!validHead(entry.targetHead))throw stop('ASC_CHAIN_BROKEN','A detached review record has no valid target HEAD');
  const missingTarget=()=>{if(!associations.length)return false;const object=gitRun(worktree,['--no-replace-objects','cat-file','--batch-check'],{input:entry.targetHead+'\n'});return object.status===0&&object.stdout.trim()===`${entry.targetHead} missing`;};
@@ -1423,9 +1428,9 @@ export function detachedReviewRelevant(worktree,entry,head,base,branches,snapsho
  if(branches.includes(null)){
   const candidates=detachedBranchesAt(worktree,head),identity=names=>JSON.stringify([...names].sort());
   if(snapshots)retainReviewInventory(snapshots,`detached branches:${worktree}:${head}`,()=>identity(detachedBranchesAt(worktree,head)),identity(candidates),{deferred:true});
-  selected=relatedReviewBranches(worktree,candidates,snapshots);
+  selected=relatedReviewBranches(worktree,candidates,snapshots,undefined,{reuse});
  }
- const associated=relatedReviewBranches(worktree,associations,snapshots);
+ const associated=relatedReviewBranches(worktree,associations,snapshots,undefined,{reuse});
  if(!associated.length||!selected.length)throw stop('ASC_CHAIN_UNREADABLE','A detached review has open findings and its branch relationship cannot be established');
  return associated.some(branch=>selected.includes(branch));
 }

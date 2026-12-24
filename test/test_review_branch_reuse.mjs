@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {prReviewBranches,recordReview,relatedReviewBranches} from '../src/review-ledger.mjs';
+import {DETACHED_LEDGER,prReviewBranches,questionRecordsInRange,readDetachedLedger,recordReview,rememberQuestionHead,relatedReviewBranches} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -16,14 +16,15 @@ function fixture(t){
  git('init','-q','-b','main');git('config','user.email','t@example.com');git('config','user.name','t');git('config','commit.gpgsign','false');git('config','core.logAllRefUpdates','true');git('remote','add','origin','https://github.com/o/r.git');
  const commit=name=>{git('commit','--allow-empty','-m',name);return git('rev-parse','HEAD');};
  const common=path.join(repo,'.git');let serial=0;
- const findings=(branch,targetHead)=>{const key=(++serial).toString(16).padStart(64,'0');
-  return recordReview({commonDir:common,branch,review:{dir:`/reviews/${key}`,targetHead,files:[`/reviews/${key}/status.json`],statusSha256:[key],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});};
+ const findings=(branch,targetHead,extra={})=>{const key=(++serial).toString(16).padStart(64,'0');
+  return recordReview({commonDir:common,branch,review:{dir:`/reviews/${key}`,targetHead,files:[`/reviews/${key}/status.json`],statusSha256:[key],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true,...extra}});};
+ const question=(head,extra)=>rememberQuestionHead(common,head,(++serial).toString(16).padStart(64,'0'),null,{count:1,result:'Q1 reach',committedOnly:true,...extra});
  const base=commit('base');
  git('switch','-q','-c','merged-topic');const merged=commit('merged work');
  git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
  git('switch','-q','-c','published-topic',base);const head=commit('this PR');
  const map=()=>prReviewBranches(repo,'o/r','published-topic',{head,base,baseTip:tip});
- return {repo,git,findings,base,merged,tip,head,map};
+ return {repo,git,findings,question,base,merged,tip,head,map};
 }
 const sorted=values=>[...values].sort();
 const REUSED=/previously renamed branch name has been reused/;
@@ -81,4 +82,35 @@ test('the printed command resolves the stop and keeps the reused branch\'s work 
  const g=fixture(t);
  g.git('branch','feature/x');g.git('branch','-m','feature/x','feature/y');g.git('branch','feature/x');g.git('branch','-m','feature/x','feature/x-2');
  assert.throws(()=>relatedReviewBranches(g.repo,['feature/y']),REUSED);
+});
+
+test('a detached review associated with another branch\'s reused chain does not stop merge-check\'s reads unless it reaches the PR',t=>{
+ // A detached review whose associated branch was renamed and its name made again, outside this PR.
+ const f=fixture(t);
+ f.git('switch','-q','-c','side-topic',f.base);const side=f.git('rev-parse','HEAD');f.git('commit','--allow-empty','-m','side');const reviewed=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.question(reviewed,{detachedBranches:['side-topic']});f.findings(DETACHED_LEDGER,reviewed,{detachedBranches:['side-topic']});
+ f.git('branch','-m','side-topic','renamed-side');f.git('branch','side-topic',side);
+ const branches=['published-topic'];
+ // The judgements that only stop (merge-check) take the chain whole; the others still stop on the reuse.
+ assert.deepEqual(questionRecordsInRange(f.repo,f.head,f.base,branches,{reuse:'include'}),[]);
+ assert.deepEqual(readDetachedLedger(f.repo,f.head,f.base,branches,undefined,{reuse:'include'}),[]);
+ assert.throws(()=>questionRecordsInRange(f.repo,f.head,f.base,branches),REUSED);
+ assert.throws(()=>readDetachedLedger(f.repo,f.head,f.base,branches),REUSED);
+ // A detached HEAD on top of the review, pointed at by the name made again: the records are relevant through the
+ // chain, so merge-check stops on them.
+ f.git('switch','-q','--detach',reviewed);f.git('commit','--allow-empty','-m','later');const later=f.git('rev-parse','HEAD');f.git('branch','-f','side-topic',later);
+ assert.equal(readDetachedLedger(f.repo,later,f.base,[null],undefined,{reuse:'include'}).length,1);
+ assert.equal(questionRecordsInRange(f.repo,later,f.base,[null],{reuse:'include'}).length,1);
+});
+
+test('the printed command names the branch made again after a rename back, and asks to keep one when Git cannot tell',t=>{
+ const message=(repo,seed)=>{try{relatedReviewBranches(repo,[seed]);}catch(error){return error.message;}assert.fail(seed);};
+ // x → y → x, then y made again: x holds the records (Git moved its reflog), y is the one made again.
+ const f=fixture(t);
+ f.git('branch','x');f.git('branch','-m','x','y');f.git('branch','-m','y','x');f.git('branch','y');
+ for(const seed of ['x','y']){const text=message(f.repo,seed);assert.match(text,/move y out of it/,seed);assert.match(text,/git branch <new-name> y && git branch -D y/,seed);assert.doesNotMatch(text,/-D x/,seed);}
+ // The records only in HEAD's reflog (the branch had no reflog of its own): which one was made again is not known.
+ const g=fixture(t);
+ g.git('config','core.logAllRefUpdates','false');g.git('switch','-qc','x');g.git('branch','-m','x','y');g.git('switch','-q','main');g.git('-c','core.logAllRefUpdates=true','branch','x');
+ for(const seed of ['x','y']){const text=message(g.repo,seed);assert.match(text,/keep one of x, y and move each other one out of it/,seed);assert.match(text,/HEAD@\{\d+\}: Branch: renamed refs\/heads\/x to refs\/heads\/y/,seed);}
 });
