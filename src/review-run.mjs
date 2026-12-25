@@ -303,7 +303,10 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
    const at=history.indexOf(run),start=at<0?-1:history.slice(0,at).findLastIndex(earlier=>usable(earlier)&&earlier.status.review.kind==='initial');
    const chain=chainBinding(history,start),binding=chain?readJson(path.join(chain.dir,BINDING_FILE)):null;
    // A chain begun without a command whose re-check took one (--test-command) was verified by that command since.
-   const adopted=binding?.schema===BINDING_SCHEMA?[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
+   // The failed re-check itself counts for a command it replaced (recheckTestCommand): its verification ran and passed
+   // before the review failed, so the new first review goes on with that command, not the one it replaced.
+   const own=readJson(path.join(run.dir,VERIFIED_FILE)),replacedHere=typeof own?.replaced==='string'&&typeof own.test==='string'&&own.test?own.test:null;
+   const adopted=binding?.schema===BINDING_SCHEMA?replacedHere??[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
    if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true});
    else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
   }
@@ -431,14 +434,18 @@ function tally(l){
  const items=l.split(', ').map(x=>x.split(' ')).map(([n,w])=>({n:Number(n),w}));
  return items.every(({w})=>TALLY_TOTAL.test(w)||TALLY_ZERO.test(w)||TALLY_OTHER.test(w))?items:null;
 }
-const tallyPassed=items=>items.some(({w})=>/^failures?$/.test(w))&&items.every(({n,w})=>!TALLY_ZERO.test(w)||n===0)&&items.filter(({w})=>TALLY_TOTAL.test(w)).reduce((s,{n})=>s+n,0)>0;
+// The tests that ran: the total less the skipped, pending and excluded ones (they are counted in the total), above 0.
+const TALLY_NOT_RUN=/^(?:skips?|skipped|pending|excluded)$/;
+const tallyPassed=items=>items.some(({w})=>/^failures?$/.test(w))&&items.every(({n,w})=>!TALLY_ZERO.test(w)||n===0)
+ &&items.filter(({w})=>TALLY_TOTAL.test(w)).reduce((s,{n})=>s+n,0)-items.filter(({w})=>TALLY_NOT_RUN.test(w)).reduce((s,{n})=>s+n,0)>0;
 // Each with no failure in it: a runner prints these only when every test passed (or its failures are 0).
 const PASSED_FORMS=[
  /^OK \([1-9]\d* tests?, \d+ assertions?\)$/,
- /^(?:\[[A-Z]+\] )?Tests run: [1-9]\d*, Failures: 0, Errors: 0(?:, Skipped: \d+)?(?:,|$)/,
  /^Passed! +- Failed: +0, Passed: +[1-9]\d*,/,
- /^Test summary: total: [1-9]\d*, failed: 0, succeeded: \d+/,
+ /^Test summary: total: [1-9]\d*, failed: 0, succeeded: [1-9]\d*/,
 ];
+// JUnit・Maven: tests run above 0, failures and errors 0, and fewer skipped than run (all skipped: none ran).
+const junitPassed=l=>{const m=/^(?:\[[A-Z]+\] )?Tests run: ([1-9]\d*), Failures: 0, Errors: 0(?:, Skipped: (\d+))?(?:,|$)/.exec(l);return Boolean(m)&&Number(m[1])>Number(m[2]??0);};
 // go test: "ok  <package>  0.012s" (or "(cached)") per package; "[no tests to run]" after it is a package that ran none.
 const GO_OK=/^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))(?:\s|$)/,NO_GO_TESTS=/\[no tests to run\]/;
 // A line of the same runners that counts a failure: with one in the log, none of their passed lines is evidence (Maven
@@ -471,7 +478,7 @@ export function countLines(log,{pattern=null,timeoutMs=COUNT_PATTERN_TIMEOUT_MS}
  const failed=lines.some(l=>FAILED_FORMS.some(re=>re.test(l))||failedTally(l));
  const declared=pattern?declaredMatches(pattern,lines,timeoutMs):new Set();
  return lines.filter((l,i)=>/^(?:ℹ (?:tests|pass|fail) \d+|# (?:tests|pass|fail) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)
-  ||!failed&&(tallyPassed(tally(l)??[])||PASSED_FORMS.some(re=>re.test(l))||GO_OK.test(l)&&!NO_GO_TESTS.test(l))||declared.has(i))
+  ||!failed&&(tallyPassed(tally(l)??[])||PASSED_FORMS.some(re=>re.test(l))||junitPassed(l)||GO_OK.test(l)&&!NO_GO_TESTS.test(l))||declared.has(i))
   .slice(-4).map(l=>oneLine(l,120));
 }
 /**
@@ -696,7 +703,7 @@ function testFailure(x,then){
  * What the parent can do about a log without a count line: the forms read, the declaration of the project's own form,
  * the replacement on a re-check, and the last lines of the log (to the parent only: the request does not get raw log lines).
  */
-const noCountHelp=x=>`認識する件数の行の例: ${COUNT_LINE_EXAMPLES}。runnerの件数の行がこれらと違えば、baseの.agent-skill-chain/light-path.jsonのtestCountPatternにその行の正規表現を宣言できる（baseの宣言だけを読む）。初回がこの状態の鎖は、再確認で--test-commandを件数の行を出す命令に差し替えられる（新旧の命令をReviewerが読む）。logの最後の行: ${logTail(x).join(' / ')}（log: ${x.logFile}）`;
+const noCountHelp=x=>`認識する件数の行の例: ${COUNT_LINE_EXAMPLES}。runnerの件数の行がこれらと違えば、baseの.agent-skill-chain/light-path.jsonのtestCountPatternにその行の正規表現を宣言できる（baseの宣言だけを読む）。初回がこの状態の鎖は、再確認で--test-commandを件数の行を出す命令に差し替えられる（新旧の命令をReviewerが読む。再確認はHEADが変わった時に起動する。HEADが同じなら前回の結果を出すだけで命令は実行しないので、是正をcommitした後の再確認で渡す）。logの最後の行: ${logTail(x).join(' / ')}（log: ${x.logFile}）`;
 /** The verification of a passed run (`where`: at what it ran, for the request). */
 // (CodeRabbit on #2313) `extra`: {head, command}, what ran at which HEAD (for the completion's record of the test).
 function testPassed(x,where,extra={}){

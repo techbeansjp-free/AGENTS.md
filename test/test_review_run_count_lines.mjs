@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {runReviewRun,countLines,COUNT_LINE_FORMS} from '../src/review-run.mjs';
-import {git,setup,INITIAL,RESOLVED_ALL} from './helpers/review-run-fixtures.mjs';
+import {runReviewRun,countLines,COUNT_LINE_FORMS,reviewRuns} from '../src/review-run.mjs';
+import {git,setup,INITIAL,RESOLVED_ALL,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
 
 const RECHECK_OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 /** A --test-command that prints `lines`, exits 0 and counts its runs. */
@@ -50,6 +50,11 @@ test('the count line of each common runner is read; the current forms are unchan
  for(const log of ['Tests run: 5, Failures: 0, Errors: 0, Skipped: 0\nTests run: 3, Failures: 1, Errors: 0, Skipped: 0','Tests run: 5, Failures: 0, Errors: 0\nTests run: 3, Failures: 0, Errors: 2',
   '21 tests, 0 failures\n3 tests, 1 failure','OK (21 tests, 40 assertions)\nFAILURES!','Passed!  - Failed: 0, Passed: 21, Skipped: 0, Total: 21, Duration: 1 s\nFailed!  - Failed: 1, Passed: 2, Skipped: 0, Total: 3'])
   assert.deepEqual(countLines(log),[],log);
+ // A count in which every test was skipped, pending or excluded ran none: no evidence.
+ for(const line of ['Tests run: 21, Failures: 0, Errors: 0, Skipped: 21','[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3','Test summary: total: 21, failed: 0, succeeded: 0, skipped: 21, duration: 1s',
+  '21 runs, 0 assertions, 0 failures, 0 errors, 21 skips','3 tests, 0 failures, 3 excluded','2 examples, 0 failures, 2 pending'])
+  assert.deepEqual(countLines(line),[],line);
+ for(const line of ['Tests run: 21, Failures: 0, Errors: 0, Skipped: 20','3 tests, 0 failures, 2 excluded'])assert.equal(countLines(line).length,1,line);
  // The forms read before keep their reading beside such a line.
  assert.deepEqual(countLines('ℹ tests 2\nTests run: 3, Failures: 1, Errors: 0'),['ℹ tests 2']);
  // Every form the output and the help name as an example is read.
@@ -85,7 +90,7 @@ test('a --test-command whose output has no count line: the output names the form
  assert(line,r.stdout);
  for(const {line:form} of COUNT_LINE_FORMS)assert(line.includes(form),form);
  assert.match(line,/testCountPattern/);assert.match(line,/logの最後の行: Running 21 checks \/ all 21 checks are fine/);
- assert.match(line,/再確認で--test-commandを件数の行を出す命令に差し替えられる/);
+ assert.match(line,/再確認で--test-commandを件数の行を出す命令に差し替えられる/);assert.match(line,/HEADが同じなら前回の結果を出すだけで命令は実行しない/);
  assert(!f.launches()[0].input.includes('all 21 checks are fine'),'the log lines go to the parent, not into the request');
 });
 
@@ -182,4 +187,21 @@ test('a declared testCountPattern that does not finish on the log stops the veri
  const r=await f.run(['--request-file',f.requestFile,'--test-command',p.command]);
  assert.equal(r.exitCode,2,r.stdout);assert.equal(p.runs(),1);assert.equal(f.launches().length,0);
  assert.match(r.stdout,/testCountPatternを、test（.*）のlogに当てられない（10秒で照合が終わらない/);assert.doesNotMatch(r.stdout,/test 成功/);
+});
+
+test('a re-check that replaced the command and then failed on its question evidence: the new first review goes on with the new command',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const quiet=printer(f,'quiet',['done']);
+ assert.equal((await f.run(['--request-file',f.requestFile,'--test-command',quiet.command])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ f.review('## ASC findings\n- r0-Q1: unresolved\n- M1 the reach is not handled\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ const failed=await f.run(['--in-scope-question','r0-Q1','--test-command',f.given]);
+ assert.equal(failed.exitCode,2,failed.stdout);assert.match(failed.stdout,/検証の命令を差し替えた/);assert.equal(f.testRuns(),1);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n','fix 2');f.review(CLEAN);
+ const restarted=await f.run(['--restart','--request-file',f.requestFile,'--test-command',f.given]);
+ assert.doesNotMatch(restarted.stdout,/引き継ぐ再確認の鎖は検証の命令/);assert.equal(f.launches().length,3,restarted.stdout);
+ assert.equal(quiet.runs(),1,'the replaced command is not run again');assert.equal(f.testRuns(),2);
+ const run=reviewRuns(stateOf(f)).at(-1),binding=JSON.parse(fs.readFileSync(path.join(path.dirname(run.outputDir),'binding.json'),'utf8'));
+ assert.equal(binding.test,f.given);
 });
