@@ -276,7 +276,7 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  }
 }
 
-/** #2502: every re-check stop that sends the parent to a full review says how that review keeps what the chain left open,
+/** #2502: every re-check stop that sends the parent to a full review says how that review keeps what the chain left open.
  * Whether the chain's first reviewed HEAD is in the base is not guessed here from local refs (a stale local branch, a
  * PR into a release branch): merge-check tells it with GitHub's merge base, and a re-check that runs once more is accepted. */
 // Only a branch (Git tells it, not the form of the name) is shown as the base to start from: a commit, a tag or an
@@ -1726,8 +1726,8 @@ export async function runHostSession(options){
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
- // #2502: a chain whose first reviewed HEAD the base now contains (another change merged it) can never be merge evidence
- // again (merge-check needs its first review to start at the PR's merge base): no round is spent on it.
+ // #2502: whether the chain's first reviewed HEAD is in the base now (another change merged it) is not told here from
+ // local refs: merge-check tells it with GitHub's merge base, and one re-check that cannot be merge evidence may run.
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);

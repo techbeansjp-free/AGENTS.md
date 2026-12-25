@@ -23,6 +23,9 @@ test('#2489: a clean merge of the base after the last review exits 0, launches n
  assert.equal(merged.exitCode,0,merged.stdout);assert.equal(f.launches().length,launches,'no Reviewer launched');
  assert.match(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける/);
  assert.match(merged.stdout,/^次: merge-checkへ進む。merge-checkには --review-status \S+\/001\/review\/status\.json$/m);
+ // #2502: merge-check may still refuse the chain (its first reviewed HEAD in the base, told with GitHub's merge base): the
+ // new first review is named, as this call with --restart.
+ assert.match(merged.stdout,/merge-checkがGitHubのmerge baseで判定する.*同じ引数に--restartを付けて実行する: node \S+ review-run .* --restart。?$/m);
  assert(reviewStatusLists(merged.stdout).some(w=>w.length===1&&w[0].endsWith('/001/review/status.json')),merged.stdout);
  assert.doesNotMatch(merged.stdout,/上の診断を直して|上の原因を直した後に|mergeせず/,'no guidance of a real stop');
  assert.equal(fs.existsSync(path.join(stateOf(f),'002')),false,'no run directory is left');

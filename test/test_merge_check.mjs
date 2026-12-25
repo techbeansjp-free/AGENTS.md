@@ -1995,7 +1995,7 @@ test('#2502: an earlier chain whose HEAD another PR merged into the base is reso
  const continued=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']},{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:oldHead,changedPaths:1,covered:['fix.txt']}]);
  const refused=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:continued},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>null});
  assert.equal(status(refused,'reviewEvidence'),'fail');
- assert.match(detail(refused,'reviewEvidence'),/already in main/);assert.match(detail(refused,'reviewEvidence'),/host-session .*--diff-base main/);
+ assert.match(detail(refused,'reviewEvidence'),/already in main/);assert.match(detail(refused,'reviewEvidence'),/host-session .*--diff-base main/);assert.match(detail(refused,'reviewEvidence'),/review-run with the same arguments and --restart/);
  // A new first review from the PR's merge base that carried the earlier findings passes.
  const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
  current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
