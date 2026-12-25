@@ -944,8 +944,9 @@ function queueBlocked(prData,rules,attributed){
 }
 
 /** #2488 M3: stopping a queued merge (the grant was revoked, or it must not merge): leave the queue and disable auto-merge. */
-// Where the repository does not allow auto-merge (#2534) there is none to disable, so only the dequeue is given.
-const stopQueued=(repo,pr,prData)=>[...(NODE_ID.test(prData.id??'')?[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${prData.id}`]:[]),...(prData.autoMergeAllowed===false?[]:[`gh pr merge ${pr} --disable-auto --repo ${repo}`])];
+// Where the repository does not allow auto-merge (#2534) and the PR has no auto-merge request (one enabled before the
+// setting was turned off stays), there is none to disable, so only the dequeue is given.
+const stopQueued=(repo,pr,prData)=>[...(NODE_ID.test(prData.id??'')?[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${prData.id}`]:[]),...(prData.autoMergeAllowed===false&&!prData.autoMergeRequest?[]:[`gh pr merge ${pr} --disable-auto --repo ${repo}`])];
 // #2488 Q1: right after gh pr merge, GitHub may not show the PR in the queue yet; auto-merge enabled this recently waits.
 export const AUTO_MERGE_GRACE_MS=2*60_000;
 
@@ -979,7 +980,7 @@ function notMerged(gh,repo,pr,head,base,prData){
  if(prData.autoMergeRequest&&prData.isMergeQueueEnabled===true&&Number.isFinite(enabled)&&Math.abs(Date.now()-enabled)<AUTO_MERGE_GRACE_MS)
   return item('merged','pending',`${state}; auto-merge was enabled at ${prData.autoMergeRequest.enabledAt} and GitHub has not shown the PR in the merge queue of ${base} yet: run this again in a minute; after ${AUTO_MERGE_GRACE_MS/60_000} minutes without it this fails and asks to disable auto-merge. If the merge permission is revoked meanwhile, run stop`,{autoMerge:true,stop:stopQueued(repo,pr,prData)});
  if(prData.autoMergeRequest)return item('merged','fail',`${state}; auto-merge is enabled but the PR is not in a merge queue, so it waits for a requirement merge-check did not read and would merge later on its own: disable it and report the requirement`,{autoMerge:true,next:[`gh pr merge ${pr} --disable-auto --repo ${repo}`]});
- const removed=prData.isMergeQueueEnabled===true?`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`:'';
+ const removed=prData.isMergeQueueEnabled===true?`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued${prData.autoMergeAllowed===false&&!prData.autoMergeRequest?' (queued by enqueuePullRequest, which has no grace time here: when its answer named a queue entry less than a minute ago, read this once more before treating it as removed)':''}. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`:'';
  return item('merged','fail',`${state}${removed}`,prData.isMergeQueueEnabled===true?{mergeGroupRuns:mergeGroupRuns(gh,repo,pr,head,base)}:{});
 }
 

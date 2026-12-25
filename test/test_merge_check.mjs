@@ -468,6 +468,14 @@ test('#2534: on a merge-queue base of a repository that does not allow auto-merg
  const queuedOff=queued();queuedOff.autoMergeAllowed=false;Object.assign(queuedOff.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
  const merged=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(queuedOff)}).items.find(i=>i.name==='merged');
  assert.equal(merged.status,'pending');assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`]);
+ // An auto-merge request enabled before the setting was turned off is still disabled by stop.
+ const kept=queued();kept.autoMergeAllowed=false;Object.assign(kept.pr,{isInMergeQueue:true,autoMergeRequest:{enabledAt:'2026-12-24T01:00:00Z'},mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ assert.deepEqual(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(kept)}).items.find(i=>i.name==='merged').stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');
+ // Not (yet) seen in the queue after an enqueue: a failure that says to read once more when the enqueue was just now.
+ const gone=queued();gone.autoMergeAllowed=false;gone.groupRuns=[];
+ const g=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(gone)}).items.find(i=>i.name==='merged');
+ assert.equal(g.status,'fail');assert.match(g.detail,/enqueuePullRequest, which has no grace time here: when its answer named a queue entry less than a minute ago, read this once more/);
+ const goneAllowed=queued();goneAllowed.groupRuns=[];assert.doesNotMatch(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(goneAllowed)}).items.find(i=>i.name==='merged').detail,/enqueuePullRequest/);
 });
 test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
  const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
