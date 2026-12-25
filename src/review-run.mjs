@@ -1159,16 +1159,15 @@ export async function runReviewRun(args,deps={}){
    return out;
   }catch{return null;}
  };
- const restart=(base=null)=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:base??owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
- const allowedRestart=(base=null)=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart(base)}`;
- // #2502: the new first review after the base took the chain's first reviewed HEAD in, nothing being open: this call with
- // --restart from the base host-session found (not the base the chain recorded, which may be a stale local branch) and,
- // where the call gave no request file, the chain's request (restart-<NNN>.md; it holds what --issue gave).
- const headInBaseRestart=base=>{
-  const keep=base?args.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base'):args,file=keep.includes('--request-file')?null:restartPrompt();
-  const words=file?keep.filter((a,i,list)=>a!=='--issue'&&list[i-1]!=='--issue'):keep;
-  return reviewRunCommands({cli,worktree,args:[...words,...(base?['--base',base]:[]),...(file?['--request-file',file]:[])]})('restart');
+ const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
+ // #2502: the new first review of a chain with nothing open that a re-check stop sends to a full review: this call with
+ // --restart and, where the call gave no request file, the chain's request (restart-<NNN>.md; it holds what --issue gave).
+ const headInBaseRestart=()=>{
+  const file=args.includes('--request-file')?null:restartPrompt();
+  const words=file?args.filter((a,i,list)=>a!=='--issue'&&list[i-1]!=='--issue'):args;
+  return reviewRunCommands({cli,worktree,args:[...words,...(file?['--request-file',file]:[])]})('restart');
  };
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
@@ -1795,7 +1794,7 @@ export async function runReviewRun(args,deps={}){
   // the chain's first reviewed HEAD is in the base, merge-check tells with GitHub's merge base.
   if(!limit&&recheck&&last&&String(error?.message).includes(HEAD_IN_BASE_LEAD))
    stdout.push(`ASC review-run: 全体のレビューが要る場合（この鎖の初回がレビューしたHEADが別の変更でbaseに入った場合を含む。merge-checkがGitHubのmerge baseで判定する）は、merge baseからの新しい初回が前の鎖の未解決の指摘を引き継ぐ。${openOf(last)>0?allowedRestart():''}`,
-    ...(openOf(last)>0?[]:[`次: 新しい初回からレビューする: ${headInBaseRestart(null)}`]));
+    ...(openOf(last)>0?[]:[`次: 新しい初回からレビューする: ${headInBaseRestart()}`]));
   return done(1);
  }
  // #2410: the run just reviewed and its chain are read as one judgement; a record it depends on that changed while it was
