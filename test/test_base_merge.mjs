@@ -187,3 +187,15 @@ test('refused: a merge driver declared only by the PR side, in info/attributes, 
  const d=reproducedMerge(custom.dir,sides(custom));
  assert.notEqual(d.clean,true,'a configured driver is not reproduced');
 });
+
+test('union: both sides add a blank line and a section; Git keeps one blank line, which counts as carried',()=>{
+ const r=repoOf();r.write('.gitattributes','history.md merge=union\n');r.write('history.md','# H\n- x\n');r.commit('init');r.ok('branch','pr');
+ r.append('history.md','\n## A\n- a\n');r.commit('A');
+ r.ok('checkout','-q','pr');r.append('history.md','\n## B\n- b\n');r.commit('B');
+ mergeMain(r,'pr');
+ assert.equal(fs.readFileSync(path.join(r.dir,'history.md'),'utf8').split('\n').filter(line=>line==='').length,2,'Git took the blank line once');
+ expectClean(reproducedMerge(r.dir,sides(r)),'the shared blank line');
+ // The same merge with a line of the PR side's own edited out by hand is refused.
+ r.write('history.md',fs.readFileSync(path.join(r.dir,'history.md'),'utf8').replace('- b\n',''));r.ok('commit','-q','--amend','--no-edit','-a','--no-verify');
+ assert.notEqual(reproducedMerge(r.dir,sides(r)).clean,true);
+});

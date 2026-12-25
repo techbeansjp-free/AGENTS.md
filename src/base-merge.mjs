@@ -67,8 +67,31 @@ export const MAX_BASE_MERGES=20;
 
 const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GIT_BYTES=64*1024*1024,GIT_MILLISECONDS=60000;
-/* The -U0 patch of one path without what depends on the other side: blob ids (index) and line numbers (@@). */
-const ownLines=text=>text.split('\n').filter(line=>!line.startsWith('index ')&&!line.startsWith('@@')).join('\n');
+/* A -U0 patch of one path, split into what does not depend on the other side (the file header without blob ids and
+   line numbers) and the lines it adds and removes, in order. */
+const patchParts=text=>{
+ const header=[],changed={'+':[],'-':[]};let inHunk=false;
+ for(const line of text.split('\n')){
+  if(line.startsWith('@@')){inHunk=true;continue;}
+  if(inHunk&&(line[0]==='+'||line[0]==='-')){changed[line[0]].push(line.slice(1));continue;}
+  if(line.startsWith('diff --git ')){inHunk=false;}
+  if(!inHunk&&!line.startsWith('index '))header.push(line);
+ }
+ return {header:header.join('\n'),changed};
+};
+/* Whether the merge adds the reviewed lines, except reviewed lines the base side also added (Git's merge takes such a
+   line once, from the base: two branches that each add a blank line and a section keep one blank line). The merge's
+   lines keep the reviewed order; every reviewed line it lacks is one the base side added too, counted with
+   multiplicity. */
+function carried(reviewed,merged,base){
+ const spare=new Map();for(const line of base)spare.set(line,(spare.get(line)??0)+1);
+ let at=0;
+ for(const line of reviewed){
+  if(at<merged.length&&merged[at]===line){at++;continue;}
+  const left=spare.get(line)??0;if(!left)return false;spare.set(line,left-1);
+ }
+ return at===merged.length;
+}
 const BINARY=/^(?:Binary files |GIT binary patch)/m;
 
 /**
@@ -83,8 +106,10 @@ const BINARY=/^(?:Binary files |GIT binary patch)/m;
  *    (alternates), so no repository configuration (a merge driver command, merge.renames, diff settings) takes part:
  *    only Git's built-in drivers (text, union, binary) are reproduced, and a merge another driver made is refused.
  * 2. Nothing reviewed lost: on every path the PR side changed since the merge base, the merge's change against its
- *    base parent is the PR side's change (the -U0 lines added and removed, file modes included; context and line
- *    numbers may differ), or both sides made the same change and the merge keeps it. The merge changes no other path.
+ *    base parent is the PR side's change (the -U0 lines added and removed in order, and the file header with modes;
+ *    context and line numbers may differ), or both sides made the same change and the merge keeps it. A reviewed added line
+ *    the base side also added may be missing from the merge's change: Git took it once, from the base
+ *    (carried). The merge changes no other path.
  *
  * Returns {clean:true}, {clean:false, reason, paths} (review the merge), or {clean:null, reason} when Git could not
  * answer (not a repository, an object missing, a Git without --attr-source): the caller treats that as not accepted.
@@ -131,9 +156,13 @@ export function reproducedMerge(directory,{merge,pr,base}){
   for(const [file,state] of prSide){
    if(baseSide.has(file)&&baseSide.get(file)===state){if(applied.has(file))lost.push(file);continue;}
    if(!baseSide.has(file)){if(applied.get(file)!==state)lost.push(file);continue;}
-   const reviewed=patch(bases[0],pr,file),merged=patch(base,merge,file);
-   if(reviewed===null||merged===null)return unknown('Git could not read the changes of the two sides');
-   if(BINARY.test(reviewed)||BINARY.test(merged)||ownLines(reviewed)!==ownLines(merged))lost.push(file);
+   const reviewed=patch(bases[0],pr,file),merged=patch(base,merge,file),onBase=patch(bases[0],base,file);
+   if(reviewed===null||merged===null||onBase===null)return unknown('Git could not read the changes of the two sides');
+   if([reviewed,merged,onBase].some(text=>BINARY.test(text))){lost.push(file);continue;}
+   const r=patchParts(reviewed),m=patchParts(merged),b=patchParts(onBase);
+   // Removed lines must match exactly: a reviewed removal the base side also made (for example by editing that line)
+   // that the merge then shows as nothing is the case of union reviving an edited row, which needs review.
+   if(r.header!==m.header||r.changed['-'].join('\n')!==m.changed['-'].join('\n')||r.changed['-'].length!==m.changed['-'].length||!carried(r.changed['+'],m.changed['+'],b.changed['+']))lost.push(file);
   }
   if(lost.length)return refuse("the merge does not carry the PR side's own change as it was (lines added and removed) at",lost);
   return {clean:true,reason:null,paths:[]};
