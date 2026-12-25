@@ -3,7 +3,7 @@
 // local-check runs (or, for a chain without a test, what merge-check reads again) for requiredChecks.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {setup,CLEAN,git} from './helpers/review-run-fixtures.mjs';
 import {testEvidence,runVerification,reviewStateDir} from '../src/review-run.mjs';
 import {chainVerification,chainTestOf} from '../src/review-record.mjs';
@@ -46,10 +46,16 @@ test('the files ASC installed are not tests of the project: --no-test is taken i
  git(wt,'rm','-q','docs/tests/a.test.mjs');commitAll(wt,'drop');
  fs.mkdirSync(path.join(wt,'.agent-skill-chain/project/tests'),{recursive:true});fs.writeFileSync(path.join(wt,'.agent-skill-chain/project/tests/b.test.mjs'),'');
  assert.match(testEvidence(wt,commitAll(wt,'unlisted')),/\.agent-skill-chain\/project\/tests\/b\.test\.mjs/);
- // A record that lists a test file under another hash does not hide it, and a manifest at the root still counts.
+ // The record at HEAD is the change's own: listing its test file there, with the file's true hash, does not hide it.
  const record=path.join(wt,'.agent-skill-chain/distribution.json'),data=JSON.parse(fs.readFileSync(record,'utf8'));
- data.files['.agent-skill-chain/project/tests/b.test.mjs']='0'.repeat(64);fs.writeFileSync(record,JSON.stringify(data));
- assert.match(testEvidence(wt,commitAll(wt,'listed under another hash')),/b\.test\.mjs/);
+ const own=fs.readFileSync(path.join(wt,'.agent-skill-chain/project/tests/b.test.mjs'));
+ data.files['.agent-skill-chain/project/tests/b.test.mjs']=createHash('sha256').update(own).digest('hex');fs.writeFileSync(record,JSON.stringify(data));
+ const listed2=commitAll(wt,'listed in the HEAD record');
+ assert.match(testEvidence(wt,listed2),/b\.test\.mjs/);
+ // The base's record is trusted (an older install whose bytes differ from this package): with the base it is not a test.
+ assert.equal(testEvidence(wt,listed2,{base:listed2}),null);
+ assert.match(testEvidence(wt,listed2,{base:`${listed2}~1`}),/b\.test\.mjs/,'a base whose record does not list it');
+ assert.match(testEvidence(wt,listed2,{packageDigests:()=>new Map()}),/templates\/specs/,'without the package digests nor a base record, the templates count as before');
  git(wt,'rm','-q','.agent-skill-chain/project/tests/b.test.mjs');
  fs.writeFileSync(path.join(wt,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));
  assert.match(testEvidence(wt,commitAll(wt,'manifest')),/package\.jsonのscripts\.test/);

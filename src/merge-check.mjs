@@ -146,7 +146,7 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
   if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
   if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the no-test review chain is checked at the current PR HEAD and base only');
   if(!chain.local)return item('requiredChecks','fail',`the review chain ran no test (--no-test), and no local clone with ${head} was found to read that ${head} has no test`);
-  const evidence=chain.testEvidence(chain.local,head);
+  const evidence=chain.testEvidence(chain.local,head,{base:rules.baseSha});
   if(evidence)return item('requiredChecks','fail',`the review chain ran no test (--no-test), but ${head} has tests (${evidence}): re-check with review-run --test-command '<the test command>', then run ${at} --review-status <the status.json...>`);
   return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: the review chain ran no test (--no-test) and ${head} has no test files or test settings`,{source:'no-test-chain',chain:chain.entries.map(entry=>entry.statusSha256)});
  }

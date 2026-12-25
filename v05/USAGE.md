@@ -210,7 +210,7 @@ asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> -
 baseに `testCommand` の宣言も無い場合（文書だけのrepository、ASCを導入した直後のrepository等）は、`review-run` の独立レビューの鎖が記録した検証を使う。照合なしで通すことはしない。どちらも、`--review-status` に渡したレビューの鎖が合格し（`reviewEvidence`・`reviewedHead`）、PRのHEADとbaseが今のものである場合だけ通る。
 
 - 鎖が検証の命令を記録した場合（`--test-command` で始めた鎖。再確認で命令を足した鎖も含む）：`local-check` に同じ `--review-status` を付けると、その命令（Reviewerが依頼の中で読んだ命令）をPRのHEADのclean checkoutでshellから実行する。証拠には命令と、命令を読んだ記録（`status.json`・review-runの実行directoryの`binding.json`・`verification.json`・`request.md`）のSHA-256が入る。`merge-check` は同じ `--review-status` から記録を読み直し、命令とhashが一致し、終了値0でHEADと追跡fileが変わらなかった場合だけ成功とし、`requiredChecks` の `source` を `local-check-review-chain` とする。clean checkoutに手元の依存は無いので、依存の準備が要るprojectでは、準備を含む命令でレビューする。
-- 鎖がtestなしで始まり最後までtestなしの場合（testの無いprojectの`--no-test`）：`local-check` は要らない。`merge-check` がPRのHEADの追跡fileを読み直し、testの宣言・testのfileが無い場合だけ成功とし、`source` を `no-test-chain` とする。HEADにtestがある、またはHEADを手元のclone（レビューしたworktree）で読めない場合は失敗する。ASCの導入で置かれ、配布の記録（`.agent-skill-chain/distribution.json`）のhashのまま変わっていないfileは、testと数えない。
+- 鎖がtestなしで始まり最後までtestなしの場合（testの無いprojectの`--no-test`）：`local-check` は要らない。`merge-check` がPRのHEADの追跡fileを読み直し、testの宣言・testのfileが無い場合だけ成功とし、`source` を `no-test-chain` とする。HEADにtestがある、またはHEADを手元のclone（レビューしたworktree）で読めない場合は失敗する。`.agent-skill-chain/`の下で、実行中のASCが同じpathに置くbytes、またはbaseの配布の記録（`.agent-skill-chain/distribution.json`）が載せるbytesのままのfileは、ASCのfileなのでtestと数えない（PRのHEADの記録は使わない）。
 - `--review-status` を渡さない、鎖が`review-run`で始まっていない（`binding.json`が無い）、鎖が合格していない場合は通らない。`requiredChecks` の `detail` は、その状態で使える手順だけを示す（GitHubでPRのHEADに結果を出しているcheckがあれば、その名前の `--require-check` も示す）。
 
 ```text
