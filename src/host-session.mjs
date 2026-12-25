@@ -19,7 +19,7 @@ import {probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
+import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
@@ -315,7 +315,16 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
   if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
   if(fromBase){
-   baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
+   baseMerges++;
+   // #2387: a merge merge-check accepts as Git's own automatic merge that carries the PR side's change as reviewed
+   // (base-merge.mjs reproducedMerge, also where both sides changed a path) resolved nothing: nothing of it is shown.
+   // Its base side stays a candidate for a later commit that touches it.
+   if(others.length===1&&reproducedMerge(top,{merge:sha,pr:first,base:others[0]}).clean===true){
+    const start=run(['merge-base',first,others[0]]).trim();
+    for(const file of names(['diff','--name-only','--no-renames','-z',start,others[0]]))candidates.push({index,parent:others[0],file,dropped:false});
+    continue;
+   }
+   for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
    // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
    // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
    // Paths where the merge result differs from the PR side; a path the merge kept as the PR side had it shows nothing
@@ -357,12 +366,12 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  }
  // #2461: a question found reached is still re-checked when only clean base merges follow (as on the same HEAD): the
  // diff since the previous HEAD is limited to the paths this change makes against the base, and the evidence is bound
- // to the merged HEAD. The base's changes stay out of it: a path both sides changed is never clean here (the loop above
- // adds it to paths, as baseMergeVerdict does), so these merges changed none of those paths. Without a reached question
+ // to the merged HEAD. The base's changes stay out of it unless both sides changed a path (a merge Git reproduces, #2387):
+ // the diff of such a path since the previous HEAD also shows the base's lines Git merged into it. Without a reached question
  // nothing changes.
  if(!paths.size&&sameHeadQuestion){
   const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
-  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base} (where both sides changed a path, Git's automatic merge also brought the base's lines into it). Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
  }
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
