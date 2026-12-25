@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {runVerification,runReviewRun,preCommitStep,testTimeout,TEST_TIMEOUT_MS} from '../src/review-run.mjs';
+import {runVerification,runReviewRun,preCommitStep,testTimeout,TEST_TIMEOUT_MS,TEST_TIMEOUT_MAX_MS} from '../src/review-run.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {changesAuthorization} from '../src/authz-line.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
@@ -170,6 +170,17 @@ test('review-run uses the base testTimeoutMs, and names it in the time-out with 
  // The default limit is shown as such in the same message.
  const plain=repo(t,undefined),d=runner({cut:true}),m=verify(plain,d.run).message;
  assert.match(m,/（上限30分0秒、経過\d+分\d+秒）。[\s\S]*testTimeoutMs/,m);
+});
+
+test('a time-out at the largest testTimeoutMs does not advise lengthening the limit (a larger value is refused)',t=>{
+ const root=repo(t,{enabled:false,testTimeoutMs:TEST_TIMEOUT_MAX_MS}),cut=runner({cut:true}),v=verify(root,cut.run);
+ assert.equal(v.ok,false);assert.deepEqual(cut.limits,[14400000]);
+ assert.match(v.message,/が時間切れで打ち切られた（上限240分0秒、経過\d+分\d+秒）。/,v.message);
+ assert.doesNotMatch(v.message,/上限を延ばせる/,v.message);
+ assert.match(v.message,/この上限はbaseのtestTimeoutMsで宣言できる最大（240分0秒）で、これより延ばせない。log: /,v.message);
+ // One below the maximum still names the declaration.
+ const below=repo(t,{enabled:false,testTimeoutMs:TEST_TIMEOUT_MAX_MS-1}),c=runner({cut:true}),m=verify(below,c.run).message;
+ assert.match(m,/testTimeoutMs（ミリ秒。60000〜14400000）を宣言して上限を延ばせる/,m);
 });
 
 test('a testTimeoutMs the change under review declares is not used (the base value or the default is)',t=>{
