@@ -9,7 +9,7 @@ import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
-import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
+import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
 
@@ -183,8 +183,12 @@ function treeModes(gh,repo,sha){
  return new Map(t.tree.map(e=>[e.path,e.mode]));
 }
 
-/** The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). */
-function checkReviewed(gh,repo,head,reviewed,base){
+/**
+ * The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). A merge the path
+ * lists from GitHub do not accept (a path both sides changed) is accepted when Git, in the local clone, reproduces it
+ * as its own automatic merge that carries the PR side's change as reviewed (reproducedMerge, base-merge.mjs; #2387).
+ */
+export function checkReviewed(gh,repo,head,reviewed,base,local=null){
  if(reviewed===head)return item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
  const chain=[];let sha=head;
  for(let depth=0;sha!==reviewed;depth++){
@@ -194,8 +198,13 @@ function checkReviewed(gh,repo,head,reviewed,base){
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});
-  const unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);
-  if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain,unclean:true});
+  // (CodeRabbit) GitHub's lists that cannot be read (300 files or more, an API error) are asked of Git too; when Git
+  // cannot accept the merge either, the original error stands.
+  let unclean,listError=null;
+  try{unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);}catch(error){if(!local)throw error;listError=error;unclean=error.message;}
+  const git=unclean&&local?reproducedMerge(local,{merge:sha,pr:parents[0],base:parents[1]}):null;
+  if(listError&&!git?.clean){listError.message+=` (${git.clean===null?'Git could not reproduce it in '+local:'Git reproduced it in '+local}: ${git.reason})`;throw listError;}
+  if(unclean&&!git?.clean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain,unclean:true,gitNote:git?` (${git.clean===null?'Git could not reproduce it in '+local:'Git reproduced it in '+local}: ${git.reason})`:` (no local clone to reproduce it with Git)`});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
@@ -336,6 +345,9 @@ function recordGitDir(outputDir){
  const dir=resolveReviewLocation(parts.slice(0,index).join(path.sep)||path.sep,{allowMissing:true});
  return dir&&fs.existsSync(path.join(dir,'HEAD'))?dir:null;
 }
+
+/** The worktree the first review ran in (status.targetDirectory), the local clone a base merge is reproduced in. */
+function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;return typeof dir==='string'&&dir&&fs.existsSync(dir)?dir:null;}
 
 /**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
@@ -989,7 +1001,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
    // #2428: settled carried ids are read too, for a decision the decision owner already recorded for them.
