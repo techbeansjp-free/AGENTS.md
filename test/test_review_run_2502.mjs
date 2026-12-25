@@ -58,8 +58,8 @@ test('#2502: every way on that the stop of a chain whose reviewed HEAD is in the
  const {headInBaseWay}=await import('../src/review-evidence.mjs');
  const way=headInBaseWay('main');
  assert.match(way,/host-session <host> <worktree> --name <name> .*--diff-base main --prompt-file <request file> --output-dir <dir>/);
- assert.match(way,/with nothing open, run review-run with the same arguments and --restart/);
- assert.match(way,/with High or Medium open, fix them and re-check with review-run with the same arguments \(without --restart\), then, once nothing is open, run it with --restart/);
+ assert.match(way,/with nothing open, run review-run with the same arguments without --in-scope-question and --unreached-question, and with --restart/);
+ assert.match(way,/with High or Medium open, fix them and re-check with review-run with the same arguments \(without --restart\), then, once nothing is open, run it without those question arguments and with --restart/);
  assert.doesNotMatch(way,/prints/,'no promise of what another command prints');
  const {f}=await shape(t);
  f.commit('lib/fix.mjs','export const fix=1;\n');
