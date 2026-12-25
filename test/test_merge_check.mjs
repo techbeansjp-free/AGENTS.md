@@ -1,13 +1,14 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {readReviewSettlement,writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {localCheck as runLocalCheck} from '../src/local-check.mjs';
 import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
@@ -30,7 +31,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,headRefName:'feature',headRepository:{nameWithOwner:REPO},baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,mergeQueueEntry:null,autoMergeRequest:null,mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -47,6 +48,7 @@ function runner(w,log=[]){
   log.push(args);
   const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
+  if(args[1]==='graphql'&&args[3].includes('commits(first')){const nodes=w.prCommits??[{commit:{author:{user:{login:'a'}},committer:{user:{login:'a'}}}}];return ok({data:{repository:{pullRequest:{commits:{totalCount:w.prCommitsTotal??nodes.length,nodes}}}}});}
   if(args[1]==='graphql'&&args[3].includes('reviews(first')){const nodes=w.reviews??[];return ok({data:{repository:{pullRequest:{reviews:{totalCount:nodes.length,pageInfo:{hasNextPage:false,endCursor:null},nodes}}}}});}
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
@@ -101,6 +103,8 @@ function runner(w,log=[]){
    return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
   }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
+  // #2488: the workflow runs of merge groups (event=merge_group), answered only when the world defines them.
+  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns)return ok({total_count:w.groupRuns.length,workflow_runs:w.groupRuns});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -113,7 +117,7 @@ const status=(result,name)=>result.items.find(i=>i.name===name)?.status;
 test('a ready PR passes every item and only read-only gh calls are made',()=>{
  const log=[],result=run(world(),{},log);
  assert.equal(result.passed,true,JSON.stringify(result.items));
- assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','info'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','info'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['mergeQueue','info'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  assert.equal(result.ghCalls,log.length);
  // Written independently of the implementation: no write flag or write subcommand reaches gh.
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}
@@ -369,18 +373,136 @@ test('closing keywords and linked Issues are listed, not judged',()=>{
 });
 
 test('after merge the state, merge commit, HEAD and base are read back',()=>{
- const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};
+ const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};
  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
- assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass'],['issues','info']]);
+ assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeParent','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass'],['issues','info']]);
  w.commitInfo[HEAD]={commit:{tree:{sha:'t2'}}};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeTree'),'info');
  w.compare={};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeCommitOnBase'),'fail');
  const open=world();assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(open)}),'merged'),'fail');
 });
 
+// #2488: the base's merge queue decides how the checked HEAD is merged (Issue #2488 のシナリオ表の番号).
+const QUEUE_RULE={type:'merge_queue',parameters:{check_response_timeout_minutes:60,grouping_strategy:'ALLGREEN',max_entries_to_build:5,max_entries_to_merge:5,merge_method:'MERGE',min_entries_to_merge:1,min_entries_to_merge_wait_minutes:0}};
+// Like this repo's main: rulesets only (classic protection off), no required review, and mergeable.
+const queued=()=>{const w=world();Object.assign(w.pr,{id:'PR_kwDOtest7',isMergeQueueEnabled:true,mergeable:'MERGEABLE',reviewDecision:null});w.protection.enabled=false;w.rules.unshift({type:'deletion'},{type:'non_fast_forward'});w.rules.find(r=>r.type==='pull_request').parameters={required_approving_review_count:0,require_code_owner_review:false};w.rules.push(QUEUE_RULE);return w;};
+test('#2488 1・14: without a merge queue the check is as before and says the HEAD is merged directly',()=>{
+ const result=run(world()),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true);assert.equal(q.status,'info');assert.equal(q.queue,false);assert.match(q.detail,/does not require a merge queue: gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r merges this HEAD directly/);
+ // A BLOCKED PR still fails without a queue.
+ const blocked=world();blocked.pr.mergeStateStatus='BLOCKED';assert.equal(status(run(blocked),'mergeState'),'fail');
+});
+test('#2488 2: on a merge-queue base the same bound command queues the HEAD and merge-check says to wait with --after-merge',()=>{
+ const result=run(queued()),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true,JSON.stringify(result.items));
+ assert.equal(q.status,'info');assert.equal(q.queue,true);assert.equal(q.mergeMethod,'MERGE');assert.equal(q.checkTimeoutMinutes,60);
+ assert.match(q.detail,/adds this HEAD to the queue[\s\S]*not merged when the command returns/);
+ assert.deepEqual(q.next[0],`gh pr merge 7 --merge --match-head-commit ${HEAD} --repo o/r`);
+ assert.match(q.next[1],/--after-merge \(again every minute or two while it reports pending, for at most 70 minutes/);
+ // Without the queue's settings (a queue set in classic branch protection) the bound is named without a number.
+ const classic=queued();classic.rules.pop();assert.match(run(classic).items.find(i=>i.name==='mergeQueue').next[1],/the queue's check timeout plus 10 minutes/);
+});
+test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND under strict still is, and an unreadable queue setting fails',()=>{
+ const blocked=queued();blocked.pr.mergeStateStatus='BLOCKED';
+ const r=run(blocked);assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(status(r,'mergeState'),'info');
+ const behind=queued();behind.pr.mergeStateStatus='BEHIND';behind.compare[`main...${HEAD}`]='diverged';
+ const b=run(behind);assert.equal(status(b,'mergeState'),'fail');assert.equal(status(b,'upToDate'),'fail');
+ // Not strict: the queue tests the PR on the latest base, so a PR behind it is not taken in.
+ const loose=queued();loose.rules.find(r=>r.type==='required_status_checks').parameters.strict_required_status_checks_policy=false;loose.compare[`main...${HEAD}`]='diverged';
+ const l=run(loose),u=l.items.find(i=>i.name==='upToDate');assert.equal(l.passed,true);assert.equal(u.status,'info');assert.match(u.detail,/the merge queue tests it merged with the latest base/);
+ // M1: BLOCKED is info only when nothing but the queue is read to block it. A missing approval, a conflict, a rule
+ // merge-check does not read, classic protection on, or a field not read leaves it a failure (gh would leave auto-merge on).
+ const blockedBy=(change,pattern)=>{const w=queued();w.pr.mergeStateStatus='BLOCKED';change(w);const m=run(w).items.find(i=>i.name==='mergeState');assert.equal(m.status,'fail',pattern.source);assert.match(m.detail,pattern);};
+ blockedBy(w=>{w.pr.reviewDecision='REVIEW_REQUIRED';},/reviewDecision REVIEW_REQUIRED/);
+ blockedBy(w=>{w.pr.reviewDecision='CHANGES_REQUESTED';},/reviewDecision CHANGES_REQUESTED/);
+ blockedBy(w=>{delete w.pr.reviewDecision;},/reviewDecision unread/);
+ blockedBy(w=>{w.pr.mergeable='CONFLICTING';},/mergeable CONFLICTING/);
+ blockedBy(w=>{delete w.pr.mergeable;},/mergeable unread/);
+ for(const type of ['required_signatures','required_deployments','required_linear_history','update','code_scanning','a_rule_added_later'])blockedBy(w=>{w.rules.push({type});},new RegExp(`does not read: ${type}`));
+ blockedBy(w=>{delete w.protection.enabled;},/classic branch protection is on/);
+ // N1: a pull_request rule parameter that reviewDecision may not reflect is a requirement not read, whatever its name.
+ const prRule=w=>w.rules.find(r=>r.type==='pull_request');
+ blockedBy(w=>{prRule(w).parameters={require_last_push_approval:true};w.pr.reviewDecision='APPROVED';},/require_last_push_approval true is not read/);
+ blockedBy(w=>{prRule(w).parameters={required_reviewers:[{reviewer:{id:1,type:'Team'},file_patterns:['src/**'],minimum_approvals:1}]};},/required_reviewers/);
+ blockedBy(w=>{prRule(w).parameters={a_parameter_added_later:'on'};},/a_parameter_added_later "on" is not read/);
+ // The extra approval for unattributed changes: met only when every PR commit is attributed (read, all of them).
+ const unattributed=w=>{prRule(w).parameters={require_extra_approval_for_unattributed_changes:true};};
+ blockedBy(w=>{unattributed(w);w.prCommits=[{commit:{author:{user:null},committer:{user:{login:'a'}}}}];},/unattributed_changes is on/);
+ blockedBy(w=>{unattributed(w);w.prCommitsTotal=101;},/unattributed_changes is on/);
+ blockedBy(w=>{unattributed(w);w.fail=a=>a[1]==='graphql'&&a[3].includes('commits(first');},/unattributed_changes is on/);
+ // A null review decision passes only when no pull_request rule asks for an approval; a rule without parameters is not read.
+ blockedBy(w=>{prRule(w).parameters.required_approving_review_count=1;},/reviewDecision null while a pull_request rule asks/);
+ blockedBy(w=>{prRule(w).parameters.require_code_owner_review=true;},/reviewDecision null while a pull_request rule asks/);
+ blockedBy(w=>{delete prRule(w).parameters;},/a pull_request rule without readable parameters/);
+ const counted=queued();counted.pr.mergeStateStatus='BLOCKED';counted.pr.reviewDecision='APPROVED';prRule(counted).parameters.required_approving_review_count=1;assert.equal(status(run(counted),'mergeState'),'info');
+ // This repo's pull_request rule, with attributed commits: nothing else read blocks it.
+ const live=queued();live.pr.mergeStateStatus='BLOCKED';prRule(live).parameters={allowed_merge_methods:['merge','squash','rebase'],dismiss_stale_reviews_on_push:true,dismissal_restriction:{allowed_actors:[],enabled:false},require_code_owner_review:false,require_extra_approval_for_unattributed_changes:true,require_last_push_approval:false,required_approving_review_count:0,required_review_thread_resolution:true,required_reviewers:[]};
+ assert.equal(status(run(live),'mergeState'),'info');
+ blockedBy(w=>{w.rulesError='HTTP 502';},/base rules could not be read/);
+ const approved=queued();approved.pr.mergeStateStatus='BLOCKED';approved.pr.reviewDecision='APPROVED';assert.equal(status(run(approved),'mergeState'),'info');
+ // Without a queue BLOCKED fails as before.
+ const direct=world();direct.pr.mergeStateStatus='BLOCKED';Object.assign(direct.pr,{mergeable:'MERGEABLE',reviewDecision:null});assert.equal(status(run(direct),'mergeState'),'fail');
+ const unknown=world();delete unknown.pr.isMergeQueueEnabled;
+ const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
+});
+test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
+ const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
+ const r=run(w),state=r.items.find(i=>i.name==='state');
+ assert.equal(r.passed,false);assert.equal(state.status,'fail');assert.match(state.detail,/already in the merge queue of main \(AWAITING_CHECKS\)[\s\S]*--after-merge/);
+});
+test('#2488 3・5・12: after the merge command, a PR in the queue is pending, auto-merge alone fails with the way to disable it, and a removed PR fails with its merge group runs',()=>{
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
+ const inQueue=queued();Object.assign(inQueue.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:2,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ const p=after(inQueue),merged=p.items.find(i=>i.name==='merged');
+ assert.equal(p.passed,false);assert.equal(p.pending,true,'waiting, not failed (#2488 25)');assert.equal(merged.status,'pending');assert.match(merged.detail,/AWAITING_CHECKS, position 2[\s\S]*only after it is merged/);
+ // M3: a revoked grant while queued: the way to take it out of the queue and disable auto-merge is given.
+ assert.match(merged.detail,/merge permission is revoked[\s\S]*same enqueuedAt \(2026-12-24T01:00:00Z\)/);assert.equal(merged.enqueuedAt,'2026-12-24T01:00:00Z');assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`,'gh pr merge 7 --disable-auto --repo o/r']);
+ const oddId=queued();Object.assign(oddId.pr,{isInMergeQueue:true,id:"x' ; rm -rf /"});assert.deepEqual(after(oddId).items.find(i=>i.name==='merged').stop,['gh pr merge 7 --disable-auto --repo o/r'],'an id that is not a node id is not put in a command');
+ // Q1: auto-merge enabled just now (GitHub may not show the queue entry yet) waits for at most AUTO_MERGE_GRACE_MS.
+ const fresh=queued();fresh.pr.autoMergeRequest={enabledAt:new Date(Date.now()-30_000).toISOString()};
+ const f=after(fresh),fm=f.items.find(i=>i.name==='merged');assert.equal(f.pending,true);assert.equal(fm.status,'pending');assert.match(fm.detail,/has not shown the PR in the merge queue of main yet/);assert.equal(fm.stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');
+ const stale=queued();stale.pr.autoMergeRequest={enabledAt:new Date(Date.now()-AUTO_MERGE_GRACE_MS-1000).toISOString()};assert.equal(status(after(stale),'merged'),'fail');
+ const plainAuto=world();plainAuto.pr.autoMergeRequest={enabledAt:new Date().toISOString()};assert.equal(status(after(plainAuto),'merged'),'fail','without a queue auto-merge alone fails at once');
+ const auto=queued();auto.pr.autoMergeRequest={enabledAt:'2026-12-24T00:00:00Z'};
+ assert.equal(after(auto).pending,false,'a failure is not waiting');const a=after(auto).items.find(i=>i.name==='merged');assert.equal(a.status,'fail');assert.deepEqual(a.next,['gh pr merge 7 --disable-auto --repo o/r']);
+ const removed=queued();removed.groupRuns=[
+  // The SHA in a queue branch is the merge group's parent (github/docs run 49843229104), not the PR HEAD.
+  {name:'macOS verification',status:'completed',conclusion:'failure',html_url:'https://github.com/o/r/actions/runs/90',head_branch:`gh-readonly-queue/main/pr-7-${MAIN}`},
+  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/91',head_branch:`gh-readonly-queue/main/pr-8-${MAIN}`},
+  {name:'macOS verification',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/92',head_branch:`gh-readonly-queue/main/pr-70-${MAIN}`}];
+ const d=after(removed).items.find(i=>i.name==='merged');
+ assert.equal(d.status,'fail');assert.match(d.detail,/not in the merge queue of main: it was removed/);
+ assert.deepEqual(d.mergeGroupRuns.map(r=>r.url),['https://github.com/o/r/actions/runs/90'],'only this PR\'s merge groups (not pr-8 or pr-70)');
+ // A failed read of the runs is listed as unreadable, not as no runs.
+ const unread=queued();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs`);
+ assert.match(after(unread).items.find(i=>i.name==='merged').mergeGroupRuns[0].unreadable,/HTTP 502/);
+ // Without a queue a PR not merged fails as before, without queue reads.
+ const log=[],plain=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(world(),log)});
+ assert.equal(status(plain,'merged'),'fail');assert(!log.some(args=>args[1].includes('actions/runs')));
+});
+test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD, and on a queue base its checks are listed',()=>{
+ const merged=()=>{const w=queued();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-24T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t-group'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t-head'}}};
+  w.runsAt={[MERGE]:[{id:5,name:'linux',status:'completed',conclusion:'success'},{id:6,name:'mac',status:'completed',conclusion:'success'}]};return w;};
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
+ const r=after(merged());assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(r.pending,false);
+ assert.equal(status(r,'mergeParent'),'pass');assert.equal(status(r,'mergeTree'),'info');assert.match(r.items.find(i=>i.name==='mergeTree').detail,/a merge queue tests the merge commit itself/);
+ const c=r.items.find(i=>i.name==='mergeCommitChecks');assert.equal(c.status,'info');assert.match(c.detail,/^2 of 2 required checks succeeded on the merge commit/);
+ // Another HEAD merged (a push after it was queued): the second parent is not the checked HEAD.
+ const pushed=merged();pushed.commitInfo[MERGE].parents=[{sha:MAIN},{sha:REVIEWED}];
+ const f=after(pushed);assert.equal(f.passed,false);assert.match(f.items.find(i=>i.name==='mergeParent').detail,/merges b{40}, not the checked HEAD a{40}/);
+ // A squash or rebase queue has one parent: said, not judged; unreadable parents fail.
+ const squash=merged();squash.commitInfo[MERGE].parents=[{sha:MAIN}];assert.equal(status(after(squash),'mergeParent'),'info');
+ const none=merged();delete none.commitInfo[MERGE].parents;assert.equal(status(after(none),'mergeParent'),'unreadable');
+ // The merge commit's checks are information: a missing one does not fail the after-merge check.
+ const missing=merged();missing.runsAt[MERGE]=[];const m=after(missing);assert.equal(m.passed,true);assert.match(m.items.find(i=>i.name==='mergeCommitChecks').detail,/^0 of 2/);
+ // A direct merge (no queue) reads no checks on the merge commit.
+ const direct=merged();direct.pr.isMergeQueueEnabled=false;assert(!after(direct).items.some(i=>i.name==='mergeCommitChecks'));
+});
+
 // #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
 test('after merge the bound Issues\' states and the open related Issues are listed, never failing the check',()=>{
  const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
-  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
  const w=merged();w.pr.body='Closes #3\nRelates to #4, #5 and #6 (`#8`)\n```\nRelates to #9\n```';w.commits.push({sha:MAIN,commit:{message:'fix: y\n\nfixes #10'}});
  w.pr.closingIssuesReferences={totalCount:2,nodes:[{number:3,repository:{nameWithOwner:REPO}},{number:11,repository:{nameWithOwner:REPO}}]};
@@ -401,7 +523,7 @@ test('after merge the bound Issues\' states and the open related Issues are list
 // #2173 review: one limit over the bound Issues and the body's references, PRs counted apart, comments and indented code skipped.
 test('after merge the Issue reads are capped at 30, PRs are counted apart and not_planned is named',()=>{
  const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
-  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
  const issueReads=log=>log.filter(a=>/^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(a[1])).length;
  const run=(w,log=[])=>({log,issues:mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w,log)}).items.find(i=>i.name==='issues')});
  // 35 Issues bound by links and 3 body references: 30 bound ones are read, the other 5 and the body's 3 are notRead.
@@ -453,7 +575,7 @@ test('the CLI keeps exit 0 after merge when the Issue reads fail',{skip:process.
 const route=process.argv[3]??'';
 const out=d=>process.stdout.write(JSON.stringify(d));
 if(route==='graphql')out({data:{repository:{pullRequest:${JSON.stringify(pr)}}}});
-else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}}});
+else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}},parents:[{sha:'${MAIN}'},{sha:'${HEAD}'}]});
 else if(route.startsWith('repos/o/r/compare/'))out({status:'ahead'});
 else{process.stderr.write('HTTP 502');process.exit(1);}
 `,{mode:0o755});
@@ -481,7 +603,7 @@ test('invalid input is rejected before any gh call',()=>{
 
 test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
  const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env,cwd:root});
  const failed=exec([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD]);
@@ -697,7 +819,8 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
 const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.rmSync(REVIEW_FIXTURES,{recursive:true,force:true}));
-function reviewChain(specs){
+// runs: lay the entries out as review-run does (<root>/asc-review/<NNN>/review/status.json), one run directory per entry.
+function reviewChain(specs,{runs=false}={}){
  const entries=[],root=tempDir('chain-',REVIEW_FIXTURES);
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
@@ -717,10 +840,10 @@ function reviewChain(specs){
     // it; inScopeRaw any value as is (the fail-closed cases).
     ...(Array.isArray(spec.inScope)?{inScopeQuestions:spec.inScope.map(([at,question,id])=>({id,statusSha256:entries[at].statusSha256,question}))}:{}),
     ...('inScopeRaw' in spec?{inScopeQuestions:spec.inScopeRaw}:{}),
-    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result),...(spec.review??{})}};
 
   const bytes=JSON.stringify(status);
-  const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
+  const dir=runs?path.join(root,'asc-review',String(index+1).padStart(3,'0'),'review'):path.join(root,String(index));fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
   entries.push({file,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
  return entries;
@@ -758,7 +881,7 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
   const items=r.items.map(item=>{const copy={...item};delete copy.statusSha256;return copy;});return {items,ghCalls:r.ghCalls,log};
  };
  const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
- assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['mergeQueue','info'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  for(const [first,last] of [[' question=0',' question=0'],['',' question=0'],[' question=0','']]){
   const zero=calls([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=1${last}\n`}]);
   assert.deepEqual(zero,old,`${first}|${last}`);
@@ -1763,7 +1886,10 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  const widened=checked(old);assert.equal(widened.status,'pass',widened.detail);
  const rechecked=checked(old,{withRecheck:true});assert.equal(rechecked.status,'pass',rechecked.detail);
  const retained=fs.readFileSync(oldStatus);fs.writeFileSync(oldStatus,JSON.stringify({...original.status,branch:'other'}));const altered=checked(old);assert.equal(altered.status,'fail');fs.writeFileSync(oldStatus,retained);
- for(const [open,options] of [[old,{start:oldHead}],[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
+ // #2502: GitHub's merge base is the earlier reviewed HEAD, so the base took that HEAD in: the whole earlier scope is the
+ // base's, and the carried first review from that merge base resolves it (it was refused before #2502).
+ const inBase=checked(old,{start:oldHead});assert.equal(inBase.status,'pass',inBase.detail);
+ for(const [open,options] of [[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
   const refused=checked(open,options);assert.equal(refused.status,'fail',refused.detail);assert.match(refused.detail,/recorded merge base/);
  }
 });
@@ -1843,6 +1969,49 @@ test('#2432: settlement after a base-advance pass retires the earlier record onl
  git('branch','-q','receipt-owner',head);git('config','branch.receipt-owner.remote','origin');git('config','branch.receipt-owner.merge','refs/heads/feature');
  assert.equal(readLedger(repo,['feature']).length,1,'the receipt no longer maps to feature');
  assert.throws(()=>verifyRetainedSplitSnapshots(reopened),/changed during validation/);
+});
+
+// #2502: another PR merged the earlier reviewed HEAD into the base. The earlier chain can no longer be evidence (its first
+// review does not start at the PR's merge base), and a new first review that carried its findings from that merge base
+// resolves them: merge-check passes, its receipt retires the earlier record, and nothing is owed afterwards.
+test('#2502: an earlier chain whose HEAD another PR merged into the base is resolved by a carried new first review',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const repo=tempDir('asc-mc-head-in-base-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);return git('commit-tree',git('write-tree'),...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);const oldHead=change('work.txt',scope);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ // Another PR merges the earlier reviewed HEAD into main; this branch merges main back and adds a fix.
+ git('reset','-q','--hard',advanced);fs.writeFileSync(path.join(repo,'work.txt'),'work.txt');git('add','work.txt');
+ const tookIn=git('commit-tree',git('write-tree'),'-p',advanced,'-p',oldHead,'-m','another PR merged the reviewed HEAD');
+ const merged=git('commit-tree',git('write-tree'),'-p',oldHead,'-p',tookIn,'-m','merge base');
+ git('reset','-q','--hard',merged);const head=change('fix.txt',merged);git('reset','-q','--hard',head);
+ const common=path.join(repo,'.git'),[original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']}]);
+ const old={dir:path.dirname(original.file),files:[original.file],statusSha256:[original.statusSha256],high:0,medium:1,results:[original.result],branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:old});
+ const world2502=()=>{const w=evidenceWorld();Object.assign(w.pr,{headRefOid:head,headRefName:'feature',baseRefOid:tookIn});w.commits=[{sha:head,commit:{message:'feat: x'}}];
+  w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:tookIn}};w.compare[`main...${oldHead}`]={status:'behind',files:[],merge_base_commit:{sha:oldHead}};
+  w.compare[`${oldHead}...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:oldHead}};return w;};
+ // The earlier chain, continued by a re-check at the new HEAD, is refused, and the refusal names the way on.
+ const continued=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']},{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:oldHead,changedPaths:1,covered:['fix.txt']}]);
+ const refused=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:continued},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>null});
+ assert.equal(status(refused,'reviewEvidence'),'fail');
+ assert.match(detail(refused,'reviewEvidence'),/already in main/);assert.match(detail(refused,'reviewEvidence'),/host-session .*--diff-base main/);assert.match(detail(refused,'reviewEvidence'),/review-run with the same arguments without --in-scope-question and --unreached-question, and with --restart/);
+ // A new first review from the PR's merge base that carried the earlier findings passes.
+ const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(result,'reviewEvidence'),'pass',detail(result,'reviewEvidence'));
+ assert.equal(readLedger(repo,['feature']).length,1,'checking alone never settles the earlier record');
+ result.mergeEvidence=writeEvidence(result,{cwd:repo,reviewStatus:current});
+ settleVerifiedReview(result,current);assert.equal(readLedger(repo,['feature']).length,0,'the attested receipt retires the earlier record');
+ const again=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(again,'reviewEvidence'),'pass',detail(again,'reviewEvidence'));
+ // Without the carried findings, the same first review does not resolve the earlier record.
+ const uncarried=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ const unrecorded=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:uncarried},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>({...old,entries:[old]})});
+ assert.equal(status(unrecorded,'reviewEvidence'),'fail');assert.match(detail(unrecorded,'reviewEvidence'),/neither continues that chain nor took those findings over/);
 });
 
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
@@ -1992,6 +2161,100 @@ test('local evidence rejects another HEAD, stale base, different or missing argv
  }
  w.lightConfigError='HTTP 502';reject(/502/);
  w.fail=a=>a[1].includes('/rules/');reject(/502/);
+});
+
+// Given a base with no required check and no light-path.json (a docs-only repository, or one that has just installed ASC),
+// When merge-check runs with only the GitHub or the base-declaration way,
+// Then requiredChecks is missing, --require-check finds no check and local-check has no testCommand to run.
+test('no required check and no light-path.json on the base: without the review chain neither way passes requiredChecks',t=>{
+ const {w,check,execute,revision}=localFixture(t);
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ const missing=check({localCheck:null});
+ assert.equal(status(missing,'requiredChecks'),'missing');assert.equal(missing.passed,false);
+ assert.equal(status(check({localCheck:null,requireChecks:['ci']}),'requiredChecks'),'fail','no GitHub check reports on the PR');
+ const p=execute(bare);assert.equal(p.status,1);assert.match(p.stderr,/testCommand/);
+ assert.equal(status(check(),'requiredChecks'),'fail','evidence of a base that declared a command is not of this base');
+});
+
+/** A base with no required check and no light-path.json, and a review-run chain of the PR HEAD whose run directories hold
+ * what review-run writes: `binding` (the first review's), `verification` (each run's) and the request that names `test`. */
+function noCiFixture(t,{test:command=null,unrun=!command,specs}={}){
+ const fixture=localFixture(t),{w,head,revision}=fixture;
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:MB},files:[]};
+ const entries=reviewChain(specs??[{head}],{runs:true});
+ for(const [index,entry] of entries.entries()){
+  const dir=path.dirname(path.dirname(entry.file));
+  if(!index)fs.writeFileSync(path.join(dir,'binding.json'),JSON.stringify({schema:'asc-review-binding/v1',issue:null,base:'main',verification:unrun?'unrun':'run',test:command})+'\n');
+  fs.writeFileSync(path.join(dir,'verification.json'),JSON.stringify({verification:unrun?'unrun':'run'})+'\n');
+  fs.writeFileSync(path.join(dir,'request.md'),command?`- \`${command}\`（親が--test-commandで指定）をASCが実行：成功\n`:'検証は未実行\n');
+ }
+ const checkWith=(opts={},deps={})=>mergeCheck({...base,head,reviewed:null,reviewStatus:entries,...opts},{runner:runner(w),sleep:()=>{},...deps});
+ return {...fixture,bare,entries,checkWith};
+}
+const checksOf=r=>r.items.find(i=>i.name==='requiredChecks');
+
+// Given no required check and no testCommand on the base, When the review chain recorded a command and local-check ran it
+// with that chain on the PR HEAD, Then requiredChecks passes and names the route; another HEAD, a failed command, a chain
+// that did not pass and a record changed afterwards fail, and a base that declares testCommand keeps its own route.
+test('no required check and no testCommand: local-check of the command the review chain recorded passes requiredChecks',t=>{
+ const command=`${shellArg(process.execPath)} check.cjs`;
+ const {root,w,head,bare,entries,checkWith,config}=noCiFixture(t,{test:command});
+ const missing=checksOf(checkWith());
+ assert.equal(missing.status,'missing');assert.match(missing.detail,/verified with .*check\.cjs.*--review-status <the same status\.json\.\.\.> and pass --local-check <evidence>/);
+ assert.doesNotMatch(missing.detail,/--require-check/,'no GitHub check reports on the PR, so --require-check is not offered');
+ w.runs=[{id:1,name:'lint',status:'completed',conclusion:'success',app:{id:1}}];
+ assert.match(checksOf(checkWith()).detail,/--require-check lint/,'a check that reports on the PR is offered');w.runs=[];
+ const result=runLocalCheck(root,{head,base:bare,reviewStatus:entries});
+ assert.equal(result.passed,true,JSON.stringify(result));
+ const passed=checkWith({localCheck:result.evidence});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).status,'pass');assert.equal(checksOf(passed).source,'local-check-review-chain');assert.match(checksOf(passed).detail,/command the review chain recorded/);
+ // Another PR HEAD.
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({localCheck:result.evidence})).status,'fail');w.pr.headRefOid=head;
+ // A chain that did not pass does not count.
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:open})).detail,/no passing review chain/);
+ // The evidence of a base declaration on a base that has none; and on a base that declares one, the base's command decides.
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:null,reviewed:head})).detail,/no passing review chain/);
+ w.lightConfig=config;w.configRef=bare;assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/command differs from testCommand on the base/);
+ w.lightConfig=undefined;
+ // A record of the chain changed after local-check.
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json'),kept=fs.readFileSync(verification);
+ fs.writeFileSync(verification,JSON.stringify({verification:'run',x:1})+'\n');
+ assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/changed after local-check/);fs.writeFileSync(verification,kept);
+ // A failed command.
+ const failing=noCiFixture(t,{test:`${shellArg(process.execPath)} -e "process.exit(3)"`});
+ const failed=runLocalCheck(failing.root,{head:failing.head,base:failing.bare,reviewStatus:failing.entries});
+ assert.equal(failed.passed,false);assert.match(checksOf(failing.checkWith({localCheck:failed.evidence})).detail,/local-check failed \(exit 3/);
+});
+
+// Given no required check and no testCommand on the base, When the review chain ran no test (--no-test), Then merge-check
+// reads the PR HEAD again: no test there passes requiredChecks (route no-test-chain); a test there, another HEAD, no local
+// clone, a chain that did not pass or a run verified another way fail.
+test('no required check and no testCommand: a --no-test chain passes requiredChecks only while the PR HEAD has no test',t=>{
+ const {w,head,checkWith,entries}=noCiFixture(t);
+ const seen=[];const none=(local,at)=>{seen.push([local,at]);return null;};
+ const passed=checkWith({},{testEvidence:none,localWorktree:null});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).source,'no-test-chain');assert.match(checksOf(passed).detail,/ran no test \(--no-test\) and [0-9a-f]{40} has no test/);
+ assert.deepEqual(seen,[[TARGET,head]],'read at the PR HEAD in the clone the review ran in');
+ assert.deepEqual(passed.read.content.checks,{noTestChain:{count:1,sha256:sha256(JSON.stringify(entries.map(e=>e.statusSha256)))}});
+ assert.match(checksOf(checkWith({},{testEvidence:()=>'package.jsonのscripts.test'})).detail,/has tests \(package\.jsonのscripts\.test\): re-check with review-run --test-command/);
+ assert.equal(checksOf(checkWith({},{testEvidence:()=>'追跡fileの一覧を読めないので、testが無いと確かめられない'})).status,'fail','an unreadable HEAD is not "no test"');
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({},{testEvidence:none})).status,'fail');w.pr.headRefOid=head;
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({reviewStatus:open},{testEvidence:none})).detail,/review chain did not pass/);
+ const away=reviewChain([{head,target:path.join(TARGET,'missing')}],{runs:true});
+ assert.notEqual(checksOf(checkWith({reviewStatus:away},{testEvidence:none})).status,'pass');
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json');
+ fs.writeFileSync(verification,JSON.stringify({verification:'run'})+'\n');
+ assert.match(checksOf(checkWith({},{testEvidence:none})).detail,/no test command of its own/);
+ // A chain whose first review review-run did not start (no binding) has no recorded verification.
+ assert.match(checksOf(checkWith({reviewStatus:reviewChain([{head}],{runs:true})},{testEvidence:none})).detail,/binding\.json/);
+ // No chain at all: the ways this state has.
+ const plain=checksOf(checkWith({reviewStatus:null,reviewed:head},{testEvidence:none}));
+ assert.equal(plain.status,'missing');assert.match(plain.detail,/declares no testCommand .*--review-status/);
 });
 
 test('a real non-zero exit is recorded but never counts as a successful local check',t=>{
@@ -2485,7 +2748,7 @@ test('#2313 (merge-check:266): an older first review without gitDir passes with 
 // Local Git and normal synthetic review/merge-check records only; no remote is contacted.
 // #2466: the pass files of PR 8 (each pass has a file of its own; one per PR before #2437).
 const passesOf8=common=>{try{return fs.readdirSync(path.join(common,'asc-merge-check')).filter(name=>/^o__r__8(?:__.+)?\.json$/.test(name));}catch{return [];}};
-function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
+function reviewedBaseFixture(t,{recheck=false,legacy=null,twoHashes=false}={}){
  const root=tempDir('asc-reviewed-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const repo=path.join(root,'repo');fs.mkdirSync(repo);
  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_AUTHOR_NAME:'fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'};
  const git=(...args)=>{const r=spawnSync('git',['-C',repo,'-c','core.hooksPath='+os.devNull,'-c','commit.gpgsign=false',...args],{encoding:'utf8',env});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -2497,7 +2760,7 @@ function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
  const metadata={target:repo,gitDir:common,gitCommonDir:common,changedPaths:1};
  const auxSpec={...metadata,branch:'base-change',head:firstHead,mergeBase:before,covered:['base.txt'],...(recheck?{medium:1}:{})};
  const auxiliary=reviewChain(recheck?[auxSpec,{...auxSpec,head:baseHead,mergeBase:firstHead,medium:0}]:[auxSpec]);
- const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1,...(legacy==='part'?{paths:['work.txt'],split:{id:'a'.repeat(64),index:1,count:2,scopePaths:1,scopeSha256:sha256('work.txt'),maxBytes:12000}}:{})}]);
+ const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1,...(legacy==='part'?{paths:['work.txt'],split:{id:'a'.repeat(64),index:1,count:2,scopePaths:1,scopeSha256:sha256('work.txt'),maxBytes:12000}}:{})},...(twoHashes?[{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:0,round:0,kind:'initial',previous:[]}]:[])]);
  if(legacy){const dir=path.join(common,'asc-review','001','review',...(legacy==='part'?['part-01']:[]));fs.mkdirSync(dir,{recursive:true});for(const name of ['status.json','result.txt'])fs.copyFileSync(path.join(path.dirname(old[0].file),name),path.join(dir,name));old[0].file=path.join(dir,'status.json');}
  const owed={dir:path.dirname(old[0].file),files:old.map(entry=>entry.file),statusSha256:old.map(entry=>entry.statusSha256),high:0,medium:1,results:old.map(entry=>entry.result),scopeBase:before,targetHead:oldHead,branch:'feature',committedOnly:true};
  const current=reviewChain([{...metadata,branch:'feature',head,mergeBase:advanced,covered:['work.txt']}]);
@@ -2555,6 +2818,13 @@ test('reviewed base suffix verifies one exact gap and survives removal of its de
  assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviewSuffix.head,f.head);
  assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
  result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+ // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on a finding settled by a decision of the decision
+ // owner does not resolve the record that raised it before the merge (the decision can be revoked after it). The
+ // settlement still succeeds (review M1 on 076171132: --review-base requires it), and the record stays open.
+ const evidence=result.items.find(item=>item.name==='reviewEvidence');evidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the record that raised the decided finding stays open');
+ // A settled finding of another review keeps nothing of this one open.
+ evidence.settledFindings=[{id:`f-${'0'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
  assert.equal(settleVerifiedReview(result,f.current),true);
  assert.equal(readLedger(f.repo,['feature']).length,0);
  f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'removed review checkout leaves genuine retained scope evidence');
@@ -2761,10 +3031,28 @@ test('reviewed base coverage refuses unknown, altered, nonmerged and discontinuo
  assert.equal(f.run(f.baseReviews).passed,true,'restored exact evidence remains valid');assert.equal(readLedger(f.repo,['feature']).length,1,'failed checks retain the old findings');
 });
 
+// #2510 (CodeRabbit on 9feb4b5e6): one ledger record can hold more than one status hash (an older split review taken in).
+// When a decided finding was raised by one of them, the whole record stays open: the other hash is neither resolved nor
+// required to be, and the required --review-base settlement still succeeds.
+test('#2510: a decided finding keeps its whole multi-hash ledger record open and the required settlement still succeeds',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');const f=reviewedBaseFixture(t,{recheck:true,twoHashes:true});
+ assert.equal(f.owed.statusSha256.length,2);assert.equal(readLedger(f.repo,['feature']).length,1);
+ const result=f.run(f.baseReviews);assert.equal(result.passed,true,JSON.stringify(result));result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ const reviewEvidence=result.items.find(item=>item.name==='reviewEvidence');reviewEvidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true,'the settlement is persisted with the whole record kept open');assert.equal(readLedger(f.repo,['feature']).length,1,'the record stays open');
+ delete reviewEvidence.settledFindings;
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,0,'without the decided finding the record is resolved');
+});
+
 test('reviewed base settlement retains old records and revalidates every historical file on later reads',async t=>{
  const {settleVerifiedReview}=await import('../src/host-session.mjs');const f=reviewedBaseFixture(t,{recheck:true});
  const before=readLedger(f.repo,['feature'])[0],original=fs.readFileSync(before.ledgerFile);
  const result=f.run(f.baseReviews);assert.equal(result.passed,true);result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ // #2510 (review M1 on 076171132): with --review-base and a decided finding raised by the record it would resolve, the
+ // required settlement succeeds and keeps that record open (no 'required review settlement could not be persisted').
+ const reviewEvidence=result.items.find(item=>item.name==='reviewEvidence');reviewEvidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the decided finding\'s record stays open');
+ delete reviewEvidence.settledFindings;
  settleVerifiedReview(result,f.current);assert.equal(readLedger(f.repo,['feature']).length,0,'a verified receipt resolves the debt');assert.deepEqual(fs.readFileSync(before.ledgerFile),original,'the original unresolved record is immutable');
  const historical=[...f.auxiliary.map(entry=>entry.file),...f.auxiliary.map(entry=>path.join(path.dirname(entry.file),'result.txt')),path.join(f.common,'asc-merge-check','review-settlements',f.baseReviews[0].receipt+'.json')];
  for(const file of historical){
@@ -2941,4 +3229,149 @@ test('strict shared and legacy marker publication preserves a peer that appears 
   assert.deepEqual(fs.readFileSync(target),peerBytes,'the competing genuine marker is never replaced');const after=fs.statSync(target);assert.equal(after.ino,peerStat.ino);assert.equal(after.mtimeMs,peerStat.mtimeMs);assert.deepEqual(fs.readFileSync(f.owed.files[0]),before);receiptFiles.forEach((file,index)=>assert.deepEqual(fs.readFileSync(file),receiptBytes[index]));
   assert.equal(settleVerifiedReview(result,f.current),true,'the same marker is reusable after a transient read fault');assert.deepEqual(fs.readFileSync(target),peerBytes);assert.equal(fs.statSync(target).ino,peerStat.ino);
  }
+});
+
+// #2510 (the shape of a PR whose new first review kept, as Medium, two findings with the same content as questions the
+// decision owner had decided 対象外): a finding is settled only by binding it to a decided question in a PR comment
+// (asc-question-finding, with the owner's words quoted), and only while that question is decided 対象外 or 保留.
+const FINDING_RESULT=(medium,catalogue=medium)=>`## ASC questions\nQ1 an input the Reviewer could not show reached\n\n## ASC findings\n${Array.from({length:medium},(_,i)=>`- M${i+1}: the same content as Q1`).join('\n')}\n\n\`\`\`asc-findings\n${JSON.stringify(Array.from({length:catalogue},(_,i)=>({id:`M${i+1}`,severity:'Medium',where:'a:1',counterexample:'x -> y'})))}\n\`\`\`\nASC-REVIEW high=0 medium=${medium} low=0 question=1\n`;
+function settledFindingCase({medium=1,catalogue=medium,decision='対象外',bind=['M1'],quote='> 3件とも対象外でよい',as='OWNER',at='2026-12-09T00:00:00Z',question='r0-Q1'}={}){
+ const entries=reviewChain([{result:FINDING_RESULT(medium,catalogue)}]),sha=entries[0].statusSha256;
+ const lines=bind.map(id=>`asc-question-finding f-${sha}-${id} ${question}`).join('\n');
+ // The question's source is the review that raised it (merge-check names it in questions.sources).
+ const source=`asc-question-source r0-Q1 ${sha}`;
+ const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(bind.length?[comment(2,`${quote}\n\n${lines}`,as,at)]:[])];
+ const result=questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文、Issue #1\n- ${source}\n`,entries,w=>{withComments(...comments)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2510: a Medium bound to a question decided 対象外 or 保留 passes; without the binding it stops the merge as before',()=>{
+ const settled=settledFindingCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decided questions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.sha}-M1`,'r0-Q1','対象外']]);
+ // The comments are read once for the questions and the findings.
+ assert.equal(settled.log.filter(args=>args[1].startsWith('repos/o/r/issues/7/comments')).length,1);
+ const held=settledFindingCase({decision:'保留'});assert.equal(held.evidence.status,'pass');assert.match(held.evidence.detail,/1 of them 保留: the decision is still open/);
+ const none=settledFindingCase({bind:[]});
+ assert.equal(none.evidence.status,'fail');assert.match(none.evidence.detail,new RegExp(`^the last review \\(initial round 0\\) reports high=0 medium=1; fix all findings together.*1 High or Medium finding\\(s\\) are not settled by a decision of the decision owner \\(f-${none.sha}-M1\\)\\. Otherwise .*"asc-question-finding <finding id> <question id>", with the decision owner's words quoted on a ">" line`));
+});
+test('#2510: a binding settles nothing when the question is 対象内, the owner is not quoted, the author is not a decider, it predates the review, or another Medium is unbound',()=>{
+ for(const [why,spec] of [['対象内',{decision:'対象内'}],['no quote',{quote:'3件とも対象外でよい'}],['quoted record only',{quote:'> asc-question-finding x y'}],['contributor',{as:'CONTRIBUTOR'}],['before the review',{at:'2026-12-07T00:00:00Z'}],
+  ['a second Medium',{medium:2,bind:['M1']}],['an unknown question',{question:'r0-Q9'}],['an unknown finding',{bind:['M7']}]]){
+  const r=settledFindingCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
+ }
+ // Both Mediums bound: settled.
+ assert.equal(settledFindingCase({medium:2,bind:['M1','M2']}).evidence.status,'pass');
+ // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
+ const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
+});
+test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
+ const chain=reviewChain([{head:REVIEWED,result:FINDING_RESULT(1)},{result:'ok\nASC-REVIEW high=0 medium=0 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]);
+ const first=chain[0].statusSha256;
+ // The re-check's status records the finding it was given as settled (host-session writes review.decidedFindings).
+ const given=(decision,{rebind=true}={})=>{
+  const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-08T00:00:00Z'}];
+  const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+  const entries=[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}];
+  const source=`asc-question-source r0-Q1 ${first}`;
+  const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(rebind?[comment(2,`> 対象外でよい\n\nasc-question-finding f-${first}-M1 r0-Q1`)]:[])];
+  return questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文\n- ${source}\n`,entries,withComments(...comments),{bind:false}).result.items.find(i=>i.name==='reviewEvidence');
+ };
+ assert.equal(given('対象外').status,'pass',given('対象外').detail);
+ const revoked=given('対象内');assert.equal(revoked.status,'fail');assert.match(revoked.detail,new RegExp(`f-${first}-M1 went to a later Reviewer as settled, and the decision is no longer in force`));
+ assert.equal(given('対象外',{rebind:false}).status,'fail');
+ // A recorded id whose review is neither in the chain nor carried by it is refused.
+ const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${'9'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+ const unknown=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}]);
+ assert.match(detail(unknown,'reviewEvidence'),/review\.decidedFindings names f-9{64}-M1, which is not a finding of a review this chain continues or carries/);
+ // (CodeRabbit on 01513982e) The record that leaves findings out has its own schema: an older ASC, which reads only
+ // asc-review-evidence/v1, refuses it, and the old schema with decidedFindings is refused here.
+ const old=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));old.review.schema='asc-review-evidence/v1';old.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const oldBytes=JSON.stringify(old);fs.writeFileSync(chain[1].file,oldBytes);
+ const refused=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status:old,statusSha256:sha256(oldBytes)}]);
+ assert.match(detail(refused,'reviewEvidence'),/no review record \(written by an older ASC\)/);
+ assert.match(revoked.detail,/run a new first review of the whole PR/);
+});
+
+// #2510 (the shape of the new first review that stopped the PR, minimized): it carries an earlier review's questions; the
+// decision owner decided Q2 対象外, the review answers C1 (Q1) resolved and Q2 decided, and keeps two Mediums with Q2's
+// content. Bound to Q2, both are settled, and C1's resolved answer then confirms the 対象内 Q1 as a review without High or
+// Medium does, so the PR passes by the regular steps; without the bindings it stops on the two Mediums.
+test('#2510: a carried first review keeping two Mediums of a decided question passes once both are bound to it',async()=>{
+ const source='1'.repeat(64),q=n=>`r0-${source}-Q${n}`;
+ const result=['## ASC questions','None','','## ASC findings','- C1: resolved',`- ${q(2)}: resolved (decided: 対象外)`,'- M1 (the earlier C2, still holds. Medium)','- M2 (the earlier C3, still holds. Medium)','',
+  '```asc-findings',JSON.stringify([{id:'M1',severity:'Medium',where:'a:1',counterexample:'x -> y'},{id:'M2',severity:'Medium',where:'b:1',counterexample:'x -> y'}]),'```','ASC-REVIEW high=0 medium=2 low=0 question=0',''].join('\n');
+ const entries=reviewChain([{result,review:{carriedQuestions:[{source,count:2,result:'## ASC questions\nQ1 the checks\nQ2 the workflow contents\nASC-REVIEW high=0 medium=0 low=0 question=2\n',raisedAt:'2026-12-07T00:00:00Z'}]}}]),sha=entries[0].statusSha256;
+ const sources=[1,2].map(n=>`asc-question-source ${q(n)} ${source}`);
+ const body=`Relates to #1\n\n- asc-question ${q(1)} 対象内: resolved by the review\n- ${sources[0]}\n- asc-question ${q(2)} 未確認 探した場所: the apply PR\n- ${sources[1]}\n`;
+ const decided=comment(1,`> 3件とも対象外でよい\n\nasc-question-decision ${q(2)} 対象外\n${sources[1]}`);
+ const check=(...more)=>questions(body,entries,w=>{withComments(decided,...more)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ const bound=check(comment(2,`asc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}\n\n> 同じ中身なので対象外でよい`));
+ assert.equal(bound.result.passed,true,JSON.stringify(bound.result.items.filter(i=>i.status!=='pass'&&i.status!=='info'&&i.status!=='not-applicable')));
+ assert.equal(bound.found.status,'pass');assert.match(bound.found.detail,/2 question\(s\) recorded: 1 対象内 and re-checked, 1 未確認 \(decided 1\)/);
+ const unbound=check();assert.equal(unbound.result.passed,false);
+ assert.match(detail(unbound.result,'reviewEvidence'),new RegExp(`not settled by a decision of the decision owner \\(f-${sha}-M1, f-${sha}-M2\\)`));
+ // (CodeRabbit on 9feb4b5e6) review-run reads the questions as merge-check does: with both Mediums settled, Q1 is
+ // re-checked (askedBy clean), not one to handle or re-check again; with one settled or none, as verified.
+ const {decidedQuestions}=await import('../src/review-run.mjs');
+ const verified=verifyEvidenceChain(entries,{allowOpenLast:true});assert.equal(verified.ok,true,verified.reason);
+ const cleanOf=list=>list.find(x=>x.id===q(1))?.askedBy.at(-1)?.clean;
+ assert.equal(cleanOf(verified.questions),false);
+ assert.equal(cleanOf(decidedQuestions(entries,verified,{settled:new Map([[`f-${sha}-M1`,{}],[`f-${sha}-M2`,{}]])})),true);
+ assert.equal(cleanOf(decidedQuestions(entries,verified,{settled:new Map([[`f-${sha}-M1`,{}]])})),false);
+ assert.equal(decidedQuestions(entries,verified,null),verified.questions);
+ // A binding line right after the quote is part of the quote: not read, and the reason is named.
+ const lazy=check(comment(2,`> 同じ中身なので対象外でよい\nasc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}`));
+ assert.equal(lazy.result.passed,false);assert.match(detail(lazy.result,'reviewEvidence'),/lines not taken: comment 2: no "asc-question-finding" line is read as a record: write it at the start of its own line \(no list mark\), outside code and quotes/);
+});
+// #2504: merge-check reads the Git inventories its judgement keeps (the PR branch mapping, the aliases, the worktrees)
+// once for the judgement and once at its final boundary, not again at the end of each part. The boundary still reads
+// later than the judgement: a change made after the record was judged, while GitHub is still read, fails the check.
+test('#2504: a branch mapping changed after the record was judged fails at the final boundary, with or without --review-status',t=>{
+ const root=tempDir('asc-late-mapping-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const git=(...args)=>{const p=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
+ git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
+ const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
+ // The change is made when the base rules are read: after the review record and the open findings were judged.
+ let change=null;
+ w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/rules/branches/main`)){const c=change;change=null;c();}return false;};
+ const upstream=()=>{git('config','branch.feature.remote','origin');git('config','branch.feature.merge','refs/heads/feature');};
+ const reset=()=>{spawnSync('git',['-C',repo,'config','--unset','branch.feature.remote']);spawnSync('git',['-C',repo,'config','--unset','branch.feature.merge']);};
+ const withStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common}])},{runner:runner(w),sleep:()=>{}});
+ const withoutStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:repo});
+ for(const [check,name] of [[withStatus,'reviewEvidence'],[withoutStatus,'openFindings']]){
+  reset();
+  const same=check();assert.equal(status(same,name),'pass',detail(same,name));
+  change=upstream;
+  const changed=check();assert.equal(change,null,'the change was not made');
+  assert.equal(changed.passed,false);assert.equal(status(changed,name),'fail');assert.match(detail(changed,name),/PR branch mapping:.*changed during validation/);
+ }
+});
+
+// CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With
+// extensions.worktreeConfig two worktrees of one repository track differently, so each is read on its own.
+test('#2504: worktrees with their own configuration are not mapped from another worktree\'s reads',t=>{
+ const root=tempDir('asc-worktree-config-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),a=path.join(root,'a'),b=path.join(root,'b');fs.mkdirSync(repo);
+ const git=(cwd,...args)=>{const p=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git(repo,'init','-q','-b','main');git(repo,'config','user.name','test');git(repo,'config','user.email','test@example.invalid');git(repo,'remote','add','origin',`https://github.com/${REPO}.git`);
+ git(repo,'commit','--allow-empty','-qm','base');git(repo,'config','extensions.worktreeConfig','true');
+ git(repo,'worktree','add','-q','-b','feature',a);git(repo,'worktree','add','-q','--detach',b);
+ git(a,'config','--worktree','branch.feature.remote','origin');git(a,'config','--worktree','branch.feature.merge','refs/heads/feature');
+ git(b,'config','--worktree','branch.feature.remote','origin');git(b,'config','--worktree','branch.feature.merge','refs/heads/not-feature');
+ const snapshots=new Map();
+ assert.deepEqual(prReviewBranches(a,REPO,'feature',{snapshots,deferBoundary:true}).branches,['feature']);
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots,deferBoundary:true}),/mapped to a different remote ref/,'b is read with its own tracking');
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots:new Map()}),/mapped to a different remote ref/);
+ // The final boundary reads each worktree on its own too: c does not track the PR branch, so its mapping differs from a's,
+ // and the boundary that reads both again finds each unchanged (CodeRabbit on #2507).
+ const c=path.join(root,'c');git(repo,'worktree','add','-q','--detach',c);
+ const both=new Map();
+ assert.equal(prReviewBranches(a,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,true);
+ assert.equal(prReviewBranches(c,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,false);
+ verifyRetainedSplitSnapshots(both);
 });

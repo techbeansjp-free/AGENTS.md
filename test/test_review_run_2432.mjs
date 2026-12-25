@@ -10,13 +10,16 @@ import {git,setup,INITIAL,CLEAN,stateOf,hostReview} from './helpers/review-run-f
 
 const shape=async(t,{leak=false}={})=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ // The leak takes in a branch commit before the reviewed HEAD: part of the earlier scope, not all of it (when the base
+ // takes the reviewed HEAD itself in, the whole scope is the base's: test_review_run_2502.mjs).
+ if(leak){f.commit('lib/early.mjs','export const early=1;\n');f.commit('lib/late.mjs','export const late=1;\n');}
  f.review(INITIAL);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
  const owed=openChain(f.repo);assert(owed?.medium>0,'the earlier chain left a Medium open');
  const work=git(f.repo,'rev-parse','HEAD');
  git(f.repo,'checkout','-q','main');fs.writeFileSync(path.join(f.repo,'side.txt'),'side\n');git(f.repo,'add','side.txt');git(f.repo,'commit','-qm','base advance');
  // A counterexample: the base took the branch's reviewed work in, so the gap is no base advance.
- if(leak)git(f.repo,'merge','-q','--no-ff','-m','base took branch work',work);
+ if(leak)git(f.repo,'merge','-q','--no-ff','-m','base took branch work',`${work}~1`);
  git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--no-ff','-m','merge base','main');
  f.review(CLEAN);
  const out=path.join(stateOf(f),'002','review');

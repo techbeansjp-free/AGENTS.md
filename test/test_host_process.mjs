@@ -27,14 +27,14 @@ test('unspecified Host time budget does not create an immediate deadline',async(
 });
 
 // #1703: leftovers that stay in the Host child's process group stop with it; a setsid child is outside the cleanup.
-import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';import {beforeBound,settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import fs from 'node:fs';import path from 'node:path';import {tempDir} from './helpers/temp-dir.mjs';import {beforeBound,settlesWithin,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';import {publishSource,waitForFile} from './helpers/peer-file.mjs';
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
 const posix={skip:process.platform==='win32'};
 // A Host stand-in runs as its own process; its stderr is kept so that a failure says why it ended (#1720).
 const runStandIn=async(host,started)=>{
  const {spawn}=await import('node:child_process');
- const p=spawn(process.execPath,['--input-type=module','-e',host],{stdio:['ignore','ignore','pipe']});started?.(p);
- let stderr='';p.stderr.setEncoding('utf8').on('data',d=>{stderr+=d;});
+ const p=spawn(process.execPath,['--input-type=module','-e',host],{stdio:['ignore','ignore','pipe']});
+ let stderr='';started?.(p,()=>stderr);p.stderr.setEncoding('utf8').on('data',d=>{stderr+=d;});
  // A stand-in that does not end within the limit is stopped, so a regression fails with its stderr, not a CI timeout.
  // SIGTERM first lets its relay stop the groups it owns; SIGKILL follows if it still runs. #2427: the limit only names a
  // hang; it is far above the time a stand-in takes, also on a loaded machine.
@@ -53,7 +53,7 @@ const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ign
 const sh=cmd=>Number(spawnSync('/bin/sh',['-c',cmd+' >/dev/null 2>&1 & echo $!'],{encoding:'utf8'}).stdout.trim());
 const pids={child:child.pid,background:sh(${JSON.stringify(forever)}),nohup:sh('nohup '+${JSON.stringify(forever)})};
 ${escape?"const away=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});away.unref();pids.setsid=away.pid;":''}
-fs.writeFileSync(${JSON.stringify(file+'.tmp')},JSON.stringify(pids));fs.renameSync(${JSON.stringify(file+'.tmp')},${JSON.stringify(file)});`;
+${publishSource(JSON.stringify(file),'JSON.stringify(pids)')};`;
 };
 test('the Host child process group stops with the child: plain, background and nohup leftovers',posix,async t=>{
  const root=tempDir('asc-host-group-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -123,9 +123,11 @@ test('a signal that ends the Host stops its owned groups, and finished calls lea
  const file=path.join(root,'pids.json'),module=new URL('../src/host-process.mjs',import.meta.url).href;
  const host=`import {runHostProcess} from ${JSON.stringify(module)};
 runHostProcess(process.execPath,['-e',${JSON.stringify(leftovers(file)+';setInterval(()=>{},1000)')}],{env:{PATH:process.env.PATH},input:''}).catch(()=>{});`;
- let p;const ended=runStandIn(host,child=>{p=child;});
- // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can pass
- for(const end=Date.now()+WAIT_BOUND_MS;!fs.existsSync(file)&&Date.now()<end;)await new Promise(r=>setTimeout(r,25));
+ // runStandIn starts the stand-in after an import, so the wait begins once it has the child
+ let p,output,ended;await new Promise(started=>{ended=runStandIn(host,(child,stderr)=>{p=child;output=stderr;started();});});
+ // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
+ // pass; #2449: a stand-in that ends first fails the wait at once with its exit and stderr
+ await waitForFile(file,{what:'the Host child did not write its leftovers',peer:p,output,interval:25}).catch(error=>{p.kill('SIGKILL');throw error;});
  const pids=JSON.parse(fs.readFileSync(file,'utf8'));
  t.after(()=>{for(const pid of Object.values(pids))try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped. */ }});
  p.kill('SIGTERM');const {signal,why}=await ended;
@@ -282,7 +284,7 @@ await call('empty3',process.execPath,['-e','process.exit(3)'],{env:{},input:''},
 await call('empty0',process.execPath,['-e','setTimeout(()=>process.stdout.write("ok"),300)'],{env:{},input:''},{spawnChild:inject('EPIPE'),inputExitMilliseconds:50});
 // The Windows path settles on close; a descendant keeps the output pipes open after the child exits with 3, until the
 // test stops it (#2427: so the order, not the time, shows that the exit status settled before the pipes closed).
-const held=${JSON.stringify(`const d=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:['ignore','inherit','inherit']});d.unref();require('node:fs').writeFileSync(${JSON.stringify(holder)},String(d.pid));require('node:fs').closeSync(0);process.exit(3)`)};
+const held=${JSON.stringify(`const d=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:['ignore','inherit','inherit']});d.unref();${publishSource(JSON.stringify(holder),'String(d.pid)')};require('node:fs').closeSync(0);process.exit(3)`)};
 await call('windows',process.execPath,['-e',held],{env:{},input},{platform:'win32',inputExitMilliseconds:1000,drainMilliseconds:100});
 fs.writeFileSync(${JSON.stringify(out)},JSON.stringify(result));process.exit(0);`;
  // The descendant holding the pipes is stopped at the end, also when the stand-in fails (its pid is read before the
