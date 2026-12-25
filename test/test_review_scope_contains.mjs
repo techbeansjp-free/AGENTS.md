@@ -519,3 +519,35 @@ test('#2432: an attested base advance after the earlier chain is stepped over, b
  fs.rmSync(path.join(f.common,'info','grafts'));
  assert.equal(contains(C,merged),true,'unchanged after the shallow and graft markers are gone');
 });
+
+// #2502: another change took the earlier reviewed HEAD into the base, and the new first review starts at the PR's merge
+// base after it. None of the earlier committed scope is in this PR's diff any more; the new first review judged every
+// carried finding at its HEAD, which contains that scope. Only the attested merge base (merge-check) may establish this.
+test('#2502: an earlier reviewed HEAD that the attested base took in is contained; part of it, or an unattested base, is not',t=>{
+ const f=fixture(t),S=f.oldBase,T=f.oldHead;
+ const blob=text=>spawnSync('git',['-C',f.repo,'hash-object','-w','--stdin'],{input:text,encoding:'utf8'}).stdout.trim();
+ const tree=(...files)=>spawnSync('git',['-C',f.repo,'mktree'],{input:files.map(([name,text])=>`100644 blob ${blob(text)}\t${name}\n`).join(''),encoding:'utf8'}).stdout.trim();
+ const make=(files,message,...parents)=>f.git('commit-tree',tree(...files),...parents.flatMap(parent=>['-p',parent]),'-m',message);
+ // Given main advanced from S and another PR merged the earlier reviewed HEAD T into main (B),
+ const side=make([['side.txt','base']],'base side',S),advanced=make([['side.txt','base']],'base merge',S,side);
+ const B=make([['side.txt','base'],['old.txt','old']],'another PR merged T',advanced,T);
+ // when this branch continues from B (a merge of B, then a fix), and the new first review starts at B,
+ const merged=make([['side.txt','base'],['old.txt','old']],'merge base into branch',T,B),fixed=make([['side.txt','base'],['old.txt','old'],['fix.txt','fix']],'fix',merged);
+ const source={...f.source(f.write(T,S)),committedOnly:true};
+ const contains=(chainBase,initialHead,record=source,attestedBase=chainBase)=>reviewScopeContains(f.common,record,chainBase,initialHead,undefined,null,{attestedBase});
+ // then the earlier scope is in the base, and the carried review covers it.
+ assert.equal(contains(B,fixed),true,'the attested base took the earlier reviewed HEAD in');
+ assert.equal(contains(B,merged),true,'the new first review at the merge of the base');
+ assert.equal(contains(T,fixed),true,'the attested merge base is the earlier reviewed HEAD itself');
+ // Without merge-check's attestation, a commit that contains T may be a sibling branch, not the base.
+ assert.equal(reviewScopeContains(f.common,source,B,fixed),false,'no attestation');
+ assert.equal(contains(B,fixed,source,advanced),false,'attested base differs from the chain base');
+ // Only the whole earlier scope in the base counts: a base that took a commit before T keeps the earlier refusal.
+ const work=make([['work.txt','work']],'branch work',S),head=make([['work.txt','work'],['head.txt','head']],'branch head',work);
+ const partial=make([['side.txt','base'],['work.txt','work']],'base took part of the branch',advanced,work);
+ const recorded={...f.source(f.write(head,S)),targetHead:head,committedOnly:true};
+ assert.equal(contains(partial,make([['side.txt','base'],['work.txt','work'],['head.txt','head']],'merge',head,partial),recorded),false,'part of the earlier scope in the base');
+ assert.equal(contains(B,fixed,{...source,committedOnly:false}),false,'an earlier review of uncommitted changes is not in the base');
+ assert.equal(contains(B,B,source),false,'the new review must start before its own HEAD');
+ assert.equal(contains(B,make([['other.txt','other']],'unrelated',S)),false,'the new review HEAD must contain the base');
+});

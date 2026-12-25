@@ -31,8 +31,9 @@ export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'
       configuration files, since core.worktree moves the top level (CodeRabbit on #2423). A `.git` directory that is not
       a Git directory (Git looks past it to a parent) keeps nothing. Only a successful answer is kept.
    2. What only full object ids decide (objectQuery): the merge base of two commits and whether one is an ancestor of
-      the other. Which paths differ between two commits is not kept: configuration (diff.ignoreSubmodules) changes it
-      (CodeRabbit on #2423), so it is reused only inside one read pass. A commit id fixes its whole
+      the other, and the tree of a commit (#2504; only a found tree is kept). Which paths differ between two commits is
+      not kept: configuration (diff.ignoreSubmodules) changes it (CodeRabbit on #2423), so it is reused only inside one
+      read pass. Nor is `git show` of a commit: configuration (log.showSignature) adds to what it prints. A commit id fixes its whole
       history, so the answer is kept for the process and the repository (keyed as in 1), only with replace objects off.
       Names and HEAD are never in such a question; an answer that could not be computed is not kept. A shallow clone or
       grafts cut that history, and another process may deepen it during a run, so there nothing is kept (cutHistory).
@@ -45,12 +46,25 @@ const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 function objectQuery(args,options){
  const own=args[0]==='--no-replace-objects'?args.slice(1):args;
  if(options?.isolated!==true&&own===args)return false;
- return own[0]==='merge-base'&&(own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]));
+ return own[0]==='merge-base'&&(own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]))
+  // #2504: a commit's tree is fixed by its id.
+  ||own.length===3&&own[0]==='rev-parse'&&own[1]==='--verify'&&OID_TREE.test(own[2]);
 }
+const OID_TREE=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{tree\}$/;
 let readPass=null;
 const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
-/** Whether `dir` is a Git directory as Git's discovery takes one (HEAD, and objects and refs here or in its commondir). */
-const gitDirectory=dir=>fs.existsSync(path.join(dir,'HEAD'))&&(fs.existsSync(path.join(dir,'commondir'))||fs.existsSync(path.join(dir,'objects'))&&fs.existsSync(path.join(dir,'refs')));
+/** Whether `dir` is a Git directory as Git's discovery takes one: a HEAD Git accepts (a symbolic ref under refs/ or a full
+ * object id), and objects and refs directories here or in the common directory its commondir names. Git looks past any
+ * other directory to a parent, so nothing is kept for it (CodeRabbit on #2507). A HEAD that is a link is not read here. */
+const VALID_HEAD=/^(?:ref: refs\/[^\n]+|[0-9a-f]{40}|[0-9a-f]{64})\r?\n?$/;
+function gitDirectory(dir){
+ try{
+  if(!fs.lstatSync(path.join(dir,'HEAD')).isFile()||!VALID_HEAD.test(fs.readFileSync(path.join(dir,'HEAD'),'utf8')))return false;
+  let common=dir;
+  try{common=path.resolve(dir,gitPathFile(fs.readFileSync(path.join(dir,'commondir'),'utf8')));}catch(error){if(error.code!=='ENOENT')return false;}
+  return fs.statSync(path.join(common,'objects')).isDirectory()&&fs.statSync(path.join(common,'refs')).isDirectory();
+ }catch{return false;}
+}
 /** The identity, change times and size of the configuration files of Git directory `gitDir` (its common config and its
  * config.worktree), or null when they cannot be read: a changed configuration gives another mark. */
 function configMark(gitDir){
@@ -87,6 +101,23 @@ function checkoutMark(directory){
   const parent=path.dirname(current);if(parent===current)return null;current=parent;
  }
 }
+/* #2504: run in a Git directory itself (the `.git` of a checkout, or a bare repository), Git finds that directory, so
+   where it is (--absolute-git-dir) and its common directory (--git-common-dir) are fixed while the same directory, with
+   the same commondir file, stays at the same place. A directory that holds a `.git` is a checkout's (checkoutMark). */
+const GIT_DIRECTORY_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir']].map(args=>args.join('\0')));
+// Only a directory Git takes as a Git directory (gitDirectory).
+function gitDirectoryMark(directory){
+ try{
+  const real=fs.realpathSync(directory);
+  if(fs.existsSync(path.join(real,'.git'))||!gitDirectory(real))return null;
+  let text='-',common=real;
+  try{text=fs.readFileSync(path.join(real,'commondir'),'utf8');common=fs.realpathSync(path.resolve(real,gitPathFile(text)));}catch(error){if(error.code!=='ENOENT'||text!=='-')return null;}
+  // The common directory is named by its real path, so a commondir whose link now leads elsewhere gives another mark. Its
+  // configuration files are in it as in checkoutMark: a configuration Git refuses (an unknown extension) fails the question.
+  const config=configMark(real);if(config===null)return null;
+  return `git directory\0${real}\0${identity(fs.statSync(real,{bigint:true}))}\0${text}\0${common}\0${identity(fs.statSync(common,{bigint:true}))}\0${config}`;
+ }catch{return null;}
+}
 /** The checkout of `directory` (checkoutMark), or a Git directory itself with the identity of its object directory. */
 function repositoryMark(directory){
  const checkout=checkoutMark(directory);if(checkout!==null)return checkout;
@@ -109,14 +140,14 @@ export function readGitOnce(cwd,args,options,run){
  const query=args.join('\0');
  if(REPOSITORY_PATH_QUERIES.has(query)){
   // One answer for every caller: the text is kept and given back as the caller reads stdout (text, or a Buffer).
-  const mark=checkoutMark(cwd);
+  const markOf=()=>checkoutMark(cwd)??(GIT_DIRECTORY_QUERIES.has(query)?gitDirectoryMark(cwd):null),mark=markOf();
   if(mark!==null){
    const key=JSON.stringify([query,mark]),known=repositoryPaths.get(key);
    if(known!==undefined)return {status:0,signal:null,stdout:options?.buffer?Buffer.from(known):known,stderr:options?.buffer?Buffer.alloc(0):''};
    const result=run();
    // An empty answer is kept only for --show-prefix (the top level itself).
    const text=result.stdout===undefined||result.stdout===null?'':String(result.stdout);
-   if(!result.error&&result.status===0&&(text.trim()||query.endsWith('--show-prefix'))&&checkoutMark(cwd)===mark)repositoryPaths.set(key,text);
+   if(!result.error&&result.status===0&&(text.trim()||query.endsWith('--show-prefix'))&&markOf()===mark)repositoryPaths.set(key,text);
    return result;
   }
  }

@@ -8,6 +8,7 @@ import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {localCheck as runLocalCheck} from '../src/local-check.mjs';
 import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
@@ -818,7 +819,8 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
 const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.rmSync(REVIEW_FIXTURES,{recursive:true,force:true}));
-function reviewChain(specs){
+// runs: lay the entries out as review-run does (<root>/asc-review/<NNN>/review/status.json), one run directory per entry.
+function reviewChain(specs,{runs=false}={}){
  const entries=[],root=tempDir('chain-',REVIEW_FIXTURES);
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
@@ -838,10 +840,10 @@ function reviewChain(specs){
     // it; inScopeRaw any value as is (the fail-closed cases).
     ...(Array.isArray(spec.inScope)?{inScopeQuestions:spec.inScope.map(([at,question,id])=>({id,statusSha256:entries[at].statusSha256,question}))}:{}),
     ...('inScopeRaw' in spec?{inScopeQuestions:spec.inScopeRaw}:{}),
-    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
+    worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result),...(spec.review??{})}};
 
   const bytes=JSON.stringify(status);
-  const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
+  const dir=runs?path.join(root,'asc-review',String(index+1).padStart(3,'0'),'review'):path.join(root,String(index));fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
   entries.push({file,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
  return entries;
@@ -1884,7 +1886,10 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  const widened=checked(old);assert.equal(widened.status,'pass',widened.detail);
  const rechecked=checked(old,{withRecheck:true});assert.equal(rechecked.status,'pass',rechecked.detail);
  const retained=fs.readFileSync(oldStatus);fs.writeFileSync(oldStatus,JSON.stringify({...original.status,branch:'other'}));const altered=checked(old);assert.equal(altered.status,'fail');fs.writeFileSync(oldStatus,retained);
- for(const [open,options] of [[old,{start:oldHead}],[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
+ // #2502: GitHub's merge base is the earlier reviewed HEAD, so the base took that HEAD in: the whole earlier scope is the
+ // base's, and the carried first review from that merge base resolves it (it was refused before #2502).
+ const inBase=checked(old,{start:oldHead});assert.equal(inBase.status,'pass',inBase.detail);
+ for(const [open,options] of [[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
   const refused=checked(open,options);assert.equal(refused.status,'fail',refused.detail);assert.match(refused.detail,/recorded merge base/);
  }
 });
@@ -1964,6 +1969,49 @@ test('#2432: settlement after a base-advance pass retires the earlier record onl
  git('branch','-q','receipt-owner',head);git('config','branch.receipt-owner.remote','origin');git('config','branch.receipt-owner.merge','refs/heads/feature');
  assert.equal(readLedger(repo,['feature']).length,1,'the receipt no longer maps to feature');
  assert.throws(()=>verifyRetainedSplitSnapshots(reopened),/changed during validation/);
+});
+
+// #2502: another PR merged the earlier reviewed HEAD into the base. The earlier chain can no longer be evidence (its first
+// review does not start at the PR's merge base), and a new first review that carried its findings from that merge base
+// resolves them: merge-check passes, its receipt retires the earlier record, and nothing is owed afterwards.
+test('#2502: an earlier chain whose HEAD another PR merged into the base is resolved by a carried new first review',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const repo=tempDir('asc-mc-head-in-base-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);return git('commit-tree',git('write-tree'),...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);const oldHead=change('work.txt',scope);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ // Another PR merges the earlier reviewed HEAD into main; this branch merges main back and adds a fix.
+ git('reset','-q','--hard',advanced);fs.writeFileSync(path.join(repo,'work.txt'),'work.txt');git('add','work.txt');
+ const tookIn=git('commit-tree',git('write-tree'),'-p',advanced,'-p',oldHead,'-m','another PR merged the reviewed HEAD');
+ const merged=git('commit-tree',git('write-tree'),'-p',oldHead,'-p',tookIn,'-m','merge base');
+ git('reset','-q','--hard',merged);const head=change('fix.txt',merged);git('reset','-q','--hard',head);
+ const common=path.join(repo,'.git'),[original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']}]);
+ const old={dir:path.dirname(original.file),files:[original.file],statusSha256:[original.statusSha256],high:0,medium:1,results:[original.result],branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:old});
+ const world2502=()=>{const w=evidenceWorld();Object.assign(w.pr,{headRefOid:head,headRefName:'feature',baseRefOid:tookIn});w.commits=[{sha:head,commit:{message:'feat: x'}}];
+  w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:tookIn}};w.compare[`main...${oldHead}`]={status:'behind',files:[],merge_base_commit:{sha:oldHead}};
+  w.compare[`${oldHead}...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:oldHead}};return w;};
+ // The earlier chain, continued by a re-check at the new HEAD, is refused, and the refusal names the way on.
+ const continued=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']},{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:oldHead,changedPaths:1,covered:['fix.txt']}]);
+ const refused=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:continued},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>null});
+ assert.equal(status(refused,'reviewEvidence'),'fail');
+ assert.match(detail(refused,'reviewEvidence'),/already in main/);assert.match(detail(refused,'reviewEvidence'),/host-session .*--diff-base main/);assert.match(detail(refused,'reviewEvidence'),/review-run with the same arguments without --in-scope-question and --unreached-question, and with --restart/);
+ // A new first review from the PR's merge base that carried the earlier findings passes.
+ const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(result,'reviewEvidence'),'pass',detail(result,'reviewEvidence'));
+ assert.equal(readLedger(repo,['feature']).length,1,'checking alone never settles the earlier record');
+ result.mergeEvidence=writeEvidence(result,{cwd:repo,reviewStatus:current});
+ settleVerifiedReview(result,current);assert.equal(readLedger(repo,['feature']).length,0,'the attested receipt retires the earlier record');
+ const again=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(again,'reviewEvidence'),'pass',detail(again,'reviewEvidence'));
+ // Without the carried findings, the same first review does not resolve the earlier record.
+ const uncarried=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ const unrecorded=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:uncarried},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>({...old,entries:[old]})});
+ assert.equal(status(unrecorded,'reviewEvidence'),'fail');assert.match(detail(unrecorded,'reviewEvidence'),/neither continues that chain nor took those findings over/);
 });
 
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch
@@ -2113,6 +2161,100 @@ test('local evidence rejects another HEAD, stale base, different or missing argv
  }
  w.lightConfigError='HTTP 502';reject(/502/);
  w.fail=a=>a[1].includes('/rules/');reject(/502/);
+});
+
+// Given a base with no required check and no light-path.json (a docs-only repository, or one that has just installed ASC),
+// When merge-check runs with only the GitHub or the base-declaration way,
+// Then requiredChecks is missing, --require-check finds no check and local-check has no testCommand to run.
+test('no required check and no light-path.json on the base: without the review chain neither way passes requiredChecks',t=>{
+ const {w,check,execute,revision}=localFixture(t);
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ const missing=check({localCheck:null});
+ assert.equal(status(missing,'requiredChecks'),'missing');assert.equal(missing.passed,false);
+ assert.equal(status(check({localCheck:null,requireChecks:['ci']}),'requiredChecks'),'fail','no GitHub check reports on the PR');
+ const p=execute(bare);assert.equal(p.status,1);assert.match(p.stderr,/testCommand/);
+ assert.equal(status(check(),'requiredChecks'),'fail','evidence of a base that declared a command is not of this base');
+});
+
+/** A base with no required check and no light-path.json, and a review-run chain of the PR HEAD whose run directories hold
+ * what review-run writes: `binding` (the first review's), `verification` (each run's) and the request that names `test`. */
+function noCiFixture(t,{test:command=null,unrun=!command,specs}={}){
+ const fixture=localFixture(t),{w,head,revision}=fixture;
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:MB},files:[]};
+ const entries=reviewChain(specs??[{head}],{runs:true});
+ for(const [index,entry] of entries.entries()){
+  const dir=path.dirname(path.dirname(entry.file));
+  if(!index)fs.writeFileSync(path.join(dir,'binding.json'),JSON.stringify({schema:'asc-review-binding/v1',issue:null,base:'main',verification:unrun?'unrun':'run',test:command})+'\n');
+  fs.writeFileSync(path.join(dir,'verification.json'),JSON.stringify({verification:unrun?'unrun':'run'})+'\n');
+  fs.writeFileSync(path.join(dir,'request.md'),command?`- \`${command}\`（親が--test-commandで指定）をASCが実行：成功\n`:'検証は未実行\n');
+ }
+ const checkWith=(opts={},deps={})=>mergeCheck({...base,head,reviewed:null,reviewStatus:entries,...opts},{runner:runner(w),sleep:()=>{},...deps});
+ return {...fixture,bare,entries,checkWith};
+}
+const checksOf=r=>r.items.find(i=>i.name==='requiredChecks');
+
+// Given no required check and no testCommand on the base, When the review chain recorded a command and local-check ran it
+// with that chain on the PR HEAD, Then requiredChecks passes and names the route; another HEAD, a failed command, a chain
+// that did not pass and a record changed afterwards fail, and a base that declares testCommand keeps its own route.
+test('no required check and no testCommand: local-check of the command the review chain recorded passes requiredChecks',t=>{
+ const command=`${shellArg(process.execPath)} check.cjs`;
+ const {root,w,head,bare,entries,checkWith,config}=noCiFixture(t,{test:command});
+ const missing=checksOf(checkWith());
+ assert.equal(missing.status,'missing');assert.match(missing.detail,/verified with .*check\.cjs.*--review-status <the same status\.json\.\.\.> and pass --local-check <evidence>/);
+ assert.doesNotMatch(missing.detail,/--require-check/,'no GitHub check reports on the PR, so --require-check is not offered');
+ w.runs=[{id:1,name:'lint',status:'completed',conclusion:'success',app:{id:1}}];
+ assert.match(checksOf(checkWith()).detail,/--require-check lint/,'a check that reports on the PR is offered');w.runs=[];
+ const result=runLocalCheck(root,{head,base:bare,reviewStatus:entries});
+ assert.equal(result.passed,true,JSON.stringify(result));
+ const passed=checkWith({localCheck:result.evidence});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).status,'pass');assert.equal(checksOf(passed).source,'local-check-review-chain');assert.match(checksOf(passed).detail,/command the review chain recorded/);
+ // Another PR HEAD.
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({localCheck:result.evidence})).status,'fail');w.pr.headRefOid=head;
+ // A chain that did not pass does not count.
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:open})).detail,/no passing review chain/);
+ // The evidence of a base declaration on a base that has none; and on a base that declares one, the base's command decides.
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:null,reviewed:head})).detail,/no passing review chain/);
+ w.lightConfig=config;w.configRef=bare;assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/command differs from testCommand on the base/);
+ w.lightConfig=undefined;
+ // A record of the chain changed after local-check.
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json'),kept=fs.readFileSync(verification);
+ fs.writeFileSync(verification,JSON.stringify({verification:'run',x:1})+'\n');
+ assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/changed after local-check/);fs.writeFileSync(verification,kept);
+ // A failed command.
+ const failing=noCiFixture(t,{test:`${shellArg(process.execPath)} -e "process.exit(3)"`});
+ const failed=runLocalCheck(failing.root,{head:failing.head,base:failing.bare,reviewStatus:failing.entries});
+ assert.equal(failed.passed,false);assert.match(checksOf(failing.checkWith({localCheck:failed.evidence})).detail,/local-check failed \(exit 3/);
+});
+
+// Given no required check and no testCommand on the base, When the review chain ran no test (--no-test), Then merge-check
+// reads the PR HEAD again: no test there passes requiredChecks (route no-test-chain); a test there, another HEAD, no local
+// clone, a chain that did not pass or a run verified another way fail.
+test('no required check and no testCommand: a --no-test chain passes requiredChecks only while the PR HEAD has no test',t=>{
+ const {w,head,checkWith,entries}=noCiFixture(t);
+ const seen=[];const none=(local,at)=>{seen.push([local,at]);return null;};
+ const passed=checkWith({},{testEvidence:none,localWorktree:null});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).source,'no-test-chain');assert.match(checksOf(passed).detail,/ran no test \(--no-test\) and [0-9a-f]{40} has no test/);
+ assert.deepEqual(seen,[[TARGET,head]],'read at the PR HEAD in the clone the review ran in');
+ assert.deepEqual(passed.read.content.checks,{noTestChain:{count:1,sha256:sha256(JSON.stringify(entries.map(e=>e.statusSha256)))}});
+ assert.match(checksOf(checkWith({},{testEvidence:()=>'package.jsonのscripts.test'})).detail,/has tests \(package\.jsonのscripts\.test\): re-check with review-run --test-command/);
+ assert.equal(checksOf(checkWith({},{testEvidence:()=>'追跡fileの一覧を読めないので、testが無いと確かめられない'})).status,'fail','an unreadable HEAD is not "no test"');
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({},{testEvidence:none})).status,'fail');w.pr.headRefOid=head;
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({reviewStatus:open},{testEvidence:none})).detail,/review chain did not pass/);
+ const away=reviewChain([{head,target:path.join(TARGET,'missing')}],{runs:true});
+ assert.notEqual(checksOf(checkWith({reviewStatus:away},{testEvidence:none})).status,'pass');
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json');
+ fs.writeFileSync(verification,JSON.stringify({verification:'run'})+'\n');
+ assert.match(checksOf(checkWith({},{testEvidence:none})).detail,/no test command of its own/);
+ // A chain whose first review review-run did not start (no binding) has no recorded verification.
+ assert.match(checksOf(checkWith({reviewStatus:reviewChain([{head}],{runs:true})},{testEvidence:none})).detail,/binding\.json/);
+ // No chain at all: the ways this state has.
+ const plain=checksOf(checkWith({reviewStatus:null,reviewed:head},{testEvidence:none}));
+ assert.equal(plain.status,'missing');assert.match(plain.detail,/declares no testCommand .*--review-status/);
 });
 
 test('a real non-zero exit is recorded but never counts as a successful local check',t=>{
@@ -2606,7 +2748,7 @@ test('#2313 (merge-check:266): an older first review without gitDir passes with 
 // Local Git and normal synthetic review/merge-check records only; no remote is contacted.
 // #2466: the pass files of PR 8 (each pass has a file of its own; one per PR before #2437).
 const passesOf8=common=>{try{return fs.readdirSync(path.join(common,'asc-merge-check')).filter(name=>/^o__r__8(?:__.+)?\.json$/.test(name));}catch{return [];}};
-function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
+function reviewedBaseFixture(t,{recheck=false,legacy=null,twoHashes=false}={}){
  const root=tempDir('asc-reviewed-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const repo=path.join(root,'repo');fs.mkdirSync(repo);
  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_AUTHOR_NAME:'fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'};
  const git=(...args)=>{const r=spawnSync('git',['-C',repo,'-c','core.hooksPath='+os.devNull,'-c','commit.gpgsign=false',...args],{encoding:'utf8',env});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -2618,7 +2760,7 @@ function reviewedBaseFixture(t,{recheck=false,legacy=null}={}){
  const metadata={target:repo,gitDir:common,gitCommonDir:common,changedPaths:1};
  const auxSpec={...metadata,branch:'base-change',head:firstHead,mergeBase:before,covered:['base.txt'],...(recheck?{medium:1}:{})};
  const auxiliary=reviewChain(recheck?[auxSpec,{...auxSpec,head:baseHead,mergeBase:firstHead,medium:0}]:[auxSpec]);
- const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1,...(legacy==='part'?{paths:['work.txt'],split:{id:'a'.repeat(64),index:1,count:2,scopePaths:1,scopeSha256:sha256('work.txt'),maxBytes:12000}}:{})}]);
+ const old=reviewChain([{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:1,...(legacy==='part'?{paths:['work.txt'],split:{id:'a'.repeat(64),index:1,count:2,scopePaths:1,scopeSha256:sha256('work.txt'),maxBytes:12000}}:{})},...(twoHashes?[{...metadata,branch:'feature',head:oldHead,mergeBase:before,covered:['work.txt'],medium:0,round:0,kind:'initial',previous:[]}]:[])]);
  if(legacy){const dir=path.join(common,'asc-review','001','review',...(legacy==='part'?['part-01']:[]));fs.mkdirSync(dir,{recursive:true});for(const name of ['status.json','result.txt'])fs.copyFileSync(path.join(path.dirname(old[0].file),name),path.join(dir,name));old[0].file=path.join(dir,'status.json');}
  const owed={dir:path.dirname(old[0].file),files:old.map(entry=>entry.file),statusSha256:old.map(entry=>entry.statusSha256),high:0,medium:1,results:old.map(entry=>entry.result),scopeBase:before,targetHead:oldHead,branch:'feature',committedOnly:true};
  const current=reviewChain([{...metadata,branch:'feature',head,mergeBase:advanced,covered:['work.txt']}]);
@@ -2676,6 +2818,13 @@ test('reviewed base suffix verifies one exact gap and survives removal of its de
  assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviewSuffix.head,f.head);
  assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
  result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+ // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on a finding settled by a decision of the decision
+ // owner does not resolve the record that raised it before the merge (the decision can be revoked after it). The
+ // settlement still succeeds (review M1 on 076171132: --review-base requires it), and the record stays open.
+ const evidence=result.items.find(item=>item.name==='reviewEvidence');evidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the record that raised the decided finding stays open');
+ // A settled finding of another review keeps nothing of this one open.
+ evidence.settledFindings=[{id:`f-${'0'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
  assert.equal(settleVerifiedReview(result,f.current),true);
  assert.equal(readLedger(f.repo,['feature']).length,0);
  f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'removed review checkout leaves genuine retained scope evidence');
@@ -2882,10 +3031,28 @@ test('reviewed base coverage refuses unknown, altered, nonmerged and discontinuo
  assert.equal(f.run(f.baseReviews).passed,true,'restored exact evidence remains valid');assert.equal(readLedger(f.repo,['feature']).length,1,'failed checks retain the old findings');
 });
 
+// #2510 (CodeRabbit on 9feb4b5e6): one ledger record can hold more than one status hash (an older split review taken in).
+// When a decided finding was raised by one of them, the whole record stays open: the other hash is neither resolved nor
+// required to be, and the required --review-base settlement still succeeds.
+test('#2510: a decided finding keeps its whole multi-hash ledger record open and the required settlement still succeeds',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');const f=reviewedBaseFixture(t,{recheck:true,twoHashes:true});
+ assert.equal(f.owed.statusSha256.length,2);assert.equal(readLedger(f.repo,['feature']).length,1);
+ const result=f.run(f.baseReviews);assert.equal(result.passed,true,JSON.stringify(result));result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ const reviewEvidence=result.items.find(item=>item.name==='reviewEvidence');reviewEvidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true,'the settlement is persisted with the whole record kept open');assert.equal(readLedger(f.repo,['feature']).length,1,'the record stays open');
+ delete reviewEvidence.settledFindings;
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,0,'without the decided finding the record is resolved');
+});
+
 test('reviewed base settlement retains old records and revalidates every historical file on later reads',async t=>{
  const {settleVerifiedReview}=await import('../src/host-session.mjs');const f=reviewedBaseFixture(t,{recheck:true});
  const before=readLedger(f.repo,['feature'])[0],original=fs.readFileSync(before.ledgerFile);
  const result=f.run(f.baseReviews);assert.equal(result.passed,true);result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ // #2510 (review M1 on 076171132): with --review-base and a decided finding raised by the record it would resolve, the
+ // required settlement succeeds and keeps that record open (no 'required review settlement could not be persisted').
+ const reviewEvidence=result.items.find(item=>item.name==='reviewEvidence');reviewEvidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the decided finding\'s record stays open');
+ delete reviewEvidence.settledFindings;
  settleVerifiedReview(result,f.current);assert.equal(readLedger(f.repo,['feature']).length,0,'a verified receipt resolves the debt');assert.deepEqual(fs.readFileSync(before.ledgerFile),original,'the original unresolved record is immutable');
  const historical=[...f.auxiliary.map(entry=>entry.file),...f.auxiliary.map(entry=>path.join(path.dirname(entry.file),'result.txt')),path.join(f.common,'asc-merge-check','review-settlements',f.baseReviews[0].receipt+'.json')];
  for(const file of historical){
@@ -3062,4 +3229,149 @@ test('strict shared and legacy marker publication preserves a peer that appears 
   assert.deepEqual(fs.readFileSync(target),peerBytes,'the competing genuine marker is never replaced');const after=fs.statSync(target);assert.equal(after.ino,peerStat.ino);assert.equal(after.mtimeMs,peerStat.mtimeMs);assert.deepEqual(fs.readFileSync(f.owed.files[0]),before);receiptFiles.forEach((file,index)=>assert.deepEqual(fs.readFileSync(file),receiptBytes[index]));
   assert.equal(settleVerifiedReview(result,f.current),true,'the same marker is reusable after a transient read fault');assert.deepEqual(fs.readFileSync(target),peerBytes);assert.equal(fs.statSync(target).ino,peerStat.ino);
  }
+});
+
+// #2510 (the shape of a PR whose new first review kept, as Medium, two findings with the same content as questions the
+// decision owner had decided 対象外): a finding is settled only by binding it to a decided question in a PR comment
+// (asc-question-finding, with the owner's words quoted), and only while that question is decided 対象外 or 保留.
+const FINDING_RESULT=(medium,catalogue=medium)=>`## ASC questions\nQ1 an input the Reviewer could not show reached\n\n## ASC findings\n${Array.from({length:medium},(_,i)=>`- M${i+1}: the same content as Q1`).join('\n')}\n\n\`\`\`asc-findings\n${JSON.stringify(Array.from({length:catalogue},(_,i)=>({id:`M${i+1}`,severity:'Medium',where:'a:1',counterexample:'x -> y'})))}\n\`\`\`\nASC-REVIEW high=0 medium=${medium} low=0 question=1\n`;
+function settledFindingCase({medium=1,catalogue=medium,decision='対象外',bind=['M1'],quote='> 3件とも対象外でよい',as='OWNER',at='2026-12-09T00:00:00Z',question='r0-Q1'}={}){
+ const entries=reviewChain([{result:FINDING_RESULT(medium,catalogue)}]),sha=entries[0].statusSha256;
+ const lines=bind.map(id=>`asc-question-finding f-${sha}-${id} ${question}`).join('\n');
+ // The question's source is the review that raised it (merge-check names it in questions.sources).
+ const source=`asc-question-source r0-Q1 ${sha}`;
+ const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(bind.length?[comment(2,`${quote}\n\n${lines}`,as,at)]:[])];
+ const result=questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文、Issue #1\n- ${source}\n`,entries,w=>{withComments(...comments)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2510: a Medium bound to a question decided 対象外 or 保留 passes; without the binding it stops the merge as before',()=>{
+ const settled=settledFindingCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decided questions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.sha}-M1`,'r0-Q1','対象外']]);
+ // The comments are read once for the questions and the findings.
+ assert.equal(settled.log.filter(args=>args[1].startsWith('repos/o/r/issues/7/comments')).length,1);
+ const held=settledFindingCase({decision:'保留'});assert.equal(held.evidence.status,'pass');assert.match(held.evidence.detail,/1 of them 保留: the decision is still open/);
+ const none=settledFindingCase({bind:[]});
+ assert.equal(none.evidence.status,'fail');assert.match(none.evidence.detail,new RegExp(`^the last review \\(initial round 0\\) reports high=0 medium=1; fix all findings together.*1 High or Medium finding\\(s\\) are not settled by a decision of the decision owner \\(f-${none.sha}-M1\\)\\. Otherwise .*"asc-question-finding <finding id> <question id>", with the decision owner's words quoted on a ">" line`));
+});
+test('#2510: a binding settles nothing when the question is 対象内, the owner is not quoted, the author is not a decider, it predates the review, or another Medium is unbound',()=>{
+ for(const [why,spec] of [['対象内',{decision:'対象内'}],['no quote',{quote:'3件とも対象外でよい'}],['quoted record only',{quote:'> asc-question-finding x y'}],['contributor',{as:'CONTRIBUTOR'}],['before the review',{at:'2026-12-07T00:00:00Z'}],
+  ['a second Medium',{medium:2,bind:['M1']}],['an unknown question',{question:'r0-Q9'}],['an unknown finding',{bind:['M7']}]]){
+  const r=settledFindingCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
+ }
+ // Both Mediums bound: settled.
+ assert.equal(settledFindingCase({medium:2,bind:['M1','M2']}).evidence.status,'pass');
+ // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
+ const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
+});
+test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
+ const chain=reviewChain([{head:REVIEWED,result:FINDING_RESULT(1)},{result:'ok\nASC-REVIEW high=0 medium=0 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]);
+ const first=chain[0].statusSha256;
+ // The re-check's status records the finding it was given as settled (host-session writes review.decidedFindings).
+ const given=(decision,{rebind=true}={})=>{
+  const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-08T00:00:00Z'}];
+  const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+  const entries=[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}];
+  const source=`asc-question-source r0-Q1 ${first}`;
+  const comments=[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}`),...(rebind?[comment(2,`> 対象外でよい\n\nasc-question-finding f-${first}-M1 r0-Q1`)]:[])];
+  return questions(`Relates to #1\n\n- asc-question r0-Q1 未確認 探した場所: 要求の文\n- ${source}\n`,entries,withComments(...comments),{bind:false}).result.items.find(i=>i.name==='reviewEvidence');
+ };
+ assert.equal(given('対象外').status,'pass',given('対象外').detail);
+ const revoked=given('対象内');assert.equal(revoked.status,'fail');assert.match(revoked.detail,new RegExp(`f-${first}-M1 went to a later Reviewer as settled, and the decision is no longer in force`));
+ assert.equal(given('対象外',{rebind:false}).status,'fail');
+ // A recorded id whose review is neither in the chain nor carried by it is refused.
+ const status=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));status.review.schema='asc-review-evidence/v2';status.review.decidedFindings=[{id:`f-${'9'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const bytes=JSON.stringify(status);fs.writeFileSync(chain[1].file,bytes);
+ const unknown=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status,statusSha256:sha256(bytes)}]);
+ assert.match(detail(unknown,'reviewEvidence'),/review\.decidedFindings names f-9{64}-M1, which is not a finding of a review this chain continues or carries/);
+ // (CodeRabbit on 01513982e) The record that leaves findings out has its own schema: an older ASC, which reads only
+ // asc-review-evidence/v1, refuses it, and the old schema with decidedFindings is refused here.
+ const old=JSON.parse(fs.readFileSync(chain[1].file,'utf8'));old.review.schema='asc-review-evidence/v1';old.review.decidedFindings=[{id:`f-${first}-M1`,question:'r0-Q1',decision:'対象外'}];
+ const oldBytes=JSON.stringify(old);fs.writeFileSync(chain[1].file,oldBytes);
+ const refused=withEvidence(evidenceWorld(),[chain[0],{...chain[1],status:old,statusSha256:sha256(oldBytes)}]);
+ assert.match(detail(refused,'reviewEvidence'),/no review record \(written by an older ASC\)/);
+ assert.match(revoked.detail,/run a new first review of the whole PR/);
+});
+
+// #2510 (the shape of the new first review that stopped the PR, minimized): it carries an earlier review's questions; the
+// decision owner decided Q2 対象外, the review answers C1 (Q1) resolved and Q2 decided, and keeps two Mediums with Q2's
+// content. Bound to Q2, both are settled, and C1's resolved answer then confirms the 対象内 Q1 as a review without High or
+// Medium does, so the PR passes by the regular steps; without the bindings it stops on the two Mediums.
+test('#2510: a carried first review keeping two Mediums of a decided question passes once both are bound to it',async()=>{
+ const source='1'.repeat(64),q=n=>`r0-${source}-Q${n}`;
+ const result=['## ASC questions','None','','## ASC findings','- C1: resolved',`- ${q(2)}: resolved (decided: 対象外)`,'- M1 (the earlier C2, still holds. Medium)','- M2 (the earlier C3, still holds. Medium)','',
+  '```asc-findings',JSON.stringify([{id:'M1',severity:'Medium',where:'a:1',counterexample:'x -> y'},{id:'M2',severity:'Medium',where:'b:1',counterexample:'x -> y'}]),'```','ASC-REVIEW high=0 medium=2 low=0 question=0',''].join('\n');
+ const entries=reviewChain([{result,review:{carriedQuestions:[{source,count:2,result:'## ASC questions\nQ1 the checks\nQ2 the workflow contents\nASC-REVIEW high=0 medium=0 low=0 question=2\n',raisedAt:'2026-12-07T00:00:00Z'}]}}]),sha=entries[0].statusSha256;
+ const sources=[1,2].map(n=>`asc-question-source ${q(n)} ${source}`);
+ const body=`Relates to #1\n\n- asc-question ${q(1)} 対象内: resolved by the review\n- ${sources[0]}\n- asc-question ${q(2)} 未確認 探した場所: the apply PR\n- ${sources[1]}\n`;
+ const decided=comment(1,`> 3件とも対象外でよい\n\nasc-question-decision ${q(2)} 対象外\n${sources[1]}`);
+ const check=(...more)=>questions(body,entries,w=>{withComments(decided,...more)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ const bound=check(comment(2,`asc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}\n\n> 同じ中身なので対象外でよい`));
+ assert.equal(bound.result.passed,true,JSON.stringify(bound.result.items.filter(i=>i.status!=='pass'&&i.status!=='info'&&i.status!=='not-applicable')));
+ assert.equal(bound.found.status,'pass');assert.match(bound.found.detail,/2 question\(s\) recorded: 1 対象内 and re-checked, 1 未確認 \(decided 1\)/);
+ const unbound=check();assert.equal(unbound.result.passed,false);
+ assert.match(detail(unbound.result,'reviewEvidence'),new RegExp(`not settled by a decision of the decision owner \\(f-${sha}-M1, f-${sha}-M2\\)`));
+ // (CodeRabbit on 9feb4b5e6) review-run reads the questions as merge-check does: with both Mediums settled, Q1 is
+ // re-checked (askedBy clean), not one to handle or re-check again; with one settled or none, as verified.
+ const {decidedQuestions}=await import('../src/review-run.mjs');
+ const verified=verifyEvidenceChain(entries,{allowOpenLast:true});assert.equal(verified.ok,true,verified.reason);
+ const cleanOf=list=>list.find(x=>x.id===q(1))?.askedBy.at(-1)?.clean;
+ assert.equal(cleanOf(verified.questions),false);
+ assert.equal(cleanOf(decidedQuestions(entries,verified,{settled:new Map([[`f-${sha}-M1`,{}],[`f-${sha}-M2`,{}]])})),true);
+ assert.equal(cleanOf(decidedQuestions(entries,verified,{settled:new Map([[`f-${sha}-M1`,{}]])})),false);
+ assert.equal(decidedQuestions(entries,verified,null),verified.questions);
+ // A binding line right after the quote is part of the quote: not read, and the reason is named.
+ const lazy=check(comment(2,`> 同じ中身なので対象外でよい\nasc-question-finding f-${sha}-M1 ${q(2)}\nasc-question-finding f-${sha}-M2 ${q(2)}`));
+ assert.equal(lazy.result.passed,false);assert.match(detail(lazy.result,'reviewEvidence'),/lines not taken: comment 2: no "asc-question-finding" line is read as a record: write it at the start of its own line \(no list mark\), outside code and quotes/);
+});
+// #2504: merge-check reads the Git inventories its judgement keeps (the PR branch mapping, the aliases, the worktrees)
+// once for the judgement and once at its final boundary, not again at the end of each part. The boundary still reads
+// later than the judgement: a change made after the record was judged, while GitHub is still read, fails the check.
+test('#2504: a branch mapping changed after the record was judged fails at the final boundary, with or without --review-status',t=>{
+ const root=tempDir('asc-late-mapping-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const git=(...args)=>{const p=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
+ git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
+ const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
+ // The change is made when the base rules are read: after the review record and the open findings were judged.
+ let change=null;
+ w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/rules/branches/main`)){const c=change;change=null;c();}return false;};
+ const upstream=()=>{git('config','branch.feature.remote','origin');git('config','branch.feature.merge','refs/heads/feature');};
+ const reset=()=>{spawnSync('git',['-C',repo,'config','--unset','branch.feature.remote']);spawnSync('git',['-C',repo,'config','--unset','branch.feature.merge']);};
+ const withStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common}])},{runner:runner(w),sleep:()=>{}});
+ const withoutStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:repo});
+ for(const [check,name] of [[withStatus,'reviewEvidence'],[withoutStatus,'openFindings']]){
+  reset();
+  const same=check();assert.equal(status(same,name),'pass',detail(same,name));
+  change=upstream;
+  const changed=check();assert.equal(change,null,'the change was not made');
+  assert.equal(changed.passed,false);assert.equal(status(changed,name),'fail');assert.match(detail(changed,name),/PR branch mapping:.*changed during validation/);
+ }
+});
+
+// CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With
+// extensions.worktreeConfig two worktrees of one repository track differently, so each is read on its own.
+test('#2504: worktrees with their own configuration are not mapped from another worktree\'s reads',t=>{
+ const root=tempDir('asc-worktree-config-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo'),a=path.join(root,'a'),b=path.join(root,'b');fs.mkdirSync(repo);
+ const git=(cwd,...args)=>{const p=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git(repo,'init','-q','-b','main');git(repo,'config','user.name','test');git(repo,'config','user.email','test@example.invalid');git(repo,'remote','add','origin',`https://github.com/${REPO}.git`);
+ git(repo,'commit','--allow-empty','-qm','base');git(repo,'config','extensions.worktreeConfig','true');
+ git(repo,'worktree','add','-q','-b','feature',a);git(repo,'worktree','add','-q','--detach',b);
+ git(a,'config','--worktree','branch.feature.remote','origin');git(a,'config','--worktree','branch.feature.merge','refs/heads/feature');
+ git(b,'config','--worktree','branch.feature.remote','origin');git(b,'config','--worktree','branch.feature.merge','refs/heads/not-feature');
+ const snapshots=new Map();
+ assert.deepEqual(prReviewBranches(a,REPO,'feature',{snapshots,deferBoundary:true}).branches,['feature']);
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots,deferBoundary:true}),/mapped to a different remote ref/,'b is read with its own tracking');
+ assert.throws(()=>prReviewBranches(b,REPO,'feature',{snapshots:new Map()}),/mapped to a different remote ref/);
+ // The final boundary reads each worktree on its own too: c does not track the PR branch, so its mapping differs from a's,
+ // and the boundary that reads both again finds each unchanged (CodeRabbit on #2507).
+ const c=path.join(root,'c');git(repo,'worktree','add','-q','--detach',c);
+ const both=new Map();
+ assert.equal(prReviewBranches(a,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,true);
+ assert.equal(prReviewBranches(c,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,false);
+ verifyRetainedSplitSnapshots(both);
 });

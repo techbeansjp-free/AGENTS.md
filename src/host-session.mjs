@@ -19,15 +19,15 @@ import {probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
+import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,decidedQuestionsSection,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -276,6 +276,17 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  }
 }
 
+/** #2502: every re-check stop that sends the parent to a full review says how that review keeps what the chain left open.
+ * Whether the chain's first reviewed HEAD is in the base is not guessed here from local refs (a stale local branch, a
+ * PR into a release branch): merge-check tells it with GitHub's merge base, and a re-check that runs once more is accepted. */
+// Only a branch (Git tells it, not the form of the name) is shown as the base to start from: a commit, a tag or an
+// expression does not move with the base, so the parent fills in the PR's base branch (display only).
+const branchShown=(dir,base)=>{
+ if(typeof base!=='string'||!base||base.startsWith('-'))return '<base branch>';
+ let full;try{full=git(dir,['rev-parse','--symbolic-full-name',base]).trim();}catch{full='';}
+ return /^refs\/(heads|remotes)\//.test(full)?base:'<base branch>';
+};
+const fullReviewWay=(dir,base)=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(branchShown(dir,base))}`;
 /**
  * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
  * target HEAD. Without merges on the first-parent path since then, the diff is everything since the previous HEAD.
@@ -288,7 +299,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
- try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review`);}
+ try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review.${fullReviewWay(targetDirectory,base)}`);}
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
  if(previousHead===targetHead){
@@ -298,8 +309,8 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
  const merges=commits.filter(parts=>parts.length>2);
  if(!merges.length)return {diffBase:previousHead,paths:[],merges:0,note:null};
- if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
- let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
+ if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,'<base>')}`);
+ let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review.${fullReviewWay(targetDirectory,base)}`);}
  const names=args=>run(args).split('\0').filter(Boolean);
  // A change list for baseMergeVerdict: each changed path with the content hash and mode it ends in (renames not paired).
  const rawChanges=(from,to)=>{
@@ -315,7 +326,16 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
   if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
   if(fromBase){
-   baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
+   baseMerges++;
+   // #2387: a merge merge-check accepts as Git's own automatic merge that carries the PR side's change as reviewed
+   // (base-merge.mjs reproducedMerge, also where both sides changed a path) resolved nothing: nothing of it is shown.
+   // Its base side stays a candidate for a later commit that touches it.
+   if(others.length===1&&reproducedMerge(top,{merge:sha,pr:first,base:others[0]}).clean===true){
+    const start=run(['merge-base',first,others[0]]).trim();
+    for(const file of names(['diff','--name-only','--no-renames','-z',start,others[0]]))candidates.push({index,parent:others[0],file,dropped:false});
+    continue;
+   }
+   for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
    // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
    // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
    // Paths where the merge result differs from the PR side; a path the merge kept as the PR side had it shows nothing
@@ -357,20 +377,20 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  }
  // #2461: a question found reached is still re-checked when only clean base merges follow (as on the same HEAD): the
  // diff since the previous HEAD is limited to the paths this change makes against the base, and the evidence is bound
- // to the merged HEAD. The base's changes stay out of it: a path both sides changed is never clean here (the loop above
- // adds it to paths, as baseMergeVerdict does), so these merges changed none of those paths. Without a reached question
+ // to the merged HEAD. The base's changes stay out of it unless both sides changed a path (a merge Git reproduces, #2387):
+ // the diff of such a path since the previous HEAD also shows the base's lines Git merged into it. Without a reached question
  // nothing changes.
  if(!paths.size&&sameHeadQuestion){
   const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
-  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base} (where both sides changed a path, Git's automatic merge also brought the base's lines into it). Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
  }
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
  // stop to fix (merge-check accepts the existing chain); the message stays for host-session itself.
- if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
+ if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
- if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
+ if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`);
  return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
@@ -401,7 +421,7 @@ export function baseMergesSince({targetDirectory,targetHead,previousHead,base}){
  const [oldest,firstParent]=commits.at(-1);
  if(firstParent!==previousHead)return no(`its HEAD ${previousHead} is not the first parent of ${oldest}, the oldest commit after it on the first-parent line (it came in from the base side)`);
  // merge-check follows at most MAX_BASE_MERGES merges: a longer range would be checked and then refused.
- if(commits.length>MAX_BASE_MERGES)throw Error(`${commits.length} merges of ${base} follow the previous review's HEAD ${previousHead}, more than the ${MAX_BASE_MERGES} merge-check follows back to a reviewed HEAD, so a check of their resolutions alone would not be accepted; run a full review with --diff-base ${base}`);
+ if(commits.length>MAX_BASE_MERGES)throw Error(`${commits.length} merges of ${base} follow the previous review's HEAD ${previousHead}, more than the ${MAX_BASE_MERGES} merge-check follows back to a reviewed HEAD, so a check of their resolutions alone would not be accepted; run a full review with --diff-base ${base}.${fullReviewWay(targetDirectory,base)}`);
  return {only:true,why:null,baseCommit,merges:commits.map(([sha])=>sha)};
 }
 
@@ -892,6 +912,7 @@ export function hostSessionSummary(state){
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
  if(typeof state.failure?.errorLine==='string')parts.push(`error=${JSON.stringify(state.failure.errorLine)}`);
+ if(typeof state.failure?.detail?.rule==='string')parts.push(`rule=${state.failure.detail.rule}`);
  if(state.authorizationRemediation)parts.push(`authorization-rules=${state.schema===SPLIT_REVIEW_SCHEMA?SPLIT_INDEX_FILE:'status.json'}#authorizationRemediation`);
  // #2315: a review host-session split: its parts, and the index that --previous-review and merge-check take.
  if(state.schema===SPLIT_REVIEW_SCHEMA)parts.push(`parts=${state.parts.length}`,`status=${value(path.join(dir,SPLIT_INDEX_FILE))}`);
@@ -936,7 +957,7 @@ export function splitReviewFailure(states,count){
  return {cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`,
   ...(typeof failed.failure?.errorLine==='string'?{errorLine:failed.failure.errorLine}:{})};
 }
-export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${questionDetailLine(state.failure)}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
  const noted=state.review?.remediationNoteSha256;
@@ -1022,6 +1043,25 @@ export function probeNotApplicableGuidance(status,cli=ascCli()){
 }
 // #2411: a commit after a review without High or Medium is re-checked by its diff alone, not by a new first review.
 const DELTA_NOTE='この後にcommitを足した場合は（baseのclean mergeを除く）、同じ--previous-review <この出力先>で、足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。';
+/**
+ * The rule a refused result broke and the lines it is about (questionIssueDetail), as failure.detail. It only describes the
+ * failure: one that cannot be computed leaves the failure without it and never changes the status.
+ */
+function questionDetailOf(resultText,review,options){
+ try{const detail=questionIssueDetail(resultText,review,options);return detail?{detail}:{};}catch{return {};}
+}
+// A split review names the part whose result was refused, with that part's detail (or, for a part saved as completed and
+// refused when the parts are joined, the detail read by the same rule as that check).
+function splitQuestionDetail(state,part){
+ let detail=state.failure?.detail;
+ if(!detail)try{detail=questionDetailOf(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review,{saved:true}).detail;}catch{detail=null;}
+ return detail?{detail:{part,...detail}}:{};
+}
+const questionDetailLine=failure=>{
+ const detail=failure?.detail;
+ if(failure?.cause!=='review-question-evidence'||typeof detail?.rule!=='string'||!Array.isArray(detail.lines))return '';
+ return `${detail.part?`組${detail.part}: `:''}${questionIssueLine(detail)}\n`;
+};
 const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
@@ -1183,7 +1223,7 @@ function finalStatusText(state){
   if(!state.gitDir||!state.gitCommonDir||!('branch' in state)||state.branch!==null&&!validBranchName(state.branch)||!sameReviewRepository(state.gitCommonDir,[{status:state}]))throw Error('The prepared Git review does not establish its repository, worktree and branch ownership; prepare a new review in the current version');
   assertReviewBranch(state.targetDirectory,state.branch);
   const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),questionProblem=reviewQuestionProblem(resultText,state.review);
-  if(questionProblem){state.status='failed';state.error=questionProblem;state.failure={cause:'review-question-evidence',action:QUESTION_RETRY_NOTE};}
+  if(questionProblem){state.status='failed';state.error=questionProblem;state.failure={cause:'review-question-evidence',action:QUESTION_RETRY_NOTE,...questionDetailOf(resultText,state.review)};}
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
@@ -1225,14 +1265,21 @@ function completePreviousChain(links,snapshots){
  }catch{return null;}
 }
 
-function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
+function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map(),keepOpen=new Set()}={}){
  try{
   const group=entries??loadReviewStatus([outputDir],{snapshots});
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return false;
+  // #2510 (CodeRabbit on 01513982e): a review whose clean verdict leaves out findings it was given as settled by the
+  // decision owner (review.decidedFindings) does not resolve what it continued: the decision can be revoked on GitHub, and
+  // then a new first review must still carry those findings. Nor does a later review of a chain that holds one (CodeRabbit
+  // on 2793ae7ac: the check below reads the whole chain, not only this group). merge-check (settleVerifiedReview, with its
+  // receipt) resolves the other records and keeps open those that raised a decided finding (keepOpen): they stay open
+  // until the merge, then #2513 cleans them up.
+  if(!verifiedReceipt&&group.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   const [first]=group.map(entry=>entry.status);
   if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return false;
   const verified=completeReviewChain(group,snapshots);
-  if(!verified)return false;
+  if(!verified||!verifiedReceipt&&verified.entries.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
   const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
   if(verifiedReceipt&&!receipt)return false;
@@ -1240,7 +1287,12 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
   const initial=verified.initial.items;
   const initialCarried=new Set((initial[0].status.review.carried?.statusSha256??[]).filter(hash=>initial.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
-  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash)));
+  // The records kept open (keepOpen: they raised a finding settled by a decision) are not superseded, so nothing resolves them.
+  // (CodeRabbit on 9feb4b5e6) A ledger record is resolved only with all its status hashes (an older split review taken in
+  // holds several): a record holding a hash kept open is kept open whole (held), and none of its hashes is required below.
+  const held=new Set(keepOpen);
+  if(keepOpen.size)for(const branch of [...relatedReviewBranches(first.targetDirectory,[first.branch],snapshots),DETACHED_LEDGER])for(const hashes of ledgerRecordsHolding(first.gitCommonDir,branch,keepOpen))for(const hash of hashes)held.add(hash);
+  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>!held.has(hash)&&(preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
   const canRemove=entry=>{
    if(!entry.statusSha256.length||!entry.statusSha256.every(hash=>supersedes.includes(hash)))return false;
    const from=verified.initial.items[0].status.diff.mergeBase;
@@ -1294,7 +1346,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     complete(gitDir,source);
    }
   }
-  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)))throw Error('The carried review resolutions could not all be verified');
+  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)&&!held.has(hash)))throw Error('The carried review resolutions could not all be verified');
   return true;
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}
@@ -1307,7 +1359,16 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return false;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
  const chain=reviewRetirementChain(common,entries,target,snapshots);
- if(!chain||chain.counts.high||chain.counts.medium||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
+ // #2510: the last review's High and Medium count as resolved only when merge-check verified each as settled by a
+ // decision of the decision owner in this same result (reviewEvidence.settledFindings). (CodeRabbit on 2793ae7ac,
+ // Architecture) The records that raised such a finding, or one a request of the chain gave as settled
+ // (review.decidedFindings), are not resolved before the merge: the decision can be revoked on GitHub after the pass, and
+ // a resolved record would no longer bring the finding back to the next full review. They stay open (fail-closed) until
+ // the merge, and #2513 cleans them up after it; the other records (a --review-base settlement among them, review M1 on
+ // 076171132) are resolved as before.
+ const settledIds=new Set((evidence.settledFindings??[]).map(f=>f?.id)),open=chain?chain.last.items.reduce((n,item)=>{const v=item.status.review.verdict,ids=openFindingsOf(item);return n+(ids?ids.filter(id=>!settledIds.has(findingFullId(item.statusSha256,id))).length:v.high+v.medium);},0):1;
+ const keepOpen=new Set([...settledIds,...entries.flatMap(({status})=>(status.review?.decidedFindings??[]).map(f=>f?.id))].map(id=>FINDING_FULL_ID.exec(String(id??''))?.[1]).filter(Boolean));
+ if(!chain||open||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
  if(!receipt||receipt.repo!==result.repo||receipt.pr!==result.pr||receipt.head!==result.head||receipt.base!==result.base||receipt.baseSha!==result.baseSha||receipt.reviewed!==evidence.reviewed||receipt.mergeBase!==evidence.mergeBase||receipt.headRepo!==evidence.repo||receipt.prBranch!==evidence.prBranch)return false;
@@ -1315,7 +1376,7 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  const mergedPrBranches=Array.isArray(result.mergedPrBranches)?result.mergedPrBranches:[];
  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,baseTip:receipt.baseSha,mergedPrBranch:name=>mergedPrBranches.filter(pr=>pr?.branch===name),snapshots});
  if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
- return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
+ return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots,keepOpen});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;
@@ -1350,11 +1411,44 @@ function assertInitialRetry(options,target,base){
  * merge-check uses). A question the parent asked about (--in-scope-question) is asked as before. Without a GitHub origin,
  * a PR or a readable answer, none is decided and the Reviewer is asked as before (options.gh: tests replace gh).
  */
-function ownerDecidedQuestions(target,branch,previous,carriedQuestions,options){
+/**
+ * #2510: the High and Medium findings an earlier review left open that this review takes up (the previous review a
+ * re-check continues, or the reviews a new first review carries), by full id (openFindingsOf: none when they cannot be told
+ * exactly). The decision owner may have bound one to a decided question (asc-question-finding); ownerDecisions reads it.
+ */
+function earlierOpenFindings(previous,carried){
+ const out=[],seen=new Set();
+ const add=(status,statusSha256,result)=>{
+  for(const id of openFindingsOf({status,result})??[]){
+   const full=findingFullId(statusSha256,id);
+   if(!seen.has(full)){seen.add(full);out.push({id:full,finding:id,statusSha256,raisedAt:reviewEndedAt(status),dir:status.outputDir??null});}
+  }
+ };
+ for(const item of previous?.items??[])add(item.status,item.statusSha256,item.result);
+ // (CodeRabbit on 01513982e) The findings the previous review was given as settled go on with it: each is bound again
+ // only by the decision read on GitHub now (ownerDecisions), so a revoked one is not given as settled again.
+ for(const item of previous?.items??[])for(const record of item.status.review?.decidedFindings??[]){
+  const match=FINDING_FULL_ID.exec(record?.id??'');
+  if(!match||seen.has(record.id))continue;
+  seen.add(record.id);out.push({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,dir:null});
+ }
+ // (CodeRabbit on 01513982e) The completed parts of a split re-check a run takes up again (additionalBranchFindings) are
+ // carried with a previous review as well; each file is read only when its hash is the one recorded.
+ if(carried)for(const [index,file] of (carried.files??[]).entries()){
+  let text;try{text=fs.readFileSync(file,'utf8');}catch{continue;}
+  if(sha256(text)!==carried.statusSha256?.[index])continue;
+  let status;try{status=JSON.parse(text);}catch{continue;}
+  add(status,carried.statusSha256[index],carried.results?.[index]);
+ }
+ return out;
+}
+/** The decided questions and the earlier findings bound to one decided 対象外 or 保留. */
+function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
+ const none={questions:new Map(),findings:new Map()};
  // The cheap checks first: without a branch or a GitHub origin no decision can be read, so the chain is not read again.
- if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return new Map();
+ if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return none;
  const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
- if(found.host!=='github.com'||!found.repo)return new Map();
+ if(found.host!=='github.com'||!found.repo)return none;
  // The short alias (C1, ...) a first review of the chain gave a carried question, which its result answers with: a
  // re-check sees only that result. The alias names the question only in that review (aliasIn); this request numbers its
  // own questions from C1 again, so the decided question is written with its full id (decidedQuestionsSection).
@@ -1367,15 +1461,22 @@ function ownerDecidedQuestions(target,branch,previous,carriedQuestions,options){
   const entries=loadReviewStatus(previousReviewChainFiles(previous.items.map(item=>item.outputDir),{relatedBranches,snapshots}),{snapshots});
   const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches,snapshots});
   if(chain.ok){
-   for(const q of chain.questions)candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
+   // #2510: every question the chain identifies (identifiedQuestions, as merge-check and review-run read them), so a
+   // finding is bound to the same questions in all three.
+   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
    for(const entry of entries)if(entry.status.review.kind==='initial')for(const e of carriedQuestionAnswerEntries(entry.status.review.carriedQuestions??[]))aliasOf.set(e.id,{alias:e.alias,aliasIn:path.dirname(entry.file)});
   }
  }catch{/* the chain's questions stay undecided */}
- for(const q of previous?.inScope??[])candidates.delete(q.id);
- if(!candidates.size)return new Map();
- const {decided,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()]);
+ // A question asked again (--in-scope-question) is asked as before, not given as decided; a finding is still bound to it
+ // as merge-check binds it (the questions are the same for both).
+ const asked=new Set((previous?.inScope??[]).map(q=>q.id));
+ if(!candidates.size)return none;
+ const {decided:all,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
+ const decided=new Map([...all].filter(([id])=>!asked.has(id)));
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
- return new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d]));
+ const byId=new Map(findings.map(f=>[f.id,f]));
+ return {questions:new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d])),
+  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
 }
 async function carriedFindings(target,previous,branch,base=null,legacyClaims=[]){
  return previous?additionalBranchFindings(target,previous.items,branch):openChain(target,{required:true,branches:[branch],head:sessionLocation(target).targetHead,base,legacyClaims});
@@ -1715,6 +1816,8 @@ export async function runHostSession(options){
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
+ // #2502: whether the chain's first reviewed HEAD is in the base now (another change merged it) is not told here from
+ // local refs: merge-check tells it with GitHub's merge base, and one re-check that cannot be merge evidence may run.
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
@@ -1729,7 +1832,7 @@ export async function runHostSession(options){
    // #2315: past the limit, claude and codex split the review themselves (runSplitReview), a first review and a re-check
    // alike. The subagent route (one Agent call per request) still stops: the parent splits it with --diff-path.
    if(error.hostSessionDiagnostic&&!part&&!subagent)throw Object.assign(error,{splitReview:true});
-   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
+   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it.${fullReviewWay(targetDirectory,previous.base)}`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
    throw error;
   }
  };
@@ -1778,9 +1881,11 @@ export async function runHostSession(options){
  if(options.refuseCarriedInitial&&!previous&&carried&&!carried.statusSha256.every(hash=>(options.allowedRetryHashes??[]).includes(hash)))throw Object.assign(Error('An earlier review has open findings; an approved new full review must be started explicitly with host-session.'),{code:'ASC_OPEN_FINDINGS'});
  const carriedQuestions=part?part.carriedQuestions??[]:targetHead?carriedQuestionRecords(targetDirectory,targetHead,diff?.record.mergeBase,branch,previous,detachedBranches??[]):[];
  // #2493: the earlier questions the decision owner already decided go as decided, not as questions to answer again.
- const decided=part?part.decidedQuestions??new Map():targetHead?ownerDecidedQuestions(targetDirectory,branch,previous,carriedQuestions,options):new Map();
- const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions,decided))+decidedQuestionsSection(decided);
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
+ // #2510: the earlier findings the decision owner bound to a decided question go as settled, not as findings to report.
+ const owner=part?{questions:part.decidedQuestions??new Map(),findings:part.decidedFindings??new Map()}:targetHead?ownerDecisions(targetDirectory,branch,previous,carriedQuestions,earlierOpenFindings(previous,carried),options):{questions:new Map(),findings:new Map()};
+ const decided=owner.questions;
+ const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions,decided))+decidedQuestionsSection(decided)+decidedFindingsSection(owner.findings);
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase,decidedFindings:owner.findings}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -2018,7 +2123,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
- const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});
+ // #2502: a re-check too large to split names the new first review too (a full review takes over what the chain left open).
+ let plan;try{plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});}
+ catch(error){if(previous&&error instanceof Error&&!error.code)error.message+=fullReviewWay(targetDirectory,previous.base);throw error;}
  if(options.retryInitialBase!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;
  const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous,detachedBranches??[]):[];
@@ -2026,7 +2133,8 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
  // #2493 (review L1): GitHub is read only for a launch that goes on.
- const decidedQuestions=targetHead?ownerDecidedQuestions(targetDirectory,branch,previous,carriedQuestions,options):new Map();
+ const owner=targetHead?ownerDecisions(targetDirectory,branch,previous,carriedQuestions,earlierOpenFindings(previous,carried),options):{questions:new Map(),findings:new Map()};
+ const decidedQuestions=owner.questions,decidedFindings=owner.findings;
  const count=plan.parts.length,startedAt=new Date().toISOString();
  const id=sha256(JSON.stringify({targetHead,mergeBase:plan.mergeBase,scope:plan.scope,parts:plan.parts}));
  let outputDir=options.outputDir??path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review');
@@ -2047,7 +2155,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
   const record={id,planSchema:SPLIT_PLAN_SCHEMA,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,decidedQuestions,branch,targetHead,detachedBranches}});}
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,decidedQuestions,decidedFindings,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
@@ -2057,7 +2165,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),
   ...(verdicts.some(v=>Number.isInteger(v.question))?{question:sum('question')}:{})}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
- const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
+ const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`,...splitQuestionDetail(states[invalidQuestion],invalidQuestion+1)}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},

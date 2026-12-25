@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -286,7 +286,7 @@ function cleanReviewScope(commonDir,open,snapshots){
   // All preceding groups and the successor used by merge-check still need completed evidence.
   if(group.some(entry=>{
    const {status,statusSha256}=entry,diagnostic=depth===0&&knownClean&&verifiedQuestionFailure(entry);
-   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
+   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||!reviewSchemaOk(status.review)||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
   }))return false;
   for(const entry of group)seen.add(entry.statusSha256);
   const first=group[0].status;
@@ -546,6 +546,13 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
   }
   if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
    baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
+  // #2502: another change took the earlier reviewed HEAD itself into the base. The whole earlier committed scope is then
+  // the base's, so no part of it is left for a diff of this PR to review again, and a re-check of the earlier chain can
+  // never be evidence (its first review no longer starts at the PR's merge base). The carried findings were judged at a
+  // HEAD that contains that scope. Only the PR's merge base that merge-check verified on GitHub tells the base from a
+  // sibling branch; a base holding only part of the earlier scope is not this case (the rules above decide it).
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.targetHead,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead))
+   baseCovered=true;
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
@@ -892,22 +899,34 @@ export function reviewWorktreeLocations(output,branches=null){
   .map(([name,...details])=>[name,details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length)??null])
   .filter(([,branch])=>!branches||branch===null||branches.includes(branch)).sort());
 }
+// #2504: one judgement (its captures, `snapshots`) reads a mapping and the repository's reads under it once; a later part
+// of the same judgement uses that read. Its boundary still reads them again (its own pass).
+const mappingReads=new WeakMap();
+const mappingReadsOf=snapshots=>{let reads=mappingReads.get(snapshots);if(!reads)mappingReads.set(snapshots,reads=new Map());return reads;};
 /** Resolve the PR's remote ref to local work branches using explicit Git tracking/push configuration. */
 function prReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
+ if(snapshots){
+  const reads=mappingReadsOf(snapshots),key=`PR branch mapping:${worktree}:${repo}:${prBranch}`;
+  if(!reads.has(key))reads.set(key,readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass));
+  return reads.get(key);
+ }
  // #2475: one boundary (its pass) reads the mapping once, for every retained key that compares it.
- if(snapshots||!pass)return readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass);
+ if(!pass)return readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass);
  const key=`PR branch mapping:${worktree}:${repo}:${prBranch}`;
  if(!pass.has(key))pass.set(key,readPrReviewBranchMapping(worktree,repo,prBranch,undefined,pass));
  return pass.get(key);
 }
 function readPrReviewBranchMapping(worktree,repo,prBranch,snapshots,pass){
  // #2475: in a boundary, the mappings of every PR branch (this PR's, and a receipt's that a resolution depends on) share
- // the repository's reads (remotes, their URLs, the local branch rows).
+ // the reads of one worktree (remotes, their URLs, the local branch rows). #2504: a judgement's reads are shared the same
+ // way, under its captures. The key is the worktree, not the common directory: with extensions.worktreeConfig each
+ // worktree has its own remotes and tracking (CodeRabbit on #2507).
+ const shared=pass??(snapshots&&mappingReadsOf(snapshots)),place=path.resolve(worktree);
  const read=args=>{
-  const key=pass&&`mapping read:${commonDirOf(worktree)}:${JSON.stringify(args)}`;
-  if(key&&pass.has(key))return pass.get(key);
+  const key=shared&&`mapping read:${place}:${JSON.stringify(args)}`;
+  if(key&&shared.has(key))return shared.get(key);
   const r=gitRun(worktree,args),out=r.status===0?gitPathOutput(r.stdout):null;
-  if(key)pass.set(key,out);
+  if(key)shared.set(key,out);
   return out;
  };
  const remotes=read(['remote']);
@@ -970,7 +989,7 @@ function ledgerInventory(common,branches=null){
 // target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
 // in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
 // or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null}={}){
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false}={}){
  const mapping=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=mapping;
  // #2462: only the records of this PR's branch and its aliases decide it, so only they are retained. The other branches'
@@ -1218,7 +1237,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   return JSON.stringify(reaching);
  },'[]',{deferred:true});
  if(ledgerInventory(common,own)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
- try{verifyRetainedSplitSnapshots(snapshots);}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
+ // A caller that compares the retained inventories at its own final boundary (deferBoundary: merge-check) reads the
+ // deferred Git inventories once there, later than every read of this judgement; the files are compared here as before.
+ try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
  return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
 }
 
@@ -1471,6 +1492,20 @@ export function recordReview({commonDir,branch,review}){
   fs.renameSync(tmp,file);
  }
  return file;
+}
+/** The status hashes of each record of `branch` that holds any of `hashes` (#2510: a record holding a hash kept open is
+ * kept open whole, since a record is resolved only with all its hashes). A record that cannot be read is left out:
+ * removeSuperseded does not resolve it either. */
+export function ledgerRecordsHolding(commonDir,branch,hashes){
+ if(!commonDir||!branch||!hashes?.size)return [];
+ const dir=ledgerBranchDir(commonDir,branch);let names;
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return [];throw error;}
+ const out=[];
+ for(const name of names){
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
+  if(!entryProblem(entry,branch,name)&&entry.statusSha256.some(h=>hashes.has(h)))out.push([...entry.statusSha256]);
+ }
+ return out;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
 export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false,completed=null}){
