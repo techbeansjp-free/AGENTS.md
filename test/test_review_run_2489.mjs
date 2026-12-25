@@ -6,7 +6,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {git,setup,CLEAN,reviewStatusLists,stateOf} from './helpers/review-run-fixtures.mjs';
+import {git,setup,CLEAN,reviewStatusLists,stateOf,commandWords} from './helpers/review-run-fixtures.mjs';
+import {runReviewRun} from '../src/review-run.mjs';
 
 const mergeBase=f=>{
  git(f.repo,'checkout','-q','main');f.commit('docs/other.md','other\n','base advances');
@@ -84,10 +85,13 @@ test('#2489: a fast-forward to a base merge of the reviewed HEAD (it is the seco
  const merged=await f.run([]);
  assert.equal(merged.exitCode,2,merged.stdout);assert.doesNotMatch(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）|次: merge-checkへ進む/);
  assert.match(merged.stdout,/別の変更でbaseに入った/);
- assert.match(merged.stdout,/次: 新しい初回からレビューする: .*review-run .*--restart/);
- // The printed command runs as printed once the branch has a change of its own against the base (here the fast-forward
- // left none, so a first review would have nothing to review): a new first review from the merge base, which passes.
+ assert.match(merged.stdout,/次: 新しい初回からレビューする: .*review-run .* --base main --request-file \S+restart-\d{3}\.md --restart$/m);
+ // The printed command runs as printed (CodeRabbit on 952fb63b2) once the branch has a change of its own against the
+ // base (here the fast-forward left none, so a first review would have nothing to review): a new first review from the
+ // merge base, which passes.
+ const line=merged.stdout.split('\n').find(one=>/^次: 新しい初回からレビューする: /.test(one));
+ const printed=commandWords(line);assert.ok(printed.includes('--restart'),line);
  f.commit('lib/after.mjs','export const after=1;\n');
- const restarted=await f.run(['--restart','--request-file',f.requestFile]);
+ const restarted=await runReviewRun(printed,f.deps);
  assert.equal(restarted.exitCode,0,restarted.stdout);assert.match(restarted.stdout,/merge-check/);
 });

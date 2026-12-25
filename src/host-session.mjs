@@ -278,8 +278,14 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
 
 /** #2502: every re-check stop that sends the parent to a full review says how that review keeps what the chain left open,
  * also where headInBaseStop could not tell the base (no remote default branch, a PR base other than the default branch). */
-// A base recorded as a commit is not the one to start from now; only a name is shown as it is (display only).
-const fullReviewWay=base=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(typeof base==='string'&&base&&!base.startsWith('-')&&!/^[0-9a-f]{7,64}$/.test(base)?base:'<base branch>')}`;
+// Only a branch (Git tells it, not the form of the name) is shown as the base to start from: a commit, a tag or an
+// expression does not move with the base, so the parent fills in the PR's base branch (display only).
+const branchShown=(dir,base)=>{
+ if(typeof base!=='string'||!base||base.startsWith('-'))return '<base branch>';
+ let full;try{full=git(dir,['rev-parse','--symbolic-full-name',base]).trim();}catch{full='';}
+ return /^refs\/(heads|remotes)\//.test(full)?base:'<base branch>';
+};
+const fullReviewWay=(dir,base)=>` If this chain left High or Medium open, or its first reviewed HEAD is already in the base: ${headInBaseWay(branchShown(dir,base))}`;
 /** #2502: stop a continuation of a chain whose first reviewed HEAD is in the base now (another change merged it). The
  * recorded base is any revision; Git, not its form, tells what it is, and the candidates are the same branch only:
  * - a local branch (refs/heads/<name>): it as it is now, its upstream and each remote's branch of the same name (a local
@@ -304,7 +310,8 @@ export function headInBaseStop(targetDirectory,initialHead,base){
   :/^refs\/remotes\//.test(full)?[]:lines(['for-each-ref','--format=%(symref:short)','refs/remotes/*/HEAD']);
  const now=contains(initialHead,baseCommit)?base:[...new Set(others)].find(ref=>{const tip=commit(ref);return tip&&contains(baseCommit,tip)&&contains(initialHead,tip);});
  if(!now)return;
- throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${now!==base?`; the chain recorded its base as ${base} (${baseCommit}), which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(now)}`),{code:'ASC_HEAD_IN_BASE'});
+ const shown=branchShown(targetDirectory,now);
+ throw Object.assign(Error(`The first review of this chain reviewed HEAD ${initialHead}, which ${now} now contains (another change merged it)${now!==base?`; the chain recorded its base as ${base} (${baseCommit}), which ${now} also contains`:''}. This chain no longer reviews the PR from its merge base, so merge-check cannot accept it, however it continues. No Reviewer was launched. ${headInBaseWay(shown)}`),{code:'ASC_HEAD_IN_BASE',base:shown==='<base branch>'?null:shown});
 }
 /**
  * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
@@ -318,7 +325,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
- try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review.${fullReviewWay(base)}`);}
+ try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review.${fullReviewWay(targetDirectory,base)}`);}
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
  if(previousHead===targetHead){
@@ -328,8 +335,8 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
  const merges=commits.filter(parts=>parts.length>2);
  if(!merges.length)return {diffBase:previousHead,paths:[],merges:0,note:null};
- if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>.${fullReviewWay('<base>')}`);
- let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review.${fullReviewWay(base)}`);}
+ if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,'<base>')}`);
+ let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review.${fullReviewWay(targetDirectory,base)}`);}
  const names=args=>run(args).split('\0').filter(Boolean);
  // A change list for baseMergeVerdict: each changed path with the content hash and mode it ends in (renames not paired).
  const rawChanges=(from,to)=>{
@@ -397,10 +404,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
  // stop to fix (merge-check accepts the existing chain); the message stays for host-session itself.
- if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>.${fullReviewWay(base)}`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
+ if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
- if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(base)}`);
+ if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`);
  return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
@@ -431,7 +438,7 @@ export function baseMergesSince({targetDirectory,targetHead,previousHead,base}){
  const [oldest,firstParent]=commits.at(-1);
  if(firstParent!==previousHead)return no(`its HEAD ${previousHead} is not the first parent of ${oldest}, the oldest commit after it on the first-parent line (it came in from the base side)`);
  // merge-check follows at most MAX_BASE_MERGES merges: a longer range would be checked and then refused.
- if(commits.length>MAX_BASE_MERGES)throw Error(`${commits.length} merges of ${base} follow the previous review's HEAD ${previousHead}, more than the ${MAX_BASE_MERGES} merge-check follows back to a reviewed HEAD, so a check of their resolutions alone would not be accepted; run a full review with --diff-base ${base}.${fullReviewWay(base)}`);
+ if(commits.length>MAX_BASE_MERGES)throw Error(`${commits.length} merges of ${base} follow the previous review's HEAD ${previousHead}, more than the ${MAX_BASE_MERGES} merge-check follows back to a reviewed HEAD, so a check of their resolutions alone would not be accepted; run a full review with --diff-base ${base}.${fullReviewWay(targetDirectory,base)}`);
  return {only:true,why:null,baseCommit,merges:commits.map(([sha])=>sha)};
 }
 
@@ -1763,7 +1770,7 @@ export async function runHostSession(options){
    // #2315: past the limit, claude and codex split the review themselves (runSplitReview), a first review and a re-check
    // alike. The subagent route (one Agent call per request) still stops: the parent splits it with --diff-path.
    if(error.hostSessionDiagnostic&&!part&&!subagent)throw Object.assign(error,{splitReview:true});
-   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it.${fullReviewWay(previous.base)}`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
+   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it.${fullReviewWay(targetDirectory,previous.base)}`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
    throw error;
   }
  };
@@ -2054,7 +2061,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  // #2502: a re-check too large to split names the new first review too (a full review takes over what the chain left open).
  let plan;try{plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});}
- catch(error){if(previous&&error instanceof Error&&!error.code)error.message+=fullReviewWay(previous.base);throw error;}
+ catch(error){if(previous&&error instanceof Error&&!error.code)error.message+=fullReviewWay(targetDirectory,previous.base);throw error;}
  if(options.retryInitialBase!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;
  const carriedQuestions=targetHead?carriedQuestionRecords(targetDirectory,targetHead,plan.mergeBase,branch,previous,detachedBranches??[]):[];

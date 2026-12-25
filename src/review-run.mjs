@@ -1159,9 +1159,17 @@ export async function runReviewRun(args,deps={}){
    return out;
   }catch{return null;}
  };
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ const restart=(base=null)=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:base??owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
- const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
+ const allowedRestart=(base=null)=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart(base)}`;
+ // #2502: the new first review after the base took the chain's first reviewed HEAD in, nothing being open: this call with
+ // --restart from the base host-session found (not the base the chain recorded, which may be a stale local branch) and,
+ // where the call gave no request file, the chain's request (restart-<NNN>.md; it holds what --issue gave).
+ const headInBaseRestart=base=>{
+  const keep=base?args.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base'):args,file=keep.includes('--request-file')?null:restartPrompt();
+  const words=file?keep.filter((a,i,list)=>a!=='--issue'&&list[i-1]!=='--issue'):keep;
+  return reviewRunCommands({cli,worktree,args:[...words,...(base?['--base',base]:[]),...(file?['--request-file',file]:[])]})('restart');
+ };
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
@@ -1777,7 +1785,7 @@ export async function runReviewRun(args,deps={}){
   // evidence. The way on is a new first review from the merge base, written into this record so review-run continues it.
   if(error?.code==='ASC_HEAD_IN_BASE'&&recheck&&last){
    stdout.push(`ASC review-run: この鎖の初回がレビューしたHEADは、別の変更でbaseに入った。この鎖はPRのmerge baseから始まらないため、再確認を続けてもmerge-checkは受け付けない。Reviewerを起動していない。前の鎖の未解決の指摘は、merge baseからの新しい初回のレビューが引き継ぎ、新しいHEADで1件ずつ確かめる。その鎖がHigh 0・Medium 0で終わればmerge-checkが前の記録を解決する。`,
-    openOf(last)>0?`次: ${allowedRestart()}`:`次: 新しい初回からレビューする: ${cmd('restart')}`);
+    openOf(last)>0?`次: ${allowedRestart(error.base??null)}`:`次: 新しい初回からレビューする: ${headInBaseRestart(error.base??null)}`);
    return done(2);
   }
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}

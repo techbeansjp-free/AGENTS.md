@@ -33,6 +33,20 @@ test('#2502: a re-check of a chain whose reviewed HEAD is in the base is not lau
  assert.deepEqual(openChain(f.repo)?.statusSha256,owed.statusSha256,'the stop settles nothing');
 });
 
+// (CodeRabbit on 952fb63b2) The base the new first review starts from is the one host-session found, not the stale local
+// branch the chain recorded: a review from it would not start at the PR's merge base either.
+test('#2502: with a local base branch not updated since, the new first review named starts from its remote branch',async t=>{
+ const {f}=await shape(t);
+ const stale=git(f.repo,'rev-parse','main~1');
+ git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','main'));git(f.repo,'branch','-f','main',stale);
+ f.commit('lib/fix.mjs','export const fix=1;\n');
+ const before=f.launches().length,result=await f.run([]),text=String(result.stdout);
+ assert.equal(result.exitCode,2,text);assert.equal(f.launches().length,before);
+ assert.match(text,/別の変更でbaseに入った/);
+ assert.match(text,/host-session claude .*--diff-base origin\/main /,'the base host-session found');
+ assert.doesNotMatch(text,/--diff-base main /);
+});
+
 test('#2502: a new first review from the merge base after it carries the findings, and review-run names merge-check',async t=>{
  const {f,owed}=await shape(t);
  f.review(CLEAN);
@@ -89,12 +103,15 @@ test('#2502: host-session also refuses the re-check when the first review record
  assert.throws(()=>headInBaseStop(f.repo,reviewed,'main'),error=>error.code==='ASC_HEAD_IN_BASE','a branch base that contains it');
  // A local branch base not updated since is read as its remote branch of the same name.
  git(f.repo,'branch','-f','stale',fixed);git(f.repo,'update-ref','refs/remotes/origin/stale',git(f.repo,'rev-parse','main'));
- assert.throws(()=>headInBaseStop(f.repo,reviewed,'stale'),error=>error.code==='ASC_HEAD_IN_BASE'&&/origin\/stale now contains/.test(error.message),'a stale local branch');
+ assert.throws(()=>headInBaseStop(f.repo,reviewed,'stale'),error=>error.code==='ASC_HEAD_IN_BASE'&&/origin\/stale now contains/.test(error.message)&&error.base==='origin/stale','a stale local branch');
+ // (CodeRabbit on 952fb63b2) A tag that holds the reviewed HEAD stops too, and is not shown as the base to start from.
+ git(f.repo,'tag','merged-tag',git(f.repo,'rev-parse','main'));
+ assert.throws(()=>headInBaseStop(f.repo,reviewed,'merged-tag'),error=>error.code==='ASC_HEAD_IN_BASE'&&error.base===null&&/--diff-base <base branch>/.test(error.message)&&!/--diff-base merged-tag/.test(error.message),'a tag');
  git(f.repo,'update-ref','-d','refs/remotes/origin/stale');
  // Without a default branch, a re-check too large to split names the new first review (not the recorded commit as base).
  git(f.repo,'symbolic-ref','--delete','refs/remotes/origin/HEAD');
- await assert.rejects(hostReview(f,f.repo,path.join(f.root,'split'),'repo 再確認',['--previous-review',first],{diffMaxBytes:120,diffMaxParts:1}),error=>error.code!=='ASC_HEAD_IN_BASE'&&/too large/.test(error.message)&&/host-session <host> <worktree> --diff-base <base branch>/.test(error.message));
+ await assert.rejects(hostReview(f,f.repo,path.join(f.root,'split'),'repo 再確認',['--previous-review',first],{diffMaxBytes:120,diffMaxParts:1}),error=>error.code!=='ASC_HEAD_IN_BASE'&&/too large/.test(error.message)&&/host-session <host> <worktree> --name <name> .*--diff-base <base branch>/.test(error.message));
  assert.equal(f.launches().length,before);
  // Where the base cannot be told here, a re-check stop that sends the parent to a full review names the same way on.
- assert.throws(()=>remediationScope({targetDirectory:f.repo,targetHead:fixed,previousHead:reviewed,base:'main'}),error=>/branch was rewritten/.test(error.message)&&/host-session <host> <worktree> --diff-base main/.test(error.message)&&/decision owner's approval/.test(error.message));
+ assert.throws(()=>remediationScope({targetDirectory:f.repo,targetHead:fixed,previousHead:reviewed,base:'main'}),error=>/branch was rewritten/.test(error.message)&&/host-session <host> <worktree> --name <name> .*--diff-base main/.test(error.message)&&/decision owner's approval/.test(error.message));
 });
