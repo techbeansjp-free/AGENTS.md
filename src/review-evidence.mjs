@@ -1612,6 +1612,12 @@ export function carriedScopeMatches(open,chainBase,{verifiedBase=null,scopeConta
  // A wider initial review may cover an earlier scope only if the caller establishes the actual repository ancestry.
  return typeof scopeContains==='function'&&fullGitSha(open.targetHead)&&fullGitSha(initialHead)&&scopeContains(open,chainBase,initialHead)===true;
 }
+/** #2502: the way on when the first reviewed HEAD of a chain is already in the base (another change merged it): the chain
+ * cannot be continued, and a new first review from the PR's merge base takes over what it left open. */
+export const HEAD_IN_BASE_LEAD='Start a new first review from the PR\'s merge base';
+// #2502 (decision 3): only commands this text can state itself, each of which runs as written (a contract test runs
+// every way on from it); never what another command is to print.
+export const headInBaseWay=base=>`${HEAD_IN_BASE_LEAD} in a worktree of this branch: host-session <host> <worktree> --name <name> [--model <model> (codex needs it)] --diff-base ${base} --prompt-file <request file> --output-dir <dir> (under review-run, <dir> is the next number of review-run's record, <git-dir>/asc-review/<NNN>/review, so that review-run continues that chain). It takes the High and Medium the earlier chain left open over (review.carried) and judges each at the new HEAD; merge-check accepts that chain once it ends with High 0 and Medium 0. Where the earlier chain left High or Medium open, start it only with the decision owner's approval (review.md). Under review-run: with nothing open, run review-run with the same arguments and --restart; with High or Medium open, fix them and re-check with review-run with the same arguments (without --restart), then, once nothing is open, run it with --restart.`;
 export function carriedProblem(initialItems,entries,open,groups=[],{verifiedBase=null,scopeContains=null}={}){
  if(!open)return null;
  // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is
