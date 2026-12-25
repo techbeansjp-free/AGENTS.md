@@ -1,1 +1,1 @@
-{"enabled": false, "testConventionCommand": ["node", "--test", "test/test_temp_dir.mjs"]}
+{"enabled": false, "testConventionCommand": ["node", "--test", "test/test_temp_dir.mjs"], "testTimeoutMs": 3600000}

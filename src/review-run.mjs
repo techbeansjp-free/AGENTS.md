@@ -84,7 +84,21 @@ export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（comm
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
 const LINE_MAX=320;
-const TEST_TIMEOUT_MS=30*60*1000;
+export const TEST_TIMEOUT_MS=30*60*1000,TEST_TIMEOUT_MIN_MS=60*1000,TEST_TIMEOUT_MAX_MS=4*60*60*1000;
+/**
+ * The time limit of the test review-run runs (the declared testCommand, a --test-command, the convention test): the base's
+ * light-path.json may declare testTimeoutMs (an integer of milliseconds, 1 minute to 4 hours), so a suite that is correct
+ * but slower than the default on a loaded machine completes instead of being cut every time (a re-check reuses the chain's
+ * command, so narrowing it is no way forward there). Read at the base only, as testCommand: the change under review cannot
+ * lengthen its own limit. `config` is localConfig at the base. Returns {ms} or {stop} (a declared value out of range).
+ * An unreadable file keeps the default (the shorter limit; testCommand and testConventionCommand stop on it themselves).
+ */
+export function testTimeout(config){
+ const v=config&&!config.invalid?config.testTimeoutMs:undefined;
+ if(v===undefined)return {ms:TEST_TIMEOUT_MS};
+ if(Number.isInteger(v)&&v>=TEST_TIMEOUT_MIN_MS&&v<=TEST_TIMEOUT_MAX_MS)return {ms:v};
+ return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestTimeoutMs（${oneLine(JSON.stringify(v)??String(v),60)}）が、${TEST_TIMEOUT_MIN_MS}以上${TEST_TIMEOUT_MAX_MS}以下の整数（testの上限のミリ秒。1分から4時間）でない。testしていない。Reviewerを起動していない。baseの宣言を直すか消す（消せば上限は${minutesSeconds(TEST_TIMEOUT_MS)}）。`};
+}
 
 /** #2518: the options that continue an existing chain (a re-check's question dispositions). The check refuses them beside
  * --restart, and the restart command drops them with their values (reviewRunCommands): one list for both. */
@@ -497,7 +511,8 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  }
  // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
  {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
- const x=execTest({worktree,declared,command:o.testCommand,run,platform});
+ const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return {ok:false,message:limit.stop};
+ const x=execTest({worktree,declared,command:o.testCommand,run,platform,timeoutMs:limit.ms});
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
  if(after!==head||status===null||status!=='')return {ok:false,message:`ASC review-run: test（${oneLine(x.shown,160)}）の実行でworktreeかHEADが変わった。Reviewerを起動していない。testが書いた変更を確かめ、戻すかcommitしてから同じ命令を実行する。log: ${x.logFile}`};
@@ -538,10 +553,10 @@ function givenTestStop(command,worktree,decide){
  * #2430: in a process group of its own (src/test-process-group.mjs), so at the limit the runner itself gets SIGTERM and
  * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
  */
-function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform}){
+function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform,timeoutMs=TEST_TIMEOUT_MS}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
- const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:TEST_TIMEOUT_MS};
+ const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs};
  let t;const started=Date.now();
  try{
   t=declared?run(declared[0],declared.slice(1),io):run(command,{...io,shell:true});
@@ -550,7 +565,7 @@ function execTest({worktree,declared,command,convention=false,run=groupSpawnSync
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
  let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
- return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared),convention,elapsedMs:Date.now()-started};
+ return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared),convention,elapsedMs:Date.now()-started,timeoutMs};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -579,14 +594,14 @@ function testFailure(x,then){
  // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
  if(t.error?.code==='ETIMEDOUT'){
   // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
-  const running=interruptedTests(x.log);
+  const running=interruptedTests(x.log),limit=x.timeoutMs??TEST_TIMEOUT_MS;
   const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
   // A declared testCommand runs before --test-command (runVerification), so the way to narrow it is the declaration; the
   // convention test is the base's testConventionCommand, which neither of them changes (CodeRabbit on #2423).
   const narrow=x.convention?'baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）':x.declared?'.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）':'--test-commandで対象を絞って';
-  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。log: ${x.logFile}`;
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
@@ -752,15 +767,16 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  if(!plan&&o.noTest===undefined){const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)lines.push(unused);}
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
  {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
  if(plan.conventions){
   const refused=testCommandStop(plan.conventions,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
-  const cx=execTest({worktree,declared:plan.conventions,convention:true,run});
+  const cx=execTest({worktree,declared:plan.conventions,convention:true,run,timeoutMs:limit.ms});
   const failed=testFailure(cx,'試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   lines.push(testPassed(cx,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前の規約のtest（試験fileを変えたので実行） '));
  }
- const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
+ const x=execTest({worktree,declared:plan.declared,command:plan.command,run,timeoutMs:limit.ms});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
