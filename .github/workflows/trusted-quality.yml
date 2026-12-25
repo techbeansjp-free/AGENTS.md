@@ -3,6 +3,10 @@ name: trusted project品質契約
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
+  # merge queueでも同じ必須checkを報告する（#2488）。列では、trustedはmerge groupの親（列で前にあるPRを含む）、candidateはmerge groupのcommit。
+  # 列で動くこのfileはcandidate側の定義になる。保護fileなので、その定義はPRの時点でbaseのvalidatorが登録→適用の2段で検証済み。
+  merge_group:
+    types: [checks_requested]
 
 # base commitのvalidatorだけでcandidateの固定設定fileを読む。candidate code、script、依存は実行しない。
 permissions:
@@ -21,18 +25,34 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: trusted baseを取得する
+        if: github.event_name == 'pull_request_target'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: trusted baseを取得する（merge queue）
+        if: github.event_name == 'merge_group'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
           path: trusted
           persist-credentials: false
       - name: trusted validatorの依存だけを固定導入する
         working-directory: trusted
         run: npm ci --ignore-scripts
       - name: candidateを実行せず固定fileとして取得する
+        if: github.event_name == 'pull_request_target'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: candidateを実行せず固定fileとして取得する（merge queue）
+        if: github.event_name == 'merge_group'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.head_sha }}
           path: candidate
           persist-credentials: false
       - name: base validatorでcandidate品質設定を検証する
