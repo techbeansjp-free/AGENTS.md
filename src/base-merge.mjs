@@ -127,7 +127,8 @@ export function reproducedMerge(directory,{merge,pr,base}){
  let scratch=null;
  try{
   scratch=fs.mkdtempSync(path.join(os.tmpdir(),'asc-merge-'));
-  if(spawnSync('git',['init','--bare','--quiet',`--object-format=${format.stdout.trim()}`,scratch],{...options,env}).status!==0)return unknown('Git could not create a scratch repository');
+  // (CodeRabbit) No template: a template's info/attributes would be copied in and apply despite --attr-source.
+  if(spawnSync('git',['init','--bare','--quiet','--template=',`--object-format=${format.stdout.trim()}`,scratch],{...options,env}).status!==0)return unknown('Git could not create a scratch repository');
   const scratchEnv={...env,GIT_DIR:scratch,GIT_ALTERNATE_OBJECT_DIRECTORIES:path.join(gitPathOutput(common.stdout),'objects')};
   // A patch is read as latin1, one character per byte, so lines that are not UTF-8 are compared as they are.
   const git=(args,codes=[0],encoding='utf8')=>{const r=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{...options,encoding,env:scratchEnv,cwd:scratch});return codes.includes(r.status)&&!r.error?r:null;};
@@ -170,7 +171,10 @@ export function reproducedMerge(directory,{merge,pr,base}){
    const r=patchParts(reviewed),m=patchParts(merged),b=patchParts(onBase);
    // Removed lines must match exactly: a reviewed removal the base side also made (for example by editing that line)
    // that the merge then shows as nothing is the case of union reviving an edited row, which needs review.
-   if(r.header!==m.header||r.changed['-'].join('\n')!==m.changed['-'].join('\n')||r.changed['-'].length!==m.changed['-'].length||!carried(r.changed['+'],m.changed['+'],b.changed['+']))lost.push(file);
+   // (CodeRabbit) An empty merge change: the merge holds the base side's file, which already has every reviewed added
+   // line (the PR added X, the base X and Y). The PR side then may not have removed a line or changed the mode.
+   const sameHeader=merged?r.header===m.header:!/^(?:old|new|deleted file|new file) mode /m.test(r.header);
+   if(!sameHeader||r.changed['-'].join('\n')!==m.changed['-'].join('\n')||r.changed['-'].length!==m.changed['-'].length||!carried(r.changed['+'],m.changed['+'],b.changed['+']))lost.push(file);
   }
   if(lost.length)return refuse("the merge does not carry the PR side's own change as it was (lines added and removed) at",lost);
   return {clean:true,reason:null,paths:[]};

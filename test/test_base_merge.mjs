@@ -243,3 +243,12 @@ test('(CodeRabbit) GitHub lists that cannot be read are asked of Git; when Git c
  r.append('history.md','| by hand |\n');r.ok('commit','-q','--amend','--no-edit','-a','--no-verify');
  assert.throws(()=>checkReviewed(gh,'o/r',r.sha('HEAD'),reviewed,'main',r.dir),/300-file limit.*Git/);
 });
+
+test('(CodeRabbit) every reviewed added line already on the base: the merge changes nothing and carries the PR side',()=>{
+ const r=repoOf();r.write('.gitattributes','f.txt merge=union\n');r.write('f.txt','a\n');r.commit('init');r.ok('branch','pr');
+ r.write('f.txt','a\nX\nY\n');r.commit('base adds X and Y');
+ r.ok('checkout','-q','pr');r.write('f.txt','a\nX\n');r.commit('pr adds X');
+ mergeMain(r,'pr');
+ assert.equal(fs.readFileSync(path.join(r.dir,'f.txt'),'utf8'),'a\nX\nY\n');
+ expectClean(reproducedMerge(r.dir,sides(r)),'the reviewed line is on the base already');
+});
