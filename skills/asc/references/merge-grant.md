@@ -32,7 +32,7 @@ GitHubでは`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --bas
 
 ## 必須checkが無い場合
 
-GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHubのcheckを各`--require-check <name>`で指定するか、ローカルの検証を照合する。ローカルでは`local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>`で、baseの`.agent-skill-chain/light-path.json`の`testCommand`をPRのHEADのclean checkoutで実行する。exit 0なら証拠とlogをそのまま保管し、merge直前の`merge-check`に`--local-check <evidence>`を足す。HEADかbaseが変われば取り直す。設定済みの必須checkは代替できない。GitHubのプランの制約でrulesetsのAPIが`Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)`を返すrepositoryも、rulesetsが無いものとして同じ手順になる。それ以外の読めない応答は`unreadable`のまま失敗する。
+GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHubのcheckを各`--require-check <name>`で指定するか、ローカルの検証を照合する。ローカルでは`local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>`で、baseの`.agent-skill-chain/light-path.json`の`testCommand`をPRのHEADのclean checkoutで実行する。exit 0なら証拠とlogをそのまま保管し、merge直前の`merge-check`に`--local-check <evidence>`を足す。HEADかbaseが変われば取り直す。baseに`testCommand`の宣言も無ければ、`review-run`のレビューの鎖の検証を使う（鎖が合格した場合だけ）。鎖が検証の命令を記録していれば、`local-check`に`merge-check`と同じ`--review-status <status.json>...`を足してその命令を実行し、証拠を`--local-check`で渡す。testの無いprojectの`--no-test`の鎖なら`local-check`は要らず、`merge-check`がPRのHEADにtestが無いことを読み直す。`requiredChecks`が通らなければ、そのdetailが示す手順に従う。設定済みの必須checkは代替できない。GitHubのプランの制約でrulesetsのAPIが`Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)`を返すrepositoryも、rulesetsが無いものとして同じ手順になる。それ以外の読めない応答は`unreadable`のまま失敗する。
 
 ## レビューの質問が残る場合
 

@@ -27,7 +27,7 @@ import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -912,6 +912,7 @@ export function hostSessionSummary(state){
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
  if(typeof state.failure?.errorLine==='string')parts.push(`error=${JSON.stringify(state.failure.errorLine)}`);
+ if(typeof state.failure?.detail?.rule==='string')parts.push(`rule=${state.failure.detail.rule}`);
  if(state.authorizationRemediation)parts.push(`authorization-rules=${state.schema===SPLIT_REVIEW_SCHEMA?SPLIT_INDEX_FILE:'status.json'}#authorizationRemediation`);
  // #2315: a review host-session split: its parts, and the index that --previous-review and merge-check take.
  if(state.schema===SPLIT_REVIEW_SCHEMA)parts.push(`parts=${state.parts.length}`,`status=${value(path.join(dir,SPLIT_INDEX_FILE))}`);
@@ -956,7 +957,7 @@ export function splitReviewFailure(states,count){
  return {cause:failed.failure?.cause??'stopped',action:`組${failedAt+1}/${count}（${failed.outputDir}）が完了しなかった：${failed.failure?.action??failed.stopped??failed.error}。分けたレビューは全組が完了するまで未完了。原因を直し、同じコマンドを新しい--output-dirで実行し直す（全組を起動し直す）。`,
   ...(typeof failed.failure?.errorLine==='string'?{errorLine:failed.failure.errorLine}:{})};
 }
-export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${typeof state.failure.errorLine==='string'?`error: ${state.failure.errorLine}\n`:''}${questionDetailLine(state.failure)}${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
  const noted=state.review?.remediationNoteSha256;
@@ -1042,6 +1043,25 @@ export function probeNotApplicableGuidance(status,cli=ascCli()){
 }
 // #2411: a commit after a review without High or Medium is re-checked by its diff alone, not by a new first review.
 const DELTA_NOTE='この後にcommitを足した場合は（baseのclean mergeを除く）、同じ--previous-review <この出力先>で、足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。';
+/**
+ * The rule a refused result broke and the lines it is about (questionIssueDetail), as failure.detail. It only describes the
+ * failure: one that cannot be computed leaves the failure without it and never changes the status.
+ */
+function questionDetailOf(resultText,review,options){
+ try{const detail=questionIssueDetail(resultText,review,options);return detail?{detail}:{};}catch{return {};}
+}
+// A split review names the part whose result was refused, with that part's detail (or, for a part saved as completed and
+// refused when the parts are joined, the detail read by the same rule as that check).
+function splitQuestionDetail(state,part){
+ let detail=state.failure?.detail;
+ if(!detail)try{detail=questionDetailOf(fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),state.review,{saved:true}).detail;}catch{detail=null;}
+ return detail?{detail:{part,...detail}}:{};
+}
+const questionDetailLine=failure=>{
+ const detail=failure?.detail;
+ if(failure?.cause!=='review-question-evidence'||typeof detail?.rule!=='string'||!Array.isArray(detail.lines))return '';
+ return `${detail.part?`組${detail.part}: `:''}${questionIssueLine(detail)}\n`;
+};
 const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
@@ -1203,7 +1223,7 @@ function finalStatusText(state){
   if(!state.gitDir||!state.gitCommonDir||!('branch' in state)||state.branch!==null&&!validBranchName(state.branch)||!sameReviewRepository(state.gitCommonDir,[{status:state}]))throw Error('The prepared Git review does not establish its repository, worktree and branch ownership; prepare a new review in the current version');
   assertReviewBranch(state.targetDirectory,state.branch);
   const resultText=fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8'),questionProblem=reviewQuestionProblem(resultText,state.review);
-  if(questionProblem){state.status='failed';state.error=questionProblem;state.failure={cause:'review-question-evidence',action:QUESTION_RETRY_NOTE};}
+  if(questionProblem){state.status='failed';state.error=questionProblem;state.failure={cause:'review-question-evidence',action:QUESTION_RETRY_NOTE,...questionDetailOf(resultText,state.review)};}
   const text=JSON.stringify(state,null,2)+'\n';
   const file=path.join(state.outputDir,'status.json');
   // Old records are removed only after the new status is durable enough to be read by the evidence checker.
@@ -2145,7 +2165,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const verdict=completed&&verdicts.every(Boolean)?{high:sum('high'),medium:sum('medium'),low:sum('low'),
   ...(verdicts.some(v=>Number.isInteger(v.question))?{question:sum('question')}:{})}:null;
  const parts=states.map((state,index)=>({dir:names[index],paths:plan.parts[index].paths.length,...(plan.parts[index].segment?{segment:plan.parts[index].segment}:{}),status:state.status,verdict:verdicts[index],diffBytes:state.diff?.bytes??null,requestBytes:state.requestBytes??null,tokens:partTokens(path.join(outputDir,names[index])),...(state.stopped?{stopped:state.stopped}:{}),...(state.failure?{cause:state.failure.cause}:{})}));
- const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
+ const failure=invalidQuestion>=0?{cause:'review-question-evidence',action:`組${invalidQuestion+1}/${count}（${states[invalidQuestion].outputDir}）。${QUESTION_RETRY_NOTE}`,...splitQuestionDetail(states[invalidQuestion],invalidQuestion+1)}:missingVerdict>=0?{cause:'review-verdict-missing',action:`組${missingVerdict+1}/${count}（${states[missingVerdict].outputDir}）に判定行が無い。新しい--output-dirで同じレビューをやり直す。`}:splitReviewFailure(states,count);
  const first=states.find(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},

@@ -1587,6 +1587,11 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  const f=recheckFixture(t);
  const invalid=await f.review('## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
  assert.equal(invalid.result.status,'failed');assert.equal(invalid.result.failure.cause,'review-question-evidence');
+ // The record and the output name the rule and the lines it is about (the listed question and the verdict line), by their
+ // numbers in result.txt as saved (ASC's re-check line stands before the verdict line).
+ assert.deepEqual(invalid.status.failure.detail,{rule:'questions-over-verdict',what:'## ASC questionsの下のQ<n>の数が判定行のquestion=より多い',lines:[{line:2,text:'Q1 check reach'},{line:4,text:'ASC-REVIEW high=0 medium=0 low=0 question=0'}]});
+ assert(failureLines(invalid.status).includes('合わなかった規則（questions-over-verdict）: ## ASC questionsの下のQ<n>の数が判定行のquestion=より多い。該当する行: 2行目 "Q1 check reach"、4行目 "ASC-REVIEW high=0 medium=0 low=0 question=0"。\n'),failureLines(invalid.status));
+ assert.match(hostSessionSummary(invalid.status),/ cause=review-question-evidence rule=questions-over-verdict /);
  const source=loadReviewStatus([invalid.outputDir])[0].statusSha256;
  const next=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
  assert.equal(next.result.status,'completed');
@@ -1597,6 +1602,31 @@ test('an invalid question verdict remains an obligation after a fresh review',as
  const checked=await f.review(`- r0-${source}-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n`,{previousReviews:[next.outputDir],inScopeQuestions:[`r0-${source}-Q1`]});
  assert(checked.sent.includes('Q1 check reach'),checked.sent);
  const complete=verifyEvidenceChain(loadReviewStatus([next.outputDir,checked.outputDir]));assert.equal(complete.ok,true,complete.reason);assert.equal(complete.questions[0].askedBy.at(-1).clean,true);
+});
+// A re-check whose answer to a reached question is not in its exact form names that line and the form, in status.json
+// and in the output; the review stays refused. The request tells the Reviewer that form.
+test('a malformed answer line of a reached question is named with its rule, and the request gives the exact form',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('M1 shared.txt\n## ASC questions\nQ1 does the first caller reach this?\nASC-REVIEW high=0 medium=1 low=0 question=1\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIXED\n');
+ const cases=[
+  ['- M1 shared.txt: resolved\n- r0-Q1: resolved (the caller is checked now)\nASC-REVIEW high=0 medium=0 low=0 question=0\n','answer-malformed',[{line:2,text:'- r0-Q1: resolved (the caller is checked now)'}]],
+  ['## ASC questions\nNone\n\n## ASC findings\n- M1 shared.txt: unresolved (shared.txt:1, still wrong)\n- r0-Q1: unresolved (shared.txt:1-3, still reached)\nASC-REVIEW high=0 medium=1 low=0 question=0\n','answer-malformed',[{line:6,text:'- r0-Q1: unresolved (shared.txt:1-3, still reached)'}]],
+  ['- r0-Q1: resolved\n- M1 shared.txt: resolved\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n','answer-repeated',[{line:1,text:'- r0-Q1: resolved'},{line:3,text:'- r0-Q1: resolved'}]],
+  ['- M1 shared.txt: resolved\n- r0-Q1: unresolved (shared.txt:1, still reached)\nASC-REVIEW high=0 medium=0 low=0 question=0\n','unresolved-without-finding',[{line:2,text:'- r0-Q1: unresolved (shared.txt:1, still reached)'},{line:4,text:'ASC-REVIEW high=0 medium=0 low=0 question=0'}]],
+ ];
+ for(const [text,rule,lines] of cases){
+  const failed=await f.review(text,{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+  assert.equal(failed.result.status,'failed',text);assert.equal(failed.status.failure.cause,'review-question-evidence');
+  const detail=failed.status.failure.detail;
+  assert.deepEqual([detail.rule,detail.question,detail.lines],[rule,'r0-Q1',lines],text);
+  const output=failureLines(failed.status);
+  assert(output.includes(`合わなかった規則（${rule}）: ${detail.what}（質問 r0-Q1）。該当する行: ${lines.map(l=>`${l.line}行目 ${JSON.stringify(l.text)}`).join('、')}。\n`),output);
+  assert(failed.sent.includes('Write each such answer line alone and exactly in that form: nothing after resolved or after the closing bracket, no marks around the id, and one line number in <file:line>.'),'the request gives the exact form');
+ }
+ // The exact form still completes, with no detail.
+ const ok=await f.review('- M1 shared.txt: resolved\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1']});
+ assert.equal(ok.result.status,'completed',ok.result.error);assert.equal(ok.status.failure,undefined);
 });
 // #2461: the four steps of PR #2455. A re-check whose question evidence was invalid is run again at the same HEAD and
 // carries its question; a fix and a re-check of later commits follow; then only a clean merge of the base. The carried
@@ -3088,6 +3118,10 @@ test('M11: a split re-check missing a requested question response retains its pa
  const invalid=await f.review('ASC-REVIEW high=0 medium=1 low=0 question=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1'],diffMaxBytes:12000});
  assert.equal(invalid.result.status,'failed');assert.equal(invalid.result.failure.cause,'review-question-evidence');
  assert(invalid.status.parts.length>1);assert(invalid.status.parts.every(part=>part.status==='failed'&&part.verdict.medium===1));
+ // The split index names the part, the rule and the question (no line names it, so none is shown), and so does the output.
+ const {what,...detail}=invalid.status.failure.detail;
+ assert.deepEqual(detail,{part:1,rule:'answer-missing',question:'r0-Q1',lines:[]});
+ assert(failureLines(invalid.status).includes(`組1: 合わなかった規則（answer-missing）: ${what}（質問 r0-Q1）。該当する行は無い。\n`),failureLines(invalid.status));
  const text=fs.readFileSync(path.join(invalid.outputDir,'result.txt'),'utf8');
  assert.match(text,/同じレビューをやり直す/);assert(!text.includes(`--previous-review ${shellArg(invalid.outputDir)}`));
  assert.equal(verifyEvidenceChain(loadReviewStatus([first.outputDir,invalid.outputDir])).ok,false);
