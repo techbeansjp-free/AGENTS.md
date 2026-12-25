@@ -35,16 +35,17 @@ test('a quote of a full reference link with empty text shows no words and settle
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
 const NARROW=/--test-commandで対象を絞って/;
+const REPLACE=/同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する/;
 const UNCHANGED=/--test-commandを付けても変わらない/;
 
-test('a re-check cut at the limit on a chain that takes a replacement names --test-command, not that it changes nothing',async t=>{
+test('a re-check cut at the limit on a chain that takes a replacement names replacing the command by --test-command, not that it changes nothing',async t=>{
  // --pre-commit: a chain whose first verification showed no count line takes a replacement; one that has passed with a
  // count line since (proven) or adopted its command does not, and keeps the recorded way.
  const f=setup(t);
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
  const step=bound=>preCommitStep({worktree:f.repo,base:'main',o:{},recheck:true,bound,last:null,run:cutRun(),cmd:()=>'review-run',warn:()=>[]});
  const open=await step({test:'npm test',verification:'no-evidence'});
- assert.equal(open.stop,true);assert.match(open.lines.at(-1),NARROW,open.lines.at(-1));assert.doesNotMatch(open.lines.at(-1),UNCHANGED);
+ assert.equal(open.stop,true);assert.match(open.lines.at(-1),REPLACE,open.lines.at(-1));assert.doesNotMatch(open.lines.at(-1),UNCHANGED);assert.doesNotMatch(open.lines.at(-1),NARROW);
  for(const bound of [{test:'npm test',verification:'no-evidence',proven:true},{test:'npm test',verification:'no-evidence',adopted:true},{test:'npm test',verification:'run'}]){
   const kept=await step(bound);
   assert.equal(kept.stop,true);assert.match(kept.lines.at(-1),UNCHANGED,JSON.stringify(bound));assert.doesNotMatch(kept.lines.at(-1),NARROW);
@@ -61,5 +62,5 @@ test('the re-check after the commit of a chain whose first verification showed n
  const seen=[];
  const cut=await runReviewRun([f.repo,'--base','main'],{...f.deps,runVerification:a=>runVerification({...a,run:cutRun(seen)})});
  assert.equal(cut.exitCode,2,cut.stdout);assert.deepEqual(seen,[quiet],'the recorded command ran');assert.equal(f.launches().length,1);
- assert.match(cut.stdout,/が時間切れで打ち切られた/,cut.stdout);assert.match(cut.stdout,NARROW,cut.stdout);assert.doesNotMatch(cut.stdout,UNCHANGED,cut.stdout);
+ assert.match(cut.stdout,/が時間切れで打ち切られた/,cut.stdout);assert.match(cut.stdout,REPLACE,cut.stdout);assert.doesNotMatch(cut.stdout,UNCHANGED,cut.stdout);assert.doesNotMatch(cut.stdout,NARROW,cut.stdout);
 });

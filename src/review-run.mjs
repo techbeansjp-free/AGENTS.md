@@ -678,7 +678,8 @@ function givenTestStop(command,worktree,decide){
  * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
  * `recorded`: the command is not this call's --test-command but the one the chain recorded ('recheck': its first review,
  * on a chain that does not take a replacement (recheckTestCommand); 'chain': the failed re-check a new first review takes
- * over), which a --test-command does not change (unusedTestCommand).
+ * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's, on a chain whose
+ * re-check takes a --test-command in its place (recheckTestCommand).
  */
 function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
@@ -734,6 +735,7 @@ function testFailure(x,then){
   const way=x.convention?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する'
    :x.declared?'時間のかかる試験fileを速くするか、.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する'
    :x.recorded==='recheck'?'時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandを付けても変わらない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で.agent-skill-chain/light-path.jsonにtestCommandを宣言してcommitし、同じ命令を実行する（再確認は宣言の命令で検証し、宣言は差分としてReviewerが読む）'
+   :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する（Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないかを確かめる）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
    :'時間のかかる試験fileを速くするか、--test-commandで対象を絞って同じ命令を実行する';
   return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(TEST_TIMEOUT_MS)}、経過${minutesSeconds(x.elapsedMs??TEST_TIMEOUT_MS)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。log: ${x.logFile}`;
@@ -925,7 +927,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  }
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
- const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test&&!recheckTestCommand(bound,o.testCommand).replaceable?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
+ const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?(recheckTestCommand(bound,o.testCommand).replaceable?'replaceable':'recheck'):null):chainTest&&plan.command===chainTest?'chain':null;
  const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1905,7 +1907,7 @@ export async function runReviewRun(args,deps={}){
   // The chain's own command; or, for a chain verified by none (--no-test), the one the parent gives now; or that one
   // for a chain whose first verification showed no count line (recheckTestCommand).
   const chosen=recheckTestCommand(bound,o.testCommand);
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:storedTest&&chosen.command===storedTest&&!chosen.replaceable?'recheck':null});
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:storedTest&&chosen.command===storedTest?(chosen.replaceable?'replaceable':'recheck'):null});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
