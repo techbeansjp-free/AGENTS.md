@@ -46,6 +46,11 @@ test('a re-check cut at the limit on a chain that takes a replacement names repl
  const step=bound=>preCommitStep({worktree:f.repo,base:'main',o:{},recheck:true,bound,last:null,run:cutRun(),cmd:()=>'review-run',warn:()=>[]});
  const open=await step({test:'npm test',verification:'no-evidence'});
  assert.equal(open.stop,true);assert.match(open.lines.at(-1),REPLACE,open.lines.at(-1));assert.doesNotMatch(open.lines.at(-1),UNCHANGED);assert.doesNotMatch(open.lines.at(-1),NARROW);
+ // The command given in its place, cut at the limit too, gets the same way (a command keeping the same tests), not narrowing.
+ const seen=[];
+ const given=await preCommitStep({worktree:f.repo,base:'main',o:{testCommand:'node --test test/one.mjs'},recheck:true,bound:{test:'npm test',verification:'no-evidence'},last:null,run:cutRun(seen),cmd:()=>'review-run',warn:()=>[]});
+ assert.equal(given.stop,true);assert.deepEqual(seen,['node --test test/one.mjs'],'the given command replaced the recorded one');
+ assert.match(given.lines.at(-1),REPLACE,given.lines.at(-1));assert.doesNotMatch(given.lines.at(-1),NARROW);
  for(const bound of [{test:'npm test',verification:'no-evidence',proven:true},{test:'npm test',verification:'no-evidence',adopted:true},{test:'npm test',verification:'run'}]){
   const kept=await step(bound);
   assert.equal(kept.stop,true);assert.match(kept.lines.at(-1),UNCHANGED,JSON.stringify(bound));assert.doesNotMatch(kept.lines.at(-1),NARROW);
@@ -63,4 +68,8 @@ test('the re-check after the commit of a chain whose first verification showed n
  const cut=await runReviewRun([f.repo,'--base','main'],{...f.deps,runVerification:a=>runVerification({...a,run:cutRun(seen)})});
  assert.equal(cut.exitCode,2,cut.stdout);assert.deepEqual(seen,[quiet],'the recorded command ran');assert.equal(f.launches().length,1);
  assert.match(cut.stdout,/が時間切れで打ち切られた/,cut.stdout);assert.match(cut.stdout,REPLACE,cut.stdout);assert.doesNotMatch(cut.stdout,UNCHANGED,cut.stdout);assert.doesNotMatch(cut.stdout,NARROW,cut.stdout);
+ // The command given in its place is cut at the limit too: the way is still a command keeping the same tests.
+ const replaced=await runReviewRun([f.repo,'--base','main','--test-command',f.given],{...f.deps,runVerification:a=>runVerification({...a,run:cutRun(seen)})});
+ assert.equal(replaced.exitCode,2,replaced.stdout);assert.deepEqual(seen,[quiet,f.given],'the given command ran in its place');
+ assert.match(replaced.stdout,REPLACE,replaced.stdout);assert.doesNotMatch(replaced.stdout,NARROW,replaced.stdout);
 });

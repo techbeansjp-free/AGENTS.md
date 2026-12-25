@@ -678,8 +678,8 @@ function givenTestStop(command,worktree,decide){
  * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
  * `recorded`: the command is not this call's --test-command but the one the chain recorded ('recheck': its first review,
  * on a chain that does not take a replacement (recheckTestCommand); 'chain': the failed re-check a new first review takes
- * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's, on a chain whose
- * re-check takes a --test-command in its place (recheckTestCommand).
+ * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's or the one that
+ * replaced it, on a chain whose re-check takes a --test-command in its place (recheckTestCommand).
  */
 function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
@@ -927,7 +927,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  }
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
- const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?(recheckTestCommand(bound,o.testCommand).replaceable?'replaceable':'recheck'):null):chainTest&&plan.command===chainTest?'chain':null;
+ const recorded=plan.declared?null:recheck?(recheckTestCommand(bound,o.testCommand).replaceable&&[bound.test,o.testCommand].includes(plan.command)?'replaceable':typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
  const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1907,7 +1907,7 @@ export async function runReviewRun(args,deps={}){
   // The chain's own command; or, for a chain verified by none (--no-test), the one the parent gives now; or that one
   // for a chain whose first verification showed no count line (recheckTestCommand).
   const chosen=recheckTestCommand(bound,o.testCommand);
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:storedTest&&chosen.command===storedTest?(chosen.replaceable?'replaceable':'recheck'):null});
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:chosen.replaceable&&(chosen.replaced||chosen.command===storedTest)?'replaceable':storedTest&&chosen.command===storedTest?'recheck':null});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
