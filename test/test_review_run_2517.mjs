@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {runVerification,runReviewRun,preCommitStep} from '../src/review-run.mjs';
+import {changesAuthorization} from '../src/authz-line.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
 import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,statusFile} from './helpers/review-run-fixtures.mjs';
 
@@ -58,15 +59,19 @@ test('a re-check cut at the limit goes on by the way it names: the declaration i
  assert.deepEqual(seen,[f.given,f.given],'both calls ran the recorded command');
  // The way the line names: declare testCommand in the change and commit; the same command then re-checks with it.
  fs.mkdirSync(path.join(f.repo,'.agent-skill-chain'),{recursive:true});
- f.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[process.execPath,path.join(f.root,'project-test.mjs')]})+'\n','declare the test');
+ const declaration=JSON.stringify({testCommand:[process.execPath,path.join(f.root,'project-test.mjs')]});
+ f.commit('.agent-skill-chain/light-path.json',declaration+'\n','declare the test');
  f.review(RESOLVED_ALL);
  const before=f.testRuns();
- // The declaration is a line risk-check reads as naming authorization, so the same command first shows those rules and
- // names --authorization-read; nothing is run or launched before that.
- const asked=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
- assert.equal(asked.exitCode,2,asked.stdout);assert.match(asked.stdout,/This change touches authorization/,asked.stdout);
- assert.match(asked.stdout,/--authorization-read/,asked.stdout);assert.equal(f.launches().length,1);
- const next=await runReviewRun([f.repo,'--base','main','--authorization-read'],{...f.deps,...cut});
+ // Where the declaration's paths name a word of authorization (the Node path under /Users on macOS, not on the Linux
+ // runner), the same command first shows those rules and names --authorization-read; nothing is run or launched before.
+ const authz=changesAuthorization({path:'.agent-skill-chain/light-path.json',addedLines:[declaration]});
+ if(authz){
+  const asked=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
+  assert.equal(asked.exitCode,2,asked.stdout);assert.match(asked.stdout,/This change touches authorization/,asked.stdout);
+  assert.match(asked.stdout,/--authorization-read/,asked.stdout);assert.equal(f.launches().length,1);
+ }
+ const next=await runReviewRun([f.repo,'--base','main',...(authz?['--authorization-read']:[])],{...f.deps,...cut});
  assert.equal(next.exitCode,0,next.stdout);assert.equal(f.launches().length,2,'the re-check is launched');
  assert.equal(seen.length,2,'the recorded command is not run again');assert.ok(f.testRuns()>before,'the declared test ran');
 });
