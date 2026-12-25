@@ -104,3 +104,14 @@ test('--pre-commit runs the test (and the convention test) with the base testTim
  assert.notEqual(step.stop,true,step.lines.join('\n'));
  assert.deepEqual(limits,[5400000,5400000],'the convention test, then the test');
 });
+
+test('a re-check verified with the chain\'s recorded command (config:null) also takes the base testTimeoutMs and names it when cut',t=>{
+ // A re-check cannot change its command (the recorded one runs), so the base's testTimeoutMs is a way forward it accepts.
+ const root=repo(t,{enabled:false,testTimeoutMs:3600000}),ok=runner();
+ const head=git(root,'rev-parse','HEAD');
+ assert.equal(runVerification({worktree:root,base:'main',head,o,config:null,run:ok.run}).ok,true);assert.deepEqual(ok.limits,[3600000]);
+ const plain=repo(t,undefined),cut=runner({cut:true});
+ const v=runVerification({worktree:plain,base:'main',head:git(plain,'rev-parse','HEAD'),o,config:null,run:cut.run});
+ assert.deepEqual(cut.limits,[TEST_TIMEOUT_MS]);
+ assert.match(v.message,/（上限30分0秒、経過\d+分\d+秒）。[\s\S]*baseの\.agent-skill-chain\/light-path\.jsonにtestTimeoutMs（ミリ秒。60000〜14400000）を宣言して上限を延ばせる/,v.message);
+});
