@@ -61,8 +61,10 @@ test('the files ASC installed are not tests of the project: --no-test is taken i
  assert.match(testEvidence(wt,commitAll(wt,'manifest')),/package\.jsonのscripts\.test/);
 });
 
-test('chainTestOf: the first review\'s command, else the last command a re-check adopted',()=>{
- assert.equal(chainTestOf({test:'npm test'},['other']),'npm test');
+test('chainTestOf: the last command a re-check adopted, else the first review\'s command',()=>{
+ // A re-check adopts a command beside a first review's only when it replaced a command whose output showed no count line.
+ assert.equal(chainTestOf({test:'npm test'},['other']),'other');
+ assert.equal(chainTestOf({test:'npm test'},[null,undefined]),'npm test');
  assert.equal(chainTestOf({test:null},[undefined,'a','',null,'b']),'b');
  assert.equal(chainTestOf({test:''},[]),null);assert.equal(chainTestOf(null,[]),null);
 });

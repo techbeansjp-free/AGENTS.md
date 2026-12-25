@@ -548,11 +548,12 @@ export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots){
 export const BINDING_FILE='binding.json',VERIFIED_FILE='verification.json',BINDING_SCHEMA='asc-review-binding/v1';
 const nonEmpty=value=>typeof value==='string'&&value?value:null;
 /**
- * The command a review-run chain verifies with: the one its first review recorded (binding test), else the last one a
- * re-check of a chain begun without a command adopted (verification.json test, in run order). null when none.
+ * The command a review-run chain verifies with: the last one a re-check adopted (verification.json test, in run order:
+ * a chain begun without a command, or one whose first verification showed no count line and whose re-check replaced
+ * it), else the one its first review recorded (binding test). null when none.
  * review-run (before each re-check) and local-check / merge-check (the command run on the PR HEAD) share it.
  */
-export const chainTestOf=(binding,adopted=[])=>nonEmpty(binding?.test)??adopted.map(nonEmpty).filter(Boolean).at(-1)??null;
+export const chainTestOf=(binding,adopted=[])=>adopted.map(nonEmpty).filter(Boolean).at(-1)??nonEmpty(binding?.test)??null;
 /** The run directory `<...>/asc-review/<NNN>` that holds a status.json of review-run (a part's too), or null. */
 export function reviewRunDirOf(file){
  const parts=path.resolve(String(file)).split(path.sep),at=parts.lastIndexOf(STATE_DIR);
