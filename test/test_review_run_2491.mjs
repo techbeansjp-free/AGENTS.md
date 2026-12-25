@@ -542,6 +542,11 @@ test('CodeRabbit: route 2 continues a re-check with the additions review-run cop
  const {REVIEW_AGENT_PATH,reviewAgentBytes}=await import('../src/project-assets.mjs');
  const parent=path.join(f.root,'parent'),config=path.join(f.root,'claude-config');fs.mkdirSync(config);
  fs.mkdirSync(path.dirname(path.join(parent,REVIEW_AGENT_PATH)),{recursive:true});fs.writeFileSync(path.join(parent,REVIEW_AGENT_PATH),reviewAgentBytes());
+ // (review M1 of the delta on f7c6b2cfc) A request file without the additions' text is refused before anything is prepared.
+ const original=path.join(f.root,'original.md');fs.writeFileSync(original,'#45 を直して。空文字列はエラーにする。\n');
+ const without=sessionOptions(['claude-subagent',f.repo,'--name','r2','--previous-review',given.previousReviews[0],'--prompt-file',original,'--output-dir',`${out}-without`,...flags]);
+ await assert.rejects(runHostSession({...without,parentCwd:parent,configDirectory:config}),/does not hold the text of the request additions file/);
+ assert.equal(fs.existsSync(path.join(`${out}-without`,'request.md')),false,'nothing prepared');
  const prepared=await runHostSession({...options,parentCwd:parent,configDirectory:config});
  const state=prepared.result??prepared;assert.equal(state.status,'prepared',JSON.stringify(state.failure??state).slice(0,600));
  assert.deepEqual(state.review.requestAdditions,{sha256,count});assert.equal(state.review.kind,'delta');

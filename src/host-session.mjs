@@ -716,7 +716,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。経路1が利用者の追記つきの再確認なら（status.jsonのreview.requestAdditions）、同じ--request-additions <経路1のrunのrequest-additions.md> --request-additions-sha256 <sha256> --request-additions-count <count>も付ける。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。経路1が利用者の追記つきの再確認なら（status.jsonのreview.requestAdditions）、--prompt-fileには経路1のrunのrequest.md（追記の原文を含む）を渡し、同じ--request-additions <経路1のrunのrequest-additions.md> --request-additions-sha256 <sha256> --request-additions-count <count>も付ける。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
@@ -1722,6 +1722,10 @@ export async function runHostSession(options){
   if(!previousDirs.length)throw Error('Request additions belong to a re-check (--previous-review). Nothing was launched');
   let bytes;try{bytes=fs.readFileSync(additions.file);}catch{throw Error(`The request additions file ${JSON.stringify(additions.file)} cannot be read. Nothing was launched`);}
   if(!/^[a-f0-9]{64}$/.test(additions.sha256)||createHash('sha256').update(bytes).digest('hex')!==additions.sha256||!Number.isSafeInteger(additions.count)||additions.count<1)throw Error('The request additions file does not match the hash it was given with. Nothing was launched');
+  // (review M1 of the delta on f7c6b2cfc) The record says the Reviewer read the additions: the request it is given must
+  // hold their text exactly (route 2 takes the prompt file and the additions apart; review-run writes both on route 1).
+  const text=bytes.toString('utf8').trim();
+  if(!text||!prompt.includes(text))throw Error(`The request (--prompt-file) does not hold the text of the request additions file ${JSON.stringify(additions.file)}; give the request file of the run that copied them (its request.md). Nothing was launched`);
  }
  const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],requestAdditions:Boolean(additions),targetHead,baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
