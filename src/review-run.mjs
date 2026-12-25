@@ -437,7 +437,7 @@ export function testEvidence(worktree,head='HEAD'){
  // read is not "no tests": --no-test is then refused as well.
  const listed=gitRun(worktree,['ls-tree','-r','--name-only','-z',head],{maxBuffer:64*1024*1024});
  if(listed.status!==0)return '追跡fileの一覧を読めないので、testが無いと確かめられない';
- const testFile=listed.stdout.split('\0').find(f=>f&&TRACKED_TEST.some(re=>re.test(f)));
+ const testFile=listed.stdout.split('\0').find(trackedTestFile);
  const pkg=show('package.json');
  if(pkg!==null){try{const t=JSON.parse(pkg)?.scripts?.test;if(typeof t==='string'&&t.trim()&&!/no test specified/i.test(t))return 'package.jsonのscripts.test';}catch{/* not JSON: no evidence from it */}}
  for(const name of ['Makefile','makefile','GNUmakefile']){const m=show(name);if(m!==null&&/^test\s*:/m.test(m))return `${name}のtestのtarget`;}
@@ -446,6 +446,15 @@ export function testEvidence(worktree,head='HEAD'){
  return testFile?`追跡されたtestのfile ${oneLine(testFile,80)}`:null;
 }
 const TRACKED_TEST=[/(^|\/)(tests?|__tests__|spec|specs)\/[^/]+\.[A-Za-z0-9]+$/i,/(^|\/)test_[^/]+\.[A-Za-z0-9]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i];
+/**
+ * #2524: a document is not a test to run, wherever it is. ASC's own docs tell a project to copy the spec templates
+ * (Markdown) to docs/specs/, and a docs-only project was then refused --no-test for its spec documents. Prose and markup
+ * formats only (Markdown and its variants, plain text, reStructuredText, AsciiDoc, Org): a test runner reads none of them
+ * as a test. Files a runner does read as tests stay (Gherkin .feature, code, snapshots and fixtures beside the tests).
+ */
+const DOCUMENT_FILE=/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$/i;
+/** Whether a tracked path is a test file that shows the project has tests to run (a document never is). */
+export const trackedTestFile=file=>Boolean(file)&&!DOCUMENT_FILE.test(file)&&TRACKED_TEST.some(re=>re.test(file));
 /**
  * #2179 (astra A-H4, B-M2): a --test-command whose exit status is not the test's own: an operator outside quotes that
  * hides or replaces a failure (`||`, `;`, a pipe, `&`, a line break, a command substitution, `!`). `&&` and redirections
