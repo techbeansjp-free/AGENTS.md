@@ -32,7 +32,7 @@ test('#2493: no single open PR, or an error, decides nothing and does not throw'
   const r=settledQuestionDecisions(gh([comment(1,"対象外")],pulls),"o/r","fix/x",questions);assert.equal(r.decided.size,0);assert.equal(Boolean(r.note),note,JSON.stringify(pulls));
  }
  const r=settledQuestionDecisions(()=>{throw Error('offline');},'o/r','fix/x',questions);assert.equal(r.decided.size,0);assert.match(r.note,/offline/);
- assert.deepEqual(settledQuestionDecisions(()=>{throw Error('not called');},'o/r','fix/x',[]),{decided:new Map(),note:null});
+ assert.deepEqual(settledQuestionDecisions(()=>{throw Error('not called');},'o/r','fix/x',[]),{decided:new Map(),findings:new Map(),note:null});
 });
 // (CodeRabbit on cc29f809f) The repository from origin and the API's full_name may differ in case only: still the same
 // repository (GitHub names are case-insensitive); the branch is still matched exactly.
