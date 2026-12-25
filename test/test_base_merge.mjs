@@ -222,14 +222,17 @@ test('(CodeRabbit) a reviewed line without its final newline is not carried by a
 });
 
 test('(CodeRabbit) a path that is not UTF-8 is not answered',t=>{
- const r=unionRepo();
+ // union on the path too, so Git merges it without a conflict (keeping the base row the PR removed): without the
+ // check its patches, read under the mangled name, would be empty and the merge accepted.
+ const r=unionRepo({attributes:'history.md merge=union\n*.txt merge=union\n'});
  const name=Buffer.concat([Buffer.from(r.dir+'/f'),Buffer.from([0xff]),Buffer.from('.txt')]);
  try{fs.writeFileSync(name,'old\nkeep\n');}catch{t.skip('this file system accepts only UTF-8 names');return;}
  r.ok('add','-A');r.ok('commit','-q','--no-verify','-m','add');r.ok('branch','-f','pr');
  fs.writeFileSync(name,'old (base)\nkeep\n');r.ok('commit','-q','--no-verify','-am','base edits');
  r.ok('checkout','-q','pr');fs.writeFileSync(name,'keep\n');r.ok('commit','-q','--no-verify','-am','pr removes');
  mergeMain(r,'pr');
- assert.notEqual(reproducedMerge(r.dir,sides(r)).clean,true);
+ const verdict=reproducedMerge(r.dir,sides(r));
+ if(supported){assert.equal(verdict.clean,null,verdict.reason);assert.match(verdict.reason,/changes of the two sides/);}else assert.notEqual(verdict.clean,true);
 });
 
 test('(CodeRabbit) GitHub lists that cannot be read are asked of Git; when Git cannot accept, the error stands',()=>{
