@@ -1884,7 +1884,10 @@ test('#2340: merge-check permits only a fully carried committed scope contained 
  const widened=checked(old);assert.equal(widened.status,'pass',widened.detail);
  const rechecked=checked(old,{withRecheck:true});assert.equal(rechecked.status,'pass',rechecked.detail);
  const retained=fs.readFileSync(oldStatus);fs.writeFileSync(oldStatus,JSON.stringify({...original.status,branch:'other'}));const altered=checked(old);assert.equal(altered.status,'fail');fs.writeFileSync(oldStatus,retained);
- for(const [open,options] of [[old,{start:oldHead}],[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
+ // #2502: GitHub's merge base is the earlier reviewed HEAD, so the base took that HEAD in: the whole earlier scope is the
+ // base's, and the carried first review from that merge base resolves it (it was refused before #2502).
+ const inBase=checked(old,{start:oldHead});assert.equal(inBase.status,'pass',inBase.detail);
+ for(const [open,options] of [[{...old,committedOnly:false},{}],[{...old,targetHead:diverged},{}],[{...old,targetHead:later},{}],[old,{all:false}],[old,{recheckOnly:true}],[old,{dirtySuccessor:true}]]){
   const refused=checked(open,options);assert.equal(refused.status,'fail',refused.detail);assert.match(refused.detail,/recorded merge base/);
  }
 });
@@ -1964,6 +1967,49 @@ test('#2432: settlement after a base-advance pass retires the earlier record onl
  git('branch','-q','receipt-owner',head);git('config','branch.receipt-owner.remote','origin');git('config','branch.receipt-owner.merge','refs/heads/feature');
  assert.equal(readLedger(repo,['feature']).length,1,'the receipt no longer maps to feature');
  assert.throws(()=>verifyRetainedSplitSnapshots(reopened),/changed during validation/);
+});
+
+// #2502: another PR merged the earlier reviewed HEAD into the base. The earlier chain can no longer be evidence (its first
+// review does not start at the PR's merge base), and a new first review that carried its findings from that merge base
+// resolves them: merge-check passes, its receipt retires the earlier record, and nothing is owed afterwards.
+test('#2502: an earlier chain whose HEAD another PR merged into the base is resolved by a carried new first review',async t=>{
+ const {settleVerifiedReview}=await import('../src/host-session.mjs');
+ const repo=tempDir('asc-mc-head-in-base-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const change=(file,...parents)=>{fs.writeFileSync(path.join(repo,file),file);git('add',file);return git('commit-tree',git('write-tree'),...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const scope=change('scope.txt');git('reset','-q','--hard',scope);const oldHead=change('work.txt',scope);
+ git('reset','-q','--hard',scope);const side=change('side.txt',scope),advanced=git('commit-tree',git('rev-parse',`${side}^{tree}`),'-p',scope,'-p',side,'-m','base merge');
+ // Another PR merges the earlier reviewed HEAD into main; this branch merges main back and adds a fix.
+ git('reset','-q','--hard',advanced);fs.writeFileSync(path.join(repo,'work.txt'),'work.txt');git('add','work.txt');
+ const tookIn=git('commit-tree',git('write-tree'),'-p',advanced,'-p',oldHead,'-m','another PR merged the reviewed HEAD');
+ const merged=git('commit-tree',git('write-tree'),'-p',oldHead,'-p',tookIn,'-m','merge base');
+ git('reset','-q','--hard',merged);const head=change('fix.txt',merged);git('reset','-q','--hard',head);
+ const common=path.join(repo,'.git'),[original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']}]);
+ const old={dir:path.dirname(original.file),files:[original.file],statusSha256:[original.statusSha256],high:0,medium:1,results:[original.result],branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ recordReview({commonDir:common,branch:'feature',review:old});
+ const world2502=()=>{const w=evidenceWorld();Object.assign(w.pr,{headRefOid:head,headRefName:'feature',baseRefOid:tookIn});w.commits=[{sha:head,commit:{message:'feat: x'}}];
+  w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:tookIn}};w.compare[`main...${oldHead}`]={status:'behind',files:[],merge_base_commit:{sha:oldHead}};
+  w.compare[`${oldHead}...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:oldHead}};return w;};
+ // The earlier chain, continued by a re-check at the new HEAD, is refused, and the refusal names the way on.
+ const continued=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,medium:1,changedPaths:1,covered:['work.txt']},{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:oldHead,changedPaths:1,covered:['fix.txt']}]);
+ const refused=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:continued},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>null});
+ assert.equal(status(refused,'reviewEvidence'),'fail');
+ assert.match(detail(refused,'reviewEvidence'),/already in main/);assert.match(detail(refused,'reviewEvidence'),/host-session .*--diff-base main/);assert.match(detail(refused,'reviewEvidence'),/review-run with the same arguments and --restart/);
+ // A new first review from the PR's merge base that carried the earlier findings passes.
+ const current=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ current[0].status.review.carried={statusSha256:old.statusSha256,high:0,medium:1};const bytes=JSON.stringify(current[0].status);fs.writeFileSync(current[0].file,bytes);current[0].statusSha256=sha256(bytes);
+ const result=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(result,'reviewEvidence'),'pass',detail(result,'reviewEvidence'));
+ assert.equal(readLedger(repo,['feature']).length,1,'checking alone never settles the earlier record');
+ result.mergeEvidence=writeEvidence(result,{cwd:repo,reviewStatus:current});
+ settleVerifiedReview(result,current);assert.equal(readLedger(repo,['feature']).length,0,'the attested receipt retires the earlier record');
+ const again=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:current},{runner:runner(world2502()),sleep:()=>{}});
+ assert.equal(status(again,'reviewEvidence'),'pass',detail(again,'reviewEvidence'));
+ // Without the carried findings, the same first review does not resolve the earlier record.
+ const uncarried=reviewChain([{head,branch:'feature',target:repo,gitCommonDir:common,gitDir:common,mergeBase:tookIn,changedPaths:1,covered:['fix.txt']}]);
+ const unrecorded=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:uncarried},{runner:runner(world2502()),sleep:()=>{},readOpen:()=>({...old,entries:[old]})});
+ assert.equal(status(unrecorded,'reviewEvidence'),'fail');assert.match(detail(unrecorded,'reviewEvidence'),/neither continues that chain nor took those findings over/);
 });
 
 // #2340 review M1: the PR's head branch (headRefName) is what reads the branch's record for evidence that names no branch

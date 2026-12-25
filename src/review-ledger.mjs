@@ -546,6 +546,13 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
   }
   if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
    baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
+  // #2502: another change took the earlier reviewed HEAD itself into the base. The whole earlier committed scope is then
+  // the base's, so no part of it is left for a diff of this PR to review again, and a re-check of the earlier chain can
+  // never be evidence (its first review no longer starts at the PR's merge base). The carried findings were judged at a
+  // HEAD that contains that scope. Only the PR's merge base that merge-check verified on GitHub tells the base from a
+  // sibling branch; a base holding only part of the earlier scope is not this case (the rules above decide it).
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.targetHead,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead))
+   baseCovered=true;
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
