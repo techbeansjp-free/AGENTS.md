@@ -198,8 +198,12 @@ export function checkReviewed(gh,repo,head,reviewed,base,local=null){
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});
-  const unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);
+  // (CodeRabbit) GitHub's lists that cannot be read (300 files or more, an API error) are asked of Git too; when Git
+  // cannot accept the merge either, the original error stands.
+  let unclean,listError=null;
+  try{unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);}catch(error){if(!local)throw error;listError=error;unclean=error.message;}
   const git=unclean&&local?reproducedMerge(local,{merge:sha,pr:parents[0],base:parents[1]}):null;
+  if(listError&&!git?.clean){listError.message+=` (${git.clean===null?'Git could not reproduce it in '+local:'Git reproduced it in '+local}: ${git.reason})`;throw listError;}
   if(unclean&&!git?.clean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain,unclean:true,gitNote:git?` (${git.clean===null?'Git could not reproduce it in '+local:'Git reproduced it in '+local}: ${git.reason})`:` (no local clone to reproduce it with Git)`});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }

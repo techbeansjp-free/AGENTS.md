@@ -211,3 +211,32 @@ test('carried: a reviewed added line may be missing only when the base side adde
  assert.deepEqual(parts.changed,{'+':['x'],'-':['y']});
  assert.equal(parts.header,'diff --git a/f b/f\n--- a/f\n+++ b/f');
 });
+
+test('(CodeRabbit) a reviewed line without its final newline is not carried by a merge that has it',()=>{
+ const r=repoOf();r.write('.gitattributes','f.txt merge=union\n');r.write('f.txt','a\n');r.commit('init');r.ok('branch','pr');
+ r.write('f.txt','a\nX\n');r.commit('base adds X');
+ r.ok('checkout','-q','pr');r.write('f.txt','a\nX');r.commit('pr adds X without a newline');
+ mergeMain(r,'pr');
+ assert.notEqual(reproducedMerge(r.dir,sides(r)).clean,true);
+ assert.notDeepEqual(patchParts('@@ -1,0 +2 @@\n+X\n\\ No newline at end of file\n').changed['+'],patchParts('@@ -1,0 +2 @@\n+X\n').changed['+']);
+});
+
+test('(CodeRabbit) a path that is not UTF-8 is not answered',t=>{
+ const r=unionRepo();
+ const name=Buffer.concat([Buffer.from(r.dir+'/f'),Buffer.from([0xff]),Buffer.from('.txt')]);
+ try{fs.writeFileSync(name,'old\nkeep\n');}catch{t.skip('this file system accepts only UTF-8 names');return;}
+ r.ok('add','-A');r.ok('commit','-q','--no-verify','-m','add');r.ok('branch','-f','pr');
+ fs.writeFileSync(name,'old (base)\nkeep\n');r.ok('commit','-q','--no-verify','-am','base edits');
+ r.ok('checkout','-q','pr');fs.writeFileSync(name,'keep\n');r.ok('commit','-q','--no-verify','-am','pr removes');
+ mergeMain(r,'pr');
+ assert.notEqual(reproducedMerge(r.dir,sides(r)).clean,true);
+});
+
+test('(CodeRabbit) GitHub lists that cannot be read are asked of Git; when Git cannot accept, the error stands',()=>{
+ const r=unionRepo();const reviewed=r.sha('B');mergeMain(r,'B');const head=r.sha('HEAD');
+ const base=ghFrom(r),gh=args=>{if(/\/compare\/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$/.test(args[1]))throw Error('compare reached the 300-file limit');return base(args);};
+ assert.throws(()=>checkReviewed(gh,'o/r',head,reviewed,'main'),/300-file limit/);
+ if(supported)assert.equal(checkReviewed(gh,'o/r',head,reviewed,'main',r.dir).status,'pass');
+ r.append('history.md','| by hand |\n');r.ok('commit','-q','--amend','--no-edit','-a','--no-verify');
+ assert.throws(()=>checkReviewed(gh,'o/r',r.sha('HEAD'),reviewed,'main',r.dir),/300-file limit.*Git/);
+});

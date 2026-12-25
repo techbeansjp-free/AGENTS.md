@@ -70,11 +70,14 @@ const GIT_BYTES=64*1024*1024,GIT_MILLISECONDS=60000;
 /* A -U0 patch of one path, split into what does not depend on the other side (the file header without blob ids and
    line numbers) and the lines it adds and removes, in order. */
 export const patchParts=text=>{
- const header=[],changed={'+':[],'-':[]};let inHunk=false;
+ const header=[],changed={'+':[],'-':[]};let inHunk=false,last=null;
  for(const line of text.split('\n')){
   if(line.startsWith('@@')){inHunk=true;continue;}
-  if(inHunk&&(line[0]==='+'||line[0]==='-')){changed[line[0]].push(line.slice(1));continue;}
-  if(line.startsWith('diff --git ')){inHunk=false;}
+  if(inHunk&&(line[0]==='+'||line[0]==='-')){changed[line[0]].push(line.slice(1));last=line[0];continue;}
+  // (CodeRabbit) "\ No newline at end of file" belongs to the line before it: whether that line ends the file
+  // without a newline is part of the change.
+  if(inHunk&&line[0]==='\\'&&last){const lines=changed[last];lines[lines.length-1]+='\0no newline';continue;}
+  if(line.startsWith('diff --git ')){inHunk=false;last=null;}
   if(!inHunk&&!line.startsWith('index '))header.push(line);
  }
  return {header:header.join('\n'),changed};
@@ -126,7 +129,8 @@ export function reproducedMerge(directory,{merge,pr,base}){
   scratch=fs.mkdtempSync(path.join(os.tmpdir(),'asc-merge-'));
   if(spawnSync('git',['init','--bare','--quiet',`--object-format=${format.stdout.trim()}`,scratch],{...options,env}).status!==0)return unknown('Git could not create a scratch repository');
   const scratchEnv={...env,GIT_DIR:scratch,GIT_ALTERNATE_OBJECT_DIRECTORIES:path.join(gitPathOutput(common.stdout),'objects')};
-  const git=(args,codes=[0])=>{const r=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{...options,env:scratchEnv,cwd:scratch});return codes.includes(r.status)&&!r.error?r:null;};
+  // A patch is read as latin1, one character per byte, so lines that are not UTF-8 are compared as they are.
+  const git=(args,codes=[0],encoding='utf8')=>{const r=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{...options,encoding,env:scratchEnv,cwd:scratch});return codes.includes(r.status)&&!r.error?r:null;};
   const lines=args=>{const r=git(args);return r?r.stdout.split('\n').filter(Boolean):null;};
   const parents=lines(['rev-list','--parents','-n','1',merge,'--']);
   if(!parents)return unknown(`the merge ${merge} is not in ${directory}; fetch the PR HEAD there (git -C ${directory} fetch origin), then run this again`);
@@ -143,6 +147,8 @@ export function reproducedMerge(directory,{merge,pr,base}){
   // path -> "mode sha" or null (removed): the end state of each path a diff changes.
   const raw=(from,to)=>{
    const r=git(['diff','--raw','--no-renames','--no-abbrev','-z',from,to]);if(!r)return null;
+   // (CodeRabbit) A path that is not UTF-8 would be read as another name, whose patches are empty: not answered.
+   if(r.stdout.includes('\uFFFD'))return null;
    const parts=r.stdout.split('\0'),out=new Map();
    for(let at=0;at+1<parts.length;at+=2){if(!parts[at])break;const [,mode,,sha,status]=parts[at].slice(1).split(' ');out.set(parts[at+1],status==='D'?null:`${mode} ${sha}`);}
    return out;
@@ -151,13 +157,15 @@ export function reproducedMerge(directory,{merge,pr,base}){
   if(!prSide||!baseSide||!applied)return unknown('Git could not list the changes of the two sides');
   const extra=[...applied.keys()].filter(file=>!prSide.has(file));
   if(extra.length)return refuse('the merge changed paths the PR side did not change:',extra);
-  const patch=(from,to,file)=>{const r=git(['diff','-U0','--no-color','--no-ext-diff','--no-textconv','--no-renames',from,to,'--',`:(literal)${file}`]);return r?r.stdout:null;};
+  const patch=(from,to,file)=>{const r=git(['diff','-U0','--no-color','--no-ext-diff','--no-textconv','--no-renames',from,to,'--',`:(literal)${file}`],[0],'latin1');return r?r.stdout:null;};
   const lost=[];
   for(const [file,state] of prSide){
    if(baseSide.has(file)&&baseSide.get(file)===state){if(applied.has(file))lost.push(file);continue;}
    if(!baseSide.has(file)){if(applied.get(file)!==state)lost.push(file);continue;}
    const reviewed=patch(bases[0],pr,file),merged=patch(base,merge,file),onBase=patch(bases[0],base,file);
    if(reviewed===null||merged===null||onBase===null)return unknown('Git could not read the changes of the two sides');
+   // Both sides changed this path, so neither patch can be empty; an empty one means the path was not read.
+   if(!reviewed||!onBase)return unknown(`Git showed no change of ${file} on a side that changed it`);
    if([reviewed,merged,onBase].some(text=>BINARY.test(text))){lost.push(file);continue;}
    const r=patchParts(reviewed),m=patchParts(merged),b=patchParts(onBase);
    // Removed lines must match exactly: a reviewed removal the base side also made (for example by editing that line)
