@@ -7,7 +7,7 @@ import {execFileBounded} from './helpers/load-bounds.mjs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
-import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
+import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,questionIssueDetail,reviewQuestionProblem,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
@@ -535,6 +535,31 @@ test('completeReviewRecord: a part of a split first review records the id form; 
  try{completeReviewRecord(flagged,text.replace(' question=1',''));}finally{process.stderr.write=write;}
  assert.match(flagged.questionCount,/lists 1 question/);assert.match(out,/ASC WARNING: result\.txt lists 1 question/);
  const fine={round:0,questionCount:'old'};completeReviewRecord(fine,text);assert.equal('questionCount' in fine,false);
+});
+// A refused result names the rule and the lines it is about; the message stays the one reviewQuestionProblem gives.
+test('questionIssueDetail names the rule and the lines of each refused question result, and nothing for a usable one',()=>{
+ const h='a'.repeat(64),id=`r0-${h}-Q1`,recheck={kind:'recheck',round:1,inScopeQuestions:[{id,statusSha256:h,question:1,alias:'C1'}]};
+ const V0='ASC-REVIEW high=0 medium=1 low=0 question=0';
+ const cases=[
+  // Partitions of the count rules: an unlabelled entry, more labels than counted, labels that do not run from Q1.
+  [`## ASC questions\nNone. Every input was traced.\n\n## ASC findings\n- M1 x\n${V0}`,{kind:'initial',round:0},'unlabelled-question',[[2,'None. Every input was traced.']]],
+  [`## ASC questions\nQ1 a\nQ2 b\n${V0.replace('question=0','question=1')}`,{kind:'initial',round:0},'questions-over-verdict',[[2,'Q1 a'],[3,'Q2 b'],[4,'ASC-REVIEW high=0 medium=1 low=0 question=1']]],
+  [`## ASC questions\nQ2 a\n${V0.replace('question=0','question=1')}`,{kind:'initial',round:0},'question-labels',[[2,'Q2 a'],[3,'ASC-REVIEW high=0 medium=1 low=0 question=1']]],
+  // Partitions of the answer rules; a missing answer shows the lines that name the question in another form.
+  [`## ASC findings\n- **C1**: resolved\n- M1 x\n${V0}`,recheck,'answer-missing',[[2,'- **C1**: resolved']]],
+  [`## ASC findings\n- M1 x\n${V0}`,recheck,'answer-missing',[]],
+  [`## ASC findings\n- C1: resolved.\n- M1 x\n${V0}`,recheck,'answer-malformed',[[2,'- C1: resolved.']]],
+ ];
+ for(const [text,review,rule,lines] of cases){
+  const detail=questionIssueDetail(text,review);
+  assert.equal(detail?.rule,rule,text);assert.equal(typeof detail.what,'string');assert(detail.what.length>0);
+  assert.deepEqual(detail.lines.map(l=>[l.line,l.text]),lines,text);
+  assert.equal(detail.question,review.inScopeQuestions?`C1 (${id})`:undefined,text);
+  assert(reviewQuestionProblem(text,review),text);
+ }
+ // A usable result has no detail; a long line is cut short.
+ assert.equal(questionIssueDetail(`## ASC questions\nNone\n\n## ASC findings\n- C1: resolved\n- M1 x\n${V0}`,recheck),null);
+ assert.equal(questionIssueDetail(`## ASC questions\nNone ${'y'.repeat(400)}\n${V0}`,{kind:'initial',round:0}).lines[0].text.length,160);
 });
 test('questionCountProblem checks the count and numbering of question labels outside code fences',()=>{
  const rows=[
