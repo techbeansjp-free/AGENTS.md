@@ -640,7 +640,8 @@ function questionEntries(text,{legacy=false,zeroCounts=null,saved=false}={}){
    const marker=noQuestionMarker(line,{saved}),zero=Boolean(marker&&(saved||zeroCounts))&&zeroCountOnly(line);
    const last=Math.min(entryEnd??index,verdictAt>=0?verdictAt-1:Infinity);
    const more=Boolean(marker)&&(!saved||zero)&&resultLines.slice(index+1,last+1).some(rest=>rest.trim()&&!rest.startsWith(REMEDIATION_NOTE_MARK));
-   if(marker!=='none'||more)questions.push({number:null,line,index,noted:marker==='noted'&&!more});
+   const continuation=more?resultLines.slice(index+1,last+1).flatMap((rest,n)=>rest.trim()&&!rest.startsWith(REMEDIATION_NOTE_MARK)?[index+1+n]:[]):[];
+   if(marker!=='none'||more)questions.push({number:null,line,index,noted:marker==='noted'&&!more,...(continuation.length?{continuation}:{})});
    if(zeroCounts&&zero&&!more)zeroCounts.push(index);
   }
  }
@@ -699,7 +700,7 @@ function questionCountIssue(text,verdict,{legacy=false,saved=false}={}){
  if(!verdict)return null;
  const entries=questionEntries(text,{legacy,saved}),labelled=entries.filter(question=>question.number!==null),ids=labelled.map(question=>question.number),counted=verdict.question??0;
  const at=(list,count=true)=>[...list.map(question=>question.index),...(count?[verdictLineIndex(String(text??'').split(/\r\n?|\n/g))]:[])].filter(index=>Number.isInteger(index)&&index>=0);
- if(entries.length!==ids.length&&ids.length>=counted)return {rule:'unlabelled-question',lines:at(entries.filter(question=>question.number===null),false),message:`result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`};
+ if(entries.length!==ids.length&&ids.length>=counted)return {rule:'unlabelled-question',lines:at(entries.filter(question=>question.number===null),false).concat(entries.filter(question=>question.number===null).flatMap(question=>question.continuation??[])),message:`result.txt has a question without a Q<n> label under ${QUESTIONS_HEADING}. Run that review again`};
  if(ids.length>counted)return {rule:'questions-over-verdict',lines:at(labelled),message:`result.txt lists ${ids.length} question(s) (Q<n>) under ${QUESTIONS_HEADING}, and its verdict line counts ${verdict.question===undefined?'none (no question=)':counted}; the questions would escape their records. Run that review again`};
  if(ids.length!==counted||new Set(ids).size!==ids.length||ids.some(n=>n<1||n>counted))return {rule:'question-labels',lines:at(entries),message:`result.txt must list Q1 through Q${counted} under ${QUESTIONS_HEADING}. Run that review again`};
  return null;
@@ -760,14 +761,14 @@ function questionReplies(result,sources=new Map(),{legacy=false,asked=[]}={}){
   const fits=aliased.filter(entry=>{const [,r,hash,n]=HASHED_QUESTION_ID.exec(entry.id);return r===round&&Number(n)===Number(number)&&start.length+end.length<hash.length&&hash.startsWith(start)&&hash.endsWith(end);});
   return fits.length?fits.map(entry=>entry.id):[written];
  };
- for(const source of questionRecordLines(result)){
+ for(const {line:source,index} of questionLines(result).filter(item=>item.record)){
   const line=source.trim(),match=(legacy?/^- ([^:\s]+):/:/^- ([^:\s]+)(?: \[source ([a-fA-F0-9]{64})\]| source ([a-fA-F0-9]{64}))?:/).exec(line);
   if(!match)continue;
   const ids=resolve(match[1]),hash=(match[2]??match[3])?.toLowerCase();
-  if(ids.length>1){ambiguous.push({line,ids});continue;}
+  if(ids.length>1){ambiguous.push({line,ids,index});continue;}
   const [id]=ids;
   if(hash!==undefined&&sources.get(id)!==hash)continue;
-  if(!replies.has(id)){replies.set(id,[]);written.set(id,[]);}replies.get(id).push(`- ${id}:${line.slice(match[0].length)}`);written.get(id).push(line);
+  if(!replies.has(id)){replies.set(id,[]);written.set(id,[]);}replies.get(id).push(`- ${id}:${line.slice(match[0].length)}`);written.get(id).push(index);
  }
  return {replies,ambiguous,written};
 }
@@ -779,10 +780,12 @@ function questionResponseIssue(result,review,{legacy=false}={}){
  if(!Array.isArray(asked)||!asked.length||!verdict||questionIdentityProblem(review))return null;
  const {replies:byId,ambiguous,written}=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{legacy,asked});
  const lines=String(result??'').split(/\r\n?|\n/g),verdictAt=verdictLineIndex(lines);
- const at=texts=>lines.flatMap((line,index)=>texts.includes(line.trim())?[index]:[]);
- // A missing answer has no line of its own: the lines that name the question (its alias or id) show how it was written.
- const naming=entry=>{const names=[entry.alias,entry.id].filter(name=>typeof name==='string'&&name),patterns=names.map(name=>new RegExp('(?<![\\w-])'+name.replace(/[.*+?^$|()[\]{}\\]/g,'\\$&')+'(?![\\w-])'));return lines.flatMap((line,index)=>index!==verdictAt&&patterns.some(pattern=>pattern.test(line))?[index]:[]).slice(0,3);};
- if(ambiguous.length)return {rule:'answer-ambiguous',question:null,lines:at([ambiguous[0].line]),message:`the answer line ${JSON.stringify(ambiguous[0].line.slice(0,160))} fits more than one reached question (${ambiguous[0].ids.join(', ')}); write each answer with the alias the request shows; run that review again`};
+ const at=indexes=>indexes??[];
+ // A missing answer has no line of its own: only the list items the answer reader read (record lines starting "- ")
+ // that name the question (its alias or id) show how it was written; no other line of the result is echoed.
+ const items=questionLines(result).filter(item=>item.record&&/^- /.test(item.line.trim()));
+ const naming=entry=>{const names=[entry.alias,entry.id].filter(name=>typeof name==='string'&&name),patterns=names.map(name=>new RegExp('(?<![\\w-])'+name.replace(/[.*+?^$|()[\]{}\\]/g,'\\$&')+'(?![\\w-])'));return items.flatMap(({line,index})=>patterns.some(pattern=>pattern.test(line))?[index]:[]).slice(0,3);};
+ if(ambiguous.length)return {rule:'answer-ambiguous',question:null,lines:[ambiguous[0].index],message:`the answer line ${JSON.stringify(ambiguous[0].line.slice(0,160))} fits more than one reached question (${ambiguous[0].ids.join(', ')}); write each answer with the alias the request shows; run that review again`};
  for(const entry of asked){
   const {id}=entry,prefix=`- ${id}:`,replies=byId.get(id)??[],question=entry.alias?`${entry.alias} (${id})`:id;
   if(replies.length!==1)return {rule:replies.length?'answer-repeated':'answer-missing',question,lines:replies.length?at(written.get(id)):naming(entry),message:`the reached question ${id} needs exactly one visible answer line (${prefix} resolved or ${prefix} unresolved (<file:line>, <why>)); run that review again`};
@@ -819,8 +822,10 @@ export function questionIssueDetail(text,review,options){
  if(!issue)return null;
  const lines=String(text??'').split(/\r\n?|\n/g);
  return {rule:issue.rule,what:QUESTION_RULES[issue.rule],...(issue.question?{question:issue.question}:{}),
-  lines:[...new Set(issue.lines)].sort((x,y)=>x-y).slice(0,5).map(index=>({line:index+1,text:lines[index].trim().slice(0,160)}))};
+  lines:shownIssueLines(issue.lines,verdictLineIndex(lines)).map(index=>({line:index+1,text:lines[index].trim().slice(0,160)}))};
 }
+// At most five lines; the verdict line a rule compared with stays as the last of them.
+const shownIssueLines=(indexes,verdictAt)=>{const sorted=[...new Set(indexes)].sort((x,y)=>x-y),others=sorted.filter(index=>index!==verdictAt);return sorted.includes(verdictAt)?[...others.slice(0,4),verdictAt]:others.slice(0,5);};
 /** One line of questionIssueDetail for the output. */
 export const questionIssueLine=detail=>detail?`合わなかった規則（${detail.rule}）: ${detail.what}${detail.question?`（質問 ${detail.question}）`:''}。${detail.lines.length?`該当する行: ${detail.lines.map(({line,text})=>`${line}行目 ${JSON.stringify(text)}`).join('、')}`:'該当する行は無い'}。`:'';
 /**

@@ -539,6 +539,7 @@ test('completeReviewRecord: a part of a split first review records the id form; 
 // A refused result names the rule and the lines it is about; the message stays the one reviewQuestionProblem gives.
 test('questionIssueDetail names the rule and the lines of each refused question result, and nothing for a usable one',()=>{
  const h='a'.repeat(64),id=`r0-${h}-Q1`,recheck={kind:'recheck',round:1,inScopeQuestions:[{id,statusSha256:h,question:1,alias:'C1'}]};
+ const h2='a'.repeat(32)+'b'.repeat(32),two={kind:'recheck',round:1,inScopeQuestions:[{id,statusSha256:h,question:1,alias:'C1'},{id:`r0-${h2}-Q1`,statusSha256:h2,question:1,alias:'C2'}]};
  const V0='ASC-REVIEW high=0 medium=1 low=0 question=0';
  const cases=[
   // Partitions of the count rules: an unlabelled entry, more labels than counted, labels that do not run from Q1.
@@ -549,14 +550,25 @@ test('questionIssueDetail names the rule and the lines of each refused question 
   [`## ASC findings\n- **C1**: resolved\n- M1 x\n${V0}`,recheck,'answer-missing',[[2,'- **C1**: resolved']]],
   [`## ASC findings\n- M1 x\n${V0}`,recheck,'answer-missing',[]],
   [`## ASC findings\n- C1: resolved.\n- M1 x\n${V0}`,recheck,'answer-malformed',[[2,'- C1: resolved.']]],
+  // A shortened id that fits two reached questions (both Q1 of sources starting alike) names no question.
+  [`## ASC findings\n- r0-aaaaaaaa…-Q1: resolved\n- M1 x\n${V0}`,two,'answer-ambiguous',[[2,'- r0-aaaaaaaa…-Q1: resolved']]],
+  // The lines that continue an unlabelled entry are shown with it.
+  [`## ASC questions\nNone.\nDoes x reach y?\n\n## ASC findings\n- M1 x\n${V0}`,{kind:'initial',round:0},'unlabelled-question',[[2,'None.'],[3,'Does x reach y?']]],
+  // The answer line read is the one outside the fence, not the same text in the fenced example.
+  ['## ASC findings\n```\n- C1: resolved.\n```\n- C1: resolved.\n- M1 x\n'+V0,recheck,'answer-malformed',[[5,'- C1: resolved.']]],
+  // A missing answer echoes only answer-shaped list items naming the question, not prose that mentions it.
+  [`## ASC findings\nC1 secret=xyz was checked\n- **C1**: resolved\n- M1 x\n${V0}`,recheck,'answer-missing',[[3,'- **C1**: resolved']]],
  ];
  for(const [text,review,rule,lines] of cases){
   const detail=questionIssueDetail(text,review);
   assert.equal(detail?.rule,rule,text);assert.equal(typeof detail.what,'string');assert(detail.what.length>0);
   assert.deepEqual(detail.lines.map(l=>[l.line,l.text]),lines,text);
-  assert.equal(detail.question,review.inScopeQuestions?`C1 (${id})`:undefined,text);
+  assert.equal(detail.question,rule==='answer-ambiguous'||!review.inScopeQuestions?undefined:`C1 (${id})`,text);
   assert(reviewQuestionProblem(text,review),text);
  }
+ // Past five lines, the verdict line a count rule compared with is kept as the last shown.
+ const many=questionIssueDetail(`## ASC questions\nQ1 a\nQ2 b\nQ3 c\nQ4 d\nQ5 e\n${V0.replace('question=0','question=4')}`,{kind:'initial',round:0});
+ assert.equal(many.rule,'questions-over-verdict');assert.deepEqual(many.lines.map(l=>l.line),[2,3,4,5,7]);
  // A usable result has no detail; a long line is cut short.
  assert.equal(questionIssueDetail(`## ASC questions\nNone\n\n## ASC findings\n- C1: resolved\n- M1 x\n${V0}`,recheck),null);
  assert.equal(questionIssueDetail(`## ASC questions\nNone ${'y'.repeat(400)}\n${V0}`,{kind:'initial',round:0}).lines[0].text.length,160);
