@@ -33,7 +33,7 @@ import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
+import {HEAD_IN_BASE_LEAD,undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -1781,13 +1781,6 @@ export async function runReviewRun(args,deps={}){
     'ASC review-run: merge-checkが取込みを衝突の無いものと読まなければ、GitHubとこのcloneの読みが違う（手元のbaseが古い等）。baseを更新して同じ命令を実行する。');
    return done(0);
   }
-  // #2502: the chain's first reviewed HEAD is in the base now (another change merged it): no re-check of it can be merge
-  // evidence. The way on is a new first review from the merge base, written into this record so review-run continues it.
-  if(error?.code==='ASC_HEAD_IN_BASE'&&recheck&&last){
-   stdout.push(`ASC review-run: この鎖の初回がレビューしたHEADは、別の変更でbaseに入った。この鎖はPRのmerge baseから始まらないため、再確認を続けてもmerge-checkは受け付けない。Reviewerを起動していない。前の鎖の未解決の指摘は、merge baseからの新しい初回のレビューが引き継ぎ、新しいHEADで1件ずつ確かめる。その鎖がHigh 0・Medium 0で終わればmerge-checkが前の記録を解決する。`,
-    openOf(last)>0?`次: ${allowedRestart(error.base??null)}`:`次: 新しい初回からレビューする: ${headInBaseRestart(error.base??null)}`);
-   return done(2);
-  }
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
   const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
@@ -1797,6 +1790,12 @@ export async function runReviewRun(args,deps={}){
   stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${limitReport(restart())}`)
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit)stdout.push(retryLine(cmd));
+  // #2502: a re-check stop that sends the parent to a full review (host-session names the way on) gets the command of
+  // it here: a new first review written into this record (review-run continues it), from the base of this call. Whether
+  // the chain's first reviewed HEAD is in the base, merge-check tells with GitHub's merge base.
+  if(!limit&&recheck&&last&&String(error?.message).includes(HEAD_IN_BASE_LEAD))
+   stdout.push(`ASC review-run: 全体のレビューが要る場合（この鎖の初回がレビューしたHEADが別の変更でbaseに入った場合を含む。merge-checkがGitHubのmerge baseで判定する）は、merge baseからの新しい初回が前の鎖の未解決の指摘を引き継ぐ。${openOf(last)>0?allowedRestart():''}`,
+    ...(openOf(last)>0?[]:[`次: 新しい初回からレビューする: ${headInBaseRestart(null)}`]));
   return done(1);
  }
  // #2410: the run just reviewed and its chain are read as one judgement; a record it depends on that changed while it was
