@@ -747,7 +747,13 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   if(emitDesign){try{await emitDesign(warnings);}catch{lines.push(...warnings);}}
   else lines.push(...warnings);
  }catch{/* a warning never stops the chain */}
- const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
+ // #2517: a new first review that takes over a failed re-check verifies with that chain's command after the commit, and
+ // refuses another command or --no-test there; the test before the commit takes the same command and refuses the same,
+ // so it never commits a change the next call refuses, nor reports a command it did not run.
+ const chainDeclared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,tree))||hasTestCommand(localConfig(worktree,base)));
+ if(chainTest&&!chainDeclared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
+ const planOptions=chainTest&&!chainDeclared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ const p=testPlan({worktree,base,o:planOptions,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
@@ -764,7 +770,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  }
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
- const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest?'chain':null;
+ const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run,recorded});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));

@@ -95,4 +95,13 @@ test('a new first review that takes over a failed re-check names, at a time-out,
  assert.equal(pre.exitCode,2,pre.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'nothing is committed');assert.deepEqual(before,[f.given]);
  assert.match(pre.stdout,/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない/,pre.stdout);
  assert.match(pre.stdout,/commitしていない。Reviewerを起動していない。/,pre.stdout);assert.doesNotMatch(pre.stdout,NARROW,pre.stdout);
+ // Another command or --no-test is refused before any test runs, as the call after the commit refuses it (review M1/M2):
+ // the test before the commit never runs a command the chain does not take, nor commits what the next call refuses.
+ for(const other of [['--test-command','node --test test/one.mjs'],['--no-test','no test']]){
+  const ran=[],refused=await f.run(['--restart','--pre-commit','--request-file',f.requestFile,...other],{testRun:cutRun(ran)});
+  assert.equal(refused.exitCode,2,refused.stdout);assert.deepEqual(ran,[],'no test ran');
+  assert.equal(git(f.repo,'rev-parse','HEAD'),head,'nothing is committed');assert.equal(f.launches().length,launches);
+  assert.match(refused.stdout,/引き継ぐ再確認の鎖は検証の命令 .* で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。/,refused.stdout);
+  assert.doesNotMatch(refused.stdout,/時間のかかる試験file/,refused.stdout);
+ }
 });
