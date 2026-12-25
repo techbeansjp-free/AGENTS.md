@@ -39,8 +39,9 @@ import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
+import {distributedAssetDigests} from './project-assets.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
-import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
+import {BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
@@ -322,7 +323,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
    const at=history.indexOf(run),start=at<0?-1:history.slice(0,at).findLastIndex(earlier=>usable(earlier)&&earlier.status.review.kind==='initial');
    const chain=chainBinding(history,start),binding=chain?readJson(path.join(chain.dir,BINDING_FILE)):null;
    // A chain begun without a command whose re-check took one (--test-command) was verified by that command since.
-   const adopted=binding?.schema===BINDING_SCHEMA&&!(typeof binding.test==='string'&&binding.test)?[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
+   const adopted=binding?.schema===BINDING_SCHEMA&&!(typeof binding.test==='string'&&binding.test)?chainTestOf(null,[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test)):null;
    if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true});
    else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
   }
@@ -445,19 +446,42 @@ export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[
  * runner needs (go.mod, Cargo.toml, pytest/tox settings). With any of them --no-test is refused: "nothing declared" is
  * not "nothing to verify". null when none is seen.
  */
-export function testEvidence(worktree,head='HEAD'){
+export function testEvidence(worktree,head='HEAD',{base=null,packageDigests=distributedAssetDigests}={}){
  const show=file=>{const r=gitRun(worktree,['show',`${head}:${file}`],{maxBuffer:4*1024*1024});return r.status===0?r.stdout:null;};
  // #2179 (astra A-H4): the tracked files are evidence too (a test file without a manifest), and a list that cannot be
  // read is not "no tests": --no-test is then refused as well.
  const listed=gitRun(worktree,['ls-tree','-r','--name-only','-z',head],{maxBuffer:64*1024*1024});
  if(listed.status!==0)return '追跡fileの一覧を読めないので、testが無いと確かめられない';
- const testFile=listed.stdout.split('\0').find(f=>f&&TRACKED_TEST.some(re=>re.test(f)));
+ const distributed=trustedDigests(worktree,base,packageDigests);
+ const testFile=listed.stdout.split('\0').filter(f=>f&&TRACKED_TEST.some(re=>re.test(f))).find(f=>!distributedUnchanged(worktree,head,f,distributed));
  const pkg=show('package.json');
  if(pkg!==null){try{const t=JSON.parse(pkg)?.scripts?.test;if(typeof t==='string'&&t.trim()&&!/no test specified/i.test(t))return 'package.jsonのscripts.test';}catch{/* not JSON: no evidence from it */}}
  for(const name of ['Makefile','makefile','GNUmakefile']){const m=show(name);if(m!==null&&/^test\s*:/m.test(m))return `${name}のtestのtarget`;}
  for(const name of ['go.mod','Cargo.toml','pytest.ini','tox.ini'])if(show(name)!==null)return name;
  const py=show('pyproject.toml');if(py!==null&&/^\[tool\.pytest/m.test(py))return 'pyproject.tomlの[tool.pytest]';
  return testFile?`追跡されたtestのfile ${oneLine(testFile,80)}`:null;
+}
+/**
+ * Whether a tracked file is one ASC's install placed and keeps, unchanged at `head`: under .agent-skill-chain/, with the
+ * bytes this ASC package installs at that path, or the bytes the base's record (.agent-skill-chain/distribution.json at
+ * `base`, an older install) lists for it. Such a file (the spec templates under templates/specs/, for one) is ASC's, not the
+ * project's test. The record at HEAD is not trusted: a change could list its own test file there.
+ */
+const DISTRIBUTION_RECORD='.agent-skill-chain/distribution.json';
+function trustedDigests(worktree,base,packageDigests){
+ const known=[packageDigests()];
+ if(base){
+  const r=gitRun(worktree,['show',`${base}:${DISTRIBUTION_RECORD}`],{maxBuffer:4*1024*1024});
+  if(r.status===0)try{const files=JSON.parse(r.stdout)?.files;if(files&&typeof files==='object'&&!Array.isArray(files))known.push(new Map(Object.entries(files)));}catch{/* no record at the base: only the package's own files */}
+ }
+ return known;
+}
+function distributedUnchanged(worktree,head,file,known){
+ if(!file.startsWith('.agent-skill-chain/')||file===DISTRIBUTION_RECORD)return false;
+ const expected=known.map(map=>map.get(file)).filter(value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value));
+ if(!expected.length)return false;
+ const blob=gitRun(worktree,['cat-file','blob',`${head}:${file}`],{encoding:'buffer',maxBuffer:4*1024*1024});
+ return blob.status===0&&Buffer.isBuffer(blob.stdout)&&expected.includes(sha256Of(blob.stdout));
 }
 const TRACKED_TEST=[/(^|\/)(tests?|__tests__|spec|specs)\/[^/]+\.[A-Za-z0-9]+$/i,/(^|\/)test_[^/]+\.[A-Za-z0-9]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i];
 /**
@@ -499,11 +523,11 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform}){
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
-   const evidence=testEvidence(worktree,head);
+   const evidence=testEvidence(worktree,head,{base});
    if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
   }
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
@@ -512,7 +536,7 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
  {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return {ok:false,message:limit.stop};
- const x=execTest({worktree,declared,command:o.testCommand,run,platform,timeoutMs:limit.ms});
+ const x=execTest({worktree,declared,command:o.testCommand,run,platform,recorded,timeoutMs:limit.ms});
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
  if(after!==head||status===null||status!=='')return {ok:false,message:`ASC review-run: test（${oneLine(x.shown,160)}）の実行でworktreeかHEADが変わった。Reviewerを起動していない。testが書いた変更を確かめ、戻すかcommitしてから同じ命令を実行する。log: ${x.logFile}`};
@@ -552,8 +576,10 @@ function givenTestStop(command,worktree,decide){
  * Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it.
  * #2430: in a process group of its own (src/test-process-group.mjs), so at the limit the runner itself gets SIGTERM and
  * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
+ * `recorded`: the command is not this call's --test-command but the one the chain recorded ('recheck': its first review;
+ * 'chain': the failed re-check a new first review takes over), which a --test-command does not change (unusedTestCommand).
  */
-function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform,timeoutMs=TEST_TIMEOUT_MS}){
+function execTest({worktree,declared,command,convention=false,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
  const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs};
@@ -565,7 +591,7 @@ function execTest({worktree,declared,command,convention=false,run=groupSpawnSync
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
  let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
- return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared),convention,elapsedMs:Date.now()-started,timeoutMs};
+ return {t,log,logFile,counts:countLines(log),shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -598,10 +624,15 @@ function testFailure(x,then){
   const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
-  // A declared testCommand runs before --test-command (runVerification), so the way to narrow it is the declaration; the
-  // convention test is the base's testConventionCommand, which neither of them changes (CodeRabbit on #2423).
-  const narrow=x.convention?'baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）':x.declared?'.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）':'--test-commandで対象を絞って';
-  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。時間のかかる試験fileを速くするか、${narrow}同じ命令を実行する。testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。log: ${x.logFile}`;
+  // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way
+  // to narrow it is the declaration; the convention test is the base's testConventionCommand, which neither of them
+  // changes (CodeRabbit on #2423); a recorded command is not changed by --test-command either (unusedTestCommand).
+  const way=x.convention?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する'
+   :x.declared?'時間のかかる試験fileを速くするか、.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する'
+   :x.recorded==='recheck'?'時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandを付けても変わらない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で.agent-skill-chain/light-path.jsonにtestCommandを宣言してcommitし、同じ命令を実行する（再確認は宣言の命令で検証し、宣言は差分としてReviewerが読む）'
+   :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
+   :'時間のかかる試験fileを速くするか、--test-commandで対象を絞って同じ命令を実行する';
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
@@ -671,9 +702,9 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
-  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける。`};}
+  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける。`};}
   if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
-  if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
+  if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};
  }
  // A docs-only change risk-check takes light: it runs no test and no review, so none is required or run before its
@@ -684,7 +715,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
  if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
- if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
+ if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
 /**
@@ -736,7 +767,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -760,7 +791,13 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   if(emitDesign){try{await emitDesign(warnings);}catch{lines.push(...warnings);}}
   else lines.push(...warnings);
  }catch{/* a warning never stops the chain */}
- const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
+ // #2517: a new first review that takes over a failed re-check verifies with that chain's command after the commit, and
+ // refuses another command or --no-test there; the test before the commit takes the same command and refuses the same,
+ // so it never commits a change the next call refuses, nor reports a command it did not run.
+ const chainDeclared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,tree))||hasTestCommand(localConfig(worktree,base)));
+ if(chainTest&&!chainDeclared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
+ const planOptions=chainTest&&!chainDeclared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ const p=testPlan({worktree,base,o:planOptions,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
@@ -776,7 +813,10 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   lines.push(testPassed(cx,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前の規約のtest（試験fileを変えたので実行） '));
  }
- const x=execTest({worktree,declared:plan.declared,command:plan.command,run,timeoutMs:limit.ms});
+ // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
+ // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
+ const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
+ const x=execTest({worktree,declared:plan.declared,command:plan.command,run,recorded,timeoutMs:limit.ms});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
@@ -1135,7 +1175,7 @@ const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u
  * a failed launch, a result without a verdict, another base); 1 = stopped before the launch (arguments, the original text,
  * a re-check host-session refuses), from the CLI's error handler.
  */
-const SEEN_FILE='request-seen.json',VERIFIED_FILE='verification.json',BINDING_FILE='binding.json',BINDING_SCHEMA='asc-review-binding/v1',AUTHZ_SHOWN='authorization-shown';
+const SEEN_FILE='request-seen.json',AUTHZ_SHOWN='authorization-shown';
 const linesOf=file=>{try{return fs.readFileSync(file,'utf8').split('\n').map(l=>l.trim()).filter(Boolean);}catch{return [];}};
 
 export async function runReviewRun(args,deps={}){
@@ -1290,7 +1330,7 @@ export async function runReviewRun(args,deps={}){
  // (CodeRabbit 5th on cddaf73c3) A chain begun without a command (--no-test) whose re-check took one (--test-command) runs
  // that command before each later re-check: it is kept in that run's record (VERIFIED_FILE test), not in the binding of
  // the first request, which stays as it was.
- if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
+ if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=chainTestOf(null,[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test));if(adopted)bound={...bound,test:adopted};}
  // #2179 (astra A-H2, A-M2, B-H3): a chain this command started (its request.md is there) has its binding: what it was
  // asked against and how it was verified. Unreadable, the re-check would lose both in silence: it stops instead.
  if(recheck&&!bound&&chainDir&&fs.existsSync(path.join(chainDir,'request.md'))){
@@ -1328,7 +1368,9 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
-  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
+  // A new first review that takes over a failed re-check verifies with that chain's command (unless a declaration runs).
+  const chainTest=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)?.binding.test??null;
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chainTest});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();
@@ -1690,7 +1732,7 @@ export async function runReviewRun(args,deps={}){
  if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){
@@ -1699,7 +1741,7 @@ export async function runReviewRun(args,deps={}){
   stdout.push(verification.shown);
  }else if(!headDeclares()&&(storedTest||o.testCommand!==undefined)){
   // The chain's own command; or, for a chain verified by none (--no-test), the one the parent gives now.
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:storedTest??o.testCommand,noTest:undefined},config:null,decide});
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:storedTest??o.testCommand,noTest:undefined},config:null,decide,recorded:storedTest?'recheck':null});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
@@ -1710,7 +1752,7 @@ export async function runReviewRun(args,deps={}){
   stdout.push(verification.shown);
  }else if(!headDeclares()&&bound?.verification==='unrun'){
   // A chain that began without a verification: a fix that brought tests is verified (the first review's reason no longer holds).
-  const evidence=testEvidence(worktree,r.head);
+  const evidence=testEvidence(worktree,r.head,{base});
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
