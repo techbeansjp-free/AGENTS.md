@@ -26,7 +26,7 @@ const github=comments=>{
  return {gh,calls};
 };
 const at='2099-01-01T00:00:00Z';
-const comment=(id,body,as='OWNER')=>({id,body,author_association:as,user:{id:5,login:'owner'},created_at:at,updated_at:at});
+const comment=(id,body,as='OWNER',user={id:5,login:'owner'})=>({id,body,author_association:as,user,created_at:at,updated_at:at});
 
 test('#2510: openFindingsOf names the open High and Medium exactly, or nothing',()=>{
  const status=(kind,high,medium)=>({review:{kind,verdict:{high,medium,low:0}}});
@@ -84,8 +84,11 @@ test('#2510: host-session and review-run settle the findings merge-check settles
  // The next re-check is given M1 again (from the previous review's decidedFindings), read again on GitHub.
  comments=[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`)];
  f.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0+0;\n');f.review(CLEAN);
+ const beforeSecond=f.launches().length;
  const second=await f.run(['--unreached-question','r0-Q1'],{gh});
  assert.equal(second.exitCode,0,second.stdout);
+ // (CodeRabbit on 2793ae7ac) The second run launches its own re-check: the input checked is not the previous one's.
+ assert.equal(f.launches().length,beforeSecond+1,'the second run launches one re-check');
  assert(f.launches().at(-1).input.includes(`(${id}): bound to r0-Q1, decided 対象外`),'the settled finding goes on to the next re-check');
  // The binding revoked: a clean re-check that left M1 out did not resolve the first review, so a new first review of the
  // whole PR carries M1 again.
@@ -151,4 +154,56 @@ test('#2510: the next step does not tell to fix findings the decision owner sett
  const status={review:{kind:'initial',round:0,verdict:{high:0,medium:2,low:0,question:0}}};
  assert.match(nextStep(status,[],null,1),/High・Mediumと同じ種類の箇所も確認して直し/,'one is still open');
  assert.doesNotMatch(nextStep(status,[],null,2),/直し/,'both are settled');
+});
+
+// (CodeRabbit on 2793ae7ac) The first review X leaves M1 open; it is bound, so the new first review A, which carries X, is
+// given it as settled and is clean. The binding is revoked and a later commit's re-check B of A is clean too: B itself was
+// given nothing, but its chain holds A's settled finding, so B does not resolve X (the next new first review carries M1
+// again), and review-run, run again at B's HEAD, names the revoked finding and the new first review instead of the report.
+test('#2510: a clean re-check after a revoked binding resolves nothing, and review-run names the new first review',async t=>{
+ const f=setup(t);git(f.repo,'config','remote.origin.url','https://github.com/o/r.git');
+ let comments=[];const {gh}=github(()=>comments);
+ const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,gh});
+ fs.writeFileSync(f.requestFile,'原文');f.review(RESULT);
+ assert.equal((await f.run(['--request-file',f.requestFile],{gh})).exitCode,0);
+ const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]),id=findingFullId(entry.statusSha256,'M1');
+ // The new first review carries X's question under its carried id (r0-<X's status hash>-Q1).
+ const q=`r0-${entry.statusSha256}-Q1`,decided=comment(1,`asc-question-decision ${q} 対象外\nasc-question-source ${q} ${entry.statusSha256}`);
+ comments=[decided,comment(2,`> 対象外でよい\n\nasc-question-finding ${id} ${q}`)];
+ f.review(CLEAN);
+ await hostReview(f,f.repo,path.join(stateOf(f),'002','review'),'repo 新しい初回',[],{gh});
+ const [a]=loadReviewStatus([path.join(stateOf(f),'002','review')]);
+ assert.deepEqual(a.status.review.decidedFindings.map(x=>x.id),[id],'A is given M1 as settled');
+ comments=[decided];
+ f.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n');f.review(CLEAN);
+ const b=await f.run([],{gh});assert.equal(b.exitCode,0,b.stdout);
+ const [recheck]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);
+ assert.equal(recheck.status.review.kind,'remediation');assert.equal(recheck.status.review.decidedFindings,undefined,'B was given nothing');
+ // B's completion and its replay at the same HEAD name the revoked finding and one new first review into the record's next
+ // number (not B's own), and not the report or the submission rules.
+ const again=await f.run([],{gh});
+ for(const [out,next] of [[b,'004'],[again,'004']]){
+  assert(out.stdout.includes(`決定済みとして後のReviewerに渡した指摘 ${id} の決定が、今のGitHubでは有効でない`),out.stdout);
+  const last=out.stdout.trim().split('\n').at(-1);
+  assert.match(last,/完了ではない。次の1つ: その指摘を直してcommitし、PR全体の新しい初回レビューで確かめる.*host-session claude .*--diff-base main/);
+  assert(last.includes(path.join(stateOf(f),next,'review')),last);
+  assert.doesNotMatch(out.stdout,/指摘なし。これ以上の検証・再実行は不要/);
+ }
+ const before=f.launches().length;
+ await hostReview(f,f.repo,path.join(stateOf(f),'004','review'),'repo 新しい初回',[],{gh});
+ const fresh=f.launches().slice(before).map(l=>l.input).join('\n');
+ assert.match(fresh,/## ASC open findings of an earlier review of this work/);
+ assert(fresh.includes(entry.status.outputDir),'the first review that raised M1 is still carried');
+});
+
+test('#2510: a binding by another user than the decider, or a quote of invisible characters only, is not taken',()=>{
+ const source='a'.repeat(64),id=`f-${'b'.repeat(64)}-M1`,q=`r0-${source}-Q1`;
+ const questions=[{id:q,source,raisedAt:'2026-12-01T00:00:00Z'}],findings=[{id,raisedAt:'2026-12-01T00:00:00Z'}];
+ const decide=comment(1,`asc-question-decision ${q} 対象外\nasc-question-source ${q} ${source}`);
+ const settledBy=(quote,user)=>settledQuestionDecisions(github(()=>[decide,comment(2,`asc-question-finding ${id} ${q}\n\n${quote}`,'OWNER',user)]).gh,'o/r','feature',questions,findings).findings.size;
+ for(const quote of ['> \u200b','> \u2060\ufeff','> \u200c\u200d','> \u200basc-question-finding x y'])assert.equal(settledBy(quote),0,JSON.stringify(quote));
+ assert.equal(settledBy('> \u200b対象外でよい'),1);
+ assert.equal(settledBy('> 対象外でよい',{id:6,login:'member'}),0,'another user');
+ const read=questionDecisions(github(()=>[decide,comment(2,`asc-question-finding ${id} ${q}\n\n> 対象外でよい`,'MEMBER',{id:6,login:'member'})]).gh,'o/r',7,{},new Map(questions.map(x=>[x.id,x])),new Map(findings.map(x=>[x.id,x])));
+ assert.equal(read.findings.get(id).decision,null);assert(read.ignored.some(e=>/is bound by member, not by owner/.test(e.why)),JSON.stringify(read.ignored));
 });

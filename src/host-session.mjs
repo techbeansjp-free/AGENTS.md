@@ -1242,13 +1242,14 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return false;
   // #2510 (CodeRabbit on 01513982e): a review whose clean verdict leaves out findings it was given as settled by the
   // decision owner (review.decidedFindings) does not resolve what it continued: the decision can be revoked on GitHub, and
-  // then a new first review must still carry those findings. Only merge-check, having read the decisions, retires them
-  // (settleVerifiedReview, with its receipt).
-  if(!verifiedReceipt&&group.some(entry=>entry.status.review?.decidedFindings?.length))return false;
+  // then a new first review must still carry those findings. Nor does a later review of a chain that holds one (CodeRabbit
+  // on 2793ae7ac: the check below reads the whole chain, not only this group). merge-check does not retire them either
+  // (settleVerifiedReview): they stay open until the merge, then #2513 cleans them up.
+  if(group.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   const [first]=group.map(entry=>entry.status);
   if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return false;
   const verified=completeReviewChain(group,snapshots);
-  if(!verified)return false;
+  if(!verified||verified.entries.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
   const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
   if(verifiedReceipt&&!receipt)return false;
@@ -1323,9 +1324,12 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return false;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
  const chain=reviewRetirementChain(common,entries,target,snapshots);
- // #2510: the last review's High and Medium count as resolved only when merge-check verified each as settled by a
- // decision of the decision owner in this same result (reviewEvidence.settledFindings).
- const settledIds=new Set((evidence.settledFindings??[]).map(f=>f?.id)),open=chain?chain.last.items.reduce((n,item)=>{const v=item.status.review.verdict,ids=openFindingsOf(item);return n+(ids?ids.filter(id=>!settledIds.has(findingFullId(item.statusSha256,id))).length:v.high+v.medium);},0):1;
+ // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on findings settled by a decision of the decision
+ // owner (reviewEvidence.settledFindings, review.decidedFindings) resolves no record before the merge: the decision can be
+ // revoked on GitHub after the pass, and a resolved record would no longer bring the finding back to the next full review.
+ // The records stay open (fail-closed) until the merge, and #2513 cleans them up after it.
+ if(evidence.settledFindings?.length||entries.some(({status})=>status.review?.decidedFindings?.length))return false;
+ const open=chain?chain.last.items.reduce((n,item)=>n+item.status.review.verdict.high+item.status.review.verdict.medium,0):1;
  if(!chain||open||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);

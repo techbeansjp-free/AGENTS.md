@@ -2722,6 +2722,11 @@ test('reviewed base suffix verifies one exact gap and survives removal of its de
  assert.equal(result.items.find(item=>item.name==='reviewEvidence').baseReviewSuffix.head,f.head);
  assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
  result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
+ // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on a finding settled by a decision of the decision
+ // owner resolves no record before the merge (the decision can be revoked after it): the record stays open.
+ const evidence=result.items.find(item=>item.name==='reviewEvidence');evidence.settledFindings=[{id:`f-${'0'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),false);assert.equal(readLedger(f.repo,['feature']).length,1,'a pass resting on a decision settles nothing');
+ delete evidence.settledFindings;
  assert.equal(settleVerifiedReview(result,f.current),true);
  assert.equal(readLedger(f.repo,['feature']).length,0);
  f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'removed review checkout leaves genuine retained scope evidence');

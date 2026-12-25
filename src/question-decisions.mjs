@@ -94,10 +94,12 @@ function prComments(gh,repo,pr,prData){
 }
 // The decision owner's words go with a line an Agent writes for them (review.md「質問の処置」): a quoted line (">") of
 // prose outside code. Without it the binding is not taken. (CodeRabbit on 01513982e) The quote shows words: an HTML
-// comment (not shown on GitHub) and nested quote marks alone are no words.
+// comment (not shown on GitHub) and nested quote marks alone are no words. (CodeRabbit on 2793ae7ac) Nor are invisible
+// characters (format characters such as U+200B, U+2060, U+FEFF): the quote must hold a letter or a digit once they are
+// taken out.
 const quotesOwner=body=>unfencedLines(String(body??'').replace(/<!--[\s\S]*?(?:-->|$)/g,'')).some(line=>{
- const quoted=/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'';
- return /[^\s>]/.test(quoted)&&!/^asc-question/.test(quoted);
+ const quoted=(/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'').replace(/[\p{Cf}\p{Cc}]/gu,'').trim();
+ return /[\p{L}\p{N}]/u.test(quoted)&&!/^asc-question/.test(quoted);
 });
 // Who wrote the comment and when, or why it decides nothing.
 function decider(c){
@@ -106,7 +108,7 @@ function decider(c){
   return {why:'the decision comment or author has no valid GitHub identity'};
  const created=reviewTimestamp(c.created_at),updated=reviewTimestamp(c.updated_at);
  if(!Number.isFinite(created)||!Number.isFinite(updated)||updated<created)return {why:'the comment could not be dated'};
- return {login:c.user.login,created,updated};
+ return {login:c.user.login,userId:c.user.id,created,updated};
 }
 /**
  * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
@@ -136,7 +138,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    else if(!(who.created>reviewTimestamp(byId.get(match[1]).raisedAt)))ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
    else{
     const previous=decisions.get(match[1]);
-    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,at:new Date(who.updated).toISOString(),time:who.updated,where});conflicts.delete(match[1]);}
+    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});conflicts.delete(match[1]);}
     else if(who.updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
    }
   }
@@ -150,7 +152,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    else if(!(who.created>reviewTimestamp(findings.get(match[1]).raisedAt)))ignored.push({where,kind:'finding',why:'the comment could not be dated after the review that raised this finding'});
    else{
     const previous=bound.get(match[1]);
-    if(!previous||who.updated>previous.time){bound.set(match[1],{id:match[1],question:match[2],by:who.login,at:new Date(who.updated).toISOString(),time:who.updated,where});boundConflicts.delete(match[1]);}
+    if(!previous||who.updated>previous.time){bound.set(match[1],{id:match[1],question:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});boundConflicts.delete(match[1]);}
     else if(who.updated===previous.time&&match[2]!==previous.question)boundConflicts.add(match[1]);
    }
   }
@@ -158,8 +160,12 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  const linked=new Map();
  for(const [id,link] of bound){
   if(boundConflicts.has(id))continue;
-  const decision=conflicts.has(link.question)?null:decisions.get(link.question)?.decision??null;
-  linked.set(id,{...link,decision});
+  // (CodeRabbit on 2793ae7ac, Architecture) Only the GitHub user who decided the question binds a finding to it: another
+  // participant with the same author association cannot choose which High or Medium a decision covers. The decision is
+  // taken as it stands, also when it is older than the finding (#2510: the findings are raised after the decision).
+  const current=conflicts.has(link.question)?null:decisions.get(link.question)??null;
+  if(current&&current.userId!==link.userId)ignored.push({where:link.where,kind:'finding',why:`${id} is bound by ${link.by}, not by ${current.by}, who decided ${link.question}`});
+  linked.set(id,{...link,decision:current&&current.userId===link.userId?current.decision:null});
  }
  return {decisions,conflicts,ignored,findings:linked};
 }

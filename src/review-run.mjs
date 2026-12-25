@@ -1016,23 +1016,33 @@ function questionReportLines(status,questions){
 /**
  * #2510: the open High and Medium findings of the chain's last review (evidence: a verified chain) and those of them the
  * decision owner settled by binding them to a decided question (asc-question-finding), read with the validator merge-check
- * and host-session use (question-decisions.mjs). {open: full ids, settled: Map} or null: nothing open, the findings cannot
- * be told exactly, or no GitHub origin (then nothing is settled and the findings are fixed as before). deps.gh: tests.
+ * and host-session use (question-decisions.mjs). {open: full ids, settled: Map, revoked: full ids} or null: nothing open
+ * and nothing given as settled, the findings cannot be told exactly, or no GitHub origin (then nothing is settled and the
+ * findings are fixed as before). (CodeRabbit on 2793ae7ac) `entries`, the records of the chain: the findings an earlier
+ * request of it gave its Reviewer as settled (review.decidedFindings) are read again also when the last review reports
+ * none open; `revoked` names those whose decision is no longer in force, only when the PR was read (merge-check stops the
+ * chain on them). deps.gh: tests.
  */
-export function chainFindingDecisions(worktree,evidence,{gh}={}){
- if(!evidence?.ok||!(evidence.counts.high+evidence.counts.medium))return null;
- const findings=[];
- for(const item of evidence.last.items){
+export function chainFindingDecisions(worktree,evidence,{gh,entries=[]}={}){
+ if(!evidence?.ok)return null;
+ const findings=[],open=evidence.counts.high+evidence.counts.medium;
+ if(open)for(const item of evidence.last.items){
   const ids=openFindingsOf(item);if(!ids)return null;
   for(const id of ids)findings.push({id:findingFullId(item.statusSha256,id),raisedAt:reviewEndedAt(item.status)});
  }
+ const given=[];
+ for(const entry of entries)for(const record of entry?.status?.review?.decidedFindings??[])
+  if(typeof record?.id==='string'&&!findings.some(f=>f.id===record.id)&&!given.some(f=>f.id===record.id))given.push({id:record.id,raisedAt:record.raisedAt??null});
+ if(!findings.length&&!given.length)return null;
  let repo,branch;
  try{const found=originRepository(args=>git(worktree,args));if(found.host!=='github.com'||!found.repo)return null;repo=found.repo;branch=currentBranch(worktree);}catch{return null;}
  if(!validBranchName(branch))return null;
  const questions=identifiedQuestions(evidence).map(q=>({id:q.id,source:q.source,raisedAt:q.raisedAt}));
- const {findings:settled}=settledQuestionDecisions(gh??readOnlyGh(githubComRunner()),repo,branch,questions,findings);
- return {open:findings.map(f=>f.id),settled};
+ const read=settledQuestionDecisions(gh??readOnlyGh(githubComRunner()),repo,branch,questions,[...findings,...given]),settled=read.findings;
+ return {open:findings.map(f=>f.id),settled:new Map([...settled].filter(([id])=>findings.some(f=>f.id===id))),revoked:read.pr?given.map(f=>f.id).filter(id=>!settled.has(id)):[]};
 }
+/** The records of the chain of `run`, for chainFindingDecisions (none when they cannot be read: nothing is given). */
+const chainEntries=run=>{try{return loadReviewStatus(chainStatusFiles(run));}catch{return [];}};
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
 /**
  * #2471: the lines of a re-check that names no disposition for questions of its chain (`pending`): the same command
@@ -1046,7 +1056,7 @@ export function questionChoiceLines(pending,cmdWith,kind){
 }
 /** #2471: the questions of the chain the next re-check must name (not carried, not confirmed, not named by this call). */
 const choiceQuestions=(questions,declared)=>questions.filter(q=>!q.carried&&!q.askedBy.at(-1)?.clean&&!declared.includes(q.id)).map(q=>q.id);
-export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null,cmdWith=null,declared=[],findingDecisions=null}){
+export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null,cmdWith=null,declared=[],findingDecisions=null,restartGuide=null}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -1066,7 +1076,10 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  if(design?.kind==='invalid')out.push(designEscalationLine(design));
  // #2510: findings the decision owner settled through a decided question are not fixed; merge-check verifies them again.
  const settled=findingDecisions?.settled??new Map(),allSettled=Boolean(findingDecisions?.open.length)&&findingDecisions.open.every(id=>settled.has(id));
- out.push(nextStep(status,questions,design,findingDecisions?settled.size:0));
+ const revoked=findingDecisions?.revoked??[];
+ // (CodeRabbit on 2793ae7ac) A finding given to a later Reviewer as settled whose decision is no longer in force is open
+ // again: the next step is its fix and a new first review of the whole PR, not the report.
+ out.push(revoked.length?'次: 決定済みとして後のReviewerに渡した指摘の決定が、今は有効でない。その指摘を直し、PR全体の新しい初回レビューで確かめる（最後の行）。':nextStep(status,questions,design,findingDecisions?settled.size:0));
  const round=status.review.round??0,choice=cmdWith&&round<MAX_RECHECKS&&design?.kind!=='escalate'?choiceQuestions(questions,declared):[];
  const withFlag=flag=>cmdWith(choice.flatMap(id=>[flag,id]));
  // #2471: a question-only result: the re-check of a reached question is the command with its id; an unreached one needs none.
@@ -1099,6 +1112,9 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
   if(choice.length&&!capped&&design?.kind!=='escalate')out.push(`ASC review-run: 質問 ${asked} が届いた（対象内。Mediumとして是正に含める）なら: ${withFlag('--in-scope-question')('fix')}`,`ASC review-run: 質問 ${asked} が届かない（未確認）なら: ${withFlag('--unreached-question')('fix')}`);
   out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':fix}`);
  }
+ // The earlier records stay open while the chain holds such a finding (host-session), so --restart is refused: the new
+ // first review is the host-session command into this record (restartGuide, the same as review-run's stops name).
+ if(revoked.length)out.push(`ASC review-run: 決定済みとして後のReviewerに渡した指摘 ${revoked.join('、')} の決定が、今のGitHubでは有効でない（取り消された、または結び付けが無くなった）。merge-checkはこの鎖を止める。完了ではない。次の1つ: その指摘を直してcommitし、PR全体の新しい初回レビューで確かめる（元の指摘を出したレビューを引き継ぐ。review.md「質問の処置」の4）。${restartGuide?restartGuide():'命令はhost-session --diff-base <base>（--previous-reviewなし）'}`);
  return out;
 }
 // The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
@@ -1372,8 +1388,10 @@ export async function runReviewRun(args,deps={}){
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
    if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
-   const lines=completedLines(run.status,{cmd,run,...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files}});
-   verifyRetainedSplitSnapshots(snapshots);return {lines,approved:submittable(run.status,evidence)};
+   // (CodeRabbit on 2793ae7ac) A clean result of a chain that gave findings as settled: their decisions are read again.
+   const findingDecisions=entries.some(entry=>entry.status?.review?.decidedFindings?.length)?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries}):null;
+   const lines=completedLines(run.status,{cmd,run,...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files},findingDecisions,restartGuide:options?.restartGuide??restart});
+   verifyRetainedSplitSnapshots(snapshots);return {lines,approved:!findingDecisions?.revoked.length&&submittable(run.status,evidence)};
   }catch(error){return {problem:error.message};}
  };
  // Replay an unchanged HEAD unless the caller explicitly requests a reached question to be rechecked.
@@ -1388,7 +1406,7 @@ export async function runReviewRun(args,deps={}){
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:nextArgs}):cmd;
   const options={cmd:nextCmd,cmdWith:extra=>reviewRunCommands({cli,worktree,args:[...nextArgs,...extra]}),declared:[...(o.inScopeQuestions??[]),...remembered,...(o.unreachedQuestions??[])],again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
   if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
-  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli,findingDecisions:chainFindingDecisions(worktree,evidence,{gh:deps.gh})})));
+  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli,findingDecisions:chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:chainEntries(last)}),restartGuide:restart})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
@@ -1833,9 +1851,12 @@ export async function runReviewRun(args,deps={}){
  // continues (its request is removed or not read), and its retry places the same prompts again and says it then.
  for(const line of recovery.map(f=>f(promptFile)))if(line)stdout.push(line);
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
- const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])]},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
+ // The new first review named after this run goes into the record's next number, past this run (the history read at the
+ // start does not hold it yet).
+ const restartAfterRun=()=>{try{history=reviewRuns(stateDir);}catch{/* the start's history: the number is checked by host-session */}return restart();};
+ const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])],restartGuide:restartAfterRun},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
- stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli,findingDecisions:run.status.targetHead===r.head?chainFindingDecisions(worktree,evidence,{gh:deps.gh}):null})));
+ stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli,findingDecisions:run.status.targetHead===r.head?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:chainEntries(run)}):null,restartGuide:restartAfterRun})));
  if(submission?.approved)stderr.push(actionRules('reviewed'));
  return done(run.status.review?.verdict?0:2);
 }
