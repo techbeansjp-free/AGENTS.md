@@ -723,7 +723,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -762,7 +762,10 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   lines.push(testPassed(cx,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前の規約のtest（試験fileを変えたので実行） '));
  }
- const x=execTest({worktree,declared:plan.declared,command:plan.command,run,recorded:recheck&&!plan.declared&&typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null});
+ // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
+ // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
+ const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest?'chain':null;
+ const x=execTest({worktree,declared:plan.declared,command:plan.command,run,recorded});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
@@ -1306,7 +1309,9 @@ export async function runReviewRun(args,deps={}){
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
-  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign});
+  // A new first review that takes over a failed re-check verifies with that chain's command (unless a declaration runs).
+  const chainTest=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)?.binding.test??null;
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chainTest});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();

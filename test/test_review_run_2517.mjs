@@ -88,4 +88,11 @@ test('a new first review that takes over a failed re-check names, at a time-out,
  assert.equal(cut.exitCode,2,cut.stdout);assert.equal(f.launches().length,launches);assert.deepEqual(seen,[f.given]);
  assert.match(cut.stdout,/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない/,cut.stdout);
  assert.doesNotMatch(cut.stdout,NARROW,cut.stdout);
+ // --pre-commit of the same --restart stops at the same time-out before the commit, with the same way (review M1).
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)+1;\n');
+ const head=git(f.repo,'rev-parse','HEAD'),before=[];
+ const pre=await f.run(['--restart','--pre-commit','--request-file',f.requestFile],{testRun:cutRun(before)});
+ assert.equal(pre.exitCode,2,pre.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'nothing is committed');assert.deepEqual(before,[f.given]);
+ assert.match(pre.stdout,/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない/,pre.stdout);
+ assert.match(pre.stdout,/commitしていない。Reviewerを起動していない。/,pre.stdout);assert.doesNotMatch(pre.stdout,NARROW,pre.stdout);
 });
