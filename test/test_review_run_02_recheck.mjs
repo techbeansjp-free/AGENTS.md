@@ -972,13 +972,13 @@ test('M1: the stops at the limit, of --restart behind it and of a lost request n
  const restart=await f.run(['--restart','--request-file',f.requestFile]);assert.equal(restart.exitCode,2,restart.stdout);
  for(const out of [limit.stdout,restart.stdout]){
   assert.match(out,/残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）/);
-  assert.doesNotMatch(out,/--restartと元要求を付ける|--restartなしで再確認する: /,'no refused route');
+  assert.doesNotMatch(out,/--restart(（[^）]*）)?と元要求を付ける|--restartなしで再確認する: /,'no refused route');
  }
  // The lost request of a chain with a Medium open: put it back, or the decision maker; not --restart (refused).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
  fs.rmSync(path.join(stateOf(g),'001','request.md'));g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  const lost=await g.run([]);assert.equal(lost.exitCode,2,lost.stdout);
- assert.match(lost.stdout,/依頼fileを元に戻して同じ命令を実行する/);assert.doesNotMatch(lost.stdout,/--restartと元要求/);
+ assert.match(lost.stdout,/依頼fileを元に戻して同じ命令を実行する/);assert.doesNotMatch(lost.stdout,/--restart(（[^）]*）)?と元要求/);
  assert.match((await g.run(['--restart','--request-file',g.requestFile])).stdout,/--restartを受け付けない/,'the refusal the text avoids');
 });
 
