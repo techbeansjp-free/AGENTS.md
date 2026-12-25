@@ -450,11 +450,12 @@ const TRACKED_TEST=[/(^|\/)(tests?|__tests__|spec|specs)\/[^/]+\.[A-Za-z0-9]+$/i
  * #2524: a document is not a test to run, wherever it is. ASC's own docs tell a project to copy the spec templates
  * (Markdown) to docs/specs/, and a docs-only project was then refused --no-test for its spec documents. Prose and markup
  * formats only (Markdown and its variants, plain text, reStructuredText, AsciiDoc, Org): a test runner reads none of them
- * as a test. Files a runner does read as tests stay (Gherkin .feature, code, snapshots and fixtures beside the tests).
+ * as a test, except pytest's doctest files (test*.txt, collected by default without any settings), which stay tests.
+ * Files a runner does read as tests stay (Gherkin .feature, code, snapshots and fixtures beside the tests).
  */
-const DOCUMENT_FILE=/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$/i;
+const DOCUMENT_FILE=/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$/i,DOCTEST_FILE=/(^|\/)test[^/]*\.txt$/i;
 /** Whether a tracked path is a test file that shows the project has tests to run (a document never is). */
-export const trackedTestFile=file=>Boolean(file)&&!DOCUMENT_FILE.test(file)&&TRACKED_TEST.some(re=>re.test(file));
+export const trackedTestFile=file=>Boolean(file)&&(DOCTEST_FILE.test(file)||!DOCUMENT_FILE.test(file))&&TRACKED_TEST.some(re=>re.test(file));
 /**
  * #2179 (astra A-H4, B-M2): a --test-command whose exit status is not the test's own: an operator outside quotes that
  * hides or replaces a failure (`||`, `;`, a pipe, `&`, a line break, a command substitution, `!`). `&&` and redirections

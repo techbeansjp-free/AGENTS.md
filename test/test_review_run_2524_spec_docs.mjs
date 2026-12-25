@@ -17,9 +17,11 @@ const repoWith=(t,files)=>{
 
 test('documents under tests/spec/specs, and documents named like tests, are not test files; code there still is',()=>{
  for(const doc of ['docs/specs/foo.md','specs/requirements.markdown','spec/design.mdx','tests/README.md','test/notes.txt','__tests__/plan.rst',
-  'docs/specs/api.adoc','specs/x.asciidoc','spec/todo.org','docs/calc.test.md','test_plan.txt','SPEC/FOO.MD'])
+  'docs/specs/api.adoc','specs/x.asciidoc','spec/todo.org','docs/calc.test.md','tests/README.txt','SPEC/FOO.MD'])
   assert.equal(trackedTestFile(doc),false,doc);
- for(const code of ['spec/foo_spec.rb','tests/test_x.py','test/calc.test.mjs','__tests__/a.js','specs/login.feature','src/x_test.go','test_y.py','pkg/a.spec.ts'])
+ for(const code of ['spec/foo_spec.rb','tests/test_x.py','test/calc.test.mjs','__tests__/a.js','specs/login.feature','src/x_test.go','test_y.py','pkg/a.spec.ts',
+  // pytest runs test*.txt as doctests by default (no settings needed): these stay tests.
+  'test_api.txt','tests/test_x.txt','TESTS/TEST_X.TXT','tests/testdoc.txt'])
   assert.equal(trackedTestFile(code),true,code);
  for(const other of ['','src/a.js','docs/guide.md','package.json','Makefile'])assert.equal(trackedTestFile(other),false,other);
 });
@@ -29,6 +31,7 @@ test('a docs-only project with copied spec documents has no test evidence; a cod
  assert.equal(testEvidence(docs),null);
  assert.match(testEvidence(repoWith(t,{'docs/specs/a.md':'# a\n','spec/foo_spec.rb':'describe 1\n'})),/追跡されたtestのfile spec\/foo_spec\.rb/);
  assert.match(testEvidence(repoWith(t,{'docs/specs/a.md':'# a\n','tests/test_x.py':'def test_x(): pass\n'})),/追跡されたtestのfile tests\/test_x\.py/);
+ assert.match(testEvidence(repoWith(t,{'docs/specs/a.md':'# a\n','test_api.txt':'>>> 1\n1\n'})),/追跡されたtestのfile test_api\.txt/);
  assert.match(testEvidence(repoWith(t,{'docs/specs/a.md':'# a\n','package.json':JSON.stringify({scripts:{test:'node --test'}})})),/package\.jsonのscripts\.test/);
  assert.match(testEvidence(repoWith(t,{'docs/specs/a.md':'# a\n','Makefile':'test:\n\t./run\n'})),/Makefileのtestのtarget/);
 });
