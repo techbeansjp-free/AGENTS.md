@@ -94,11 +94,12 @@ function prComments(gh,repo,pr,prData){
 }
 // The decision owner's words go with a line an Agent writes for them (review.md「質問の処置」): a quoted line (">") of
 // prose outside code. Without it the binding is not taken. (CodeRabbit on 01513982e) The quote shows words: an HTML
-// comment (not shown on GitHub) and nested quote marks alone are no words. (CodeRabbit on 2793ae7ac) Nor are invisible
-// characters (format characters such as U+200B, U+2060, U+FEFF): the quote must hold a letter or a digit once they are
-// taken out.
+// comment (not shown on GitHub) and nested quote marks alone are no words. (CodeRabbit on 2793ae7ac) Nor are characters
+// shown as nothing: the format and control characters and every other default-ignorable code point (U+200B, U+2060,
+// U+FEFF, and the Hangul fillers U+3164, U+115F, U+FFA0 that count as letters: review L1 on 076171132) are taken out by
+// the Unicode property, not by a list, and a letter or a digit must remain.
 const quotesOwner=body=>unfencedLines(String(body??'').replace(/<!--[\s\S]*?(?:-->|$)/g,'')).some(line=>{
- const quoted=(/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'').replace(/[\p{Cf}\p{Cc}]/gu,'').trim();
+ const quoted=(/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu,'').trim();
  return /[\p{L}\p{N}]/u.test(quoted)&&!/^asc-question/.test(quoted);
 });
 // Who wrote the comment and when, or why it decides nothing.

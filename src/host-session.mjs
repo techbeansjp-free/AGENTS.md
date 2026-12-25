@@ -1236,20 +1236,21 @@ function completePreviousChain(links,snapshots){
  }catch{return null;}
 }
 
-function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map()}={}){
+function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedReceipt=null,receiptEntries=null,snapshots=new Map(),keepOpen=new Set()}={}){
  try{
   const group=entries??loadReviewStatus([outputDir],{snapshots});
   if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group,{snapshots}))return false;
   // #2510 (CodeRabbit on 01513982e): a review whose clean verdict leaves out findings it was given as settled by the
   // decision owner (review.decidedFindings) does not resolve what it continued: the decision can be revoked on GitHub, and
   // then a new first review must still carry those findings. Nor does a later review of a chain that holds one (CodeRabbit
-  // on 2793ae7ac: the check below reads the whole chain, not only this group). merge-check does not retire them either
-  // (settleVerifiedReview): they stay open until the merge, then #2513 cleans them up.
-  if(group.some(entry=>entry.status.review?.decidedFindings?.length))return false;
+  // on 2793ae7ac: the check below reads the whole chain, not only this group). merge-check (settleVerifiedReview, with its
+  // receipt) resolves the other records and keeps open those that raised a decided finding (keepOpen): they stay open
+  // until the merge, then #2513 cleans them up.
+  if(!verifiedReceipt&&group.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   const [first]=group.map(entry=>entry.status);
   if(!validBranchName(first.branch)||group.some(({status})=>status.branch!==first.branch||status.gitDir!==first.gitDir||status.gitCommonDir!==first.gitCommonDir||status.targetDirectory!==first.targetDirectory||!status.diff?.mergeBase||status.review.worktree?.untracked!==0))return false;
   const verified=completeReviewChain(group,snapshots);
-  if(!verified||verified.entries.some(entry=>entry.status.review?.decidedFindings?.length))return false;
+  if(!verified||!verifiedReceipt&&verified.entries.some(entry=>entry.status.review?.decidedFindings?.length))return false;
   if(!verifiedReceipt)assertReviewBranch(first.targetDirectory,first.branch);
   const proof=receiptEntries??verified.entries,receipt=verifiedReceipt?readReviewSettlement(first.gitCommonDir,verifiedReceipt,proof,snapshots):null;
   if(verifiedReceipt&&!receipt)return false;
@@ -1257,7 +1258,8 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const preceding=new Set(previousParts?verified.entries.slice(-(group.length+previousParts),-group.length).map(entry=>entry.statusSha256):[]);
   const initial=verified.initial.items;
   const initialCarried=new Set((initial[0].status.review.carried?.statusSha256??[]).filter(hash=>initial.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
-  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash)));
+  // The records kept open (keepOpen: they raised a finding settled by a decision) are not superseded, so nothing resolves them.
+  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>!keepOpen.has(hash)&&(preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
   const canRemove=entry=>{
    if(!entry.statusSha256.length||!entry.statusSha256.every(hash=>supersedes.includes(hash)))return false;
    const from=verified.initial.items[0].status.diff.mergeBase;
@@ -1311,7 +1313,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     complete(gitDir,source);
    }
   }
-  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)))throw Error('The carried review resolutions could not all be verified');
+  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)&&!keepOpen.has(hash)))throw Error('The carried review resolutions could not all be verified');
   return true;
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}
@@ -1324,12 +1326,15 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  if(!evidence?.mergeBase||!evidence.prBranch||!evidence.repo)return false;
  const first=entries[0].status,common=first.gitCommonDir,target=first.targetDirectory;
  const chain=reviewRetirementChain(common,entries,target,snapshots);
- // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on findings settled by a decision of the decision
- // owner (reviewEvidence.settledFindings, review.decidedFindings) resolves no record before the merge: the decision can be
- // revoked on GitHub after the pass, and a resolved record would no longer bring the finding back to the next full review.
- // The records stay open (fail-closed) until the merge, and #2513 cleans them up after it.
- if(evidence.settledFindings?.length||entries.some(({status})=>status.review?.decidedFindings?.length))return false;
- const open=chain?chain.last.items.reduce((n,item)=>n+item.status.review.verdict.high+item.status.review.verdict.medium,0):1;
+ // #2510: the last review's High and Medium count as resolved only when merge-check verified each as settled by a
+ // decision of the decision owner in this same result (reviewEvidence.settledFindings). (CodeRabbit on 2793ae7ac,
+ // Architecture) The records that raised such a finding, or one a request of the chain gave as settled
+ // (review.decidedFindings), are not resolved before the merge: the decision can be revoked on GitHub after the pass, and
+ // a resolved record would no longer bring the finding back to the next full review. They stay open (fail-closed) until
+ // the merge, and #2513 cleans them up after it; the other records (a --review-base settlement among them, review M1 on
+ // 076171132) are resolved as before.
+ const settledIds=new Set((evidence.settledFindings??[]).map(f=>f?.id)),open=chain?chain.last.items.reduce((n,item)=>{const v=item.status.review.verdict,ids=openFindingsOf(item);return n+(ids?ids.filter(id=>!settledIds.has(findingFullId(item.statusSha256,id))).length:v.high+v.medium);},0):1;
+ const keepOpen=new Set([...settledIds,...entries.flatMap(({status})=>(status.review?.decidedFindings??[]).map(f=>f?.id))].map(id=>FINDING_FULL_ID.exec(String(id??''))?.[1]).filter(Boolean));
  if(!chain||open||chain.reviewed!==evidence.reviewed||chain.initial.items.some(({status})=>status.diff?.mergeBase!==evidence.mergeBase))return false;
  const verifiedReceipt=result.mergeEvidence?.reviewSettlement;
  const receipt=readReviewSettlement(common,verifiedReceipt,entries,snapshots);
@@ -1338,7 +1343,7 @@ export function settleVerifiedReview(result,entries,snapshots=new Map()){
  const mergedPrBranches=Array.isArray(result.mergedPrBranches)?result.mergedPrBranches:[];
  const mapping=prReviewBranches(target,evidence.repo,evidence.prBranch,{head:receipt.head,base:receipt.mergeBase,baseTip:receipt.baseSha,mergedPrBranch:name=>mergedPrBranches.filter(pr=>pr?.branch===name),snapshots});
  if(entries.some(({status})=>!matchesPrReviewBranch(status,mapping.branches)))throw Error('The recorded review branch does not map to the PR head branch during settlement');
- return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots});
+ return removeCompletedReviewPredecessors(null,{entries:chain.initial.items,verifiedReceipt,receiptEntries:entries,snapshots,keepOpen});
 }
 function writeFinalReviewStatus(file,state){
  if(state.status==='completed'&&state.review?.verdict&&state.gitDir&&'branch' in state)state.reviewLedger=true;

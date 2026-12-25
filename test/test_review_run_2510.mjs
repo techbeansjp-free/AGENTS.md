@@ -201,7 +201,7 @@ test('#2510: a binding by another user than the decider, or a quote of invisible
  const questions=[{id:q,source,raisedAt:'2026-12-01T00:00:00Z'}],findings=[{id,raisedAt:'2026-12-01T00:00:00Z'}];
  const decide=comment(1,`asc-question-decision ${q} 対象外\nasc-question-source ${q} ${source}`);
  const settledBy=(quote,user)=>settledQuestionDecisions(github(()=>[decide,comment(2,`asc-question-finding ${id} ${q}\n\n${quote}`,'OWNER',user)]).gh,'o/r','feature',questions,findings).findings.size;
- for(const quote of ['> \u200b','> \u2060\ufeff','> \u200c\u200d','> \u200basc-question-finding x y'])assert.equal(settledBy(quote),0,JSON.stringify(quote));
+ for(const quote of ['> \u200b','> \u2060\ufeff','> \u200c\u200d','> \u3164','> \u115f\u1160','> \uffa0','> \u200basc-question-finding x y'])assert.equal(settledBy(quote),0,JSON.stringify(quote));
  assert.equal(settledBy('> \u200b対象外でよい'),1);
  assert.equal(settledBy('> 対象外でよい',{id:6,login:'member'}),0,'another user');
  const read=questionDecisions(github(()=>[decide,comment(2,`asc-question-finding ${id} ${q}\n\n> 対象外でよい`,'MEMBER',{id:6,login:'member'})]).gh,'o/r',7,{},new Map(questions.map(x=>[x.id,x])),new Map(findings.map(x=>[x.id,x])));

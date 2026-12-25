@@ -2723,10 +2723,12 @@ test('reviewed base suffix verifies one exact gap and survives removal of its de
  assert.equal(readLedger(f.repo,['feature']).length,1,'a check does not retire the earlier finding');
  result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(result.mergeEvidence.reviewSettlement);
  // #2510 (CodeRabbit on 2793ae7ac, Architecture): a pass that depends on a finding settled by a decision of the decision
- // owner resolves no record before the merge (the decision can be revoked after it): the record stays open.
- const evidence=result.items.find(item=>item.name==='reviewEvidence');evidence.settledFindings=[{id:`f-${'0'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
- assert.equal(settleVerifiedReview(result,f.current),false);assert.equal(readLedger(f.repo,['feature']).length,1,'a pass resting on a decision settles nothing');
- delete evidence.settledFindings;
+ // owner does not resolve the record that raised it before the merge (the decision can be revoked after it). The
+ // settlement still succeeds (review M1 on 076171132: --review-base requires it), and the record stays open.
+ const evidence=result.items.find(item=>item.name==='reviewEvidence');evidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the record that raised the decided finding stays open');
+ // A settled finding of another review keeps nothing of this one open.
+ evidence.settledFindings=[{id:`f-${'0'.repeat(64)}-M1`,question:'r0-Q1',decision:'対象外'}];
  assert.equal(settleVerifiedReview(result,f.current),true);
  assert.equal(readLedger(f.repo,['feature']).length,0);
  f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,0,'removed review checkout leaves genuine retained scope evidence');
@@ -2937,6 +2939,11 @@ test('reviewed base settlement retains old records and revalidates every histori
  const {settleVerifiedReview}=await import('../src/host-session.mjs');const f=reviewedBaseFixture(t,{recheck:true});
  const before=readLedger(f.repo,['feature'])[0],original=fs.readFileSync(before.ledgerFile);
  const result=f.run(f.baseReviews);assert.equal(result.passed,true);result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert.equal(typeof result.mergeEvidence.reviewSettlement,'string');
+ // #2510 (review M1 on 076171132): with --review-base and a decided finding raised by the record it would resolve, the
+ // required settlement succeeds and keeps that record open (no 'required review settlement could not be persisted').
+ const reviewEvidence=result.items.find(item=>item.name==='reviewEvidence');reviewEvidence.settledFindings=[{id:`f-${f.owed.statusSha256[0]}-M1`,question:'r0-Q1',decision:'対象外'}];
+ assert.equal(settleVerifiedReview(result,f.current),true);assert.equal(readLedger(f.repo,['feature']).length,1,'the decided finding\'s record stays open');
+ delete reviewEvidence.settledFindings;
  settleVerifiedReview(result,f.current);assert.equal(readLedger(f.repo,['feature']).length,0,'a verified receipt resolves the debt');assert.deepEqual(fs.readFileSync(before.ledgerFile),original,'the original unresolved record is immutable');
  const historical=[...f.auxiliary.map(entry=>entry.file),...f.auxiliary.map(entry=>path.join(path.dirname(entry.file),'result.txt')),path.join(f.common,'asc-merge-check','review-settlements',f.baseReviews[0].receipt+'.json')];
  for(const file of historical){
