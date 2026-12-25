@@ -49,3 +49,26 @@ test('#2502: a re-check stop that sends the parent to a full review names the ne
  git(f.repo,'tag','base-tag','main');
  assert.throws(()=>remediationScope({targetDirectory:f.repo,targetHead:fixed,previousHead:reviewed,base:'base-tag'}),error=>/--diff-base <base branch> /.test(error.message)&&!/--diff-base base-tag/.test(error.message));
 });
+
+// #2502 (decision 3): merge-check's stop names only commands it can state itself, and each way on from it runs as written.
+// With a Medium open: the fix and its re-check (review-run with the same arguments), then --restart once nothing is open.
+// (The approved host-session way into the record's next number is the test above; nothing open is the fast-forward test
+// of test_review_run_2489.mjs.)
+test('#2502: every way on that the stop of a chain whose reviewed HEAD is in the base names runs as written',async t=>{
+ const {headInBaseWay}=await import('../src/review-evidence.mjs');
+ const way=headInBaseWay('main');
+ assert.match(way,/host-session <host> <worktree> --name <name> .*--diff-base main --prompt-file <request file> --output-dir <dir>/);
+ assert.match(way,/with nothing open, run review-run with the same arguments and --restart/);
+ assert.match(way,/with High or Medium open, fix them and re-check with review-run with the same arguments \(without --restart\), then, once nothing is open, run it with --restart/);
+ assert.doesNotMatch(way,/prints/,'no promise of what another command prints');
+ const {f}=await shape(t);
+ f.commit('lib/fix.mjs','export const fix=1;\n');
+ f.review(['## ASC findings','- M1 [source x]: resolved','ASC-REVIEW high=0 medium=0 low=0',''].join('\n'));
+ const before=f.launches().length,recheck=await f.run([]);
+ assert.equal(f.launches().length,before+1,'the re-check (one that merge-check will not accept) runs');
+ assert.equal(openChain(f.repo),null,recheck.stdout);
+ f.review(CLEAN);
+ const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(restarted.exitCode,0,restarted.stdout);assert.equal(f.launches().length,before+2,'--restart starts the new first review');
+ assert.match(restarted.stdout,/merge-check/);
+});
