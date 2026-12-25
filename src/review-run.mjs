@@ -425,12 +425,13 @@ const COUNT_PATTERN_INPUT=1000;
 // "21 runs, 40 assertions, 0 failures, 0 errors, 0 skips" (minitest), "21 tests, 0 failures" (ExUnit), "21 examples, 0
 // failures, 2 pending" (RSpec): a list of counts with a total above 0, failures 0, and errors and invalid 0 when named.
 const TALLY_TOTAL=/^(?:runs?|tests?|examples?|doctests?)$/,TALLY_ZERO=/^(?:failures?|errors?|invalid)$/,TALLY_OTHER=/^(?:assertions?|skips?|skipped|pending|excluded)$/;
-function tallyLine(l){
- if(!/^\d+ [a-z]+(?:, \d+ [a-z]+)*$/.test(l))return false;
+/** The counts of a tally line ("21 tests, 0 failures"), or null for another line or a word not of a tally. */
+function tally(l){
+ if(!/^\d+ [a-z]+(?:, \d+ [a-z]+)*$/.test(l))return null;
  const items=l.split(', ').map(x=>x.split(' ')).map(([n,w])=>({n:Number(n),w}));
- if(!items.every(({w})=>TALLY_TOTAL.test(w)||TALLY_ZERO.test(w)||TALLY_OTHER.test(w)))return false;
- return items.some(({w})=>/^failures?$/.test(w))&&items.every(({n,w})=>!TALLY_ZERO.test(w)||n===0)&&items.filter(({w})=>TALLY_TOTAL.test(w)).reduce((s,{n})=>s+n,0)>0;
+ return items.every(({w})=>TALLY_TOTAL.test(w)||TALLY_ZERO.test(w)||TALLY_OTHER.test(w))?items:null;
 }
+const tallyPassed=items=>items.some(({w})=>/^failures?$/.test(w))&&items.every(({n,w})=>!TALLY_ZERO.test(w)||n===0)&&items.filter(({w})=>TALLY_TOTAL.test(w)).reduce((s,{n})=>s+n,0)>0;
 // Each with no failure in it: a runner prints these only when every test passed (or its failures are 0).
 const PASSED_FORMS=[
  /^OK \([1-9]\d* tests?, \d+ assertions?\)$/,
@@ -438,18 +439,39 @@ const PASSED_FORMS=[
  /^Passed! +- Failed: +0, Passed: +[1-9]\d*,/,
  /^Test summary: total: [1-9]\d*, failed: 0, succeeded: \d+/,
 ];
-// go test: "ok  <package>  0.012s" (or "(cached)") per package; a run with a failed package is no evidence (its FAIL lines).
-const GO_OK=/^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))(?:\s|$)/,GO_FAIL=/^(?:FAIL|--- FAIL)\b|^panic:/;
+// go test: "ok  <package>  0.012s" (or "(cached)") per package; "[no tests to run]" after it is a package that ran none.
+const GO_OK=/^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))(?:\s|$)/,NO_GO_TESTS=/\[no tests to run\]/;
+// A line of the same runners that counts a failure: with one in the log, none of their passed lines is evidence (Maven
+// with testFailureIgnore prints a passed module beside a failed one and exits 0; go prints ok beside FAIL).
+const FAILED_FORMS=[/^(?:FAIL|--- FAIL)\b|^panic:/,/^(?:FAILURES|ERRORS)!$/,/^Failed! /,/^Test summary: total: \d+, failed: [1-9]/,
+ /^(?:\[[A-Z]+\] )?Tests run: \d+, Failures: (?:[1-9]\d*, Errors: \d+|\d+, Errors: [1-9])/];
+const failedTally=l=>{const items=tally(l);return Boolean(items)&&items.some(({n,w})=>TALLY_ZERO.test(w)&&n>0);};
+/** The longest time the base's testCountPattern may take on one log (it runs in a child: a slow expression is stopped). */
+export const COUNT_PATTERN_TIMEOUT_MS=10000;
 /**
- * The count lines a runner prints at its end, at most 4: node:test ℹ, TAP #, jest/vitest Tests:, pytest/cargo "N passed",
- * and the forms above. `pattern`: the base's testCountPattern (declaredCountPattern), matched on the first
- * COUNT_PATTERN_INPUT characters of each line, in addition to them.
+ * The indices of `lines` the declared pattern matches, each on its first COUNT_PATTERN_INPUT characters, in a child Node
+ * that is stopped at `timeoutMs` (a pattern that backtracks without end cannot hold this call). Throws (code
+ * ASC_COUNT_PATTERN) when the child does not answer in time or at all.
  */
-export function countLines(log,{pattern=null}={}){
+function declaredMatches(pattern,lines,timeoutMs){
+ const script='let s="";process.stdin.on("data",d=>{s+=d;});process.stdin.on("end",()=>{const {source,flags,lines}=JSON.parse(s);const re=new RegExp(source,flags);process.stdout.write(JSON.stringify(lines.flatMap((l,i)=>re.test(l)?[i]:[])));});';
+ const r=spawnSync(process.execPath,['-e',script],{input:JSON.stringify({source:pattern.source,flags:pattern.flags,lines:lines.map(l=>l.slice(0,COUNT_PATTERN_INPUT))}),encoding:'utf8',timeout:timeoutMs,maxBuffer:64*1024*1024});
+ let hits=null;try{hits=r.status===0?JSON.parse(r.stdout):null;}catch{/* no answer */}
+ if(!Array.isArray(hits)){const error=Error(r.error?.code==='ETIMEDOUT'?`${Math.round(timeoutMs/1000)}秒で照合が終わらない`:`照合を実行できない（${oneLine(r.error?.message??r.stderr??`exit ${r.status}`,120)}）`);error.code='ASC_COUNT_PATTERN';throw error;}
+ return new Set(hits);
+}
+/**
+ * The count lines a runner prints at its end, at most 4: node:test ℹ, TAP #, jest/vitest Tests:, pytest/cargo "N passed"
+ * (as before), and the forms above when no line of those runners counts a failure. `pattern`: the base's
+ * testCountPattern (declaredCountPattern), matched in addition to them, on each line's first COUNT_PATTERN_INPUT
+ * characters and within `timeoutMs` (declaredMatches throws past it).
+ */
+export function countLines(log,{pattern=null,timeoutMs=COUNT_PATTERN_TIMEOUT_MS}={}){
  const lines=String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim());
- const goFailed=lines.some(l=>GO_FAIL.test(l));
- return lines.filter(l=>/^(?:ℹ (?:tests|pass|fail) \d+|# (?:tests|pass|fail) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)
-  ||tallyLine(l)||PASSED_FORMS.some(re=>re.test(l))||!goFailed&&GO_OK.test(l)||Boolean(pattern)&&pattern.test(l.slice(0,COUNT_PATTERN_INPUT)))
+ const failed=lines.some(l=>FAILED_FORMS.some(re=>re.test(l))||failedTally(l));
+ const declared=pattern?declaredMatches(pattern,lines,timeoutMs):new Set();
+ return lines.filter((l,i)=>/^(?:ℹ (?:tests|pass|fail) \d+|# (?:tests|pass|fail) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)
+  ||!failed&&(tallyPassed(tally(l)??[])||PASSED_FORMS.some(re=>re.test(l))||GO_OK.test(l)&&!NO_GO_TESTS.test(l))||declared.has(i))
   .slice(-4).map(l=>oneLine(l,120));
 }
 /**
@@ -557,6 +579,7 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return {ok:false,message:counted.stop};
  const x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform});
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
+ if(x.countStop)return {ok:false,message:x.countStop};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
  if(after!==head||status===null||status!=='')return {ok:false,message:`ASC review-run: test（${oneLine(x.shown,160)}）の実行でworktreeかHEADが変わった。Reviewerを起動していない。testが書いた変更を確かめ、戻すかcommitしてから同じ命令を実行する。log: ${x.logFile}`};
  return testPassed(x,`HEAD ${head}で実行`,{head,command:declared??o.testCommand});
@@ -591,11 +614,12 @@ export function unusedTestCommand(given,{declared=null,stored=null,light=false,r
  * the runner prints that review-run did not read does not leave the chain unconfirmed to the end; `replaced` names both
  * commands, for the request of the re-check (the Reviewer judges whether the new one narrows the old). A chain whose first
  * verification passed keeps its command (the verification is not narrowed in silence); so does a chain with no binding of
- * its own (adopted: its first verification is not known).
+ * its own (adopted: its first verification is not known), and one a re-check of which has verified with a count line
+ * (proven: a command replaced once and passed is not replaced again).
  */
 export function recheckTestCommand(bound,given){
  const stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
- if(stored&&typeof given==='string'&&given!==stored&&bound.verification===NO_EVIDENCE&&!bound.adopted)return {command:given,replaced:{from:stored,to:given}};
+ if(stored&&typeof given==='string'&&given!==stored&&bound.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven)return {command:given,replaced:{from:stored,to:given}};
  return {command:stored??given,replaced:null};
 }
 /** The line of the request of a re-check that says its command was replaced (recheckTestCommand). */
@@ -624,7 +648,10 @@ function execTest({worktree,declared,command,convention=false,countPattern=null,
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
  let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
- return {t,log,logFile,counts:countLines(log,{pattern:countPattern}),shown,declared:Boolean(declared),convention,elapsedMs:Date.now()-started};
+ // A declared count pattern that does not finish on this log stops the verification (countStop), as an invalid one does.
+ let counts=[],countStop=null;
+ try{counts=countLines(log,{pattern:countPattern});}catch(error){if(error?.code!=='ASC_COUNT_PATTERN')throw error;countStop=`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternを、test（${oneLine(shown,120)}）のlogに当てられない（${oneLine(error.message,120)}。同じ文字の繰返しを入れ子にした正規表現等）。検証の成功として扱わない。Reviewerを起動していない。baseの宣言を、行の先頭から決まった形を読む正規表現に直すか、宣言を消す。log: ${logFile}`;}
+ return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,elapsedMs:Date.now()-started};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -838,11 +865,13 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
   const cx=execTest({worktree,declared:plan.conventions,convention:true,countPattern:counted.pattern,run});
   const failed=testFailure(cx,'試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+  if(cx.countStop)return stop(cx.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   lines.push(testPassed(cx,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前の規約のtest（試験fileを変えたので実行） '));
  }
  const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ if(x.countStop)return stop(x.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
  const branchAfter=commitBranchStop(worktree,base);
  if(branchAfter)return stop(branchAfter.replace('testしていない。',`testの後に確かめた（log: ${x.logFile}）。`));
@@ -1348,7 +1377,11 @@ export async function runReviewRun(args,deps={}){
  // the first request, which stays as it was.
  // A chain whose first verification showed no count line may have replaced its command on a re-check (recheckTestCommand):
  // the last command a re-check adopted is the chain's, for either.
- if(recheck&&bound){const adopted=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
+ // A run of the chain verified with a count line (verification run) is evidence the chain's command runs the tests:
+ // from then on its command is not replaced either (proven, recheckTestCommand).
+ if(recheck&&bound){const records=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE)));
+  const adopted=records.map(v=>v?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};
+  if(records.some(v=>v?.verification==='run'))bound={...bound,proven:true};}
  // #2179 (astra A-H2, A-M2, B-H3): a chain this command started (its request.md is there) has its binding: what it was
  // asked against and how it was verified. Unreadable, the re-check would lose both in silence: it stops instead.
  if(recheck&&!bound&&chainDir&&fs.existsSync(path.join(chainDir,'request.md'))){
@@ -1744,6 +1777,9 @@ export async function runReviewRun(args,deps={}){
  if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
   stdout.push(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。Reviewerを起動していない。同じ鎖の検証で続けるなら--test-commandと--no-testを外して実行する。検証を変えるなら、${allowedRestart()}`);return stopped();
  }
+ // The base's testCountPattern is checked on every path of a re-check too: one whose HEAD declares testCommand has its test
+ // run by host-session's gate, which reads no count line, and an invalid declaration still stops before any test.
+ if(recheck){const counted=declaredCountPattern(worktree,base);if(counted.stop){stdout.push(counted.stop);return done(2);}}
  // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
  if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});

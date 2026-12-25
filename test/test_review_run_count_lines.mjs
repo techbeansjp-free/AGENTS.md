@@ -43,6 +43,15 @@ test('the count line of each common runner is read; the current forms are unchan
  // A go `ok` line beside a failed package is no evidence of a passed run.
  assert.deepEqual(countLines('ok  \texample.com/a\t0.010s\n--- FAIL: TestB (0.00s)\nFAIL\texample.com/b\t0.011s'),[]);
  assert.deepEqual(countLines('ok  \texample.com/a\t0.010s\n?   \texample.com/c\t[no test files]'),['ok example.com/a 0.010s']);
+ // A go package that ran no test is no evidence (go test -run that selects none exits 0).
+ assert.deepEqual(countLines('ok  \texample.com/a\t0.005s [no tests to run]'),[]);
+ assert.deepEqual(countLines('ok  \texample.com/a\t(cached) [no tests to run]'),[]);
+ // A passed line of these runners beside a failed one of the same log (Maven testFailureIgnore exits 0) is no evidence.
+ for(const log of ['Tests run: 5, Failures: 0, Errors: 0, Skipped: 0\nTests run: 3, Failures: 1, Errors: 0, Skipped: 0','Tests run: 5, Failures: 0, Errors: 0\nTests run: 3, Failures: 0, Errors: 2',
+  '21 tests, 0 failures\n3 tests, 1 failure','OK (21 tests, 40 assertions)\nFAILURES!','Passed!  - Failed: 0, Passed: 21, Skipped: 0, Total: 21, Duration: 1 s\nFailed!  - Failed: 1, Passed: 2, Skipped: 0, Total: 3'])
+  assert.deepEqual(countLines(log),[],log);
+ // The forms read before keep their reading beside such a line.
+ assert.deepEqual(countLines('ℹ tests 2\nTests run: 3, Failures: 1, Errors: 0'),['ℹ tests 2']);
  // Every form the output and the help name as an example is read.
  for(const {line} of COUNT_LINE_FORMS)assert.notDeepEqual(countLines(line),[],line);
 });
@@ -52,6 +61,10 @@ test('a count line form the base declares (testCountPattern) adds to the built-i
  assert.deepEqual(countLines('ℹ tests 1\ncustom: 3 ok',{pattern:/^custom: [1-9]\d* ok$/}),['ℹ tests 1','custom: 3 ok']);
  assert.deepEqual(countLines('custom: 3 ok'),[]);
  assert.deepEqual(countLines(`${'x'.repeat(5000)}END`,{pattern:/END$/}),[],'a line longer than the cut is matched on its start only');
+ // A declared pattern that backtracks without end is stopped in its child, not left to hold the call.
+ const started=Date.now();
+ assert.throws(()=>countLines(`${'a'.repeat(999)}!`,{pattern:/^(a+)+$/,timeoutMs:1000}),e=>e.code==='ASC_COUNT_PATTERN'&&/照合が終わらない/.test(e.message));
+ assert(Date.now()-started<20000,'stopped near its limit');
 });
 
 test('the help and v05/USAGE.md name the same count line forms the output does',()=>{
@@ -100,6 +113,19 @@ test('the base declares testCountPattern: its lines are counts; one only in the 
  }
 });
 
+test('a re-check stops before any test when the base now declares an invalid testCountPattern',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const quiet=printer(f,'quiet',['done']);
+ assert.equal((await f.run(['--request-file',f.requestFile,'--test-command',quiet.command])).exitCode,0);
+ // The base gets the declaration after the first review (a commit on main, the recorded base).
+ git(f.repo,'checkout','-q','main');fs.mkdirSync(path.join(f.repo,'.agent-skill-chain'),{recursive:true});
+ fs.writeFileSync(path.join(f.repo,'.agent-skill-chain','light-path.json'),'{"testCountPattern":"("}\n');git(f.repo,'add','-A');git(f.repo,'commit','-qm','declare');git(f.repo,'checkout','-q','feature');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const recheck=await runReviewRun([f.repo],f.deps);
+ assert.equal(recheck.exitCode,2,recheck.stdout);assert.equal(quiet.runs(),1,'no test ran');assert.equal(f.launches().length,1,'no Reviewer');
+ assert.match(recheck.stdout,/testCountPattern.*正規表現として不正/);
+});
+
 test('a chain whose first verification showed no count line takes another --test-command on its re-check; the Reviewer reads both; the next re-check keeps it',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const quiet=printer(f,'quiet',['done']);
@@ -118,6 +144,12 @@ test('a chain whose first verification showed no count line takes another --test
  const next=await runReviewRun([f.repo],f.deps);
  assert.equal(next.exitCode,0,next.stdout);assert.equal(quiet.runs(),1);assert.equal(f.testRuns(),2);
  assert.equal(f.launches()[2].input.split('検証の命令の差し替え').length-1,1,'the request carries the earlier note once; this re-check replaced nothing');
+ // Once the replaced command has passed with a count line, it is not replaced again (the chain now has a passed run).
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||1;\n','fix 3');f.review(RESOLVED_ALL);
+ const other=printer(f,'other',['ℹ tests 1','ℹ pass 1','ℹ fail 0']);
+ const again=await runReviewRun([f.repo,'--test-command',other.command],f.deps);
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(other.runs(),0,'not replaced again');assert.equal(f.testRuns(),3);
+ assert.match(again.stdout,/再確認は初回のreview-runが記録した命令.*で検証する/);assert.doesNotMatch(again.stdout,/差し替えた/);
 });
 
 test('a chain whose first verification passed keeps its command on the re-check (a replacement is refused, the first command runs)',async t=>{
@@ -142,4 +174,12 @@ test('--pre-commit of a re-check of a chain whose first verification showed no c
  const recheck=await runReviewRun([f.repo,'--test-command',f.given],f.deps);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.testRuns(),1,'the pre-commit result is used');assert.equal(quiet.runs(),1);
  assert.match(f.launches()[1].input,/検証の命令の差し替え/);
+});
+
+test('a declared testCountPattern that does not finish on the log stops the verification (no pass, no Reviewer)',async t=>{
+ const f=setup(t,{light:{testCountPattern:'^(a+)+$'}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const p=printer(f,'slow',[`${'a'.repeat(999)}!`]);
+ const r=await f.run(['--request-file',f.requestFile,'--test-command',p.command]);
+ assert.equal(r.exitCode,2,r.stdout);assert.equal(p.runs(),1);assert.equal(f.launches().length,0);
+ assert.match(r.stdout,/testCountPatternを、test（.*）のlogに当てられない（10秒で照合が終わらない/);assert.doesNotMatch(r.stdout,/test 成功/);
 });
