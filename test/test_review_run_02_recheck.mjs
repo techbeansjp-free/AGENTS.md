@@ -18,7 +18,8 @@ import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWord
 
 test('every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)',async t=>{
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
- const kinds=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)/g)].map(m=>m[1]));
+ // A kind in camelCase (emptyCommit) is a kind too.
+ const kinds=new Set([...source.matchAll(/\bcmd\('([a-zA-Z]+)'\)/g)].map(m=>m[1]));
  assert.equal([...source.matchAll(/review-run \$\{/g)].length,4,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
  // The sites that print a command, counted in the source: cmd('…') 5 times (retryLine's retry, the line without a verdict,
  // dispute, next, authorization) and retryLine(cmd) 4 times (the stops before the run directory, before the launch, after
@@ -49,7 +50,15 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // and retry in the stop on the repository of a start that only points at an Issue (both run as printed by their tests
  // at the end of this file).
  // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
+ // One more commit: a prompt chosen after the review of a HEAD with a High or Medium open goes with the next fix (its
+ // route is the test of that case in test_review_run_2491.mjs, which reads the chain's parts as printed).
+ // One more commit: a second check of additions at one HEAD goes with the next commit's re-check (its route is the test of
+ // that case in test_review_run_2491.mjs, which checks the printed chain's arguments).
+ // Three more: the empty commit as the next commit, where a chosen prompt needs no change of the code at a HEAD the chain
+ // already checked with a delta (emptyCommit in that refusal and in the --pre-commit stop on an empty tree;
+ // emptyCommitInclude in the line of the prompts not chosen). Their routes are the r0-Q1 and L1 tests of
+ // test_review_run_2491.mjs, which run the printed commands.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,34,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -116,7 +125,7 @@ test('every command the output prints, on every route, runs as printed: the tabl
  }
  // restart, unbased and host are run as printed by the tests of the findings they answer (A-H2, A-H3, A-H5 below).
  // next (the plain review-run) is run as printed by the test of a chain that began unverified (A-H4 below).
- assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next']),kinds,'every kind of command the source prints has its routes in this table');
+ assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next','emptyCommit','emptyCommitInclude']),kinds,'every kind of command the source prints has its routes in this table');
  assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 });
 
@@ -230,9 +239,12 @@ test('H6: a request taken from the session binds its start; what the user says a
  assert.equal((await f.run([],deps)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  const more=recorded(t,{extra:[{type:'user',uuid:'u4',timestamp:new Date(9000).toISOString(),origin:{kind:'human'},message:{content:later}}]});
- const recheck=await f.run([],{session:more.session,origin:()=>s.origin});
+ // Listed by number before the Reviewer; the Agent chooses it (#2491: nothing is added by itself).
+ const ask=await f.run([],{session:more.session,origin:()=>s.origin});
+ assert.equal(ask.exitCode,2,ask.stdout);assert.equal(f.launches().length,1);assert.match(ask.stdout,/^ {2}\[1\] 「負の数も扱ってください。/m);
+ const recheck=await f.run(['--include-utterance','1'],{session:more.session,origin:()=>s.origin});
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
- assert.match(recheck.stdout,/^ASC review-run: 初回のレビューの後の利用者の発話1件を、追記として再確認の依頼に入れた。$/m);
+ assert.match(recheck.stdout,/^ASC review-run: 選んだ利用者の発話1件（番号 1）を、会話の記録から一字も変えずに写して再確認の依頼に入れた/m);
  const input=f.launches()[1].input;
  assert(input.includes(later)&&input.includes(START),'the re-check has the first request and the later prompt');
  assert.equal(input.split(ADDED).length,2,'an addition the first request already holds is not repeated');
@@ -659,7 +671,8 @@ test('B-H4, C-M1, A-H6: a resumed session gets the request from the origin sessi
  const before={session:()=>({sessionId:s.sid,entries:s.session().entries.filter(x=>x.at<=2500)}),origin:()=>s.origin};
  assert.equal((await k.run(['--request-file',k.requestFile],before)).exitCode,0);
  k.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');k.review(RESOLVED_ALL);
- assert.equal((await runReviewRun([k.repo],{...k.deps,session:s.session,origin:()=>s.origin})).exitCode,0);
+ assert.equal((await runReviewRun([k.repo],{...k.deps,session:s.session,origin:()=>s.origin})).exitCode,2,'listed for the Agent to choose');
+ assert.equal((await runReviewRun([k.repo,'--include-utterance','1'],{...k.deps,session:s.session,origin:()=>s.origin})).exitCode,0);
  assert(k.launches()[1].input.includes(ADDED),'the prompt after the first review is in the re-check request');
 });
 
@@ -772,11 +785,12 @@ test('CodeRabbit 6: a prompt the user added after the first review goes to the r
  const f=setup(t);f.review(INITIAL);
  assert.equal((await f.run([],deps)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RECHECK_OPEN);
- const one=await f.run([],moreDeps);assert.equal(one.exitCode,0,one.stdout);assert.match(one.stdout,/初回のレビューの後の利用者の発話1件/);
+ assert.equal((await f.run([],moreDeps)).exitCode,2,'the list is shown before a number is taken');
+ const one=await f.run(['--include-utterance','1'],moreDeps);assert.equal(one.exitCode,0,one.stdout);assert.match(one.stdout,/選んだ利用者の発話1件/);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix again');f.review(RESOLVED_ALL);
  const two=await f.run([],moreDeps);assert.equal(two.exitCode,0,two.stdout);assert.equal(f.launches().length,3);
  assert.equal(f.launches()[2].input.split(later).length,2,'the later prompt once in the second re-check');
- assert(!/利用者の発話\d+件を、追記として/.test(two.stdout),two.stdout);
+ assert(!/選んだ利用者の発話\d+件|^ {2}\[\d+\]/m.test(two.stdout),two.stdout);
 });
 
 test('CodeRabbit 7, 10: a declared test that could not start is not reported as a failing test',async t=>{
@@ -862,7 +876,10 @@ test('CodeRabbit 2nd (review-run:834): a first review that took no prompt from t
  const first=await f.run(['--issue','42'],deps);
  assert.equal(first.exitCode,0,first.stdout);assert(!f.launches()[0].input.includes(later));
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
- const recheck=await runReviewRun([f.repo],{...f.deps,...deps});
+ // Both prompts are listed (the request held neither); the Agent chooses this work's.
+ const ask=await runReviewRun([f.repo],{...f.deps,...deps});
+ assert.equal(ask.exitCode,2,ask.stdout);assert.match(ask.stdout,/^ {2}\[2\] 「空欄は拒否してください。/m);
+ const recheck=await runReviewRun([f.repo,'--include-utterance','2'],{...f.deps,...deps});
  assert.equal(recheck.exitCode,0,recheck.stdout);
  assert(f.launches()[1].input.includes(later),'the prompt the first request did not hold reaches the re-check');
 });

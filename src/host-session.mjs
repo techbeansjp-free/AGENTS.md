@@ -49,7 +49,10 @@ export function sessionOptions(args){
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
  const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],inScopeQuestions:[],unreachedQuestions:[],legacyClaims:[]},seen=new Set();
- const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead'};
+ const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead',
+  // (CodeRabbit on e8ad9bf3e) The user's additions review-run copied and hashed, given on the command line so that route 2
+  // (claude-subagent) continues a failed re-check with them: the file, its SHA-256 and count (status.json's review.requestAdditions).
+  '--request-additions':'requestAdditionsFile','--request-additions-sha256':'requestAdditionsSha256','--request-additions-count':'requestAdditionsCount'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
@@ -76,6 +79,14 @@ export function sessionOptions(args){
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
+ {const given=['requestAdditionsFile','requestAdditionsSha256','requestAdditionsCount'].filter(key=>seen.has(key));
+  if(given.length&&given.length<3)throw Error(`host-session options --request-additions, --request-additions-sha256 and --request-additions-count go together. ${usage(options.host)}`);
+  if(given.length){
+   const count=Number(options.requestAdditionsCount);
+   if(!/^[1-9]\d{0,5}$/.test(options.requestAdditionsCount))throw Error(`host-session option --request-additions-count takes the count of status.json's review.requestAdditions. ${usage(options.host)}`);
+   options.requestAdditions={file:path.resolve(options.requestAdditionsFile),sha256:options.requestAdditionsSha256,count};
+  }
+  for(const key of ['requestAdditionsFile','requestAdditionsSha256','requestAdditionsCount'])delete options[key];}
  const subagent=options.host==='claude-subagent';
  // #2260: Claude Code may omit --model (ASC uses opus); Codex needs it (ASC knows no strength order of Codex models).
  for(const key of ['cwd','name',...(options.host==='codex'?['model']:[]),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?': host-session codex needs --model <model>':''));
@@ -284,6 +295,11 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
+// What a re-check with no remediation committed checks: a question found reached (true), or the user's prompts added to
+// the request after the previous review ('additions').
+const ADDITIONS_TASK='The request gained the user\'s additions after the previous review (the section of the request named as such). Independently verify them against the existing committed implementation and tests; an addition it does not meet is a finding.';
+const QUESTION_TASK='Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.';
+const sameHeadTask=kind=>kind==='additions'?ADDITIONS_TASK:kind==='both'?`${QUESTION_TASK} ${ADDITIONS_TASK}`:QUESTION_TASK;
 export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
@@ -292,7 +308,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
  if(previousHead===targetHead){
-  if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:'The HEAD did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.'};
+  if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:`The HEAD did not change. ${sameHeadTask(sameHeadQuestion)}`};
   throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
  }
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
@@ -362,7 +378,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // nothing changes.
  if(!paths.size&&sameHeadQuestion){
   const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
-  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
+  if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base}, which those merges did not change. ${sameHeadTask(sameHeadQuestion)}`};
  }
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
@@ -700,7 +716,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。経路1が利用者の追記つきの再確認なら（status.jsonのreview.requestAdditions）、--prompt-fileには経路1のrunのrequest.md（追記の原文を含む）を渡し、同じ--request-additions <経路1のrunのrequest-additions.md> --request-additions-sha256 <sha256> --request-additions-count <count>も付ける。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
@@ -1699,7 +1715,19 @@ export async function runHostSession(options){
  if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
  // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
- const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
+ // The user's prompts the Agent chose for this re-check (review-run copies them to a file and gives its hash): the file
+ // read here must be that one, and the record keeps the hash. A re-check only: a first review's request holds its own.
+ const additions=options.requestAdditions??null;
+ if(additions){
+  if(!previousDirs.length)throw Error('Request additions belong to a re-check (--previous-review). Nothing was launched');
+  let bytes;try{bytes=fs.readFileSync(additions.file);}catch{throw Error(`The request additions file ${JSON.stringify(additions.file)} cannot be read. Nothing was launched`);}
+  if(!/^[a-f0-9]{64}$/.test(additions.sha256)||createHash('sha256').update(bytes).digest('hex')!==additions.sha256||!Number.isSafeInteger(additions.count)||additions.count<1)throw Error('The request additions file does not match the hash it was given with. Nothing was launched');
+  // (review M1 of the delta on f7c6b2cfc) The record says the Reviewer read the additions: the request it is given must
+  // hold their text exactly (route 2 takes the prompt file and the additions apart; review-run writes both on route 1).
+  const text=bytes.toString('utf8').trim();
+  if(!text||!prompt.includes(text))throw Error(`The request (--prompt-file) does not hold the text of the request additions file ${JSON.stringify(additions.file)}; give the request file of the run that copied them (its request.md). Nothing was launched`);
+ }
+ const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],requestAdditions:Boolean(additions),targetHead,baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');
  if(previous&&!sameReviewRepository(gitCommonDir,previous.items))throw Error('The previous review belongs to a different Git repository. Nothing was launched');
@@ -1714,8 +1742,11 @@ export async function runHostSession(options){
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
- const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
+ const sameHeadQuestion=previous?.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0)?previous.inScope?.length?(additions?'both':true):additions&&previous.delta?'additions':false:false;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
+ // (CodeRabbit on e99122821) The user's additions are verified on every re-check that carries them, not only at the same
+ // HEAD: after a commit (an empty one included) the diff alone would leave them unchecked.
+ if(scope&&additions&&!String(scope.note??'').includes(ADDITIONS_TASK))scope.note=[scope.note,ADDITIONS_TASK].filter(Boolean).join(' ');
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
@@ -1780,7 +1811,7 @@ export async function runHostSession(options){
  // #2493: the earlier questions the decision owner already decided go as decided, not as questions to answer again.
  const decided=part?part.decidedQuestions??new Map():targetHead?ownerDecidedQuestions(targetDirectory,branch,previous,carriedQuestions,options):new Map();
  const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions,decided))+decidedQuestionsSection(decided);
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase,requestAdditions:additions}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a

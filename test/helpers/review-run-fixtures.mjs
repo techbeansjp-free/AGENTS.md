@@ -110,7 +110,8 @@ const splitChain=text=>{const parts=[];let cur='',quoted=false;for(let i=0;i<tex
  if(!quoted&&text.startsWith(' && ',i)){parts.push(cur);cur='';i+=3;continue;}
  cur+=c;}parts.push(cur);return parts;};
 /** #2179 (x2179i): the chain of commitChain as printed (from its first `node`, or the `cd` of another Host's form), its parts in order. */
-const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '));assert(at>=0,line);return splitChain(line.slice(at+2));};
+// A chain printed after ': ' starts with review-run, a cd, or (the empty commit as the next commit) git -C.
+const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '),line.indexOf(': git -C '));assert(at>=0,line);return splitChain(line.slice(at+2));};
 /**
  * Runs a printed chain as a shell would (each part only after the one before exited 0): review-run with the shell's
  * directory (deps.cwd), and git (the message file placeholder filled with a file outside the worktree holding `msg`).

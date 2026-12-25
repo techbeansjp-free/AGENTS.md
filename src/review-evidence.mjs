@@ -1076,7 +1076,7 @@ export function readReviewOutput(dir,snapshots){
  * The review record host-session writes to status.json at preparation. The verdict and the result hash are filled in
  * when the result is saved. `previous` names the earlier review by the hash of its status.json.
  */
-export function reviewRecord({previous,base,round,worktree,resolution=null,delta=false,carried=null,inScope=[],targetHead=null,carriedQuestions=[],questionPhase=null}){
+export function reviewRecord({previous,base,round,worktree,resolution=null,delta=false,carried=null,inScope=[],targetHead=null,carriedQuestions=[],questionPhase=null,requestAdditions=null}){
  // #2306: `resolution` (the base commit and the merges, newest first) makes it a check of base merge resolutions;
  // merge-check reads the same merges from GitHub.
  const prior=previous[0];
@@ -1091,6 +1091,9 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).
+  // The user's prompts the Agent chose for this re-check, copied from the conversation's record: the hash of the copy and
+  // their number. Only when given.
+  ...(requestAdditions?{requestAdditions:{sha256:requestAdditions.sha256,count:requestAdditions.count}}:{}),
   ...(inScope.length?{inScopeQuestions:inScope.map(({id,statusSha256,question},i,all)=>{const alias=questionAliases(all)[i];return {id,statusSha256,question,...(alias?{alias}:{})};})}:{}),
   worktreeClean:worktree.tracked===0&&worktree.untracked===0,worktree,verdict:null,resultSha256:null};
 }
@@ -1122,7 +1125,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  * baseCommit}; host-session reads it from Git). It is asked only when the previous review left no High or Medium; then
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
-export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds=[],snapshots=new Map()}={}){
+export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds=[],requestAdditions=false,targetHead=null,snapshots=new Map()}={}){
  const items=loadReviewStatus(dirs,{snapshots}).map(entry=>{
   if(entry.error)throw Error(entry.error);
   const real=resolveReviewLocation(path.dirname(entry.file)),{status,statusSha256,result}=entry;
@@ -1159,9 +1162,15 @@ export function previousReviews(dirs,{baseMerges=null,inScopeIds=[],unreachedIds
  // of that route (host-session's chain record) and passes nothing on.
  const disposition=()=>undeclaredQuestions(items,{inScopeIds,unreachedIds});
  const carried=()=>{try{const left=disposition();return left.length?{pendingQuestions:left}:{};}catch(error){if(inScopeIds.length||unreachedIds.length)throw error;return {};}};
+ // The user's prompts added to the request are checked by a re-check of the change (a delta), never passed over as a
+ // check of base merge resolutions.
  const since=!inScopeIds.length&&!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
  verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
- if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
+ if(since?.only&&!requestAdditions)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges},...carried()};
+ // The user's prompts chosen after a first review that left none, at the HEAD it reviewed or after only clean merges of
+ // the base: no remediation was committed to re-check, so the change is checked against them (a delta, round 0), as
+ // after any other review that left none.
+ if(requestAdditions&&!inScopeIds.length&&kind==='initial'&&!next.delta.refused&&targetHead!==null&&(targetHead===first.targetHead||since?.only))return {items,round:next.delta.round,base,delta:true,...carried()};
  // A first review that left none still gets one re-check (a fixed Low); after any other review that left none, the
  // commits after it get a re-check of their diff (below).
  if(next.recheck.refused==='closed'&&inScopeIds.length&&first.status.review.round<MAX_RECHECKS){
@@ -1300,6 +1309,9 @@ export function entryProblem(entry,{deferQuestionResponse=false,allowQuestionFai
  const links=review.previous;
  if(links!=null&&!(Array.isArray(links)&&links.every(link=>link!==null&&typeof link==='object'&&!Array.isArray(link)&&statusHash(link.statusSha256)&&fullGitSha(link.targetHead))))return `${file}: its links to the previous reviews (review.previous) are malformed`;
  if(review.kind==='initial'&&links?.length)return `${file}: a first review must not name previous reviews`;
+ // The user's prompts a re-check added to its request: the hash of their copy and their number, on a re-check only.
+ const added=review.requestAdditions;
+ if(added!==undefined&&!(added&&typeof added==='object'&&/^[a-f0-9]{64}$/.test(added.sha256??'')&&Number.isSafeInteger(added.count)&&added.count>0&&review.kind!=='initial'))return `${file}: its record of the request additions (review.requestAdditions) is malformed`;
  if(typeof entry.result!=='string')return `${file}: result.txt beside it cannot be read`;
  if(sha256(entry.result)!==review.resultSha256)return `${file}: result.txt does not match the hash in status.json`;
  const verdict=parseVerdict(entry.result);
