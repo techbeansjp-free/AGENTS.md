@@ -455,7 +455,7 @@ const TRACKED_TEST=[/(^|\/)(tests?|__tests__|spec|specs)\/[^/]+\.[A-Za-z0-9]+$/i
  */
 const DOCUMENT_FILE=/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org)$/i,DOCTEST_FILE=/(^|\/)test[^/]*\.txt$/i;
 /** Whether a tracked path is a test file that shows the project has tests to run (a document never is). */
-export const trackedTestFile=file=>Boolean(file)&&(DOCTEST_FILE.test(file)||!DOCUMENT_FILE.test(file))&&TRACKED_TEST.some(re=>re.test(file));
+export const trackedTestFile=file=>Boolean(file)&&(DOCTEST_FILE.test(file)||!DOCUMENT_FILE.test(file)&&TRACKED_TEST.some(re=>re.test(file)));
 /**
  * #2179 (astra A-H4, B-M2): a --test-command whose exit status is not the test's own: an operator outside quotes that
  * hides or replaces a failure (`||`, `;`, a pipe, `&`, a line break, a command substitution, `!`). `&&` and redirections

@@ -21,7 +21,7 @@ test('documents under tests/spec/specs, and documents named like tests, are not 
   assert.equal(trackedTestFile(doc),false,doc);
  for(const code of ['spec/foo_spec.rb','tests/test_x.py','test/calc.test.mjs','__tests__/a.js','specs/login.feature','src/x_test.go','test_y.py','pkg/a.spec.ts',
   // pytest runs test*.txt as doctests by default (no settings needed): these stay tests.
-  'test_api.txt','tests/test_x.txt','TESTS/TEST_X.TXT','tests/testdoc.txt'])
+  'test_api.txt','tests/test_x.txt','TESTS/TEST_X.TXT','tests/testdoc.txt','testapi.txt','docs/testing.txt'])
   assert.equal(trackedTestFile(code),true,code);
  for(const other of ['','src/a.js','docs/guide.md','package.json','Makefile'])assert.equal(trackedTestFile(other),false,other);
 });
