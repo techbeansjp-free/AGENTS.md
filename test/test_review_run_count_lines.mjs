@@ -204,4 +204,8 @@ test('a re-check that replaced the command and then failed on its question evide
  assert.equal(quiet.runs(),1,'the replaced command is not run again');assert.equal(f.testRuns(),2);
  const run=reviewRuns(stateOf(f)).at(-1),binding=JSON.parse(fs.readFileSync(path.join(path.dirname(run.outputDir),'binding.json'),'utf8'));
  assert.equal(binding.test,f.given);
+ // The replacement only the void review saw is said again to the new first review's Reviewer, and to the parent.
+ const input=f.launches()[2].input;
+ assert.match(input,/検証の命令の差し替え/);assert(input.includes(`旧: \`${quiet.command}\``)&&input.includes(`新: \`${f.given}\``),input);
+ assert.match(restarted.stdout,/検証の命令を差し替えた/);
 });

@@ -307,7 +307,8 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
    // before the review failed, so the new first review goes on with that command, not the one it replaced.
    const own=readJson(path.join(run.dir,VERIFIED_FILE)),replacedHere=typeof own?.replaced==='string'&&typeof own.test==='string'&&own.test?own.test:null;
    const adopted=binding?.schema===BINDING_SCHEMA?replacedHere??[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
-   if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true});
+   // replaced: the replacement the failed re-check made, which only its void review saw; the new first review's request says it again.
+   if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true,...(replacedHere?{replaced:{from:own.replaced,to:replacedHere}}:{})});
    else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
   }
   const raw=questionHashes.length?failedAttemptEntries(run):[];
@@ -1778,7 +1779,7 @@ export async function runReviewRun(args,deps={}){
  // (CodeRabbit on cc29f809f) A new first review that takes over a failed re-check is verified as that chain was: by its
  // command when neither HEAD nor the base declares one. A different command or --no-test is another verification,
  // which needs the decision owner's approval of a new first review (host-session), not this automatic one.
- const chainTest=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)?.binding.test;
+ const chainOfRetry=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test),chainTest=chainOfRetry?.binding.test;
  const declared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,r.head))||hasTestCommand(baseConfig()));
  const verifyOptions=chainTest&&!declared?{...o,testCommand:chainTest,noTest:undefined}:o;
  if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
@@ -1817,7 +1818,10 @@ export async function runReviewRun(args,deps={}){
  }
  // The command replaced (recheckTestCommand) when this re-check verified with the one given now: said to the parent, and
  // to the Reviewer in the request of the re-check (the verification's lines), as is the command adopted for the chain.
- const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced:null;
+ // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's
+ // review is void, so no Reviewer has judged it yet).
+ const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced
+  :!recheck&&chainOfRetry?.replaced&&verification?.source==='given'&&!hasTestCommand(localConfig(worktree,r.head))&&!hasTestCommand(baseConfig())?chainOfRetry.replaced:null;
  if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(`ASC review-run: この鎖の初回の検証は件数の行が無い（no-evidence）ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`);}
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
  if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
