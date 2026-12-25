@@ -77,6 +77,13 @@ test('#2518: the prose ways to a new first review say the question arguments are
  accepted(line,'reviewLaunch');
 });
 
+test('#2518 (review L1): the prose of review-run that names a new first review says the question arguments are dropped',()=>{
+ const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
+ // A way to a new first review in prose is written with RESTART_FLAG: never a bare --restart followed by と・で・を付ける.
+ assert.deepEqual(source.match(/--restart(と|で|を付ける|）。)/g),null);
+ assert.equal([...source.matchAll(/\$\{RESTART_FLAG\}/g)].length,5,'the prose sites');
+});
+
 test('#2518: after a re-check call with --unreached-question, the printed --restart command runs as printed (a clean base merge)',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  f.review('## ASC questions\nQ1 Does a caller pass a string?\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
