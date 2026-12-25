@@ -405,6 +405,34 @@ function coveredLines(markdown,types,startLine=token=>token.start.line){
  return covered;
 }
 /** Revocations are deliberately conservative: only real fenced code blocks suppress a possible revocation. */
+// #2510 (CodeRabbit on 9feb4b5e6) The text each quoted line shows, read from the parser's tokens, not from the source:
+// HTML (a tag, a comment, a tag over several lines or with ">" in a quoted attribute), a link reference definition, a
+// link's destination and an image show nothing of their source; code (`<br>`), an escape (\<) and a character reference
+// (&#x5BFE;) show what they stand for. One string per source line in a quote, in order.
+const HIDDEN_IN_QUOTE=new Set(['htmlText','htmlFlow','definition','resource','image']);
+const SHOWN_IN_QUOTE=new Set(['data','codeTextData','codeFlowValue','characterEscapeValue','autolinkProtocol','autolinkEmail']);
+export function quotedShownLines(text){
+ const source=String(text??'').replace(/^\uFEFF/,'').replace(/\r\n?|\n/g,'\n'),shown=new Map();
+ let quote=0,hidden=0,numeric=false,hex=false;
+ const add=(line,value)=>shown.set(line,(shown.get(line)??'')+value);
+ for(const [event,token] of postprocess(parse().document().write(preprocess()(source,undefined,true)))){
+  const change=event==='enter'?1:-1;
+  if(token.type==='blockQuote'){quote+=change;continue;}
+  if(HIDDEN_IN_QUOTE.has(token.type)){hidden+=change;continue;}
+  if(event!=='enter'||!quote||hidden)continue;
+  if(token.type==='characterReference'){numeric=false;hex=false;continue;}
+  if(token.type==='characterReferenceMarkerNumeric'){numeric=true;continue;}
+  if(token.type==='characterReferenceMarkerHexadecimal'){hex=true;continue;}
+  const value=source.slice(token.start.offset,token.end.offset);
+  if(token.type==='characterReferenceValue'){
+   // A named reference is taken as showing no letter (it is not decoded here): fail closed.
+   const point=numeric?parseInt(value,hex?16:10):NaN;
+   add(token.start.line,Number.isInteger(point)&&point>0&&point<=0x10ffff?String.fromCodePoint(point):' ');
+  }
+  else if(SHOWN_IN_QUOTE.has(token.type))add(token.start.line,value);
+ }
+ return [...shown.keys()].sort((a,b)=>a-b).map(line=>shown.get(line));
+}
 export function unfencedLines(text){
  const markdown=markdownSource(text),fenced=coveredLines(markdown,['codeFenced']),quoted=coveredLines(markdown,['blockQuote']);
  return markdown.lines.filter((_,index)=>!fenced[index]||quoted[index]);

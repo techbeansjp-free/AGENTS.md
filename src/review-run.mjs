@@ -1041,6 +1041,16 @@ export function chainFindingDecisions(worktree,evidence,{gh,entries=[]}={}){
  const read=settledQuestionDecisions(gh??readOnlyGh(githubComRunner()),repo,branch,questions,[...findings,...given]),settled=read.findings;
  return {open:findings.map(f=>f.id),settled:new Map([...settled].filter(([id])=>findings.some(f=>f.id===id))),revoked:read.pr?given.map(f=>f.id).filter(id=>!settled.has(id)):[]};
 }
+/**
+ * (CodeRabbit on 9feb4b5e6) The questions of the chain as merge-check reads them once the open findings are settled by
+ * decisions (merge-check verifies the chain again with them): a review that answered a question resolved and whose open
+ * findings are all settled confirms it. Otherwise, or when the chain cannot be read again, the questions as verified.
+ */
+export function decidedQuestions(entries,evidence,findingDecisions){
+ const questions=evidence?.questions??[];
+ if(!evidence?.ok||!entries?.length||!findingDecisions?.settled?.size)return questions;
+ try{const again=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:relatedReviewBranches,settledFindings:new Set(findingDecisions.settled.keys())});return again.ok?again.questions:questions;}catch{return questions;}
+}
 /** The records of the chain of `run`, for chainFindingDecisions (none when they cannot be read: nothing is given). */
 const chainEntries=run=>{try{return loadReviewStatus(chainStatusFiles(run));}catch{return [];}};
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
@@ -1178,8 +1188,9 @@ export async function runReviewRun(args,deps={}){
  // #2442 (independent review 008 Q1): the request file of the new first review is written here, beside the record
  // (restart-<NNN>.md, with the point of the conversation it holds in restart-<NNN>.json): the request of the review in
  // force without what belonged to its older HEADs. Not written (a request to write by hand) when that request is gone.
- const restartPrompt=()=>{
-  const owed=owedRun(runs),file=owed?.status?.promptFile;if(typeof file!=='string'||!fs.existsSync(file))return null;
+ // (CodeRabbit on 9feb4b5e6) After a completed run, from that run (`owed`): its request holds what it took in.
+ const restartPrompt=(owed=owedRun(runs))=>{
+  const file=owed?.status?.promptFile;if(typeof file!=='string'||!fs.existsSync(file))return null;
   try{
    const name=runName(history),out=path.join(stateDir,`restart-${name}.md`),at=readJson(path.join(owed.dir,SEEN_FILE))?.at;
    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
@@ -1188,8 +1199,8 @@ export async function runReviewRun(args,deps={}){
    return out;
   }catch{return null;}
  };
- const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
-  stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
+ const restart=(owed=owedRun(runs))=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(owed),base:owed?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+  stem:strippedName(owed?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2502: the new first review of a chain with nothing open that a re-check stop sends to a full review: this call with
  // --restart and, where the call gave no request file, the chain's request (restart-<NNN>.md; it holds what --issue gave).
@@ -1406,7 +1417,8 @@ export async function runReviewRun(args,deps={}){
   const nextCmd=remembered.length?reviewRunCommands({cli,worktree,args:nextArgs}):cmd;
   const options={cmd:nextCmd,cmdWith:extra=>reviewRunCommands({cli,worktree,args:[...nextArgs,...extra]}),declared:[...(o.inScopeQuestions??[]),...remembered,...(o.unreachedQuestions??[])],again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
   if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
-  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:evidence.questions,cli,findingDecisions:chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:chainEntries(last)}),restartGuide:restart})));
+  const lastEntries=submission?null:chainEntries(last),lastDecisions=submission?null:chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:lastEntries});
+  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:decidedQuestions(lastEntries,evidence,lastDecisions),cli,findingDecisions:lastDecisions,restartGuide:restart})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
@@ -1853,10 +1865,11 @@ export async function runReviewRun(args,deps={}){
  if(judged.state==='ok'&&evidence?.ok&&run.status.targetHead===r.head)retainDesignSnapshot(run,designBase,designScopes.current);
  // The new first review named after this run goes into the record's next number, past this run (the history read at the
  // start does not hold it yet).
- const restartAfterRun=()=>{try{history=reviewRuns(stateDir);}catch{/* the start's history: the number is checked by host-session */}return restart();};
+ const restartAfterRun=()=>{try{history=reviewRuns(stateDir);}catch{/* the start's history: the number is checked by host-session */}return restart(run);};
  const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])],restartGuide:restartAfterRun},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
- stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:evidence?.questions??[],cli,findingDecisions:run.status.targetHead===r.head?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:chainEntries(run)}):null,restartGuide:restartAfterRun})));
+ const runEntries=!submission&&run.status.targetHead===r.head?chainEntries(run):null,runDecisions=runEntries?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:runEntries}):null;
+ stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:decidedQuestions(runEntries,evidence,runDecisions),cli,findingDecisions:runDecisions,restartGuide:restartAfterRun})));
  if(submission?.approved)stderr.push(actionRules('reviewed'));
  return done(run.status.review?.verdict?0:2);
 }

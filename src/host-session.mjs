@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.m
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -1268,7 +1268,11 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
   const initial=verified.initial.items;
   const initialCarried=new Set((initial[0].status.review.carried?.statusSha256??[]).filter(hash=>initial.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
   // The records kept open (keepOpen: they raised a finding settled by a decision) are not superseded, so nothing resolves them.
-  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>!keepOpen.has(hash)&&(preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
+  // (CodeRabbit on 9feb4b5e6) A ledger record is resolved only with all its status hashes (an older split review taken in
+  // holds several): a record holding a hash kept open is kept open whole (held), and none of its hashes is required below.
+  const held=new Set(keepOpen);
+  if(keepOpen.size)for(const branch of [...relatedReviewBranches(first.targetDirectory,[first.branch],snapshots),DETACHED_LEDGER])for(const hashes of ledgerRecordsHolding(first.gitCommonDir,branch,keepOpen))for(const hash of hashes)held.add(hash);
+  const supersedes=[...new Set([...preceding,...initialCarried,...(first.review.carried?.statusSha256??[])])].filter(hash=>!held.has(hash)&&(preceding.has(hash)||initialCarried.has(hash)||group.every(({status})=>status.review.carried?.statusSha256.includes(hash))));
   const canRemove=entry=>{
    if(!entry.statusSha256.length||!entry.statusSha256.every(hash=>supersedes.includes(hash)))return false;
    const from=verified.initial.items[0].status.diff.mergeBase;
@@ -1322,7 +1326,7 @@ function removeCompletedReviewPredecessors(outputDir,{entries=null,verifiedRecei
     complete(gitDir,source);
    }
   }
-  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)&&!keepOpen.has(hash)))throw Error('The carried review resolutions could not all be verified');
+  if(completed&&[...initialCarried].some(hash=>!completed.has(hash)&&!held.has(hash)))throw Error('The carried review resolutions could not all be verified');
   return true;
  }
  catch(error){process.stderr.write(`ASC: the earlier review records were not removed (${error.code??error.message}); the branch still carries them\n`);return false;}

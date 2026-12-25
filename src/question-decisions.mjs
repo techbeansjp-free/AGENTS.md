@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,unfencedLines} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -98,8 +98,11 @@ function prComments(gh,repo,pr,prData){
 // shown as nothing: the format and control characters and every other default-ignorable code point (U+200B, U+2060,
 // U+FEFF, and the Hangul fillers U+3164, U+115F, U+FFA0 that count as letters: review L1 on 076171132) are taken out by
 // the Unicode property, not by a list, and a letter or a digit must remain.
-const quotesOwner=body=>unfencedLines(String(body??'').replace(/<!--[\s\S]*?(?:-->|$)/g,'')).some(line=>{
- const quoted=(/^[ \t]{0,3}>((?:[ \t]*>)*)[ \t]*(.*)$/.exec(line)?.[2]??'').replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu,'').trim();
+// (CodeRabbit on 9feb4b5e6) Nor is HTML markup (a tag such as <br>, also over two lines or with ">" in an attribute), a
+// link reference definition or a link destination: the shown text of each quoted line is read from the Markdown parser
+// (quotedShownLines), so text shown as code (`<br>`), escaped ("\<") or as a numeric character reference stays words.
+const quotesOwner=body=>quotedShownLines(String(body??'').replace(/<!--[\s\S]*?(?:-->|$)/g,'')).some(line=>{
+ const quoted=line.replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu,'').trim();
  return /[\p{L}\p{N}]/u.test(quoted)&&!/^asc-question/.test(quoted);
 });
 // Who wrote the comment and when, or why it decides nothing.
@@ -119,7 +122,7 @@ function decider(c){
  * decision now; it settles the finding only when that is a valid 対象外 or 保留 (settledFindings).
  */
 export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
- const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),boundConflicts=new Set();
+ const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map();
  const empty={decisions,conflicts,ignored,findings:new Map()};
  if(prData.comments?.totalCount===0)return empty;
  const comments=prComments(gh,repo,pr,prData);
@@ -152,20 +155,26 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    else if(!quotesOwner(c.body))ignored.push({where,kind:'finding',why:'the comment quotes no words of the decision owner (a ">" line)'});
    else if(!(who.created>reviewTimestamp(findings.get(match[1]).raisedAt)))ignored.push({where,kind:'finding',why:'the comment could not be dated after the review that raised this finding'});
    else{
-    const previous=bound.get(match[1]);
-    if(!previous||who.updated>previous.time){bound.set(match[1],{id:match[1],question:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});boundConflicts.delete(match[1]);}
-    else if(who.updated===previous.time&&match[2]!==previous.question)boundConflicts.add(match[1]);
+    if(!bound.has(match[1]))bound.set(match[1],[]);
+    bound.get(match[1]).push({id:match[1],question:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});
    }
   }
  }
  const linked=new Map();
- for(const [id,link] of bound){
-  if(boundConflicts.has(id))continue;
-  // (CodeRabbit on 2793ae7ac, Architecture) Only the GitHub user who decided the question binds a finding to it: another
-  // participant with the same author association cannot choose which High or Medium a decision covers. The decision is
-  // taken as it stands, also when it is older than the finding (#2510: the findings are raised after the decision).
-  const current=conflicts.has(link.question)?null:decisions.get(link.question)??null;
-  if(current&&current.userId!==link.userId)ignored.push({where:link.where,kind:'finding',why:`${id} is bound by ${link.by}, not by ${current.by}, who decided ${link.question}`});
+ // (CodeRabbit on 2793ae7ac, Architecture) Only the GitHub user who decided the question binds a finding to it: another
+ // participant with the same author association cannot choose which High or Medium a decision covers. The decision is
+ // taken as it stands, also when it is older than the finding (#2510: the findings are raised after the decision).
+ // (CodeRabbit on 9feb4b5e6) The decider is matched after every comment is read (a later comment can change the decision)
+ // and before the newest binding is chosen, so another user's later binding does not take the place of the decider's.
+ const decisionOf=question=>conflicts.has(question)?null:decisions.get(question)??null;
+ for(const [id,candidates] of bound){
+  // The bindings of the users who decided a question this finding is bound to are taken (all of theirs: a decider's later
+  // binding to another question, decided or not, replaces their earlier one); another user's bindings are not.
+  const deciders=new Set(candidates.filter(link=>decisionOf(link.question)?.userId===link.userId).map(link=>link.userId));
+  for(const link of candidates){const current=decisionOf(link.question);if(current&&current.userId!==link.userId&&!deciders.has(link.userId))ignored.push({where:link.where,kind:'finding',why:`${id} is bound by ${link.by}, not by ${current.by}, who decided ${link.question}`});}
+  const pool=deciders.size?candidates.filter(link=>deciders.has(link.userId)):candidates,newest=Math.max(...pool.map(link=>link.time)),latest=pool.filter(link=>link.time===newest);
+  if(new Set(latest.map(link=>link.question)).size>1)continue;
+  const link=latest.at(-1),current=decisionOf(link.question);
   linked.set(id,{...link,decision:current&&current.userId===link.userId?current.decision:null});
  }
  return {decisions,conflicts,ignored,findings:linked};

@@ -1493,6 +1493,20 @@ export function recordReview({commonDir,branch,review}){
  }
  return file;
 }
+/** The status hashes of each record of `branch` that holds any of `hashes` (#2510: a record holding a hash kept open is
+ * kept open whole, since a record is resolved only with all its hashes). A record that cannot be read is left out:
+ * removeSuperseded does not resolve it either. */
+export function ledgerRecordsHolding(commonDir,branch,hashes){
+ if(!commonDir||!branch||!hashes?.size)return [];
+ const dir=ledgerBranchDir(commonDir,branch);let names;
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return [];throw error;}
+ const out=[];
+ for(const name of names){
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
+  if(!entryProblem(entry,branch,name)&&entry.statusSha256.some(h=>hashes.has(h)))out.push([...entry.statusSha256]);
+ }
+ return out;
+}
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
 export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false,completed=null}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
