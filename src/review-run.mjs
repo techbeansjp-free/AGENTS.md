@@ -33,7 +33,7 @@ import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
+import {HEAD_IN_BASE_LEAD,undeclaredQuestionsOf,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -1162,6 +1162,13 @@ export async function runReviewRun(args,deps={}){
  const restart=()=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(),base:owedRun(runs)?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owedRun(runs)?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
+ // #2502: the new first review of a chain with nothing open that a re-check stop sends to a full review: this call with
+ // --restart and, where the call gave no request file, the chain's request (restart-<NNN>.md; it holds what --issue gave).
+ const headInBaseRestart=()=>{
+  const file=args.includes('--request-file')?null:restartPrompt();
+  const words=file?args.filter((a,i,list)=>a!=='--issue'&&list[i-1]!=='--issue'):args;
+  return reviewRunCommands({cli,worktree,args:[...words,...(file?['--request-file',file]:[])]})('restart');
+ };
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
@@ -1345,7 +1352,9 @@ export async function runReviewRun(args,deps={}){
    let baseNote=null;
    if(open&&carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains})){
     if(!pendingBase||carriedProblem(evidence.initial.items,entries,open,evidence.groups,{scopeContains:pendingBase}))return {problem:'先行レビューに未解決の指摘があるため、提出案内を出さない。指摘を確認する。'};
-    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
+    // #2502: the earlier reviewed HEAD itself is in this chain's base (another change merged it), not only a base advance.
+    const merged=(open.entries??[open]).every(one=>isAncestor(worktree,one.targetHead,chainBase));
+    baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。${merged?`前の鎖がレビューしたHEADは、別の変更でこのレビューの起点（${chainBase.slice(0,9)}）に入っている。`:`前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。`}それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
    }
    const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
    const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
@@ -1766,7 +1775,7 @@ export async function runReviewRun(args,deps={}){
   // #2489: only clean merges of the base follow a chain with no High or Medium open: nothing to fix or re-check, so this
   // is no stop. merge-check accepts that chain for the merged HEAD; a chain with one open still stops below (fix it first).
   if(error?.code==='ASC_NOTHING_TO_RECHECK'&&recheck&&last&&openOf(last)===0&&!o.inScopeQuestions?.length){
-   stdout.push('ASC review-run: 再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける（鎖が求めるPR本文の記録は今までどおり）。',
+   stdout.push(`ASC review-run: 再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける（鎖が求めるPR本文の記録は今までどおり）。ただし、この鎖の初回がレビューしたHEADが別の変更でbaseに入っていれば（手元のrefからは判定しない。merge-checkがGitHubのmerge baseで判定する）、merge-checkは受け付けず、merge baseからの新しい初回を求める。そのときは同じ引数に--restartを付けて実行する: ${cmd('restart')}`,
     `次: merge-checkへ進む。merge-checkには --review-status ${chainStatusFiles(last).map(f=>shellArg(f)).join(' ')}`,
     'ASC review-run: merge-checkが取込みを衝突の無いものと読まなければ、GitHubとこのcloneの読みが違う（手元のbaseが古い等）。baseを更新して同じ命令を実行する。');
    return done(0);
@@ -1780,6 +1789,12 @@ export async function runReviewRun(args,deps={}){
   stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${limitReport(restart())}`)
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit)stdout.push(retryLine(cmd));
+  // #2502: a re-check stop that sends the parent to a full review (host-session names the way on) gets the command of
+  // it here: a new first review written into this record (review-run continues it), from the base of this call. Whether
+  // the chain's first reviewed HEAD is in the base, merge-check tells with GitHub's merge base.
+  if(!limit&&recheck&&last&&String(error?.message).includes(HEAD_IN_BASE_LEAD))
+   stdout.push(`ASC review-run: 全体のレビューが要る場合（この鎖の初回がレビューしたHEADが別の変更でbaseに入った場合を含む。merge-checkがGitHubのmerge baseで判定する）は、merge baseからの新しい初回が前の鎖の未解決の指摘を引き継ぐ。${openOf(last)>0?allowedRestart():''}`,
+    ...(openOf(last)>0?[]:[`次: 新しい初回からレビューする: ${headInBaseRestart()}`]));
   return done(1);
  }
  // #2410: the run just reviewed and its chain are read as one judgement; a record it depends on that changed while it was

@@ -6,7 +6,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {git,setup,CLEAN,reviewStatusLists,stateOf} from './helpers/review-run-fixtures.mjs';
+import {git,setup,CLEAN,reviewStatusLists,stateOf,commandWords} from './helpers/review-run-fixtures.mjs';
+import {runReviewRun} from '../src/review-run.mjs';
 
 const mergeBase=f=>{
  git(f.repo,'checkout','-q','main');f.commit('docs/other.md','other\n','base advances');
@@ -22,6 +23,9 @@ test('#2489: a clean merge of the base after the last review exits 0, launches n
  assert.equal(merged.exitCode,0,merged.stdout);assert.equal(f.launches().length,launches,'no Reviewer launched');
  assert.match(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける/);
  assert.match(merged.stdout,/^次: merge-checkへ進む。merge-checkには --review-status \S+\/001\/review\/status\.json$/m);
+ // #2502: merge-check may still refuse the chain (its first reviewed HEAD in the base, told with GitHub's merge base): the
+ // new first review is named, as this call with --restart.
+ assert.match(merged.stdout,/merge-checkがGitHubのmerge baseで判定する.*同じ引数に--restartを付けて実行する: node \S+ review-run .* --restart。?$/m);
  assert(reviewStatusLists(merged.stdout).some(w=>w.length===1&&w[0].endsWith('/001/review/status.json')),merged.stdout);
  assert.doesNotMatch(merged.stdout,/上の診断を直して|上の原因を直した後に|mergeせず/,'no guidance of a real stop');
  assert.equal(fs.existsSync(path.join(stateOf(f),'002')),false,'no run directory is left');
@@ -74,7 +78,24 @@ test('#2489: an octopus merge of two base commits is not a range merge-check acc
  assert.equal(git(f.repo,'rev-list','--parents','-n','1','HEAD').split(' ').length,4,'an octopus merge');
 }));
 
-test('#2489: a fast-forward to a base merge of the reviewed HEAD (it is the second parent) is not a range merge-check accepts: no exit 0',t=>notAccepted(t,f=>{
+// #2502: the base took the reviewed HEAD in, so the chain no longer starts at the PR's merge base (merge-check tells it with
+// GitHub's merge base). The re-check stops (nothing to re-check), and review-run names a new first review (--restart:
+// nothing is open), which runs as printed.
+test('#2489: a fast-forward to a base merge of the reviewed HEAD (it is the second parent) is not a range merge-check accepts: no exit 0',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
  git(f.repo,'checkout','-q','main');git(f.repo,'merge','-q','--no-ff','-m','merge feature into main','feature');
  git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--ff-only','main');
-}));
+ const merged=await f.run([]);
+ assert.equal(merged.exitCode,1,merged.stdout);assert.doesNotMatch(merged.stdout,/再確認は要らない（baseの衝突の無い取込みだけ）|次: merge-checkへ進む/);
+ assert.match(merged.stdout,/起動前に止めた）: .*there is nothing to re-check/);
+ assert.match(merged.stdout,/^次: 新しい初回からレビューする: .*review-run .* --request-file \S+restart-\d{3}\.md --restart$/m);
+ // The printed command runs as printed (CodeRabbit on 952fb63b2) once the branch has a change of its own against the
+ // base (here the fast-forward left none, so a first review would have nothing to review): a new first review from the
+ // merge base, which passes.
+ const line=merged.stdout.split('\n').find(one=>/^次: 新しい初回からレビューする: /.test(one));
+ const printed=commandWords(line);assert.ok(printed.includes('--restart'),line);
+ f.commit('lib/after.mjs','export const after=1;\n');
+ const restarted=await runReviewRun(printed,f.deps);
+ assert.equal(restarted.exitCode,0,restarted.stdout);assert.match(restarted.stdout,/merge-check/);
+});

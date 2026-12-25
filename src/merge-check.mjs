@@ -4,7 +4,7 @@ import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightCo
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,headInBaseWay} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -371,6 +371,9 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
 
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
+ // #2502: another change merged the first reviewed HEAD into the base, so this chain can never start at the PR's merge
+ // base again. Name the one way on: a new first review from the merge base, which carries what this chain left open.
+ if(SHA.test(mergeBase??'')&&mergeBase===initialHead&&starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review's HEAD ${initialHead} is already in ${base} (another change merged it), so this chain no longer reviews this PR from its merge base and cannot be continued by re-checks. ${headInBaseWay(base)}`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
  const coverageCommon=baseReviews.length?commonDirOf(chain.initial.items[0].status.targetDirectory):null;
  if(baseReviews.length){
