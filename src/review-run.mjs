@@ -657,8 +657,11 @@ export function unusedTestCommand(given,{declared=null,stored=null,light=false,r
  */
 export function recheckTestCommand(bound,given){
  const stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
- if(stored&&typeof given==='string'&&given!==stored&&bound.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven)return {command:given,replaced:{from:stored,to:given}};
- return {command:stored??given,replaced:null};
+ // `replaceable`: a --test-command would replace the recorded command (its first verification showed no count line, and
+ // no re-check has passed with one since), so a time-out does not say that a --test-command changes nothing (testFailure).
+ const replaceable=Boolean(stored)&&bound.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven;
+ if(replaceable&&typeof given==='string'&&given!==stored)return {command:given,replaced:{from:stored,to:given},replaceable};
+ return {command:stored??given,replaced:null,replaceable};
 }
 /** The line of the request of a re-check that says its command was replaced (recheckTestCommand). */
 const replacedTestLine=({from,to})=>`検証の命令の差し替え：この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので、再確認では親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。`;
@@ -673,8 +676,9 @@ function givenTestStop(command,worktree,decide){
  * Runs the declared argv (no shell) or the parent's command (a shell) in the worktree, its output to a log outside it.
  * #2430: in a process group of its own (src/test-process-group.mjs), so at the limit the runner itself gets SIGTERM and
  * names the files it was running, on Linux and through a shell too, and none of the test's processes is left behind.
- * `recorded`: the command is not this call's --test-command but the one the chain recorded ('recheck': its first review;
- * 'chain': the failed re-check a new first review takes over), which a --test-command does not change (unusedTestCommand).
+ * `recorded`: the command is not this call's --test-command but the one the chain recorded ('recheck': its first review,
+ * on a chain that does not take a replacement (recheckTestCommand); 'chain': the failed re-check a new first review takes
+ * over), which a --test-command does not change (unusedTestCommand).
  */
 function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
@@ -921,7 +925,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  }
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
- const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
+ const recorded=plan.declared?null:recheck?(typeof bound?.test==='string'&&bound.test&&plan.command===bound.test&&!recheckTestCommand(bound,o.testCommand).replaceable?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
  const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1900,7 +1904,8 @@ export async function runReviewRun(args,deps={}){
  }else if(!headDeclares()&&(storedTest||o.testCommand!==undefined)){
   // The chain's own command; or, for a chain verified by none (--no-test), the one the parent gives now; or that one
   // for a chain whose first verification showed no count line (recheckTestCommand).
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:recheckTestCommand(bound,o.testCommand).command,noTest:undefined},config:null,decide,recorded:storedTest&&recheckTestCommand(bound,o.testCommand).command===storedTest?'recheck':null});
+  const chosen=recheckTestCommand(bound,o.testCommand);
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:storedTest&&chosen.command===storedTest&&!chosen.replaceable?'recheck':null});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
