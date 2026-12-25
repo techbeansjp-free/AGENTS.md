@@ -41,7 +41,7 @@ function templateRepo(key,build){
 }
 /** A repository with a base `main` and a feature commit, a fake Claude Code whose answer is `review.txt`, and the deps.
  * `split` adds the five files of splitSetup as five more commits. */
-function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand,conventions,split=false}={}){
+function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',testCommand,conventions,light,split=false}={}){
  const root=tempDir('asc-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');
  const splitCommits=r=>{if(split)for(const name of SPLIT_FILES)commitIn(r,`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);};
@@ -51,9 +51,9 @@ function setup(t,{file='lib/calc.mjs',text='export const add=(a,b)=>a+b;\n',test
  // #2413 (conventions): the declared test of a rule every test file follows (no mkdtemp under test/), counting its runs.
  const conventionCounter=path.join(root,'convention-runs'),conventionScript=path.join(root,'convention-test.mjs');
  fs.writeFileSync(conventionScript,`import fs from 'node:fs';import path from 'node:path';fs.appendFileSync(${JSON.stringify(conventionCounter)},'x');const walk=d=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]):[];const bad=walk('test').filter(f=>/mkdtemp/.test(fs.readFileSync(f,'utf8')));console.log(bad.length?'✖ tests create temporary directories only through tempDir':'✔ tests create temporary directories only through tempDir');console.log('ℹ tests 1');process.exit(bad.length?1:0);\n`);
- if(testCommand||conventions){
+ if(testCommand||conventions||light){
   fs.mkdirSync(repo);
-  initRepo(repo,()=>{fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),conventions==='unreadable'?'{"testConventionCommand": ["node"],}':JSON.stringify({...(testCommand?{testCommand:[process.execPath,testScript]}:{}),...(conventions?{testConventionCommand:conventions===true?[process.execPath,conventionScript]:conventions}:{})}));});
+  initRepo(repo,()=>{fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,'.agent-skill-chain','light-path.json'),conventions==='unreadable'?'{"testConventionCommand": ["node"],}':JSON.stringify({...light,...(testCommand?{testCommand:[process.execPath,testScript]}:{}),...(conventions?{testConventionCommand:conventions===true?[process.execPath,conventionScript]:conventions}:{})}));});
   commitIn(repo,file,text);splitCommits(repo);
  }else fs.cpSync(templateRepo(JSON.stringify([file,text,split]),r=>{initRepo(r);commitIn(r,file,text);splitCommits(r);}),repo,{recursive:true});
  const commit=(f,content,message)=>commitIn(repo,f,content,message);
