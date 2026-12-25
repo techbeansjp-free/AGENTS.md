@@ -8,6 +8,7 @@ import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {localCheck as runLocalCheck} from '../src/local-check.mjs';
 import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
@@ -818,7 +819,8 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 // when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
 const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);spawnSync('git',['-C',dir,'remote','add','origin',`https://github.com/${REPO}.git`]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 const REVIEW_FIXTURES=tempDir('asc-review-fixtures-');process.on('exit',()=>fs.rmSync(REVIEW_FIXTURES,{recursive:true,force:true}));
-function reviewChain(specs){
+// runs: lay the entries out as review-run does (<root>/asc-review/<NNN>/review/status.json), one run directory per entry.
+function reviewChain(specs,{runs=false}={}){
  const entries=[],root=tempDir('chain-',REVIEW_FIXTURES);
  for(const [index,spec] of specs.entries()){
   const defaults=`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
@@ -841,7 +843,7 @@ function reviewChain(specs){
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:spec.untracked??0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
 
   const bytes=JSON.stringify(status);
-  const dir=path.join(root,String(index));fs.mkdirSync(dir);const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
+  const dir=runs?path.join(root,'asc-review',String(index+1).padStart(3,'0'),'review'):path.join(root,String(index));fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'status.json');fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);
   entries.push({file,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
  return entries;
@@ -2159,6 +2161,100 @@ test('local evidence rejects another HEAD, stale base, different or missing argv
  }
  w.lightConfigError='HTTP 502';reject(/502/);
  w.fail=a=>a[1].includes('/rules/');reject(/502/);
+});
+
+// Given a base with no required check and no light-path.json (a docs-only repository, or one that has just installed ASC),
+// When merge-check runs with only the GitHub or the base-declaration way,
+// Then requiredChecks is missing, --require-check finds no check and local-check has no testCommand to run.
+test('no required check and no light-path.json on the base: without the review chain neither way passes requiredChecks',t=>{
+ const {w,check,execute,revision}=localFixture(t);
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ const missing=check({localCheck:null});
+ assert.equal(status(missing,'requiredChecks'),'missing');assert.equal(missing.passed,false);
+ assert.equal(status(check({localCheck:null,requireChecks:['ci']}),'requiredChecks'),'fail','no GitHub check reports on the PR');
+ const p=execute(bare);assert.equal(p.status,1);assert.match(p.stderr,/testCommand/);
+ assert.equal(status(check(),'requiredChecks'),'fail','evidence of a base that declared a command is not of this base');
+});
+
+/** A base with no required check and no light-path.json, and a review-run chain of the PR HEAD whose run directories hold
+ * what review-run writes: `binding` (the first review's), `verification` (each run's) and the request that names `test`. */
+function noCiFixture(t,{test:command=null,unrun=!command,specs}={}){
+ const fixture=localFixture(t),{w,head,revision}=fixture;
+ const bare=revision(undefined,'base');w.branch.commit.sha=w.configRef=bare;w.lightConfig=undefined;w.runs=[];w.statuses=[];
+ w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:MB},files:[]};
+ const entries=reviewChain(specs??[{head}],{runs:true});
+ for(const [index,entry] of entries.entries()){
+  const dir=path.dirname(path.dirname(entry.file));
+  if(!index)fs.writeFileSync(path.join(dir,'binding.json'),JSON.stringify({schema:'asc-review-binding/v1',issue:null,base:'main',verification:unrun?'unrun':'run',test:command})+'\n');
+  fs.writeFileSync(path.join(dir,'verification.json'),JSON.stringify({verification:unrun?'unrun':'run'})+'\n');
+  fs.writeFileSync(path.join(dir,'request.md'),command?`- \`${command}\`（親が--test-commandで指定）をASCが実行：成功\n`:'検証は未実行\n');
+ }
+ const checkWith=(opts={},deps={})=>mergeCheck({...base,head,reviewed:null,reviewStatus:entries,...opts},{runner:runner(w),sleep:()=>{},...deps});
+ return {...fixture,bare,entries,checkWith};
+}
+const checksOf=r=>r.items.find(i=>i.name==='requiredChecks');
+
+// Given no required check and no testCommand on the base, When the review chain recorded a command and local-check ran it
+// with that chain on the PR HEAD, Then requiredChecks passes and names the route; another HEAD, a failed command, a chain
+// that did not pass and a record changed afterwards fail, and a base that declares testCommand keeps its own route.
+test('no required check and no testCommand: local-check of the command the review chain recorded passes requiredChecks',t=>{
+ const command=`${shellArg(process.execPath)} check.cjs`;
+ const {root,w,head,bare,entries,checkWith,config}=noCiFixture(t,{test:command});
+ const missing=checksOf(checkWith());
+ assert.equal(missing.status,'missing');assert.match(missing.detail,/verified with .*check\.cjs.*--review-status <the same status\.json\.\.\.> and pass --local-check <evidence>/);
+ assert.doesNotMatch(missing.detail,/--require-check/,'no GitHub check reports on the PR, so --require-check is not offered');
+ w.runs=[{id:1,name:'lint',status:'completed',conclusion:'success',app:{id:1}}];
+ assert.match(checksOf(checkWith()).detail,/--require-check lint/,'a check that reports on the PR is offered');w.runs=[];
+ const result=runLocalCheck(root,{head,base:bare,reviewStatus:entries});
+ assert.equal(result.passed,true,JSON.stringify(result));
+ const passed=checkWith({localCheck:result.evidence});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).status,'pass');assert.equal(checksOf(passed).source,'local-check-review-chain');assert.match(checksOf(passed).detail,/command the review chain recorded/);
+ // Another PR HEAD.
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({localCheck:result.evidence})).status,'fail');w.pr.headRefOid=head;
+ // A chain that did not pass does not count.
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:open})).detail,/no passing review chain/);
+ // The evidence of a base declaration on a base that has none; and on a base that declares one, the base's command decides.
+ assert.match(checksOf(checkWith({localCheck:result.evidence,reviewStatus:null,reviewed:head})).detail,/no passing review chain/);
+ w.lightConfig=config;w.configRef=bare;assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/command differs from testCommand on the base/);
+ w.lightConfig=undefined;
+ // A record of the chain changed after local-check.
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json'),kept=fs.readFileSync(verification);
+ fs.writeFileSync(verification,JSON.stringify({verification:'run',x:1})+'\n');
+ assert.match(checksOf(checkWith({localCheck:result.evidence})).detail,/changed after local-check/);fs.writeFileSync(verification,kept);
+ // A failed command.
+ const failing=noCiFixture(t,{test:`${shellArg(process.execPath)} -e "process.exit(3)"`});
+ const failed=runLocalCheck(failing.root,{head:failing.head,base:failing.bare,reviewStatus:failing.entries});
+ assert.equal(failed.passed,false);assert.match(checksOf(failing.checkWith({localCheck:failed.evidence})).detail,/local-check failed \(exit 3/);
+});
+
+// Given no required check and no testCommand on the base, When the review chain ran no test (--no-test), Then merge-check
+// reads the PR HEAD again: no test there passes requiredChecks (route no-test-chain); a test there, another HEAD, no local
+// clone, a chain that did not pass or a run verified another way fail.
+test('no required check and no testCommand: a --no-test chain passes requiredChecks only while the PR HEAD has no test',t=>{
+ const {w,head,checkWith,entries}=noCiFixture(t);
+ const seen=[];const none=(local,at)=>{seen.push([local,at]);return null;};
+ const passed=checkWith({},{testEvidence:none,localWorktree:null});
+ assert.equal(passed.passed,true,JSON.stringify(passed.items));
+ assert.equal(checksOf(passed).source,'no-test-chain');assert.match(checksOf(passed).detail,/ran no test \(--no-test\) and [0-9a-f]{40} has no test/);
+ assert.deepEqual(seen,[[TARGET,head]],'read at the PR HEAD in the clone the review ran in');
+ assert.deepEqual(passed.read.content.checks,{noTestChain:{count:1,sha256:sha256(JSON.stringify(entries.map(e=>e.statusSha256)))}});
+ assert.match(checksOf(checkWith({},{testEvidence:()=>'package.jsonのscripts.test'})).detail,/has tests \(package\.jsonのscripts\.test\): re-check with review-run --test-command/);
+ assert.equal(checksOf(checkWith({},{testEvidence:()=>'追跡fileの一覧を読めないので、testが無いと確かめられない'})).status,'fail','an unreadable HEAD is not "no test"');
+ w.pr.headRefOid=HEAD;assert.equal(checksOf(checkWith({},{testEvidence:none})).status,'fail');w.pr.headRefOid=head;
+ const open=reviewChain([{head,medium:1}],{runs:true});
+ assert.match(checksOf(checkWith({reviewStatus:open},{testEvidence:none})).detail,/review chain did not pass/);
+ const away=reviewChain([{head,target:path.join(TARGET,'missing')}],{runs:true});
+ assert.notEqual(checksOf(checkWith({reviewStatus:away},{testEvidence:none})).status,'pass');
+ const verification=path.join(path.dirname(path.dirname(entries[0].file)),'verification.json');
+ fs.writeFileSync(verification,JSON.stringify({verification:'run'})+'\n');
+ assert.match(checksOf(checkWith({},{testEvidence:none})).detail,/no test command of its own/);
+ // A chain whose first review review-run did not start (no binding) has no recorded verification.
+ assert.match(checksOf(checkWith({reviewStatus:reviewChain([{head}],{runs:true})},{testEvidence:none})).detail,/binding\.json/);
+ // No chain at all: the ways this state has.
+ const plain=checksOf(checkWith({reviewStatus:null,reviewed:head},{testEvidence:none}));
+ assert.equal(plain.status,'missing');assert.match(plain.detail,/declares no testCommand .*--review-status/);
 });
 
 test('a real non-zero exit is recorded but never counts as a successful local check',t=>{

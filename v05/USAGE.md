@@ -198,7 +198,7 @@ baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredCh
 
 GitHubの無料プランのprivate repository等で、rulesetsのAPIが `Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)` を返す場合も、rulesetsは無いとみなして同じ手順になり、`requiredChecks` のdetailにその扱いを書く。branchの情報に表れるbranch保護の必須checkは引き続き求め、別の403やその他の読取り失敗は従来どおり `unreadable` になる。
 
-1. マージ先のcommitにある `.agent-skill-chain/light-path.json` の `testCommand` を確認する。例えば `{"enabled":false,"testCommand":["npm","test"]}` と書く。`enabled` は独立レビューを省けるかだけを決める。既存の設定は維持する。宣言がなければ先にbaseで整える。PR側で足しても使えない。
+1. マージ先のcommitにある `.agent-skill-chain/light-path.json` の `testCommand` を確認する。例えば `{"enabled":false,"testCommand":["npm","test"]}` と書く。`enabled` は独立レビューを省けるかだけを決める。既存の設定は維持する。PR側で足しても使えない。宣言が無ければ、下のレビューの鎖の検証を使う。
 2. GitHubで確認したPRのHEADとマージ先の先端を手元に用意する。両方とも完全SHAを使う。マージ先の先端は `missing` の案内にも出る。検証は現在の権限でPRのコードを実行するため、信頼できる環境で行う。新しいcheckoutに手元の依存は引き継がれない。必要なら依存の準備を含む命令を宣言する。
 3. 次の1行目がexit 0なら、出力JSONの `evidence` の値を2行目に渡す。2行目の `--base` はbranch名を指定する。レビューや許可の照合に必要な引数も従来どおり付ける。
 
@@ -207,7 +207,18 @@ asc-v05 local-check <worktree> --head <PRの完全HEAD> --base <マージ先の�
 asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> --review-status <status.json>... --local-check <evidence>
 ```
 
-`local-check` はPRのHEADを一時directoryにclean checkoutし、宣言のargvをshellを通さずに実行する（制限30分）。検証の失敗はexit 2、引数・準備の誤りはexit 1。証拠のJSONと同じ場所の `testCommand.log` （標準出力・標準エラー）は名前を変えずに保管し、秘密を含み得るので公開しない。証拠にはHEAD・base・命令・終了値・出力のSHA-256・終了時刻が入り、JSON自身のSHA-256がfile名になる。`merge-check` は両方のhashとGitHub上のHEAD・base・宣言を読み直し、終了値0でHEADと追跡fileが変わらなかった場合だけ成功とする。証拠一式の偽造は検出しない。HEADかbaseが変わったら取り直す。merge後の確認に `--local-check` は付けない。
+baseに `testCommand` の宣言も無い場合（文書だけのrepository、ASCを導入した直後のrepository等）は、`review-run` の独立レビューの鎖が記録した検証を使う。照合なしで通すことはしない。どちらも、`--review-status` に渡したレビューの鎖が合格し（`reviewEvidence`・`reviewedHead`）、PRのHEADとbaseが今のものである場合だけ通る。
+
+- 鎖が検証の命令を記録した場合（`--test-command` で始めた鎖。再確認で命令を足した鎖も含む）：`local-check` に同じ `--review-status` を付けると、その命令（Reviewerが依頼の中で読んだ命令）をPRのHEADのclean checkoutでshellから実行する。証拠には命令と、命令を読んだ記録（`status.json`・review-runの実行directoryの`binding.json`・`verification.json`・`request.md`）のSHA-256が入る。`merge-check` は同じ `--review-status` から記録を読み直し、命令とhashが一致し、終了値0でHEADと追跡fileが変わらなかった場合だけ成功とし、`requiredChecks` の `source` を `local-check-review-chain` とする。clean checkoutに手元の依存は無いので、依存の準備が要るprojectでは、準備を含む命令でレビューする。
+- 鎖がtestなしで始まり最後までtestなしの場合（testの無いprojectの`--no-test`）：`local-check` は要らない。`merge-check` がPRのHEADの追跡fileを読み直し、testの宣言・testのfileが無い場合だけ成功とし、`source` を `no-test-chain` とする。HEADにtestがある、またはHEADを手元のclone（レビューしたworktree）で読めない場合は失敗する。ASCの導入で置かれ、配布の記録（`.agent-skill-chain/distribution.json`）のhashのまま変わっていないfileは、testと数えない。
+- `--review-status` を渡さない、鎖が`review-run`で始まっていない（`binding.json`が無い）、鎖が合格していない場合は通らない。`requiredChecks` の `detail` は、その状態で使える手順だけを示す（GitHubでPRのHEADに結果を出しているcheckがあれば、その名前の `--require-check` も示す）。
+
+```text
+asc-v05 local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA> --review-status <status.json>...
+asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> --review-status <status.json>... --local-check <evidence>
+```
+
+`local-check` はPRのHEADを一時directoryにclean checkoutし、宣言のargv（baseの宣言の場合）をshellを通さずに、またはレビューの鎖の命令をshellから実行する（制限30分）。検証の失敗はexit 2、引数・準備の誤りはexit 1。証拠のJSONと同じ場所の `testCommand.log` （標準出力・標準エラー）は名前を変えずに保管し、秘密を含み得るので公開しない。証拠にはHEAD・base・命令・終了値・出力のSHA-256・終了時刻が入り、JSON自身のSHA-256がfile名になる。`merge-check` は両方のhashとGitHub上のHEAD・base・宣言を読み直し、終了値0でHEADと追跡fileが変わらなかった場合だけ成功とする。証拠一式の偽造は検出しない。HEADかbaseが変わったら取り直す。merge後の確認に `--local-check` は付けない。
 
 **その時点の規則を出力に添える**：`merge-check`と`risk-check`は、判定のJSONとは別に、その操作の時点で守る規則の段落を、配布されたreferenceからそのまま読んでstderrに出す（JSONの`rules`に所在を示す。`risk-check`がlightで全結果のJSONを一時directoryのfileへ保存できたときは、標準出力が判定の1行だけで、そのpathが1行目の末尾にある。保存できなかったときは、JSONが2行目に出る）。入口（`skills/asc/SKILL.md`）は命令を名指すだけで、段落の写しを持たない。ただし、mergeの許可を求める時点には出す命令が無いため、段階の表と範囲の段落は入口にも残す。直前の`merge-check`は`skills/asc/references/merge-grant.md`の「許可の段階と範囲」の段階の表・範囲・許可の照合の3段落（約3.3 KB）、`--after-merge`は`skills/asc/references/post-merge.md`の同期と整理の4段落（約4.5 KB）、`risk-check`は`normal`でも`light`でも`skills/asc/references/review.md`の「独立レビューと提出」のうち提出の記録とIssueを閉じるkeywordの1段落（約0.7 KB。未commitの変更があるときは出さない）。`normal`の独立レビューの起動の規則は、stderrの段落ではなくJSONの`review`に入る（起動の命令に続けて、依頼文に書くこと（要約しない元要求の原文・対象・検証の結果・依頼の前に処置を決めた不確実な点）、差分とReviewer向けの規則は`host-session`が付けること、新規Contextで行うこと、読取りの制限、レビュー用worktreeを作らないこと、失敗時は未完了とすること、是正の行に従うことを数文で示す）。認可の行を変える差分では、これとは別に`authorization`へ実装とレビューの認可の節を全文で付ける。コードを変えるcommit済みの変更では、`risk-check`は実装の記録もJSONの`method`と1行目（JSONの所在の前）に出す（merge-base..HEADで変更と一緒に足されたtest fileの数・行数、名前の読めたtestの数、そのうち拒否・境界の語のある名前の数。commit messageには何も求めない）。これは記録で、判定（`path`・`reasons`）を変えず、何も止めない。`host-session`は、Gitの対象の初回のレビューの依頼に、同じ記録（足されたtestの名前を12件まで。実装者が挙げたscenarioとして）と、「元要求・受入条件とscenarioを対応させ、欠けているscenarioを探す」という指示を`## ASCの実装の記録`として付ける（再確認には付けない。重要度の基準は変えない）。機械が読むのはtestの追加の有無と名前までで（名前の語の一致は意味を保証しない）、scenarioが足りているかは独立レビューが確かめる。判定の成否によらず（`merge-check`は例外で終わるときも）、JSONより先に出し、JSONは1行で出す（`2>&1 | head`・`| tail`の数十行でも両方が残る）。段落を読めなければ、読めなかった段落の所在を1行で示す。stdoutはJSONなので、`| jq`でも規則は端末に残る（ただし`risk-check`がlightで保存できたときのstdoutは判定の1行だけで、JSONは1行目の末尾のfileを読む。保存できなかったときは、JSONが2行目に出る）。`| grep`で絞るか`2>/dev/null`を付けると消えるため、入口は出力を絞らずに読むよう示す。
 

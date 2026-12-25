@@ -543,3 +543,51 @@ export function readInterruptedSplitPlan(root,entries,blankParts=[],snapshots){
  }catch{return null;}
 }
 
+
+/** The files review-run keeps in each run directory `<NNN>/`: the chain's binding (its first run) and how each run was verified. */
+export const BINDING_FILE='binding.json',VERIFIED_FILE='verification.json',BINDING_SCHEMA='asc-review-binding/v1';
+const nonEmpty=value=>typeof value==='string'&&value?value:null;
+/**
+ * The command a review-run chain verifies with: the one its first review recorded (binding test), else the last one a
+ * re-check of a chain begun without a command adopted (verification.json test, in run order). null when none.
+ * review-run (before each re-check) and local-check / merge-check (the command run on the PR HEAD) share it.
+ */
+export const chainTestOf=(binding,adopted=[])=>nonEmpty(binding?.test)??adopted.map(nonEmpty).filter(Boolean).at(-1)??null;
+/** The run directory `<...>/asc-review/<NNN>` that holds a status.json of review-run (a part's too), or null. */
+export function reviewRunDirOf(file){
+ const parts=path.resolve(String(file)).split(path.sep),at=parts.lastIndexOf(STATE_DIR);
+ return at>=1&&REVIEW_RUN_NAME.test(parts[at+1]??'')&&parts.length>at+2?parts.slice(0,at+2).join(path.sep)||path.sep:null;
+}
+/**
+ * How the review chain given as status.json entries (in order, the first review first) was verified, read from the run
+ * directories review-run left: {test} the command (and the request.md the Reviewer read it in), {unrun:true} a chain begun
+ * and kept without any test (--no-test), or {problem}. `digests` binds every file the answer was read from, so a record
+ * that changes afterwards no longer matches (the caller compares them).
+ */
+export function chainVerification(entries){
+ if(!Array.isArray(entries)||!entries.length)return {problem:'no review chain was given'};
+ const dirs=[];
+ for(const entry of entries){
+  const dir=reviewRunDirOf(entry?.file??'');
+  if(!dir)return {problem:`${entry?.file} is not in a review-run record (<git-dir>/${STATE_DIR}/<number>/), so the verification of its chain cannot be read`};
+  if(!dirs.includes(dir))dirs.push(dir);
+ }
+ const read=file=>{try{return fs.readFileSync(file);}catch{return null;}};
+ const parse=bytes=>{try{return JSON.parse(bytes);}catch{return null;}};
+ const bindingBytes=read(path.join(dirs[0],BINDING_FILE)),binding=bindingBytes&&parse(bindingBytes);
+ if(binding?.schema!==BINDING_SCHEMA)return {problem:`the first review has no readable ${BINDING_FILE} (${path.join(dirs[0],BINDING_FILE)}): it was not started by review-run, so no verification of the chain is recorded`};
+ const records=dirs.map(dir=>{const bytes=read(path.join(dir,VERIFIED_FILE));return {dir,bytes,value:bytes&&parse(bytes)};});
+ const lost=records.find(record=>!record.value||typeof record.value.verification!=='string');
+ if(lost)return {problem:`${path.join(lost.dir,VERIFIED_FILE)} is missing or unreadable, so how that review was verified is unknown`};
+ const digests={binding:sha256Of(bindingBytes),verifications:records.map(record=>sha256Of(record.bytes))};
+ const test=chainTestOf(binding,records.map(record=>record.value.test));
+ if(test){
+  // The run that recorded the command: the Reviewer of that run read it in its request.md.
+  const from=nonEmpty(binding.test)===test?dirs[0]:records.findLast(record=>nonEmpty(record.value.test)===test).dir;
+  const request=read(path.join(from,'request.md'));
+  if(request===null||!request.toString('utf8').includes(`\`${test}\``))return {problem:`the request.md of ${from} does not name the command ${JSON.stringify(test)}, so the Reviewer did not read it`};
+  return {test,from,digests:{...digests,request:sha256Of(request)}};
+ }
+ if(binding.verification==='unrun'&&records.every(record=>record.value.verification==='unrun'&&!nonEmpty(record.value.test)))return {unrun:true,digests};
+ return {problem:'the chain recorded no test command of its own (the test came from a light-path.json declaration, or the verification is unknown)'};
+}
