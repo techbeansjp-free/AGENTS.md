@@ -39,8 +39,9 @@ import {originRepository} from './delegation-check.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
+import {distributedAssetDigests} from './project-assets.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
-import {STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
+import {BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
@@ -308,7 +309,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
    const at=history.indexOf(run),start=at<0?-1:history.slice(0,at).findLastIndex(earlier=>usable(earlier)&&earlier.status.review.kind==='initial');
    const chain=chainBinding(history,start),binding=chain?readJson(path.join(chain.dir,BINDING_FILE)):null;
    // A chain begun without a command whose re-check took one (--test-command) was verified by that command since.
-   const adopted=binding?.schema===BINDING_SCHEMA&&!(typeof binding.test==='string'&&binding.test)?[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1):null;
+   const adopted=binding?.schema===BINDING_SCHEMA&&!(typeof binding.test==='string'&&binding.test)?chainTestOf(null,[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test)):null;
    if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true});
    else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
   }
@@ -431,19 +432,42 @@ export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[
  * runner needs (go.mod, Cargo.toml, pytest/tox settings). With any of them --no-test is refused: "nothing declared" is
  * not "nothing to verify". null when none is seen.
  */
-export function testEvidence(worktree,head='HEAD'){
+export function testEvidence(worktree,head='HEAD',{base=null,packageDigests=distributedAssetDigests}={}){
  const show=file=>{const r=gitRun(worktree,['show',`${head}:${file}`],{maxBuffer:4*1024*1024});return r.status===0?r.stdout:null;};
  // #2179 (astra A-H4): the tracked files are evidence too (a test file without a manifest), and a list that cannot be
  // read is not "no tests": --no-test is then refused as well.
  const listed=gitRun(worktree,['ls-tree','-r','--name-only','-z',head],{maxBuffer:64*1024*1024});
  if(listed.status!==0)return '追跡fileの一覧を読めないので、testが無いと確かめられない';
- const testFile=listed.stdout.split('\0').find(f=>f&&TRACKED_TEST.some(re=>re.test(f)));
+ const distributed=trustedDigests(worktree,base,packageDigests);
+ const testFile=listed.stdout.split('\0').filter(f=>f&&TRACKED_TEST.some(re=>re.test(f))).find(f=>!distributedUnchanged(worktree,head,f,distributed));
  const pkg=show('package.json');
  if(pkg!==null){try{const t=JSON.parse(pkg)?.scripts?.test;if(typeof t==='string'&&t.trim()&&!/no test specified/i.test(t))return 'package.jsonのscripts.test';}catch{/* not JSON: no evidence from it */}}
  for(const name of ['Makefile','makefile','GNUmakefile']){const m=show(name);if(m!==null&&/^test\s*:/m.test(m))return `${name}のtestのtarget`;}
  for(const name of ['go.mod','Cargo.toml','pytest.ini','tox.ini'])if(show(name)!==null)return name;
  const py=show('pyproject.toml');if(py!==null&&/^\[tool\.pytest/m.test(py))return 'pyproject.tomlの[tool.pytest]';
  return testFile?`追跡されたtestのfile ${oneLine(testFile,80)}`:null;
+}
+/**
+ * Whether a tracked file is one ASC's install placed and keeps, unchanged at `head`: under .agent-skill-chain/, with the
+ * bytes this ASC package installs at that path, or the bytes the base's record (.agent-skill-chain/distribution.json at
+ * `base`, an older install) lists for it. Such a file (the spec templates under templates/specs/, for one) is ASC's, not the
+ * project's test. The record at HEAD is not trusted: a change could list its own test file there.
+ */
+const DISTRIBUTION_RECORD='.agent-skill-chain/distribution.json';
+function trustedDigests(worktree,base,packageDigests){
+ const known=[packageDigests()];
+ if(base){
+  const r=gitRun(worktree,['show',`${base}:${DISTRIBUTION_RECORD}`],{maxBuffer:4*1024*1024});
+  if(r.status===0)try{const files=JSON.parse(r.stdout)?.files;if(files&&typeof files==='object'&&!Array.isArray(files))known.push(new Map(Object.entries(files)));}catch{/* no record at the base: only the package's own files */}
+ }
+ return known;
+}
+function distributedUnchanged(worktree,head,file,known){
+ if(!file.startsWith('.agent-skill-chain/')||file===DISTRIBUTION_RECORD)return false;
+ const expected=known.map(map=>map.get(file)).filter(value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value));
+ if(!expected.length)return false;
+ const blob=gitRun(worktree,['cat-file','blob',`${head}:${file}`],{encoding:'buffer',maxBuffer:4*1024*1024});
+ return blob.status===0&&Buffer.isBuffer(blob.stdout)&&expected.includes(sha256Of(blob.stdout));
 }
 const TRACKED_TEST=[/(^|\/)(tests?|__tests__|spec|specs)\/[^/]+\.[A-Za-z0-9]+$/i,/(^|\/)test_[^/]+\.[A-Za-z0-9]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i];
 /**
@@ -489,7 +513,7 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
-   const evidence=testEvidence(worktree,head);
+   const evidence=testEvidence(worktree,head,{base});
    if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
   }
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
@@ -656,9 +680,9 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
-  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける。`};}
+  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける。`};}
   if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
-  if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
+  if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};
  }
  // A docs-only change risk-check takes light: it runs no test and no review, so none is required or run before its
@@ -669,7 +693,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
  if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
- if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
+ if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
 /**
@@ -1119,7 +1143,7 @@ const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u
  * a failed launch, a result without a verdict, another base); 1 = stopped before the launch (arguments, the original text,
  * a re-check host-session refuses), from the CLI's error handler.
  */
-const SEEN_FILE='request-seen.json',VERIFIED_FILE='verification.json',BINDING_FILE='binding.json',BINDING_SCHEMA='asc-review-binding/v1',AUTHZ_SHOWN='authorization-shown';
+const SEEN_FILE='request-seen.json',AUTHZ_SHOWN='authorization-shown';
 const linesOf=file=>{try{return fs.readFileSync(file,'utf8').split('\n').map(l=>l.trim()).filter(Boolean);}catch{return [];}};
 
 export async function runReviewRun(args,deps={}){
@@ -1274,7 +1298,7 @@ export async function runReviewRun(args,deps={}){
  // (CodeRabbit 5th on cddaf73c3) A chain begun without a command (--no-test) whose re-check took one (--test-command) runs
  // that command before each later re-check: it is kept in that run's record (VERIFIED_FILE test), not in the binding of
  // the first request, which stays as it was.
- if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
+ if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=chainTestOf(null,[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test));if(adopted)bound={...bound,test:adopted};}
  // #2179 (astra A-H2, A-M2, B-H3): a chain this command started (its request.md is there) has its binding: what it was
  // asked against and how it was verified. Unreadable, the re-check would lose both in silence: it stops instead.
  if(recheck&&!bound&&chainDir&&fs.existsSync(path.join(chainDir,'request.md'))){
@@ -1694,7 +1718,7 @@ export async function runReviewRun(args,deps={}){
   stdout.push(verification.shown);
  }else if(!headDeclares()&&bound?.verification==='unrun'){
   // A chain that began without a verification: a fix that brought tests is verified (the first review's reason no longer holds).
-  const evidence=testEvidence(worktree,r.head);
+  const evidence=testEvidence(worktree,r.head,{base});
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
