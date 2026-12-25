@@ -69,7 +69,7 @@ const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GIT_BYTES=64*1024*1024,GIT_MILLISECONDS=60000;
 /* A -U0 patch of one path, split into what does not depend on the other side (the file header without blob ids and
    line numbers) and the lines it adds and removes, in order. */
-const patchParts=text=>{
+export const patchParts=text=>{
  const header=[],changed={'+':[],'-':[]};let inHunk=false;
  for(const line of text.split('\n')){
   if(line.startsWith('@@')){inHunk=true;continue;}
@@ -83,7 +83,7 @@ const patchParts=text=>{
    line once, from the base: two branches that each add a blank line and a section keep one blank line). The merge's
    lines keep the reviewed order; every reviewed line it lacks is one the base side added too, counted with
    multiplicity. */
-function carried(reviewed,merged,base){
+export function carried(reviewed,merged,base){
  const spare=new Map();for(const line of base)spare.set(line,(spare.get(line)??0)+1);
  let at=0;
  for(const line of reviewed){

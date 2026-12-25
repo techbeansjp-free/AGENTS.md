@@ -46,7 +46,7 @@ test('base merge: lists without modes ask for the trees, and a path both sides c
 // the attributes of the base parent, and the PR side's change must survive as reviewed.
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reproducedMerge} from '../src/base-merge.mjs';
+import {reproducedMerge,carried,patchParts} from '../src/base-merge.mjs';
 import {checkReviewed} from '../src/merge-check.mjs';
 import {remediationScope} from '../src/host-session.mjs';
 
@@ -198,4 +198,16 @@ test('union: both sides add a blank line and a section; Git keeps one blank line
  // The same merge with a line of the PR side's own edited out by hand is refused.
  r.write('history.md',fs.readFileSync(path.join(r.dir,'history.md'),'utf8').replace('- b\n',''));r.ok('commit','-q','--amend','--no-edit','-a','--no-verify');
  assert.notEqual(reproducedMerge(r.dir,sides(r)).clean,true);
+});
+
+test('carried: a reviewed added line may be missing only when the base side added it too, in order and counted',()=>{
+ assert.equal(carried(['','## B','- b'],['## B','- b'],['','## A','- a']),true,'the blank line Git took once from the base');
+ assert.equal(carried(['','## B','- b'],['## B'],['']),false,'a reviewed line the base did not add is lost');
+ assert.equal(carried(['','','x'],['x'],['']),false,'two reviewed blank lines, one on the base: one is lost');
+ assert.equal(carried(['a','b'],['b','a'],[]),false,'another order is not the reviewed change');
+ assert.equal(carried(['a'],['a','extra'],['extra']),false,'a line the merge adds beyond the reviewed ones');
+ assert.equal(carried([],[],[]),true);
+ const parts=patchParts('diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,0 +2,2 @@ ctx\n+x\n-y\n');
+ assert.deepEqual(parts.changed,{'+':['x'],'-':['y']});
+ assert.equal(parts.header,'diff --git a/f b/f\n--- a/f\n+++ b/f');
 });
