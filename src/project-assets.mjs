@@ -308,6 +308,19 @@ function catalog(packageRoot,hosts){
  * are not in it. null when the package cannot build its catalog.
  */
 const installScopes=new Map();
+/**
+ * The sha256 of each file this package installs under .agent-skill-chain/ (the paths project-assets writes, no Host entry),
+ * read from the package itself and not from a project's record. An empty map when the package cannot be read.
+ */
+const assetDigests=new Map();
+export function distributedAssetDigests(packageRoot=defaultPackage){
+ if(!assetDigests.has(packageRoot)){
+  let digests=new Map();
+  try{digests=new Map([...catalog(packageRoot,[])].filter(([name])=>name.startsWith(prefix)).map(([name,bytes])=>[name,hash(bytes)]));}catch{/* unreadable package: nothing is known as ASC's */}
+  assetDigests.set(packageRoot,digests);
+ }
+ return assetDigests.get(packageRoot);
+}
 export function ascInstallScope(packageRoot=defaultPackage){
  const root=path.resolve(packageRoot);
  if(!installScopes.has(root)){

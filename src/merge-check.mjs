@@ -2,6 +2,8 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
+import {testEvidence as defaultTestEvidence} from './review-run.mjs';
+import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,headInBaseWay} from './review-evidence.mjs';
@@ -119,17 +121,48 @@ function baseRules(gh,repo,base,extra){
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
 
-function checkRequired(gh,repo,head,base,rules,localCheck,prData){
- const required=rules.contexts;
- if(!required.length){
-  if(!localCheck)return item('requiredChecks','missing',`no required status check is configured for ${base} (rulesets and branch protection); use --require-check <name> for GitHub or, with testCommand in ${CONFIG_FILE} on the base, run local-check <worktree> --head ${head} --base ${rules.baseSha??'<base SHA>'} and pass --local-check <evidence> to merge-check`);
-  if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','local-check requires the current PR HEAD and base');
-  if(!rules.settingsKnown||!SHA.test(rules.baseSha??''))throw Error('cannot confirm the base SHA and absence of required GitHub checks');
-  const config=lightConfig(gh,repo,`?ref=${rules.baseSha}`);
-  if(!config?.testCommand)return item('requiredChecks','fail',`no readable testCommand in ${CONFIG_FILE} on ${base}`);
-  const reason=verifyLocalCheck(localCheck,{head,base:rules.baseSha,config});
-  return item('requiredChecks',reason?'fail':'pass',reason??`local-check succeeded on ${head} with testCommand from ${rules.baseSha}`,{source:'local-check',evidence:localCheck});
+/**
+ * requiredChecks on a base with no required check. With a testCommand on the base: local-check's evidence of it. With none
+ * (a docs-only repository, or one that has just installed ASC): the review chain's own verification, only when the chain
+ * passed (reviewEvidence and reviewedHead): local-check's evidence of the command the chain recorded, or, for a chain begun
+ * and kept without a test (--no-test), no test at the PR HEAD, read again here. Each pass names its route (source).
+ * The failure says the ways that this state has, and only those.
+ */
+function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
+ const known=rules.settingsKnown&&SHA.test(rules.baseSha??'');
+ const config=known?lightConfig(gh,repo,`?ref=${rules.baseSha}`):null;
+ const declared=Boolean(config&&(config.invalid||Object.hasOwn(config,'testCommand')));
+ const at=`local-check <worktree> --head ${head} --base ${rules.baseSha??'<base SHA>'}`;
+ const reported=()=>{try{return [...new Set([...pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count).map(r=>r.name),...pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count).map(s=>s.context)].filter(n=>typeof n==='string'&&n))];}catch{return [];}};
+ const github=()=>{const names=reported();return names.length?`; or name a GitHub check that reports on ${head}: --require-check ${names.map(n=>shellArg(n)).join(' / ')}`:'';};
+ const none=`no required status check is configured for ${base} (rulesets and branch protection)`;
+ if(!localCheck){
+  if(declared)return item('requiredChecks','missing',`${none}; the base declares testCommand in ${CONFIG_FILE}: run ${at} and pass --local-check <evidence> to merge-check${github()}`);
+  if(!chain)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; pass the review chain with --review-status <status.json>... (review-run's): its recorded test is then run by ${at} --review-status <the same status.json...> (pass --local-check <evidence>), or a chain without a test (--no-test) is checked here${github()}`);
+  if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count`);
+  const verified=chainVerification(chain.entries);
+  if(verified.problem)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; ${verified.problem}${github()}`);
+  if(verified.test)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand; the review chain verified with ${JSON.stringify(verified.test)}: run ${at} --review-status <the same status.json...> and pass --local-check <evidence>${github()}`);
+  if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
+  if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the no-test review chain is checked at the current PR HEAD and base only');
+  if(!chain.local)return item('requiredChecks','fail',`the review chain ran no test (--no-test), and no local clone with ${head} was found to read that ${head} has no test`);
+  const evidence=chain.testEvidence(chain.local,head,{base:rules.baseSha});
+  if(evidence)return item('requiredChecks','fail',`the review chain ran no test (--no-test), but ${head} has tests (${evidence}): re-check with review-run --test-command '<the test command>', then run ${at} --review-status <the status.json...>`);
+  return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: the review chain ran no test (--no-test) and ${head} has no test files or test settings`,{source:'no-test-chain',chain:chain.entries.map(entry=>entry.statusSha256)});
  }
+ if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','local-check requires the current PR HEAD and base');
+ if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
+ if(config?.invalid)return item('requiredChecks','fail',`no readable testCommand in ${CONFIG_FILE} on ${base}`);
+ if(declared&&!config?.testCommand)return item('requiredChecks','fail',`no readable testCommand in ${CONFIG_FILE} on ${base}`);
+ const reason=verifyLocalCheck(localCheck,{head,base:rules.baseSha,config,reviewStatus:chain?.passed?chain.entries:null});
+ if(reason)return item('requiredChecks','fail',reason);
+ return declared?item('requiredChecks','pass',`local-check succeeded on ${head} with testCommand from ${rules.baseSha}`,{source:'local-check',evidence:localCheck})
+  :item('requiredChecks','pass',`local-check succeeded on ${head} with the command the review chain recorded (${base} ${rules.baseSha} declares no testCommand)`,{source:'local-check-review-chain',evidence:localCheck});
+}
+
+function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null){
+ const required=rules.contexts;
+ if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain);
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
  const statuses=pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count);
  const results=required.map(req=>{
@@ -801,11 +834,11 @@ const listBinding=list=>Array.isArray(list)?{count:list.length,sha256:sha256(lis
 function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
  const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
- const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:null);
+ const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
  return {repo,pr,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
   mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
   threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
-  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):{localCheckSha256:sha256(checkList.localCheck??null)},
+  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
   reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
@@ -909,7 +942,7 @@ function mergeGroupRuns(gh,repo,pr,head,base){
  }catch(error){return [{unreadable:error.message}];}
 }
 
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
+export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null,testEvidence=defaultTestEvidence}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
@@ -1020,7 +1053,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   }));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
-   items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData))));
+   // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.
+   const passedItem=name=>items.find(entry=>entry.name===name)?.status==='pass';
+   const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
+   items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);
