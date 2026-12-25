@@ -40,7 +40,7 @@ function world(){
    {id:2,name:'mac',status:'completed',conclusion:'success',app:{id:15368},details_url:'https://github.com/o/r/actions/runs/12/job/2'}],
   statuses:[],commits:[{sha:HEAD,commit:{message:'feat: x'}}],
   search:[],issues:{7:{body:'Relates to #1',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z',comments:0,pull_request:{}}},comments:{},
-  commitInfo:{},compare:{[`main...${HEAD}`]:'ahead'}
+  commitInfo:{},compare:{[`main...${HEAD}`]:'ahead'},autoMergeAllowed:true
  };
 }
 function runner(w,log=[]){
@@ -53,7 +53,7 @@ function runner(w,log=[]){
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
-   return ok({data:{repository:{pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
+   return ok({data:{repository:{autoMergeAllowed:w.autoMergeAllowed,pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
   }
   const [route,query='']=args[1].split('?'),page=Number(/(?:^|&)page=(\d+)/.exec(query)?.[1]??1);
   const slice=list=>list.slice((page-1)*100,page*100);
@@ -443,6 +443,31 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  const direct=world();direct.pr.mergeStateStatus='BLOCKED';Object.assign(direct.pr,{mergeable:'MERGEABLE',reviewDecision:null});assert.equal(status(run(direct),'mergeState'),'fail');
  const unknown=world();delete unknown.pr.isMergeQueueEnabled;
  const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
+});
+test('#2534: on a merge-queue base of a repository that does not allow auto-merge, the HEAD is queued by enqueuePullRequest bound to it',()=>{
+ const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position}}}' -f id=PR_kwDOtest7 -f h=${HEAD}`;
+ const off=queued();off.autoMergeAllowed=false;
+ const result=run(off),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true,JSON.stringify(result.items));assert.equal(q.status,'info');assert.equal(q.queue,true);assert.equal(q.autoMergeAllowed,false);
+ assert.equal(q.next[0],enqueue);assert.match(q.next[1],/--after-merge \(again every minute or two while it reports pending, for at most 70 minutes/);
+ assert.match(q.detail,/does not allow auto-merge, so gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r fails there[\s\S]*expectedHeadOid[\s\S]*not merged when the command returns/);
+ assert.doesNotMatch(q.detail,/#\d/,'no Issue number in what users read');
+ // Allowed: the guidance is the same as before (gh pr merge enables auto-merge, which queues it).
+ const on=run(queued()).items.find(i=>i.name==='mergeQueue');
+ assert.equal(on.next[0],`gh pr merge 7 --merge --match-head-commit ${HEAD} --repo o/r`);assert.equal(on.autoMergeAllowed,undefined);assert.match(on.detail,/gh enables auto-merge bound to it/);
+ // Unreadable: said so, no command chosen, and the check does not pass.
+ const unread=queued();delete unread.autoMergeAllowed;
+ const u=run(unread),uq=u.items.find(i=>i.name==='mergeQueue');
+ assert.equal(u.passed,false);assert.equal(uq.status,'unreadable');assert.equal(uq.next,undefined);assert.match(uq.detail,/whether o\/r allows auto-merge \(autoMergeAllowed\) could not be read/);
+ // A node id that is not one is never put in a command.
+ const odd=queued();odd.autoMergeAllowed=false;odd.pr.id="x' ; rm -rf /";
+ const o=run(odd).items.find(i=>i.name==='mergeQueue');assert.equal(o.status,'unreadable');assert.equal(o.next,undefined);
+ // Without a queue the setting is not needed: unreadable or off, the direct merge is as before.
+ for(const value of [undefined,false]){const w=world();if(value===undefined)delete w.autoMergeAllowed;else w.autoMergeAllowed=value;const r=run(w);assert.equal(r.passed,true);assert.equal(r.items.find(i=>i.name==='mergeQueue').queue,false);}
+ // After the enqueue, the stop of a queued PR has no auto-merge to disable.
+ const queuedOff=queued();queuedOff.autoMergeAllowed=false;Object.assign(queuedOff.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ const merged=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(queuedOff)}).items.find(i=>i.name==='merged');
+ assert.equal(merged.status,'pending');assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`]);
 });
 test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
  const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
