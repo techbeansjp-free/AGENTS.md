@@ -76,10 +76,10 @@ High・Mediumの無いレビューの後に、baseの取込みで衝突を手で
 - 1つ目の親をたどると、前回のHEADに着く。前回のHEADがbase側（2つ目の親）からだけ入った場合は、条件を満たさない。`merge-check`も1つ目の親をたどって前回のHEADを探すためである。
 - 取込みは20回までである。`merge-check`がたどるのは20回までなので、21回以上なら起動せずに止まる。`--diff-base <base>`で初回のレビューをやり直す。
 
-この確認は是正の再確認ではないので、再確認の回数に数えない。差分は[再確認](#再確認)と同じ規則で絞る。入るのは、競合を解消したpathと、どちらかの側の変更を落としたpathである。baseの変更を採らなかったpathは、base側との差分も入る。片側だけが変え、mergeがその変更をそのまま採ったpathは入らない（clean mergeと同じ扱い）。両側が同じpathを違う内容に変えた場合は、離れた行どうしでGitが衝突なしに結合しても、そのpathは確認に入る。判定（`src/base-merge.mjs`）がpath単位で、両側の変更が同じかだけを見るためである。前回の指摘は依頼に入らない。独立したReviewer・モデル・読取り専用・`testCommand`の起動前の実行は、再確認と同じである。
+この確認は是正の再確認ではないので、再確認の回数に数えない。差分は[再確認](#再確認)と同じ規則で絞る。入るのは、競合を解消したpathと、どちらかの側の変更を落としたpathである。baseの変更を採らなかったpathは、base側との差分も入る。片側だけが変え、mergeがその変更をそのまま採ったpathは入らない（clean mergeと同じ扱い）。両側が同じpathを違う内容に変えた場合は、Gitがそのmergeを自動のmergeとして再現でき、レビューした変更がそのまま残るときだけ確認に入らない（下のclean merge）。そうでなければ、そのpathは確認に入る。前回の指摘は依頼に入らない。独立したReviewer・モデル・読取り専用・`testCommand`の起動前の実行は、再確認と同じである。
 
 - 条件を満たさない場合は、[再確認](#再確認)の規則のまま扱う。初回の後は、その後のcommitを是正の再確認（回数1）として確かめる。High・Mediumの無い再確認・この確認・後のcommitの差分の再確認の後に、baseのmerge以外のcommitがあれば（baseのmergeとの混在を含む）、この確認ではなく、後のcommitの差分の再確認（`review.kind`が`delta`、回数0から）として起動する。差分は再確認と同じ規則で絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。
-- clean mergeの取込みだけなら、確認するものが無いので止まる（`merge-check`がclean mergeとして受け入れる）。clean mergeとは、両側が変えたpathが無いか、あっても両側が同じ変更（内容とmode）をしたpathだけで、mergeが両側の変更をそのまま採った取込みである。Gitの衝突の有無では決まらない。取込みがclean mergeかは、起動側と`merge-check`が同じ判定（`src/base-merge.mjs`）で決めるので、起動側が止まった取込みは`merge-check`が受け入れる。それでも`merge-check`が認めない場合は、手元とGitHubで取込みの読み方が違う（手元のbaseが古い等）。baseを更新して同じコマンドを実行するか、`--diff-base <base>`で初回のレビューをやり直す。
+- clean mergeの取込みだけなら、確認するものが無いので止まる（`merge-check`がclean mergeとして受け入れる）。clean mergeとは、次のどちらかの取込みである。1つは、両側が変えたpathが無いか、あっても両側が同じ変更（内容とmode）をしたpathだけで、mergeが両側の変更をそのまま採ったもの。もう1つは、取り込んだbase側のcommitの`.gitattributes`だけで再現したGitの自動のmerge（`merge=union`等の組込みのdriverを含む）とtreeが同じで、PR側が変えた各fileの足した行・消した行がレビューした変更と同じもの（両側が同じ行を足し、Gitが1つにまとめた行は残っているとみなす）。Gitの衝突が無いことだけでは決まらない。取込みがclean mergeかは、起動側と`merge-check`が同じ判定（`src/base-merge.mjs`）で決めるので、起動側が止まった取込みは`merge-check`が受け入れる。それでも`merge-check`が認めない場合は、手元とGitHubで取込みの読み方が違う（手元のbaseが古い等）。baseを更新して同じコマンドを実行するか、`--diff-base <base>`で初回のレビューをやり直す。
 - 解消で落としたbase側の行に認可の行があれば、通常の差分に現れなくても、認可の確認規則が依頼に付く。
 - 2つ目の親がbaseの上に無いと判定された場合で、取り込んだのがbaseのcommitなら、手元のbase（初回の`--diff-base`の名前）が古い。更新して同じコマンドを実行する。
 - `status.json`の`review`は、`kind`が`merge-resolution`、`round`が0になり、`resolution`に、baseのcommitと、確認したmerge commit（新しい順）が残る。`previous`は前回の`status.json`のhashを名指しする。
