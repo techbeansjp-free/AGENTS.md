@@ -208,6 +208,8 @@ test('stage 4: it answers nothing (exit 1) without a configuration, for a node n
   [sample(t,example(),{config:false}),'operation:deleteUser',/code-graph\.json が無い/],
   [sample(t,example()),'operation:nothing',/点が無い: operation:nothing/],
   [sample(t,example()),'',/問い合わせる点の ID が要る/],
+  // The node left out: --reverse is not taken for a node.
+  [sample(t,example()),'--reverse',/--reverse は点の ID でない/],
   // An edge to a node that is not there: missing-node, a problem of the graph itself.
   [sample(t,{...example(),edges:[...example().edges,{kind:'runs',from:'operation:deleteUser',to:'process:Gone',file:'http.rs',line:23}]}),'operation:deleteUser',/コードグラフ自身に問題があるので答えない.*missing-node/],
   // Two nodes with the same id: duplicate-id.

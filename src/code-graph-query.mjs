@@ -74,6 +74,8 @@ export function query(graph,node,{reverse=false}={}){
 /** Makes the graph from the repository's extractors and answers for one node. Throws (exit 1) when it cannot answer. */
 export async function codeGraphQuery(repo,node,{reverse=false,decide}={}){
  if(typeof node!=='string'||node==='')fail('問い合わせる点の ID が要る');
+ // `query <repo> --reverse` (the node left out) would otherwise ask for a node named --reverse and say it is not there.
+ if(node.startsWith('-'))fail(`問い合わせる点の ID が無い（${node} は点の ID でない）。code-graph query <repo> <点の ID> [--reverse]`);
  const root=repositoryRoot(repo);
  const config=readConfig(root);
  const {graph}=await extractGraph(root,config,decide);
