@@ -1962,7 +1962,7 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
   'bash deploy.sh; cd "$D" && bash ok.sh','python3 s.py; cd "$D" && bash ok.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  // a literal directory that is there, an absolute path and a known HOME are read as before
- for(const c of ['cd d && bash a.sh',`cd "$D" && bash ${sq(path.join(dir,'ok.sh'))}`,'cd "$D" && npm test','cd "$D" && git status'])assert.equal(decide(c,dir),null,c);
+ for(const c of ['f(){ echo hi; }; bash ok.sh','cd d && bash a.sh',`cd "$D" && bash ${sq(path.join(dir,'ok.sh'))}`,'cd "$D" && npm test','cd "$D" && git status'])assert.equal(decide(c,dir),null,c);
  assert.equal(decide('bash ~/ok.sh',dir,{HOME:dir}),null);
  // CodeRabbit: a script operand is resolved where its wrappers run it (env -C, sudo -D), a redirection where the shell is
  const sub=path.join(dir,'d');fs.writeFileSync(path.join(sub,'deploy.sh'),'terraform apply\n');
