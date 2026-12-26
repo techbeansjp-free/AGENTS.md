@@ -1143,7 +1143,8 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 // M4: a command that may write a file and one named by a path (./x, /tmp/x) that may run it; H2: one that may write a
 // file and has a command after it (;, &, a newline), which may load the file (writtenUse).
 // N3: the words of a command that may write a file from outside (WRITES): a redirection, a copy or a download, a clone,
-// and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch;
+// and an operand that names a file on another host (REMOTE: a URL, host:path), which a program not in the tables may fetch
+// (clones reads only a URL of such a program as a fetch);
 // the words of a remote service's program that write what it gets (gh pr checkout, aws s3 sync: OUTBOUND_WRITES).
 const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download|checkout|pull|sync|get-object';
 const REMOTE=/^(?:[a-z][\w+.-]*:\/\/|(?:[\w.-]+@)?[\w.-]+:(?![\\/])\S)/i;
@@ -2643,11 +2644,15 @@ function recordWrites(cmd,vs,bound,text,piped){
  bound.cloning=false;
 }
 // N3: a clone or a download (git clone, gh repo clone, pip download, aria2c), not as an operand of a data command or a
-// name (cd download, grep clone); a program not known to take its operands as data that names a remote file may fetch it
+// name (cd download, grep clone); a program not known to take its operands as data that names a URL may fetch it, and a
+// program that copies from a remote path (rclone r:x) names one by host:path too. A word host:path of another program is
+// not a fetch (./gradlew app:build, make a:b): only the copiers known to read one (REMOTE_PATH_FETCHERS, and rsync, scp
+// and git above and in fetches) take it as a file on another host.
+const URL_ARG=/^[a-z][\w+.-]*:\/\//i,REMOTE_PATH_FETCHERS=/^(?:sftp|rclone|lftp|unison|rdiff-backup|borg|restic|sshfs)$/;
 function clones(n,cw){
  const ps=positionals(cw.slice(1));
  return /^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
-  !operandsData(n,cw)&&ps.some(x=>REMOTE.test(x));
+  !operandsData(n,cw)&&ps.some(x=>URL_ARG.test(x)||REMOTE_PATH_FETCHERS.test(n)&&REMOTE.test(x));
 }
 // A command that fetches from another host (the above, curl, wget, ssh, a copy of a remote file): what is written after
 // it in the Bash command may come from there (writtenUse).
