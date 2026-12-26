@@ -63,6 +63,19 @@ test('the CLI exits 0 with the baseline, 1 without it, prints both forms and wri
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+// #2554: npm run rule-graph is the same command, with the same output and exit code, with and without the baseline.
+test('npm run rule-graph returns what node scripts/rule-graph-check.mjs returns',()=>{
+ const node=args=>spawnSync(process.execPath,['scripts/rule-graph-check.mjs',...args],{cwd:root,encoding:'utf8'});
+ const cli=process.env.npm_execpath;
+ const npm=args=>cli?spawnSync(process.execPath,[cli,'run','--silent','rule-graph','--',...args],{cwd:root,encoding:'utf8'})
+  :spawnSync('npm',['run','--silent','rule-graph','--',...args],{cwd:root,encoding:'utf8',shell:process.platform==='win32'});
+ assert.equal(JSON.parse(read('package.json')).scripts['rule-graph'],'node scripts/rule-graph-check.mjs');
+ for(const args of [[],['--no-baseline']]){
+  const a=node(args),b=npm(args);
+  assert.equal(b.error,undefined);assert.equal(b.status,a.status,`${json(args)}: ${b.stderr}`);assert.equal(b.stdout,a.stdout,json(args));
+ }
+});
+
 // ---- each check fires on a graph made for it ----
 const V=(id,extra)=>({id,role:'input',...extra});
 const base=()=>({schema:'asc-rule-graph/v1',constants:{CAP:{value:2}},edgeTypes:{row:{requiresTest:true},transition:{requiresTest:true},flow:{requiresTest:false}},flowNodeTypes:['start','decision','state','gate','terminal','refusal','outcome'],
