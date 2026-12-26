@@ -91,7 +91,9 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   // A glob in a field may name a file; a word after the endpoint written with a variable may be an option.
   `gh api graphql -f query=* -f id=${ID} -f h=${H}`,`gh api graphql "$ARG"`,`gh "$SUB" graphql -f query="$Q"`,
   // A subcommand the shell may change may vanish or split (X empty, A="api graphql").
-  `gh $X api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
+  `gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
+  'gh $X api graphql --input q.json',`gh $X api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
+  `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json',
   `gh "$SUB" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh api graphql -f "$KEY"='${MUTATION}' -f id=${ID} -f h=${H}`,
  ]){
   const d=decide(root,command);
@@ -126,7 +128,7 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
   `gh api graphql --paginate -f query="query(\\$endCursor:String){viewer{repositories(first:10,after:\\$endCursor){nodes{name}}}}"`,
   `gh api graphql -f query='{viewer{login}}' --jq=.data[0]`,'gh api repos/o/r/issues?state=open',`gh "$SUB" view 12`,
   // gh's own placeholders are not brace expansion.
-  'gh api repos/{owner}/{repo}/pulls --input body.json',`gh api graphql -f query={viewer{login}}`,
+  'gh api repos/{owner}/{repo}/pulls --input body.json','gh api repos/{owner}/{repo}/contents/a,b.json -X PUT --input body.json',`gh api graphql -f query={viewer{login}}`,
   // The stop command merge-check prints (dequeue) is not a merge.
   `gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${ID}`,
   'gh api --help','gh api graphql -h','echo enqueuePullRequest','gh pr view 12 --json id',
@@ -134,6 +136,12 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
   assert.deepEqual(queueCalls(command),[],command);
   assert.equal(decide(root,command),null,command);
  }
+});
+
+test('a subcommand written with a variable is read from a literal api after it',()=>{
+ // The external change guard asks for it (a gh word set at run time); the merge hook reads it as gh api repos/o/r.
+ assert.deepEqual(queueCalls('gh $X api repos/o/r'),[]);
+ assert.deepEqual(queueCalls(`gh $X api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}",expectedHeadOid:"${H}"}){clientMutationId}}'`),[{id:ID,sha:H}]);
 });
 
 test('gh pr merge is judged as before',t=>{

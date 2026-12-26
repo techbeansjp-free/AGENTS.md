@@ -223,26 +223,27 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  * Not read, as for gh pr merge: an alias, a script file, a command built at run time, other clients (curl), the REST
  * merge route and the mutations mergePullRequest and enablePullRequestAutoMerge. */
 const ENQUEUE='enqueuePullRequest';
-const API=/\bapi\b/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>GH_API(s)||QUOTED.test(s)};
+const API_WORD=/\bapi\b|graphql|enqueuePullRequest|--input\b|(?:^|\s)-[fF]/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&API_WORD.test(s)};
 const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--hostname','--input','-q','--jq','-X','--method','-p','--preview','-f','--raw-field','-t','--template']);
 const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
 const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i,NODE_ID=/^[A-Za-z0-9_=-]+$/;
+const MAY_BE_API=w=>w==='api'||GRAPHQL.test(w)||w.includes(ENQUEUE)||/^(?:-[fF]|--(?:field|raw-field|input)(?:=|$))/.test(w)||/^-[^-]*[fF]/.test(w);
 // What the shell may still do to a word, from its text as written (code.slice(start, adjacent)): expand (a $ or `
 // outside single quotes and not escaped: lex marks a double-quoted escaped \$ as an expansion too, though its value is
-// literal), brace (an unquoted { followed by an unquoted , or ..: bash's brace expansion, which lex does not apply, may
+// literal), brace (an unquoted , or .. inside an unquoted {…}: bash's brace expansion, which lex does not apply, may
 // join a name such as '{enqueue,enqueue}'PullRequest; gh's own {owner} has neither) and glob (an unquoted *, ? or [, which may name files). A word without its text keeps
 // lex's expand and counts as both.
 function shellOf(token,code){
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
  if(raw===null)return {expand:!!token?.expand,brace:true,glob:true};
- let q=null,expand=false,open=false,brace=false,glob=false;
+ let q=null,expand=false,open=0,brace=false,glob=false;
  for(let i=0;i<raw.length;i++){
   const c=raw[i];
   if(q==="'"){if(c==="'")q=null;continue;}
   if(c==='\\'){i++;continue;}
   if(c==='$'||c==='`'){expand=true;continue;}
   if(q==='"'){if(c==='"')q=null;continue;}
-  if(c==="'"||c==='"')q=c;else if(c==='{')open=true;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c))glob=true;
+  if(c==="'"||c==='"')q=c;else if(c==='{')open++;else if(c==='}'&&open)open--;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c))glob=true;
  }
  return {expand,brace,glob};
 }
@@ -253,12 +254,22 @@ function apiWords(cw,tokens,code){
  if(!cw.length||base(cw[0])!=='gh')return null;
  const shell=tokens.map(t=>shellOf(t,code));
  const changed=(k,value=true)=>shell[k]?.expand||shell[k]?.brace||value&&shell[k]?.glob;
- let i=1;
- for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i,false);i++){if(cw[i]==='-h'||cw[i]==='--help')return null;if(VALUE_OPTION.test(cw[i]))i++;}
- if(cw[i]!=='api'&&!changed(i,false))return null;
- // A subcommand the shell may change may vanish or split into words (gh $X api …, gh $A -f …): it is not read as api.
- // Such a call is not read when a later word holds the name or may itself be changed; else it is not gh api with an enqueue.
- if(changed(i,false))return cw.slice(i+1).some((w,k)=>w.includes(ENQUEUE)||changed(i+1+k,false))?{unreadable:true}:null;
+ let i=1,shifted=false;
+ for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i,false);i++){
+  if(cw[i]==='-h'||cw[i]==='--help')return null;
+  if(VALUE_OPTION.test(cw[i])){i++;if(changed(i,false))shifted=true;}
+ }
+ if(cw[i]!=='api'&&!changed(i,false))return shifted&&cw.slice(i).some((w,k)=>MAY_BE_API(w)||changed(i+k,false))?{unreadable:true}:null;
+ // A subcommand, or the value of an option before it, that the shell may change may vanish or split into words
+ // (gh $X api …, gh $A -f …, gh -t $X graphql …): where the subcommand is is not known. Such a call is not read when a
+ // later word may be part of gh api with a body (api, graphql, the name, a field or --input) or may itself be changed;
+ // else it is not gh api with an enqueue (gh "$S" view 12).
+ // A literal api after it is read as the subcommand (the words before it vanish: gh $X api …).
+ if(changed(i,false)||shifted){
+  const k=cw.indexOf('api',i+1);
+  if(k>0)return apiWords(['gh',...cw.slice(k)],[tokens[0],...tokens.slice(k)],code);
+  return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n,false))?{unreadable:true}:null;
+ }
  const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
  const take=(name,text,expand)=>{
   if(name==='-X'||name==='--method')call.method.push({text,expand});
@@ -353,7 +364,8 @@ export function queueCalls(command,depth=0){
  const mayApi=()=>{
   if(cutApi===undefined){
    const b={left:1,text:4*command.length+1e5},parts=liveParts(command);
-   cutApi=parts?GH_API(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(API,p,b)):GH_API(command)||holds(GH,command,b)&&holds(API,command,b);
+   // Not only api: a word cut may be the subcommand (gh $A --input q.json with A='api graphql').
+   cutApi=parts?GH_API(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(API_WORD,p,b)):GH_API(command)||holds(GH,command,b)&&holds(API_WORD,command,b);
   }
   return cutApi;
  };
