@@ -49,7 +49,11 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // and retry in the stop on the repository of a start that only points at an Issue (both run as printed by their tests
  // at the end of this file).
  // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
+ // #2502: the restart of a chain whose first reviewed HEAD the base took in is built by headInBaseRestart (not a cmd
+ // site): the fast-forward test of test_review_run_2489.mjs runs the command it prints, as printed. One more restart
+ // site: the clean base merges with nothing open name --restart for a merge-check refusal of that kind (the clean merge
+ // test of test_review_run_2489.mjs checks it).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,30,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -968,13 +972,13 @@ test('M1: the stops at the limit, of --restart behind it and of a lost request n
  const restart=await f.run(['--restart','--request-file',f.requestFile]);assert.equal(restart.exitCode,2,restart.stdout);
  for(const out of [limit.stdout,restart.stdout]){
   assert.match(out,/残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）/);
-  assert.doesNotMatch(out,/--restartと元要求を付ける|--restartなしで再確認する: /,'no refused route');
+  assert.doesNotMatch(out,/--restart(（[^）]*）)?と元要求を付ける|--restartなしで再確認する: /,'no refused route');
  }
  // The lost request of a chain with a Medium open: put it back, or the decision maker; not --restart (refused).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
  fs.rmSync(path.join(stateOf(g),'001','request.md'));g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  const lost=await g.run([]);assert.equal(lost.exitCode,2,lost.stdout);
- assert.match(lost.stdout,/依頼fileを元に戻して同じ命令を実行する/);assert.doesNotMatch(lost.stdout,/--restartと元要求/);
+ assert.match(lost.stdout,/依頼fileを元に戻して同じ命令を実行する/);assert.doesNotMatch(lost.stdout,/--restart(（[^）]*）)?と元要求/);
  assert.match((await g.run(['--restart','--request-file',g.requestFile])).stdout,/--restartを受け付けない/,'the refusal the text avoids');
 });
 

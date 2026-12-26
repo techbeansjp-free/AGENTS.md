@@ -1205,6 +1205,64 @@
           "afterSha256": "811786ad1ae74adfdd20dd0372abaaebc6246e343aebd01da0bfc4c02bf0106c"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-MERGE-QUEUE-TRIGGERS-001",
+      "status": "staged",
+      "fromVersion": 45,
+      "toVersion": 46,
+      "owner": "repository maintainer (owner instruction on 2026-12-24 for Issue #2488: 「merge queueを使うように直してもらっていい？」)",
+      "rationale": "Issue #2488: mainをGitHubのmerge queueへ移す。必須checkを出す.github/workflows/ci.yml・.github/workflows/native-verification.yml・.github/workflows/trusted-quality.ymlに、merge_group（types: [checks_requested]）のtriggerを足す。足さないと、列の中で必須checkが報告されず、すべてのmergeが止まる（GitHub Docs「merge_group」）。ci.ymlとnative-verification.ymlは、triggerの2行とcommentだけを足す。checkoutのref（github.event.pull_request.head.sha）は列では空になり、merge groupのcommit（GITHUB_SHA）を取る。trusted-quality.ymlは、pull_request_targetのcheckoutにif:を付け、merge_groupでは同じjob・同じcheck名で、trustedにmerge_group.base_sha、candidateにmerge_group.head_shaを取るcheckoutを足す。validatorと検証のstep、permissions、check名、validatorが求める文言は変えない。列で動くtrusted-quality.ymlはcandidate側の定義になるが、保護fileなので、その定義はPRの時点でbaseのvalidatorが登録→適用の2段で検証済みである。品質検査の緩和ではなく、列の中でも同じ検査を流すための追加である。rulesetの必須check8件との対応：linux・linux (engines floor)・Host protocol (ubuntu-24.04)・Host protocol (windows-latest)はci.yml、macosはnative-verification.yml、base validatorで品質自己緩和を拒否はtrusted-quality.yml、worktree (ubuntu-24.04)・worktree (windows-latest)はworktree-execution.yml。worktree-execution.ymlは保護fileではないため、このproposalに含めず、#2488の別PR（feature/2488-merge-queue）で同じtriggerを足す。同じPRでscripts/release.mjsを、列の後はmainのcommit上のmerge_groupのrunで必須checkを照合し、base validatorだけはPR HEADのpull_request_target（baseのworkflow）のrunに束縛する形へ変える。merge queueは、このproposalの適用PRと、worktree-execution.ymlとscripts/release.mjsを変える別PR（feature/2488-merge-queue）の両方がmainに入った後に有効にする。適用のPRでは同時に、.agent-skill-chain/project/rules/ci-trigger.json（ASC-DOGFOOD-CI-TRIGGER-001）のevidence・remediation・projectOverride・rollbackを「ci.ymlのtop-level triggerがpull_requestとmerge_group（types: [checks_requested]）だけ」へ改める。merge_groupは列が作る別のcommit（PRのHEADとその時点のmainを合わせたもの）を検証するので、この規則が防ぐ同じcommitの重複検証には当たらない。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、3つのworkflowを適用前の形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。merge queueを有効にした後に戻すときは、先にrulesetのmerge queueを無効にする（逆の順では列の中で必須checkが報告されずmergeが止まる）。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "bf27215f10c71aaecb6138cdb5b65c174edc11026b072e08b671c7a5b43a2e21",
+          "afterSha256": "88c496f81b61a409f58d6bebfd9c87ebf6ba7959f3a26dc4d63d10587aa94544"
+        },
+        {
+          "kind": "file",
+          "name": ".github/workflows/native-verification.yml",
+          "beforeSha256": "688f80715a6c17acce2e4db14b36152f8bb26f61db9aef46005e7ec1c81e33d8",
+          "afterSha256": "6701a816a6472d11b0a1de4ce220134cf00668cb87cb9591c78eff9086845d8a"
+        },
+        {
+          "kind": "file",
+          "name": ".github/workflows/trusted-quality.yml",
+          "beforeSha256": "f08020843906bf2ca8524643697b055a8fa0f7871bbbbad2b0e65f3a30602cbb",
+          "afterSha256": "ce8304dccc4fe8976e895b9f328e801b676c35c6272dc0649af71fa7658f00fe"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "811786ad1ae74adfdd20dd0372abaaebc6246e343aebd01da0bfc4c02bf0106c",
+          "afterSha256": "25fc0e7096fc653718202dc30b0c580b8ab87eac11a700cba03a7c021bc35b0c"
+        }
+      ]
+    },
+    {
+      "proposalId": "TQP-ASC-QUEUE-SKIP-MACOS-001",
+      "status": "staged",
+      "fromVersion": 46,
+      "toVersion": 47,
+      "owner": "repository maintainer (owner decision on 2026-12-26 for Issue #2547: 「列ではmacOSを飛ばす」)",
+      "rationale": "Issue #2547: merge queueの中で、必須check macos（.github/workflows/native-verification.ymlのmacos job）がmacOS runnerを割り当てられずに約15分で取り消され、そのたびにPRが列から外れる（1時間に3回）。rerun-not-acquired.ymlはmerge_groupのrunを再実行しない。native-verification.ymlのmacos jobにjob-levelの if: github.event_name != 'merge_group' を付け、列ではjobをskipする（checkはskippedで報告され、GitHubは条件でskipしたjobの必須checkを満たしたと扱う）。同じfileのtriggerに push: branches: [main] を足し、mainへ入ったcommitでmacOSの検査を流し直す（pushではcheckoutのrefが空になりGITHUB_SHAを取るので、checkoutのstepとrefの式は変えない）。stepの中身、check名macos、permissions、concurrency、timeoutは変えない。macOSの検査はPRのHEAD（pull_request）では従来どおり必須checkとして流れる。同じ適用PRで、保護されていないscripts/release.mjsを、列の後のmacosをmainのcommit上のpushのrunへ束縛し、merge_groupのskippedのcheckを無視する（pushのrunが出るまではpendingとして待つ）形へ変える。品質検査の緩和ではなく、列の中で検査する場所をPRのHEADとmainのcommitへ移すものである。同じ適用PRで、配布するASCの案内（v05/USAGE.mdのmerge queueの段落）に、取れにくいrunnerの検査はjob-levelのif:で列では流さない選び方があることと、その場合に列のcheckを読む処理がskippedを成功と取り違えないか確かめることを1文で足す（Issue #2547の完了の基準4）。このPRは登録だけで、#2547は適用PRで閉じる。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、native-verification.ymlを適用前の形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させ、同じPRでscripts/release.mjsの列の後のmacosの束縛をmerge_groupのrunへ戻す。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/native-verification.yml",
+          "beforeSha256": "6701a816a6472d11b0a1de4ce220134cf00668cb87cb9591c78eff9086845d8a",
+          "afterSha256": "4e3b0dd401ff25190d3d69c4e7ba04eea2d2339943607efebaddae591d9b8df9"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "25fc0e7096fc653718202dc30b0c580b8ab87eac11a700cba03a7c021bc35b0c",
+          "afterSha256": "31489056e0916d59fe3add79e63f095af3ffb81604691f21cad442a85c7be617"
+        }
+      ]
     }
   ]
 }

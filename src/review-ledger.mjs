@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
@@ -286,7 +286,7 @@ function cleanReviewScope(commonDir,open,snapshots){
   // All preceding groups and the successor used by merge-check still need completed evidence.
   if(group.some(entry=>{
    const {status,statusSha256}=entry,diagnostic=depth===0&&knownClean&&verifiedQuestionFailure(entry);
-   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||status.review?.schema!=='asc-review-evidence/v1'||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
+   return status?.schema!=='asc-host-session/v1'||status.status!=='completed'&&!diagnostic||!reviewSchemaOk(status.review)||status.review.worktree?.tracked!==0||status.review.worktree?.untracked!==0||seen.has(statusSha256);
   }))return false;
   for(const entry of group)seen.add(entry.statusSha256);
   const first=group[0].status;
@@ -546,6 +546,13 @@ export function reviewScopeContains(commonDir,open,chainBase,initialHead,snapsho
   }
   if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.scopeBase,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead)&&!reviewAncestor(commonDir,open.targetHead,chainBase))
    baseCovered=baseAdvanceOnly(commonDir,open.scopeBase,chainBase,open.targetHead);
+  // #2502: another change took the earlier reviewed HEAD itself into the base. The whole earlier committed scope is then
+  // the base's, so no part of it is left for a diff of this PR to review again, and a re-check of the earlier chain can
+  // never be evidence (its first review no longer starts at the PR's merge base). The carried findings were judged at a
+  // HEAD that contains that scope. Only the PR's merge base that merge-check verified on GitHub tells the base from a
+  // sibling branch; a base holding only part of the earlier scope is not this case (the rules above decide it).
+  if(!baseCovered&&validHead(attestedBase)&&attestedBase===chainBase&&reviewAncestor(commonDir,open.targetHead,chainBase)&&reviewAncestor(commonDir,chainBase,initialHead))
+   baseCovered=true;
   const contains=baseCovered&&reviewAncestor(commonDir,open.scopeBase,open.targetHead)&&reviewAncestor(commonDir,open.targetHead,initialHead)&&cleanReviewScope(commonDir,open,snapshots);
   if(contains)verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});
   return contains;
@@ -1485,6 +1492,20 @@ export function recordReview({commonDir,branch,review}){
   fs.renameSync(tmp,file);
  }
  return file;
+}
+/** The status hashes of each record of `branch` that holds any of `hashes` (#2510: a record holding a hash kept open is
+ * kept open whole, since a record is resolved only with all its hashes). A record that cannot be read is left out:
+ * removeSuperseded does not resolve it either. */
+export function ledgerRecordsHolding(commonDir,branch,hashes){
+ if(!commonDir||!branch||!hashes?.size)return [];
+ const dir=ledgerBranchDir(commonDir,branch);let names;
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n));}catch(error){if(error.code==='ENOENT')return [];throw error;}
+ const out=[];
+ for(const name of names){
+  let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
+  if(!entryProblem(entry,branch,name)&&entry.statusSha256.some(h=>hashes.has(h)))out.push([...entry.statusSha256]);
+ }
+ return out;
 }
 /** Record the successor evidence for each fully covered earlier review. Original findings remain durable. */
 export function removeSuperseded({commonDir,branch,supersedes=[],canRemove=()=>true,proof,verifiedReceipt=null,requireVerifiedResolution=false,completed=null}){

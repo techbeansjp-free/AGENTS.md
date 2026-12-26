@@ -1,0 +1,76 @@
+/** CI only (run `node scripts/test-shard.mjs <index>/<total>`): runs one of <total> shards of `npm test` (#2488).
+ * Every shard reads the same list of test files, the one `npm test` runs, and splits it the same way, so the shards
+ * together run each file exactly once. Only the split uses the recorded times (test-shard-weights.json): stale or
+ * missing times make the shards uneven, never drop or repeat a file. Not itself distributed.
+ * Nothing calls it yet. .github/workflows/ci.yml is a protected file of the quality contract, so the switch is its own
+ * step: quality contract 47, registered and then applied after contract 46 (#2498, merge_group) reaches main. That ci.yml
+ * runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the engines floor), lint and
+ * `npm pack --dry-run` once, and keeps the required check names `linux` and `linux (engines floor)` on a job that needs
+ * every shard and fails unless all passed, in pull_request and merge_group alike. Until then CI runs `npm test` whole. */
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+
+// The command whose files the shards split. If package.json changes it, this script stops instead of running
+// another set of files than `npm test` does.
+export const TEST_COMMAND='node --test test/test_*.mjs';
+
+// The names the shell expands test/test_*.mjs to. The glob matches names whatever they are (a file, a link), so this
+// does not filter by type either, and takes no hidden name: test_ starts every match.
+export function testFiles(root){
+ return fs.readdirSync(path.join(root,'test'))
+  .filter(name=>name.startsWith('test_')&&name.endsWith('.mjs'))
+  .map(name=>`test/${name}`).sort();
+}
+
+export function parseShard(text){
+ const m=/^([1-9]\d*)\/([1-9]\d*)$/.exec(String(text??''));
+ if(!m||Number(m[1])>Number(m[2]))throw new Error(`shard must be <index>/<total> with 1 <= index <= total: ${text}`);
+ return {index:Number(m[1]),total:Number(m[2])};
+}
+
+// Longest file first onto the least loaded shard. A file without a recorded time weighs the median recorded one.
+// Ties go by name and by the lower shard, so every job computes the same split from the same files.
+export function assign(files,seconds,total){
+ // More shards than files leaves a shard empty; refusing it first also bounds the work by the number of files.
+ if(!Number.isSafeInteger(total)||total<1||total>files.length)throw new Error(`${total} shards for ${files.length} test files: use 1 to ${files.length} shards`);
+ const known=files.map(f=>seconds[f]).filter(s=>Number.isFinite(s)&&s>0).sort((a,b)=>a-b);
+ const fallback=known.length?known[Math.floor(known.length/2)]:1;
+ const weight=f=>Number.isFinite(seconds[f])&&seconds[f]>0?seconds[f]:fallback;
+ const shards=Array.from({length:total},()=>({load:0,files:[]}));
+ for(const file of [...files].sort((a,b)=>weight(b)-weight(a)||(a<b?-1:a>b?1:0))){
+  const target=shards.reduce((best,s)=>s.load<best.load?s:best);
+  target.load+=weight(file);target.files.push(file);
+ }
+ return shards.map(s=>s.files.sort());
+}
+
+export function readSeconds(root){
+ const file=path.join(root,'scripts','test-shard-weights.json');
+ if(!fs.existsSync(file))return {};
+ const value=JSON.parse(fs.readFileSync(file,'utf8'))?.seconds;
+ if(value===null||typeof value!=='object'||Array.isArray(value))throw new Error('test-shard-weights.json has no seconds object');
+ return value;
+}
+
+function main(argv){
+ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+ const {index,total}=parseShard(argv[0]);
+ if(argv.length!==1)throw new Error('takes only <index>/<total>');
+ const command=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))?.scripts?.test;
+ if(command!==TEST_COMMAND)throw new Error(`package.json scripts.test is ${JSON.stringify(command)}, not ${JSON.stringify(TEST_COMMAND)}: change scripts/test-shard.mjs with it`);
+ const files=assign(testFiles(root),readSeconds(root),total)[index-1];
+ // assign gives every shard a file; an empty list would make `node --test` run its default patterns, another set.
+ if(files.length===0)throw new Error(`shard ${index}/${total} has no test file`);
+ console.log(`shard ${index}/${total}: ${files.length} files: ${files.join(' ')}`);
+ const r=spawnSync(process.execPath,['--test',...files],{cwd:root,stdio:'inherit'});
+ if(r.error)throw r.error;
+ if(r.signal)throw new Error(`node --test ended by ${r.signal}`);
+ return r.status??1;
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+ try{process.exitCode=main(process.argv.slice(2));}
+ catch(error){console.error(`test-shard: ${error.message}`);process.exitCode=2;}
+}

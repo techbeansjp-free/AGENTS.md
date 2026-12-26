@@ -13,7 +13,10 @@
  *   Only `gh pr merge` is checked (#2186); ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
  * - Limits: an Agent with the same rights can write the file itself. This stops a mistaken merge or a rule not read, not a
  *   forgery: that needs a check the server requires. A Host without the hook keeps only the written rule (merge-grant.md).
- *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. A hook
+ *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen, nor a change
+ *   on GitHub that merge-check read: a revoked merge grant, a question decision (asc-question-decision) changed, or a
+ *   finding's binding to it (asc-question-finding, #2510) removed, with the HEAD unchanged. A run of merge-check after
+ *   the change removes the pass (it fails); the expiry bounds the rest. A hook
  *   before #2437 does not read the failure records: it refuses the passes this writes (OLD_HOOK_EXPIRY below). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -189,14 +192,14 @@ const validRepo=value=>typeof value==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-
 const digest=text=>createHash('sha256').update(text).digest('hex');
 const settlementFile=(common,id)=>path.join(common,EVIDENCE_DIR,'review-settlements',`${id}.json`);
 function settlementProblem(record,entries){
- if(record?.schema!==SETTLEMENT_SCHEMA||record.mode!=='before-merge'||record.passed!==true||!validRepo(record.repo)||!validRepo(record.headRepo)||!Number.isSafeInteger(record.pr)||record.pr<1||!fullSha(record.head)||!fullSha(record.baseSha)||!fullSha(record.reviewed)||!fullSha(record.mergeBase)||!validBranchName(record.base)||!validBranchName(record.prBranch)||typeof record.passedAt!=='string'||!Number.isFinite(Date.parse(record.passedAt)))return true;
+ if(record?.schema!==SETTLEMENT_SCHEMA||record.mode!=='before-merge'||record.passed!==true||!validRepo(record.repo)||!validRepo(record.headRepo)||!Number.isSafeInteger(record.pr)||record.pr<1||!fullSha(record.head)||!fullSha(record.baseSha)||record.baseTip!==undefined&&!fullSha(record.baseTip)||!fullSha(record.reviewed)||!fullSha(record.mergeBase)||!validBranchName(record.base)||!validBranchName(record.prBranch)||typeof record.passedAt!=='string'||!Number.isFinite(Date.parse(record.passedAt)))return true;
  if(record.baseReviewSuffix!==undefined&&(!Array.isArray(record.baseReviews)||!record.baseReviews.length||record.baseReviewSuffix?.head!==record.mergeBase))return true;
  return !Array.isArray(record.statusSha256)||!record.statusSha256.length||!record.statusSha256.every(hash=>typeof hash==='string'&&HASH.test(hash))||record.statusSha256.length!==entries.length||entries.some((entry,index)=>entry.statusSha256!==record.statusSha256[index]);
 }
 function writeReviewSettlement(common,result,entries,passedAt){
  const review=result.items?.find(item=>item.name==='reviewEvidence'&&item.status==='pass');
  if(!entries?.length||!review)return null;
- const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews,...(review.baseReviewSuffix!==undefined?{baseReviewSuffix:review.baseReviewSuffix}:{})}:{})};
+ const record={schema:SETTLEMENT_SCHEMA,mode:result.mode,passed:result.passed,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha,...(fullSha(result.baseTip)?{baseTip:result.baseTip}:{}),headRepo:review.repo,prBranch:review.prBranch,reviewed:review.reviewed,mergeBase:review.mergeBase,statusSha256:review.statusSha256,passedAt,...(review.baseReviews?{baseReviews:review.baseReviews,...(review.baseReviewSuffix!==undefined?{baseReviewSuffix:review.baseReviewSuffix}:{})}:{})};
  if(settlementProblem(record,entries))return null;
  // The merge check must have run from the same repository's checkout. Legacy evidence without a recorded common
  // directory can still be verified while its original target exists.
