@@ -1263,6 +1263,29 @@
           "afterSha256": "31489056e0916d59fe3add79e63f095af3ffb81604691f21cad442a85c7be617"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-RULE-GRAPH-SCRIPT-001",
+      "status": "staged",
+      "fromVersion": 47,
+      "toVersion": 48,
+      "owner": "repository maintainer (owner request for Issue #2554 on 2026-12-26: 「問題は全て直したほうがいいのでは？対象外としないほうがいいように思うが？」)",
+      "rationale": "Issue #2554の2: 規則のグラフの検査（scripts/rule-graph-check.mjs、#2551）をnpm run rule-graphで実行できるようにする。package.jsonのscriptsに \"rule-graph\": \"node scripts/rule-graph-check.mjs\" を1行だけ足す（npm run rule-graphがnode scripts/rule-graph-check.mjsと同じ出力・終了値を返す）。他のscript、files、engines、devDependencies、dependencies、lockfile、必須CI、validatorは変えない。checkerは開発用で、配布物（package.jsonのfiles）には入れない。品質検査を緩めるものではなく、開発用の検査の入口を足すだけである。このPRは登録だけで、#2554は適用PRで閉じる。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、scriptsからrule-graphを外す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "689ce538448a8af073549718fa61f600277457100c0bf0cb2f7376bf3f45c3ad",
+          "afterSha256": "3dae11049f7476de4dc18343d5bb8e62434033b95a1c0ca9d6ab0d85c595e45f"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "31489056e0916d59fe3add79e63f095af3ffb81604691f21cad442a85c7be617",
+          "afterSha256": "98010bd9270f9b100b6214a21754fd33bdc8d41b2bc9f9dd16ff54d3c34ffd71"
+        }
+      ]
     }
   ]
 }
