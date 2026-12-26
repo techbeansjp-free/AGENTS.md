@@ -1549,11 +1549,14 @@ export async function runReviewRun(args,deps={}){
  const base=o.base??lastBase??originBase??REVIEW_RUN_DEFAULT_BASE;
  if(!recheck&&o.base!==undefined&&originBase&&o.base!==originBase){
   const start=ref=>git(worktree,['merge-base',ref,'HEAD']),mine=start(o.base),whole=start(originBase);
-  if(whole&&mine!==whole&&!(mine&&isAncestor(worktree,mine,whole))){
+  // The start of the whole work cannot be read: no --base can be shown not to narrow it (fail closed).
+  if(!whole||mine!==whole&&!(mine&&isAncestor(worktree,mine,whole))){
    stdout.push(`ASC review-run: --base ${o.base} は、${originMerged?`この作業場所のbase（${originBase}。作った時のbase ${recordedBase} はそこへmerge済み）`:`この作業場所を作った時のbase（${originBase}）`}より後から始まる範囲で、作業の一部しか判定しない。Reviewerを起動していない。--baseを外して実行する（${originMerged?'この作業場所のbase':'作った時のbase'}を使う）: ${cmd('unbased')}`);
    return done(2);
   }
  }
+ // The PR may still target the merged branch (it is not deleted): the range then starts at that branch's merge base.
+ if(!recheck&&originMerged&&o.base===undefined)stdout.push(`ASC review-run: 作った時のbase（${recordedBase}）は${originBase}へmerge済みなので、${originBase}から比べる。PRのbaseが${originBase}でなく${recordedBase}のままなら、--base ${recordedBase}を付けて実行する。`);
  // #2179 (x2179i): --pre-commit: the test on the working tree before the Host's own commit (commitChain); every stop
  // above this line ends the chain before the commit too (exit 2). The call after the commit takes the recorded test
  // when HEAD holds the tested tree.

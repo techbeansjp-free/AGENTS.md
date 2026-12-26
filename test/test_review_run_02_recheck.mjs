@@ -12,6 +12,7 @@ import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../src
 import {groupSpawnSync} from '../src/test-process-group.mjs';
 import {spawnSync} from 'node:child_process';
 import {reviewBase} from '../src/session-request.mjs';
+import {mergeCheck} from '../src/merge-check.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
@@ -469,9 +470,23 @@ test('A-H3: the base is the one worktree-create recorded; a --base that starts l
 /** A worktree made from another change's branch (`feature`, a registration): `app` from it, then `feature` merged into
  * main with a merge commit, main moved on, and `app` took main in (the merge base with main is past the one with `feature`). */
 const latestDiff=f=>{const runs=fs.readdirSync(stateOf(f)).filter(n=>/^\d+$/.test(n)&&fs.existsSync(path.join(stateOf(f),n,'review','status.json'))).sort();return JSON.parse(fs.readFileSync(path.join(stateOf(f),runs.at(-1),'review','status.json'),'utf8')).diff;};
+/** merge-check's verdict on the review evidence of the newest review, with GitHub answering the PR to main whose merge
+ * base with the reviewed HEAD is `start` (as GitHub's compare gives it); the other reads fail (not judged here). */
+const mergeCheckEvidence=(f,start)=>{
+ const runs=fs.readdirSync(stateOf(f)).filter(n=>/^\d+$/.test(n)&&fs.existsSync(path.join(stateOf(f),n,'review','status.json'))).sort();
+ const file=path.join(stateOf(f),runs.at(-1),'review','status.json'),head=git(f.repo,'rev-parse','HEAD');
+ const pr={number:7,state:'OPEN',isDraft:false,merged:false,headRefOid:head,headRefName:'app',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:start,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,body:'Relates to #1',closingIssuesReferences:{totalCount:0,nodes:[]}};
+ const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
+ const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
+  if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
+  if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
+  return {status:1,stdout:'',stderr:'HTTP 404'};};
+ const r=mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadReviewStatus([file])},{runner,sleep:()=>{}});
+ return r.items.find(i=>i.name==='reviewEvidence');
+};
 const mergedOriginRepo=(f,{reviewBefore}={})=>{
  const g=(...a)=>git(f.repo,...a);
- g('checkout','-qb','app');f.commit('src/api/route.mjs','export const route=2;\n','application');
+ g('remote','add','origin','https://github.com/o/r.git');g('checkout','-qb','app');f.commit('src/api/route.mjs','export const route=2;\n','application');
  g('update-ref','refs/remotes/origin/main','main');g('update-ref','refs/remotes/origin/feature','feature');
  recordOrigin(f.repo,{base:'origin/feature',issue:1,sessionId:'0123abcd-session',now:1});
  return {g,merge:()=>{
@@ -489,7 +504,7 @@ test('a worktree made from a branch since merged into the default base reviews f
  const start=merge();
  assert.equal(reviewBase('origin/feature','origin/main',git1),'origin/main','merged: the default base');
  assert.equal(reviewBase('main','origin/main',git1),'main','the default branch itself keeps its name');
- assert.equal(reviewBase('origin/gone','origin/main',git1),'origin/gone','a ref that cannot be read is kept');
+ assert.equal(reviewBase('origin/gone','origin/main',git1),'origin/main','a recorded branch that is gone (deleted after its merge): the default base');
  assert.equal(reviewBase('origin/feature','origin/none',git1),'origin/feature','no default base: the recorded one');
  const run=args=>runReviewRun([f.repo,...args,'--request-file',f.requestFile,'--test-command',f.given],f.deps);
  // Narrowing stays refused: a commit of the PR (the application commit, also as a branch) as the base.
@@ -503,12 +518,28 @@ test('a worktree made from a branch since merged into the default base reviews f
  // The first review without --base starts at the merge base of main and HEAD: merge-check's start (GitHub's merge base).
  const whole=await run([]);
  assert.equal(whole.exitCode,0,whole.stdout);assert.equal(f.launches().length,1);
+ assert.match(whole.stdout,/PRのbaseがorigin\/mainでなくorigin\/featureのままなら、--base origin\/featureを付けて実行する/);
  const diff=latestDiff(f);assert.equal(diff.base,'origin/main');assert.equal(diff.mergeBase,start);
+ {const evidence=mergeCheckEvidence(f,start);assert.equal(evidence?.status,'pass',JSON.stringify(evidence));}
  // A new first review with a later --base is refused too; --base origin/main (the same start) passes.
  const later=await run(['--restart','--base','HEAD~1']);
  assert.equal(later.exitCode,2,later.stdout);assert.equal(f.launches().length,1);
+ // A broader --base is taken, but its review does not start at the PR's merge base: merge-check refuses it (the review
+ // the recorded base gave before this rule).
+ const older=await run(['--restart','--base','origin/feature']);
+ assert.equal(older.exitCode,0,older.stdout);assert.equal(f.launches().length,2);
+ {const evidence=mergeCheckEvidence(f,start);assert.equal(evidence?.status,'fail');assert.match(evidence.detail,new RegExp(`not at the merge base ${start}`));}
  const same=await run(['--restart','--base','origin/main']);
- assert.equal(same.exitCode,0,same.stdout);assert.equal(f.launches().length,2);
+ assert.equal(same.exitCode,0,same.stdout);assert.equal(f.launches().length,3);
+ {const evidence=mergeCheckEvidence(f,start);assert.equal(evidence?.status,'pass',JSON.stringify(evidence));}
+ // The recorded branch deleted after its merge: still the default base, and a later --base still refused.
+ g('update-ref','-d','refs/remotes/origin/feature');
+ const gone=await run(['--restart','--base','HEAD~1']);
+ assert.equal(gone.exitCode,2,gone.stdout);assert.equal(f.launches().length,3);assert.match(gone.stdout,/この作業場所のbase（origin\/main。作った時のbase origin\/feature はそこへmerge済み）より後から/);
+ // Neither the recorded branch nor the default base can be read: the start of the work is unknown, so no --base is taken.
+ g('update-ref','-d','refs/remotes/origin/main');
+ const unknown=await run(['--restart','--base','HEAD~1']);
+ assert.equal(unknown.exitCode,2,unknown.stdout);assert.equal(f.launches().length,3);assert.match(unknown.stdout,/この作業場所を作った時のbase（origin\/feature）より後から始まる範囲で/);
 });
 test('a chain begun at the recorded base before that branch merged: the output names the restart, and --restart reviews from the PR merge base',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
@@ -522,6 +553,7 @@ test('a chain begun at the recorded base before that branch merged: the output n
  const restarted=await run(['--restart']);
  assert.equal(restarted.exitCode,0,restarted.stdout);
  const diff=latestDiff(f);assert.equal(diff.base,'origin/main');assert.equal(diff.mergeBase,start);
+ {const evidence=mergeCheckEvidence(f,start);assert.equal(evidence?.status,'pass',JSON.stringify(evidence));}
 });
 
 test('A-H4, B-M2: a --test-command whose failure cannot reach its exit status is not run; one that shows no test is not a pass; tracked tests refuse --no-test',async t=>{
