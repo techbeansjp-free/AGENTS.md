@@ -875,7 +875,8 @@ function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
  const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
  const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
- return {repo,pr,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
+ // #2536: the PR's node id, which the enqueuePullRequest of a merge queue names instead of the number (src/merge-evidence.mjs).
+ return {repo,pr,prNodeId:typeof prData.id==='string'?prData.id:null,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
   mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
   threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
   checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},

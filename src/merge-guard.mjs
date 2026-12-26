@@ -10,8 +10,10 @@
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
  *   not run; its corrected command gets the sections).
+ * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
+ *   a graphql call whose query cannot be read from the text is refused.
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
- * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the merge route.
+ * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the REST merge route.
  * The same reading gives two more moments their rules, as additionalContext only (never a refusal). Without a decision,
  * a PreToolUse hook's context reaches the model with the result of the call, so these serve what follows the call (the
  * PR body, the review's result and a re-launch), not a check before it:
@@ -205,6 +207,152 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  }).filter(Boolean);
 }
 
+/* #2536: the GraphQL enqueuePullRequest that merge-check prints for a merge-queue base of a repository without
+ * auto-merge (`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,
+ * expectedHeadOid:$h}){…}}' -f id=<node id> -f h=<HEAD>`) queues a HEAD the queue then merges, so it is checked as
+ * `gh pr merge` is. Read from the command text with the same lexing and nesting as mergeCalls:
+ * - a `gh api` call to the graphql endpoint (also a URL ending in /graphql), or to an endpoint written with a variable
+ *   that may be POSTed (fields, --input, a method not literally GET): the query documents of its -f/-F query fields;
+ * - a document holding the name enqueuePullRequest (a GraphQL alias, `q: enqueuePullRequest`, keeps the name, and a
+ *   name has no escapes) is read only in one shape: one such field whose input is an object of exactly pullRequestId
+ *   and expectedHeadOid, each a "string" or a $variable given by exactly one literal -f/-F field. It gives {id, sha};
+ *   any other shape is refused (unbound);
+ * - a graphql call whose query cannot be read from the text (--input, -F query=@file or @-, a variable or substitution
+ *   in a query field, an option not known) is refused (unreadable): it may hold enqueuePullRequest. Read-only REST
+ *   calls and GraphQL queries written literally are untouched; so is a literal document without the name.
+ * Not read, as for gh pr merge: an alias, a script file, a command built at run time, other clients (curl), the REST
+ * merge route and the mutations mergePullRequest and enablePullRequestAutoMerge. */
+const ENQUEUE='enqueuePullRequest';
+const API=/\bapi\b/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>GH_API(s)||QUOTED.test(s)};
+const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--hostname','--input','-q','--jq','-X','--method','-p','--preview','-f','--raw-field','-t','--template']);
+const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
+const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i,NODE_ID=/^[A-Za-z0-9_=-]+$/;
+// The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
+// or help).
+function apiWords(cw,tokens){
+ if(!cw.length||base(cw[0])!=='gh')return null;
+ let i=1;
+ for(;i<cw.length&&cw[i].startsWith('-');i++){if(cw[i]==='-h'||cw[i]==='--help')return null;if(VALUE_OPTION.test(cw[i]))i++;}
+ if(cw[i]!=='api')return null;
+ const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
+ const take=(name,text,expand)=>{
+  if(name==='-X'||name==='--method')call.method.push({text,expand});
+  else if(name==='-f'||name==='--raw-field'||name==='-F'||name==='--field')call.fields.push({typed:name==='-F'||name==='--field',text,expand});
+  else if(name==='--input')call.input=true;
+ };
+ let rest=false;
+ for(i++;i<cw.length;i++){
+  const w=cw[i],t=tokens[i];
+  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:!!t?.expand};continue;}
+  if(w==='--'){rest=true;continue;}
+  if(w==='-h'||w==='--help')return null;
+  if(w.startsWith('--')){
+   const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
+   if(API_FLAG.has(name))continue;
+   if(!API_VALUE.has(name)){call.unknown=true;continue;}
+   if(eq>=0)take(name,w.slice(eq+1),!!t?.expand);
+   else if(i+1<cw.length){i++;take(name,cw[i],!!tokens[i]?.expand);}
+   continue;
+  }
+  // Short options, also joined (-ifquery=…, -f=query=…, as pflag reads them).
+  for(let j=1;j<w.length;j++){
+   const name=`-${w[j]}`;
+   if(name==='-h')return null;
+   if(API_FLAG.has(name))continue;
+   if(!API_VALUE.has(name)){call.unknown=true;break;}
+   const joined=w.slice(j+1).replace(/^=/,'');
+   if(joined)take(name,joined,!!t?.expand);
+   else if(i+1<cw.length){i++;take(name,cw[i],!!tokens[i]?.expand);}
+   break;
+  }
+ }
+ return call;
+}
+// One field's key and value ({key, value}; value null when it cannot be read: an expansion, a typed value read from a
+// file or stdin), or null when its key cannot be read either (an expansion before its first =).
+const fieldOf=f=>{
+ const eq=f.text.indexOf('='),key=eq<0?f.text:f.text.slice(0,eq);
+ if(f.expand&&/[$`\\]/.test(key))return null;
+ if(eq<0)return {key,value:null,missing:true};
+ const value=f.text.slice(eq+1);
+ return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value};
+};
+// The binding of an enqueue in its document: {id, sha} or {problem}.
+function enqueueBinding(doc,fields){
+ const m=/(?<![\w])enqueuePullRequest\s*\(\s*input\s*:\s*\{([^{}()]*)\}\s*\)/.exec(doc);
+ if(!m||doc.split(ENQUEUE).length!==2)return {problem:'unbound'};
+ const keys=new Map(),entry=/[\s,]*([A-Za-z_]\w*)\s*:\s*(?:"([^"\\]*)"|\$([A-Za-z_]\w*))[\s,]*/y;
+ let at=0;
+ for(;at<m[1].length;){entry.lastIndex=at;const e=entry.exec(m[1]);if(!e||e[0]==='')break;if(keys.has(e[1]))return {problem:'unbound'};keys.set(e[1],e[2]??{variable:e[3]});at=entry.lastIndex;}
+ if(m[1].slice(at).trim()!==''||keys.size!==2||!keys.has('pullRequestId')||!keys.has('expectedHeadOid'))return {problem:'unbound'};
+ const read=fields.map(fieldOf);
+ const value=v=>{
+  if(typeof v==='string')return v;
+  // A field whose key is not read may name the variable.
+  if(read.some(f=>f===null))return null;
+  const given=read.filter(f=>f.key===v.variable&&!f.missing);
+  // Given twice (which one gh sends is not read) or not at all: not the guided shape.
+  return given.length===1?given[0].value:undefined;
+ };
+ const id=value(keys.get('pullRequestId')),sha=value(keys.get('expectedHeadOid'));
+ if(id===undefined||sha===undefined)return {problem:'unbound'};
+ if(id===null||sha===null)return {problem:'unreadable'};
+ return NODE_ID.test(id)&&FULL_ID.test(sha)?{id,sha:sha.toLowerCase()}:{problem:'unbound'};
+}
+// The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
+function queueCall(cw,tokens){
+ const call=apiWords(cw,tokens);
+ if(!call||call.endpoint===null)return null;
+ const literalGet=call.method.length>0&&call.method.every(x=>!x.expand&&x.text.toUpperCase()==='GET');
+ const graphql=call.endpoint.expand?!literalGet&&(call.method.length>0||call.fields.length>0||call.input):GRAPHQL.test(call.endpoint.text);
+ if(!graphql)return null;
+ if(call.input||call.unknown)return {problem:'unreadable'};
+ const read=call.fields.map(fieldOf);
+ // A field whose key is not read may be the query, and so may a query whose value is not read.
+ if(read.some(f=>f===null||f.key==='query'&&f.value===null&&!f.missing))return {problem:'unreadable'};
+ const docs=read.filter(f=>f.key==='query'&&!f.missing).map(f=>f.value);
+ if(!docs.some(d=>d.includes(ENQUEUE)))return null;
+ return docs.length===1?enqueueBinding(docs[0],call.fields.filter((f,k)=>read[k].key!=='query')):{problem:'unbound'};
+}
+/** Every enqueuePullRequest a Bash command may run through `gh api`, in order (also inside sh -c, eval and
+ * substitutions, to INNER_DEPTH levels; below it, or where its readings are cut, code that may hold `gh … api` is one
+ * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'} or {id (the PR node id), sha (expectedHeadOid)}. */
+export function queueCalls(command,depth=0){
+ if(typeof command!=='string'||!API_HINT.test(command))return [];
+ const out=[];
+ let cutApi,deep=false;
+ const mayApi=()=>{
+  if(cutApi===undefined){
+   const b={left:1,text:4*command.length+1e5},parts=liveParts(command);
+   cutApi=parts?GH_API(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(API,p,b)):GH_API(command)||holds(GH,command,b)&&holds(API,command,b);
+  }
+  return cutApi;
+ };
+ function visit(code,level){
+  for(const cmd of commands(lex(code))){
+   if(cmd.scope)continue;
+   const words=cmd.words.map(w=>w.v);
+   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   if(rds.cut&&mayApi())out.push({problem:'deep'});
+   const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
+   for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
+   for(const inner of nested){
+    if(level<INNER_DEPTH)visit(inner,level+1);
+    else if(!deep&&inner.trim()&&GH_API(unquoted(inner))){deep=true;out.push({problem:'deep'});}
+   }
+   for(const {cw} of rds){const q=queueCall(cw,cmd.words.slice(words.length-cw.length));if(q)out.push(q);}
+  }
+ }
+ visit(command,depth);
+ return out;
+}
+const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
+const QUEUE_REASON={
+ unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。queryと値は\`-f query='…'\`・\`-f <名前>=<値>\`で直接書く。`,
+ unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、\`next\`の命令をそのまま実行する。`,
+ deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、入れ子を浅くして直接書く。`,
+};
+
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
 const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可されたmergeの実行」）`;
 const DENY_REASON={
@@ -221,11 +369,17 @@ const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch�
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
  * --admin, else null. options.env: the environment (default process.env). */
 export function mergeDecision(input,options={}){
- if(!enabled(input,options))return null;
- const calls=mergeCalls(input.tool_input.command);
- const unbound=calls.find(c=>c.head!=='ok');
- if(unbound)return {decision:'deny',reason:unbound.head==='deep'?DEEP_REASON:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
- return calls.some(c=>c.admin)?{decision:'ask',reason:ADMIN_REASON}:null;
+ if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
+ let ask=null;
+ if(enabled(input,options)){
+  const calls=mergeCalls(input.tool_input.command);
+  const unbound=calls.find(c=>c.head!=='ok');
+  if(unbound)return {decision:'deny',reason:unbound.head==='deep'?DEEP_REASON:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
+  if(calls.some(c=>c.admin))ask={decision:'ask',reason:ADMIN_REASON};
+ }
+ // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
+ const queued=queueCalls(input.tool_input.command).find(q=>q.problem);
+ return queued?{decision:'deny',reason:QUEUE_REASON[queued.problem]}:ask;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:
