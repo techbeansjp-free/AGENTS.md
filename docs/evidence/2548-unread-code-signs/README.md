@@ -12,9 +12,10 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
 
 ## 結果
 
-- 緩めたもの：341件（下の一覧。変更前の確認の理由ごと）。どれも、読み切れないcodeで、commandにもそこから読める内容にも外部の兆候が無いもの。
-- 強めたもの：1件（`git pull && ./scripts/build.sh`。作業treeを変えるgitの後に実行するscriptは中身が分からないため確認にした。独立レビューの指摘M1）。
+- 緩めたもの：310件（下の一覧。変更前の確認の理由ごと）。どれも、読み切れないcodeで、commandにもそこから読める内容にも外部の兆候が無いもの。前の版では341件だった。判断者の設計（2026-12-26）のH3で、うち31件を確認に戻した（末尾の節）。新たに緩めたものは無い。
+- 強めたもの：1件（再設計の後も同じ。`git pull && ./scripts/build.sh`。作業treeを変えるgitの後に実行するscriptは中身が分からないため確認にした。独立レビューの指摘M1）。
 - このほか、test用の一時directoryに置いたfileで確かめた強めたもの：字句のpathで実行するscript file（`bash deploy.sh`・`python3 s.py`・`./deploy`等）の中の一覧の操作・兆候、読み切れないcodeのあるcommandが名指す手元のfileの兆候（`cat deploy.sh | sh`・`node -e "$(cat x.js)"`等）、先に書庫の展開・directoryへのcopyがあるscriptの実行。`test/test_external_change_guard.mjs`の`#2548 (A1)`のtestにある。
+- 記録した11042件のcwd（`/r/repo`等）は実在しないため、この比較ではdiskのscript fileを1つも読んでいない。そこで、このrepositoryのworktreeをcwdにして、`bin`・`src`・`test`・`scripts`の332個のscriptを`node <file>`（`.sh`は`bash <file>`）で実行するcommandを判定した。mainでは0件、この変更では163件が確認になる（2件は256KiBを超えて読み切れないもの、158件はscriptの中の一覧の兆候、3件はscriptの中のnetworkのmodule・呼出し（外から来るcodeの兆候））。158件の内訳は、外部だけを変えるprogramの名前15件、`git`と`reset`・`worktree`の組88件、`gh`の組15件、`docker`・`npm`の組3件、複数の組の重なり37件である。配布する`node bin/asc-v05.mjs …`の実行も、help文の`terraform`等で確認になる。未解決の設計の論点として判断者へ報告した（PR #2555）。
 - `test/test_started_command_gate.mjs`では、`$'\x'erraform apply`と`$'\z'ls -la`（どの読み方でも一覧のprogramにならない名前）を通すように変えた。
 
 ## 緩めたものの一覧
@@ -144,14 +145,8 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
   - `xargs -I{} bash -c '{}' < f`
 - parallel が入力をcommandとして実行する（1件）
   - `seq 3 | parallel`
-- perl のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（7件）
+- perl のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（1件）
   - `perl -e 'system(\"git push origin x\")'`
-  - `perl -e 'eval $ARGV[0]' \"$c\"`
-  - `perl -e '$c=<STDIN>; system $c'`
-  - `perl -e 'open(my $h,\"-|\",\"sh\",\"-c\",scalar <STDIN>)'`
-  - `perl -e 'open(F, $ARGV[0])'`
-  - `perl -e '$f=\"system\"; open(F,\"<\",\"/tmp/c\"); &$f(<F>)'`
-  - `perl -e 'my $m=\"system\"; main->can($m)->(<STDIN>)'`
 - bash が標準入力からcodeを読む：here-stringの内容が変数・コマンド置換で決まる（2件）
   - `{ bash; } <<< \"$c\"`
   - `while :; do bash; break; done <<< \"$c\"`
@@ -165,35 +160,9 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
   - `cat cmds | parallel env`
 - deno のcodeが変数・コマンド置換・入力で決まる（1件）
   - `deno eval \"$c\"`
-- python3 のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（9件）
-  - `python3 -c 'import os,sys;os.system(sys.stdin.read())' <<< \"$c\"`
-  - `python3 -c 'eval(input())'`
-  - `python3 -c 'import subprocess; subprocess.run(open(\"/tmp/c\").read(), shell=True)'`
-  - `python3 -c 'import os; f=os.system; f(\"x\")'`
-  - `python3 -c 'from os import system as s; s(x)'`
-  - `python3 -c 'import os;getattr(os,\"system\")(open(\"/tmp/c\").read())'`
-  - `python3 -c 'import os,operator; operator.methodcaller(\"system\", open(\"/tmp/c\").read())(os)'`
-  - `python3 -c 'import os,operator; operator.attrgetter(\"system\")(os)(open(\"/tmp/c\").read())'`
-  - `python3 -c 'import os; f=vars(os)[\"sys\"+\"tem\"]; f(\"x\")'`
-- node のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（9件）
-  - `node -e 'require(\"child_process\").execSync(process.env.C)'`
-  - `node -e 'eval(process.argv[1])' \"$c\"`
-  - `node -e 'new Function(process.argv[1])()' \"$c\"`
-  - `node -e 'require(\"child_process\").execSync(require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
-  - `node -e 'const {execSync:x}=require(\"child_process\"); x(s)'`
-  - `node -e 'require(\"child_process\")[\"execSync\"](require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
-  - `node -e 'new (require(\"vm\").Script)(require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\")).runInThisContext()'`
-  - `node -e 'Object.values(require(\"child_process\"))[5](require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
-  - `node -e 'Object.entries(require(\"child_process\")).find(e=>e[0]===\"execSync\")[1](\"x\")'`
 - php のcodeが変数・コマンド置換・入力で決まる（2件）
   - `php -R \"$c\"`
   - `php -B \"$c\"`
-- ruby のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（5件）
-  - `ruby -e 'eval ARGV[0]' \"$c\"`
-  - `ruby -e 'require \"open3\"; puts Open3.capture2(File.read(\"/tmp/c\"))[0]'`
-  - `ruby -e 'Kernel.send(:system, File.read(\"/tmp/c\"))'`
-  - `ruby -e 'open(ARGV[0]).read'`
-  - `ruby -e 'Kernel.send(:system, STDIN.read)'`
 - python のcodeが変数・コマンド置換・入力で決まる（1件）
   - `uv run python -c \"$code\"`
 - prettier が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：pipeの内容をcodeとして読む（1件）
@@ -291,10 +260,6 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
   - `echo \"$c\" > mod.py; python3 -m pkg.mod`
   - `echo \"$c\" > lib.rb; ruby -r ./lib x.rb`
   - `echo \"$c\" > w.js; node --require=./w app.js`
-- R のoptionで渡すcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（1件）
-  - `R -e 'system(readLines(\"/tmp/c\"))'`
-- php のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（1件）
-  - `php -r 'call_user_func(\"system\", file_get_contents(\"/tmp/c\"));'`
 - gtimeout の引数が変数・コマンド置換・入力で決まる語で、起動するcommand・shellのcodeになり得る（2件）
   - `gtimeout 5 \"$c\"`
   - `gtimeout 5 \"./$c\"`
@@ -455,3 +420,45 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
   - `find . -exec env GIT_CONFIG_SYSTEM={} git log \\;`
 - GIT_SSH_COMMAND のshell commandが変数・コマンド置換・外からの標準入力で決まる（1件）
   - `ls | xargs -I % env GIT_SSH_COMMAND=% git fetch`
+
+## 判断者の設計（2026-12-26）で確認に戻したもの
+
+判断者の判断「うっかりを防ぐ」から導いた設計（Issue #2548のcomment）のH3により、commandに書いたshellでないinterpreterのcodeが、字句の定数でない値（実行時に外から受け取る値）を評価・実行する形は、兆候が無くても確認にした。記録した11042件のうち、前の版で緩めた341件から、次の31件が確認に戻った（変更前のmainと同じ判定）。残る緩めたものは310件で、上の一覧から除いた。
+
+- perl のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（6件）
+  - `perl -e 'eval $ARGV[0]' \"$c\"`
+  - `perl -e '$c=<STDIN>; system $c'`
+  - `perl -e 'open(my $h,\"-|\",\"sh\",\"-c\",scalar <STDIN>)'`
+  - `perl -e 'open(F, $ARGV[0])'`
+  - `perl -e '$f=\"system\"; open(F,\"<\",\"/tmp/c\"); &$f(<F>)'`
+  - `perl -e 'my $m=\"system\"; main->can($m)->(<STDIN>)'`
+- python3 のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（9件）
+  - `python3 -c 'import os,sys;os.system(sys.stdin.read())' <<< \"$c\"`
+  - `python3 -c 'eval(input())'`
+  - `python3 -c 'import subprocess; subprocess.run(open(\"/tmp/c\").read(), shell=True)'`
+  - `python3 -c 'import os; f=os.system; f(\"x\")'`
+  - `python3 -c 'from os import system as s; s(x)'`
+  - `python3 -c 'import os;getattr(os,\"system\")(open(\"/tmp/c\").read())'`
+  - `python3 -c 'import os,operator; operator.methodcaller(\"system\", open(\"/tmp/c\").read())(os)'`
+  - `python3 -c 'import os,operator; operator.attrgetter(\"system\")(os)(open(\"/tmp/c\").read())'`
+  - `python3 -c 'import os; f=vars(os)[\"sys\"+\"tem\"]; f(\"x\")'`
+- node のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（9件）
+  - `node -e 'require(\"child_process\").execSync(process.env.C)'`
+  - `node -e 'eval(process.argv[1])' \"$c\"`
+  - `node -e 'new Function(process.argv[1])()' \"$c\"`
+  - `node -e 'require(\"child_process\").execSync(require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
+  - `node -e 'const {execSync:x}=require(\"child_process\"); x(s)'`
+  - `node -e 'require(\"child_process\")[\"execSync\"](require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
+  - `node -e 'new (require(\"vm\").Script)(require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\")).runInThisContext()'`
+  - `node -e 'Object.values(require(\"child_process\"))[5](require(\"fs\").readFileSync(\"/tmp/c\",\"utf8\"))'`
+  - `node -e 'Object.entries(require(\"child_process\")).find(e=>e[0]===\"execSync\")[1](\"x\")'`
+- ruby のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（5件）
+  - `ruby -e 'eval ARGV[0]' \"$c\"`
+  - `ruby -e 'require \"open3\"; puts Open3.capture2(File.read(\"/tmp/c\"))[0]'`
+  - `ruby -e 'Kernel.send(:system, File.read(\"/tmp/c\"))'`
+  - `ruby -e 'open(ARGV[0]).read'`
+  - `ruby -e 'Kernel.send(:system, STDIN.read)'`
+- R のoptionで渡すcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（1件）
+  - `R -e 'system(readLines(\"/tmp/c\"))'`
+- php のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る（1件）
+  - `php -r 'call_user_func(\"system\", file_get_contents(\"/tmp/c\"));'`
