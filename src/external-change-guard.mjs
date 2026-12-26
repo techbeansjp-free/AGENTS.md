@@ -2302,12 +2302,13 @@ function perlCode(t){
   // variable in qq, a pattern or the replacement of s///r) is not a constant: "$x" in its place
   let code='';
   if(!list&&(PERL_BLOCK.test(p1)&&w!=='qq'||d!=="'"&&PERL_INTERP.test(p1)))code+=`\n;${p1};\n`;
-  let value=!list&&d!=="'"&&/[$@]/.test(p1);
+  // CodeRabbit: the value of a match, a substitution (s///r) or tr comes from the input ($_), so only q and qw (and qq
+  // without interpolation) are constants
+  let value=w!=='q'&&w!=='qw'&&(w!=='qq'||d!=="'"&&/[$@]/.test(p1));
   if(w==='s'){
    const e=(flags.match(/e/g)??[]).length;
    if(e)code+=`\n;${p2};\n${e>1?'eval($&);\n':''}`;
    else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`\n;${p2};\n`;
-   if(e||d2!=="'"&&/[$@]/.test(p2))value=true;
   }
   return {end:f,code,value};
  };
@@ -2318,6 +2319,8 @@ function perlCode(t){
   if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*]/.test(t[s-1]??'')&&PERL_TERM_WORD.test(t.slice(s,k+1));}
   return /[(,;{!=~&|?:]/.test(t[k]);
  };
+ // CodeRabbit: a here-document (<<END, <<'END', <<~"END") is not read for its bounds: the text is read as it was
+ if(/<<~?\s*(?:["'`]?[A-Za-z_]|["'`])/.test(t))return t;
  let out='',tail='',last=0,i=0;
  while(i<t.length){
   const c=t[i];
@@ -2330,7 +2333,8 @@ function perlCode(t){
    const pre=t[i-1]??'';
    let k=j;while(k<t.length&&/\s/.test(t[k]))k++;
    const d=t[k],before=t.slice(0,i).trimEnd();
-   if(PERL_QUOTE.test(w)&&/\w/.test(c)&&!/[\w$@%&*:>-]/.test(pre)&&!/\bsub$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
+   // CodeRabbit: a method or a name after spaces ($o-> s(…), Foo:: s) is not the operator
+   if(PERL_QUOTE.test(w)&&/\w/.test(c)&&!/[\w$@%&*:>-]/.test(pre)&&!/\bsub$|->$|::$|[$@%&*]$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
    else{i=j;continue;}
   }
   else if(c==='/'&&term(i)){w='m';at=i;}

@@ -2342,3 +2342,18 @@ test('#2576 (review 2): /ee behind a comment, scripts of xargs and find, bundled
   assert.equal(decide(c,wt)?.decision,'ask',c);
  assert.equal(decide('pnpm exec git reset --hard',wt),null);
 });
+// #2576 (CodeRabbit): a here-document in perl code leaves the text as it was (its bounds are not read); a method or a
+// name after spaces ($o-> s(…)) is not the operator; the value of a match, a substitution (s///r) or tr is not a constant
+// (it comes from the input), while q and qw are; a script under mise exec --cd is read in that folder.
+test('#2576 (CodeRabbit): perl here-documents, methods after spaces and the values of matches',t=>{
+ for(const c of ["perl -e 'if ($ok) {\nprint <<\"END\";\nq{\nEND\nsystem($cmd);\n}'","perl -e '$o-> s(system($c)); system($d);'",
+  "perl -e 'system(qq{$ARGV[0]})' \"$CMD\"","perl -ne 'eval(s/x/y/r)' commands.txt","perl -ne 'system(/(.*)/)' f"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["perl -e 'system(q{ls})'","perl -e 'print qw(spawn exec)'"])assert.equal(decide(c),null,c);
+ const dir=tempDir('asc-external-launch-dir3-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),x=path.join(dir,'x');
+ for(const d of [wt,x])fs.mkdirSync(d,{recursive:true});
+ fs.writeFileSync(path.join(wt,'deploy.sh'),'ls\n');fs.writeFileSync(path.join(x,'deploy.sh'),'gh release create v1\n');
+ for(const n of ['mise','rtx'])assert.equal(decide(`${n} exec --cd ${sq(x)} -- ./deploy.sh a:b`,wt)?.decision,'ask',n);
+ assert.equal(decide(`mise exec --cd ${sq(wt)} -- ./deploy.sh a:b`,wt),null);
+});
