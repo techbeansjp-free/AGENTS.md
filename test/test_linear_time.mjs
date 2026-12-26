@@ -1,7 +1,7 @@
 // #2344: assertLinear keeps telling a quadratic form while it measures again (test/helpers/linear-time.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertLinear} from './helpers/linear-time.mjs';
+import {assertLinear,FLOOR,once,TIMES} from './helpers/linear-time.mjs';
 
 // Each step scans the whole input from its end: n/16 scans of n characters.
 const quadratic=s=>{let x=0;for(let i=0;i<s.length;i+=16)x+=s.lastIndexOf('\0',s.length-1)+s.indexOf('\0',i);return x;};
@@ -14,11 +14,26 @@ const spin=ms=>{const start=process.cpuUsage();while(true){const u=process.cpuUs
 // Counts the runs of each size.
 const counted=f=>{const runs=new Map();return {runs,run:s=>{runs.set(s.length,(runs.get(s.length)??0)+1);return f(s);}};};
 
+// #2539: the size of the quadratic form is taken from this machine. A fixed 8000 words took 26 ms of CPU here but 1 to 2 ms
+// on a fast CI runner, where FLOOR (5 ms) outweighed the short time: the bound TIMES*(a+FLOOR) was about 63 ms and the
+// long input (about 35 ms) fell within it. A quadratic form takes about 16 times, so it fails only while
+// 16*a > TIMES*(a+FLOOR), that is a > 6.4 ms; the size grows (by the square root of 2) until the short input takes 4 times
+// FLOOR (20 ms) or more, where the long one is about 320 ms or more against a bound of about 225 ms on any machine.
+const sized=(f,ms)=>{
+ let n=2000;
+ // best of 3 runs, measured as assertLinear does (once, the input built before), so that a run slowed by the load does
+ // not stop the growth early
+ for(;n<256000;n=Math.ceil(n*Math.SQRT2)){const s=make(n);if(Math.min(...[0,1,2].map(()=>once(()=>f(s))))>=ms)break;}
+ return n;
+};
+
 test('#2344: a quadratic form fails assertLinear, after all its rounds',()=>{
+ assert.ok(TIMES<16&&FLOOR>0,`the quadratic form takes about 16 times; the bound is ${TIMES} times`);
+ const n=sized(quadratic,4*FLOOR);
  const q=counted(quadratic);
- assert.throws(()=>assertLinear(q.run,make,'quadratic',8000),/8000 words took .* 32000 words/);
+ assert.throws(()=>assertLinear(q.run,make,'quadratic',n),new RegExp(`quadratic: ${n} words took .* ${4*n} words`));
  // every run of the long input was taken (3 rounds of 3) before it failed
- assert.equal(q.runs.get(make(32000).length),9);
+ assert.equal(q.runs.get(make(4*n).length),9);
 });
 
 test('#2344: a linear form whose first long runs are outliers passes in a later round',()=>{
