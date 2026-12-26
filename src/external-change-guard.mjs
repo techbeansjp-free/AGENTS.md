@@ -10,8 +10,9 @@
  * such as env, sudo, time, xargs, npx, npm exec -c are read too, and the commands of find -exec, fd -x and parallel (#2311: a
  * command or code that their input or xargs -I fills runs in a place not known); also the first word that npm exec runs as shell code, an
  * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
- * `.git` upwards: no process, no network. A shell, eval, source or interpreter whose code
- * is not written in the command (a pipe, a variable, a substitution, the input of xargs; unknownCode) asks too. A command
+ * `.git` upwards, and (#2548) reads the script files that it runs by a literal path: no process, no network. A shell, eval, source or interpreter whose code
+ * is not written in the command (a pipe, a variable, a substitution, the input of xargs; unknownCode) asks too, #2548: only
+ * with a sign of the list or of code from outside (EXTERNAL_DECISION), and a script file run by a literal path is read. A command
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,8 +23,13 @@ const P=path.posix;
 // same words in npm 10.9.2 and 11.19.1 (pu…publis, unp…unpublis, dep…deprecat; exe for exec). An upper-case letter
 // becomes -<letter> there, so no other spelling reaches these commands.
 const NPM_ABBREV='pu(?:b(?:l(?:i(?:s)?)?)?)?|unp(?:u(?:b(?:l(?:i(?:s)?)?)?)?)?|dep(?:r(?:e(?:c(?:a(?:t)?)?)?)?)?';
+// #2548: the programs of the list that only change something outside (any of their words is a sign of the list:
+// EXTERNAL_SIGN), and the programs of other uses with the words of their listed operations (SIGN_PAIRS).
+const TOOL_NAMES='terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler';
+const SIGN_PAIRS=[[/\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/,new RegExp(`\\b(?:publish|unpublish|deprecate|${NPM_ABBREV})\\b`)],[/\b(?:docker|podman)\b/,/\bpush\b/],
+ [/\bgh\b/,/\b(?:release|workflow|rerun|close|repo)\b/],[/\bgit\b/,/\b(?:reset|worktree)\b/]];
 // A Bash command without one of these words (and without a quote or a backslash, below) cannot be in the list.
-const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|${NPM_ABBREV}|push|release|workflow|rerun|close|reset|worktree|repo)\\b`);
+const HINT=new RegExp(`\\b(?:${TOOL_NAMES}|publish|unpublish|deprecate|${NPM_ABBREV}|push|release|workflow|rerun|close|reset|worktree|repo)\\b`);
 // #2186 (CodeRabbit, review M1, re-check N1, CodeRabbit $'…'): the test of the text before lexing only saves the lexing;
 // the lexed words decide. A quote or a backslash ($'…' and $"…" included) can join the parts of a word (ter'r'aform,
 // np\x, "npx", ter$'raform', a line continuation, the same nested in sh -c "…"), so a text with one of them is always
@@ -1097,10 +1103,11 @@ function itemRuns(cw){
 // whose code comes from a pipe or another stream (also one from outside the command: a group, a subshell or a loop with
 // a redirection, exec, the pipe into the shell that runs the code), from a variable, a command or process substitution
 // (<(…)), a path to a stream, or the input of xargs, find or parallel; and a command named by one of these, or run by a
-// wrapper with no command after it. Such code may run a listed operation, so it asks; a script file named by a literal
-// path (bash deploy.sh, python3 x.py, python3 < x.py) is not read, as before. The code of an interpreter that is not a
+// wrapper with no command after it. Such code may run a listed operation: it is found here and asks with a sign of the
+// list or of code from outside (#2548: externalSign); a script file named by a literal path (bash deploy.sh, python3 x.py,
+// python3 < x.py) is read from disk where it can be (#2548 A1: scriptFile). The code of an interpreter that is not a
 // shell is not read as commands: written in the Bash command (-c, -e, a quoted here-document) it asks when it holds a
-// listed word and the name of a listed program, or starts a process from its arguments, input or environment.
+// sign of the list (signs), or, with a sign, when it starts a process from its arguments, input or environment.
 // The programs that run code they read, in one table for the gate before lexing (RUNS_WORDS) and for unknownCode:
 // SHELL (bash and the like, read by shellSource and shellCode), OTHER_SHELL (read with the same options; their literal
 // code is read as sh code), INTERP (INTERP_OPTIONS) and STRING_RUNNERS (stringSource); busybox and toybox run an applet.
@@ -1112,6 +1119,12 @@ const alt=s=>s.split(' ').join('|');
 const OTHER_SHELL=new RegExp(`^(?:${alt(OTHER_SHELL_NAMES)})$`);
 const INTERP=new RegExp(`^(?:${alt(INTERP_NAMES)})$`);
 const UNKNOWN_CODE=n=>`実行内容が静的に決まらないcommand（${n}）`;
+// #2548: a reason of code that is not read (unsure) does not stop the reading: the first one is kept and the rest of the
+// Bash command is read for a listed operation; externalChangeDecision asks for it only with a sign of the list or of code
+// from outside (externalSign). A reason given with sure (the code holds a listed word and the name of a listed program)
+// asks as before.
+const unsure=(b,s)=>{b.unsure??=s;};
+const sure=(b,s)=>(b.sure=s,s);
 // The words that may start such code (the gate before lexing; a word with $ or ` may name the command). sudo, doas, su
 // and script may run a shell that reads its standard input.
 // Code below the depth bound is tested for the words only (a $ there is common and asks only where it names a command).
@@ -1128,9 +1141,11 @@ const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHEL
 const WRITE_WORDS='tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|aria2c|axel|clone|download|checkout|pull|sync|get-object';
 const REMOTE=/^(?:[a-z][\w+.-]*:\/\/|(?:[\w.-]+@)?[\w.-]+:(?![\\/])\S)/i;
 const WRITES=new RegExp(`>|\\b(?:${WRITE_WORDS})\\b|\\w:\\/\\/|[\\w.-]:[\\w.~/-]`);
-const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:[;&\\n]|(?:^|[\\s;&|(!{])\\.{0,2}\\/))`);
-const PROGRAMS=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git)\b/;
-const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
+const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]|\\b(?:coproc|mkfifo|mknod|GIT_CONFIG\\w*)\\b|--config-env|\\/(?:dev|proc)\\/(?!null\\b)|^(?=[\\s\\S]*(?:${WRITES.source}))(?=[\\s\\S]*(?:[;&\\n]|(?:^|[\\s;&|(!{])\\.{0,2}\\/))|(?:^|[\\s;&|(!{])\\.\\.?\\/`);
+const MULTI_NAMES='npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git';
+const PROGRAMS=new RegExp(`\\b(?:${TOOL_NAMES}|${MULTI_NAMES})\\b`);
+const LISTED_PROGRAM=new RegExp(`^(?:${TOOL_NAMES}|${MULTI_NAMES})$`);
+const TOOLS=new RegExp(`\\b(?:${TOOL_NAMES})\\b`);
 // The commands known to take a standard input from outside the Bash command as data only (they never run it as code),
 // and the shell's builtins and file commands that do not read it. Any other command that gets such an input (a pipe, a
 // stream, a group or a loop with one, exec) may run it, so it asks (unknownCode): the table says what passes, not what
@@ -2053,7 +2068,8 @@ function unknownCode(v,cmd,io,bound,text){
   if(!LISTED_PROGRAM.test(n)&&!bound.fns?.has(cw[0])){
    for(const o of codeOptions(n,cw)){
     if(filled(o.i))return UNKNOWN_CODE(`${n} のoptionで渡すcode・commandが変数・コマンド置換・入力で決まる`);
-    if(!o.shell&&(holds(HINT,o.v,bound)&&holds(PROGRAMS,o.v,bound)||runsCode(n,o.v)))return UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る`);
+    if(!o.shell&&signs(o.v,bound))return sure(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が一覧の操作を起動し得る`));
+    if(!o.shell&&runsCode(n,o.v))return UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`);
    }
    const ls=launchStarts(cw);
    if(ls&&(v.xa||v.par)&&(ls.join||!ls.starts.length))return UNKNOWN_CODE(`xargs・parallel の入力が ${n} の起動するcommandになる`);
@@ -2098,7 +2114,7 @@ function unknownCode(v,cmd,io,bound,text){
   return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
  }
  const src=shell?shellSource(cw):interpSource(n,cw);
- const lit=texts=>!shell&&texts.some(t=>holds(HINT,t,bound)&&holds(PROGRAMS,t,bound)||runsCode(n,t))?UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作、または字句の定数でないcode・processを評価・起動し得る`):null;
+ const lit=texts=>shell?null:texts.some(t=>signs(t,bound))?sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作を起動し得る`)):texts.some(t=>runsCode(n,t))?UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`):null;
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
  // Words that may become options (up to the word that gives the code or the script): an expansion that may be split into
  // words, or the input of xargs or parallel put at the start of a word, may give -c or -e with a code; the input that they
@@ -2559,39 +2575,84 @@ const OUTBOUND_WRITES=/^(?:cp|mv|sync|rsync|download|checkout|pull|get-object)$/
 const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||OUTBOUND.test(n)&&!cw[0].includes('/')||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
 // The script files that the reading v runs: a shell's or an interpreter's file (or its < file), source, a command named
 // by a path.
-function recordRuns(cmd,v,bound){
+function recordRuns(cmd,v,bound,dir){
  const {cw}=v;
  if(!cw.length)return;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind)=>runs.push({key:pathKey(p),kind,n});
+ // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
+ const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p}:{}});
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
-  if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp');
-  if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp');
- }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined)add(cw[i],'shell');}
- else if(cw[0].includes('/'))add(cw[0],'exec');
+  if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp',src.at);
+  if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
+ }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined)add(cw[i],'shell',i);}
+ else if(cw[0].includes('/'))add(cw[0],'exec',0);
 }
 // The scripts run that the command wrote: WRITTEN for a file from an input that is not known, else the written text read
 // as the script (a shell's as shell code; an interpreter's as its code; a program's both ways), once per kind and name.
 function writtenRuns(bound,ctx){
  const m=bound.written;
- if(!m?.size||!bound.runs?.length)return null;
+ if(!bound.runs?.length)return null;
  const read=new Set();
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
-  if(r.key==='*'){if(bound.writtenUnknown)return WRITTEN;continue;}
+  if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);continue;}
+  let any=false;
   for(const key of [r.key,'*']){
-   const w=m.get(key),id=`${r.kind} ${r.n} ${key}`;
-   if(!w||read.has(id))continue;
-   if(w.unknown)return WRITTEN;
+   const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
+   if(!w)continue;
+   any=true;
+   if(read.has(id))continue;
+   if(w.unknown){unsure(bound,WRITTEN);continue;}
    read.add(id);
-   for(const t of w.texts){
-    if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:null},1,bound);if(d)return d;}
-    if(r.kind!=='shell'&&(holds(HINT,t,bound)&&holds(PROGRAMS,t,bound)||runsCode(r.n,t)))return UNKNOWN_CODE(`同じBash commandの中で書いたfileを ${r.n} が実行し、そのcodeが一覧の操作、または字句の定数でないcode・processを評価・起動し得る`);
-   }
+   for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile');if(d)return d;}
+  }
+  // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
+  if(!any&&r.path!==undefined){
+   const t=scriptFile(r,ctx,bound,read);
+   if(t===UNREADABLE)return UNREADABLE_SCRIPT;
+   if(t!==null){(bound.scriptTexts??=[]).push(t);const d=runText(r,t,bound,ctx,`script file ${r.path}`);if(d)return d;}
   }
  }
  return null;
+}
+// The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
+// an interpreter's as its code (a sign of the list in it asks; code that starts a process from a value not written is
+// not read: unsure); a program's both ways.
+function runText(r,t,bound,ctx,what){
+ if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
+ if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
+ if(r.kind!=='shell'&&runsCode(r.n,t))unsure(bound,UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`));
+ return null;
+}
+// #2548 (A1): the text of a script file that the Bash command runs by a literal path (bash deploy.sh, python3 s.py,
+// source ./env.sh, ./run.sh), resolved where the command runs (an absolute path, ~/, or relative to a known directory),
+// at most SCRIPT_FILES files of at most SCRIPT_BYTES each, paid for from the text bound. null: not read (not there, a
+// directory, a binary with a NUL in its start, or a relative path where the directory is not known: as before, it is
+// not read); UNREADABLE: a file that is there and cannot be read whole (too large, no permission, not a regular file).
+const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,UNREADABLE={};
+const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・読む権限が無い・通常のfileでない）';
+function scriptFile(r,ctx,bound,read){
+ let p=r.path;
+ if(p.startsWith('~/')){const h=bound.home;if(!h)return null;p=P.join(h,p.slice(2));}
+ else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return null;p=P.join(r.dir,p);}
+ p=P.normalize(p);
+ if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
+ read.add(p);
+ if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
+ let st;try{st=fs.statSync(p);}catch(e){return e?.code==='EACCES'?UNREADABLE:null;}
+ if(st.isDirectory())return null;
+ if(!st.isFile())return UNREADABLE;
+ // a binary (a NUL in its first bytes) is not a script, whatever its size
+ let head;try{const fd=fs.openSync(p,'r');try{head=Buffer.alloc(Math.min(st.size,8192));fs.readSync(fd,head,0,head.length,0);}finally{fs.closeSync(fd);}}catch{return UNREADABLE;}
+ if(head.includes(0))return null;
+ if(st.size>SCRIPT_BYTES)return UNREADABLE;
+ let t;try{t=fs.readFileSync(p,'utf8');}catch{return UNREADABLE;}
+ // the file pays for its reading as the Bash command does (TEXT_TIMES its length); past the bound it is not read whole
+ bound.text=(bound.text??TEXT_BASE)+TEXT_TIMES*t.length;
+ if(!spendText(bound,t.length))return UNREADABLE;
+ return t;
 }
 // The commands that close the groups, subshells and loops of a list, by the command (and the word) that opens them: the
 // redirections of a closing word (} < f, done <<< "$c") or of the redirections after ) (( sh ) < f). The same frames as
@@ -2889,12 +2950,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   }
   // A shell, eval or interpreter whose code is not in the Bash command (unknownCode) asks, after the code that is read
   // (a listed operation in it is named first).
-  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u)return u;}
+  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;unsure(bound,u);}}
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)return u;}
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
-  for(const v of [...views,...items])recordRuns(cmd,v,bound);
+  for(const v of [...views,...items])recordRuns(cmd,v,bound,run);
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);
@@ -2912,7 +2973,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    let op=null;
    for(const v of [...views,...items])op||=externalOperation(v.cw,r);
    for(const s of runs)op||=externalOperation(s,r,true);
-   return op||DEEP;
+   if(op)return op;
+   unsure(bound,DEEP);
   }
   for(const {cw,n,at,tok,item,reps} of [...views,...items]){
    let op=externalOperation(cw,r);
@@ -2967,7 +3029,70 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of bound.env)for(const d of dirs){const x=checkExternal(v,{cwd:ctx.cwd,dir:d},1,bound);if(x)return x;}
  }
  if(depth===0){const w=writtenRuns(bound,ctx);if(w)return w;}
+ // #2548: a command that is only not read (unsure) gives its first reason, marked for externalChangeDecision
+ if(depth===0&&bound.unsure){bound.unsureOnly=true;return bound.unsure;}
  return null;
+}
+
+// #2548 (owner: 外部の兆候がある時だけ確認): a sign that code not read may change something outside: in the Bash command
+// (read through its quotes, substitutions and here-documents by holds) or in a text written in it, a program of the list
+// that only changes something outside (TOOLS), a program of other uses with a word of its listed operations (SIGN_PAIRS),
+// or code from outside: a fetch from another host in the Bash command (bound.fetched: recordWrites), a URL, a network
+// program or a socket path (FROM_OUTSIDE). A command read only in part (cut) asks also with any listed program. The files
+// that the Bash command names are not read (as bash deploy.sh is not read); a name built from variables is not a sign.
+// #2548: the decision on a Bash command by the class of what checkExternal found, in one table (input class -> decision):
+// listed: a listed operation, or code whose text holds a sign of the list, or a script file that cannot be read whole;
+// unread-signed / unread-outside: code that is not read, with a sign of the list or of code from outside in the Bash
+// command or in a text written or read for it; unread: code that is not read, with neither; cut-*: the same for a
+// command read only in part (any listed program is a sign there).
+export const EXTERNAL_DECISION=Object.freeze({listed:'ask','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
+function decisionClass(op,command,bound){
+ const cut=op===CUT;
+ if(!cut&&!bound.unsureOnly)return 'listed';
+ const sign=externalSign(command,bound,cut);
+ return cut?sign?'cut-signed':'cut':sign==='outside'?'unread-outside':sign?'unread-signed':'unread';
+}
+// A sign of the list in one text: a program of the list that only changes something outside, or a program of other uses
+// with a word of its listed operations (git push or a word in a string, print('git push'), is not one).
+// The texts are read once (readTexts; past the bound b: a sign is not ruled out).
+const signIn=texts=>{const any=re=>texts.some(t=>re.test(t));return any(TOOLS)||SIGN_PAIRS.some(([p,w])=>any(p)&&any(w));};
+const signs=(t,b)=>{const texts=[];return !readTexts(t,b,texts)||signIn(texts);};
+const FROM_OUTSIDE=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet)\b|\w:\/\/|\/dev\/(?:tcp|udp)\//;
+function externalSign(command,bound,cut){
+ if(bound.fetched||bound.outside)return 'outside';
+ const top=[command];
+ for(const w of bound.written?.values()??[])top.push(...w.texts);
+ const b={left:READ_LIMIT,text:TEXT_TIMES*[...top,...bound.scriptTexts??[]].reduce((n,t)=>n+t.length,0)+TEXT_BASE},texts=[];
+ // past the bound: not read to the end, so a sign is not ruled out
+ if(!top.every(t=>readTexts(t,b,texts)))return true;
+ const any=re=>texts.some(t=>re.test(t));
+ if(any(FROM_OUTSIDE))return 'outside';
+ // a script file read from disk (scriptFile) was read as code: only a sign of the list in it counts (a URL in it is data
+ // unless its code fetches, which recordWrites finds)
+ const files=[];
+ if(!(bound.scriptTexts??[]).every(t=>readTexts(t,b,files)))return true;
+ return signIn(texts)||signIn(files)||cut&&(any(PROGRAMS)||files.some(t=>PROGRAMS.test(t)));
+}
+// The texts that holds tests for a word: s, and when it has a quote or a backslash, the words, substitutions and
+// here-documents that lex reads from it, each once (false: past the bound b). A text with a backslash is also tested with
+// the escapes that echo, printf and $'…' decode (\164erraform, gh\0040release, \x{74}; an escape that is not one of them gives
+// the next character), as code that prints it to a shell may decode them.
+const ESCAPES={a:'\x07',b:'\b',e:'\x1b',E:'\x1b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v'};
+const unescaped=s=>s.replace(/\\(?:x\{([0-9a-fA-F]{1,8})\}|x([0-9a-fA-F]{1,2})|[uU]([0-9a-fA-F]{1,8})|0?([0-7]{1,3})|c[\s\S]|([\s\S]))/g,
+ (m,xb,x,u,o,e)=>xb?String.fromCodePoint(Math.min(parseInt(xb,16),0x10ffff)):x?String.fromCharCode(parseInt(x,16)):u?String.fromCodePoint(Math.min(parseInt(u,16),0x10ffff)):o?String.fromCharCode(parseInt(o,8)):e===undefined?' ':ESCAPES[e]??e);
+function readTexts(s,b,out){
+ out.push(s);
+ if(s.includes('\\'))out.push(unescaped(s));
+ if(!QUOTED.test(s))return true;
+ if(!spendText(b,s.length))return false;
+ for(const t of lex(s)){
+  if(t.t==='w'){
+   if(t.v.length<s.length&&!readTexts(t.v,b,out))return false;
+   for(const x of t.subs)if(x.length<s.length&&!readTexts(x,b,out))return false;
+  }
+  if(t.heredoc!==undefined&&t.heredoc.length<s.length&&!readTexts(t.heredoc,b,out))return false;
+ }
+ return true;
 }
 
 /** Whether an ASC environment switch is turned off: 0, off, false or no, in any case. */
@@ -2983,8 +3108,8 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const op=checkExternal(command,{cwd});
- if(!op)return null;
+ const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined},op=checkExternal(command,{cwd},0,bound);
+ if(!op||EXTERNAL_DECISION[decisionClass(op,command,bound)]!=='ask')return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
 
