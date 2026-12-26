@@ -67,6 +67,18 @@ test('#2575: openFindingsOf names the unresolved answer of a reached question am
  assert.match(unknown.why,/^the verdict line counts high=0 medium=2, and the open lines name 1 \(r0-Q1, the unresolved answer of a reached question\); the open line "N2 \(Medium, same kind as M2\): a link is accepted\." has no High or Medium id; run that review again/);
  assert.doesNotMatch(unknown.why,/N1 \/ M2|Tests:/,'the notes are not blamed');
  assert.match(openFindingsDetail({status:status(1,asked,1),result:result()}).why,/the open lines name 0 High/);
+ // (independent review M1) A note labelled in bold with an id and a colon talks about a finding and is none, and an id the
+ // result also gives as resolved is not taken as the open one.
+ const notes=(...lines)=>['## ASC findings','- M1: resolved',...lines,'','Notes on what I checked:','- **M1:** the check holds','- **M1 / M2:** both hold','','ASC-REVIEW high=0 medium=1 low=0 question=0',''].join('\n');
+ assert.deepEqual(openFindingsOf({status:status(1),result:notes('- r0-Q1: unresolved (a:1, why)')}),['r0-Q1']);
+ assert.equal(openFindingsOf({status:status(1),result:notes('- N2 (Medium): x')}),null,'a resolved finding is not named as the open one');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:notes('- M3: a new path is accepted')}),['M3']);
+ assert.match(openFindingsDetail({status:status(1,[]),result:notes('- M1 (Medium): still holds')}).why,/name M1, which this result also gives as resolved/);
+ // (independent review L1) An answer written with an alias or a source mark is not quoted as a line without an id.
+ const aliasWhy=openFindingsDetail({status:status(2,aliased),result:result('- C1: unresolved (a:1, the Medium path)')}).why;
+ assert.doesNotMatch(aliasWhy,/C1: unresolved/);
+ const markedWhy=openFindingsDetail({status:status(2),result:result(`- r0-Q1 [source ${source}]: unresolved (a:1, the Medium path)`)}).why;
+ assert.match(markedWhy,/name 1 \(r0-Q1, the unresolved answer/);assert.doesNotMatch(markedWhy,/the open line "r0-Q1/);
 });
 
 test('#2575: the readers settle the unresolved answer of a question by the decision on that question, made after the re-check',()=>{

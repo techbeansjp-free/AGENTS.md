@@ -957,13 +957,16 @@ export const CLASS_FIX='（列挙で入力を読み分ける判定の抜けは�
 export const DESIGN_ESCALATION_HEADING='## ASC design escalation';
 export const DESIGN_ESCALATION_REPORT='ASC: 是正済みの指摘と同じ種類の新しい反例が残った。設計の見直しに切り替え、未解決の指摘と設計の選択肢を判断者へ報告する。承認された設計で変更全体を新しい初回レビューにかけるまで、mergeしない。';
 const designId=value=>typeof value==='string'&&/^[HM]\d+$/.test(value);
+// #2575 (independent review M1): a note under the findings heading labelled in bold with an id and a colon inside the
+// bold ("- **M1:** the check holds", "- **M1 / M2:** ...") talks about a finding and is none: it is not read as one.
+const NOTE_LABEL=/^\*\*[^*\n]*:\*\*/;
 const findingItems=text=>{
  const lines=unfencedLines(text),at=lines.findIndex(line=>line.trim()===FINDINGS_HEADING);
  if(at<0)return [];
  const items=[];
  for(const line of lines.slice(at+1)){
   if(/^#{1,2}\s/.test(line))break;
-  const id=/^-\s+\**([HM]\d+)\b/.exec(line)?.[1];
+  const id=NOTE_LABEL.test(line.replace(/^-\s+/,''))?null:/^-\s+\**([HM]\d+)\b/.exec(line)?.[1];
   if(id)items.push({id,line,resolved:/:\s*resolved\s*$/i.test(line)});
  }
  return items;
@@ -1038,17 +1041,22 @@ export function openFindingsDetail({status,result}){
   return {ids,why:null};
  }
  const lines=recheckLines(result);if(!lines)return none(`${counts}, and the result has no ${FINDINGS_HEADING} heading`);
- const named=[],unnamed=[];
- for(const line of lines.open){const id=/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1];if(id)named.push(id);else unnamed.push(line);}
+ const named=[],unnamed=[],notes=[];
+ for(const line of lines.open){if(NOTE_LABEL.test(line)){notes.push(line);continue;}const id=/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1];if(id)named.push(id);else unnamed.push(line);}
+ // An id this result also gives as resolved is named both ways: which is meant cannot be told (fail closed).
+ const resolvedIds=new Set(lines.resolved.map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean)),both=named.filter(id=>resolvedIds.has(id));
+ if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved`);
  // The reached questions this re-check was asked about, answered unresolved (the strict answer form: a note that only
  // names a question is not an answer). A question answered more than once is not one (questionResponseProblem stops it).
  const asked=Array.isArray(review.inScopeQuestions)?review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];
- const replies=asked.length?questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked}).replies:new Map();
+ const read=asked.length?questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked}):null,replies=read?.replies??new Map();
+ // The answer lines as written (an alias or a source mark is recorded in the canonical form), by their line index.
+ const resultLines=String(result??'').split(/\r\n?|\n/g),answerLines=new Set([...(read?.written?.values()??[])].flat().map(index=>resultLines[index]?.trim().replace(/^- /,'')));
  const answered=asked.map(entry=>entry.id).filter(id=>{const lines=replies.get(id)??[];return lines.length===1&&lines[0].startsWith(`- ${id}: unresolved`);});
  const ids=[...named,...answered],highs=named.filter(id=>id.startsWith('H')).length;
  if(highs===verdict.high&&ids.length===verdict.high+verdict.medium&&distinct(ids))return {ids,why:null};
  const told=ids.length?` (${[...named.map(id=>`${id}${id.startsWith('H')?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
- const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!asked.some(entry=>(replies.get(entry.id)??[]).some(reply=>reply.slice(2)===line)));
+ const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!answerLines.has(line.trim()));
  const shown=without.length?`; ${without.slice(0,3).map(line=>`the open line ${JSON.stringify(line.length>OPEN_LINE_SHOWN?`${line.slice(0,OPEN_LINE_SHOWN)}…`:line)} has no High or Medium id`).join('; ')}${without.length>3?` (and ${without.length-3} more)`:''}`:'; no other open line names High or Medium';
  const why=!distinct(ids)?`the open lines name an id more than once (${ids.join(', ')})`:highs!==verdict.high?`the open lines name ${highs} High`:`the open lines name ${ids.length}${told}`;
  return none(`${counts}, and ${why}${shown}`);
