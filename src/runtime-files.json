@@ -45,6 +45,7 @@
   "src/code-graph-check.mjs",
   "src/code-graph-checks.mjs",
   "src/code-graph-ontology.mjs",
+  "src/code-graph-query.mjs",
   "src/local-check.mjs",
   "src/merge-check.mjs",
   "src/risk-check.mjs",

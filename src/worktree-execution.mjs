@@ -138,12 +138,20 @@ function mainCheckout(repo){
   return path.basename(common)==='.git'?path.dirname(common):null;
  }catch{return null;}
 }
+// The code graph is never made at start: a new worktree may have no dependencies or build results for the extractors.
+// Where the project has its configuration, start names the query command, so a change can ask what a node is joined to
+// before it is made. Only the file's presence is looked at; a project without it sees nothing.
+const CODE_GRAPH_CONFIG='.agent-skill-chain/code-graph.json';
+export function codeGraphGuidance(repo){
+ try{if(!fs.statSync(path.join(repo,CODE_GRAPH_CONFIG)).isFile())return null;}catch{return null;}
+ return `このprojectにはコードグラフの設定がある（作っていない）。変える前に node ${shellArg(ascCli())} code-graph query ${shellArg(repo)} <点のID> [--reverse] でつながりを問い合わせられる。読み方は ${skillFile(IMPLEMENTATION)} の「コードグラフに問い合わせるとき」`;
+}
 function describeProject({repo,gitManaged},paths,dirs=()=>gitManaged?[mainCheckout(repo),repo]:[repo]){
- const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs});
- if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
+ const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs}),codeGraph=codeGraphGuidance(repo);
+ if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,...(codeGraph?{codeGraph}:{}),execution:'current-host-directory',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
- return {schema:'asc-worktree/v1',repo,head:git(repo,'rev-parse','HEAD'),...(guidance?{guidance}:{}),context,execution:'current-host-worktree',snapshot:false,providerLaunch:false,
+ return {schema:'asc-worktree/v1',repo,head:git(repo,'rev-parse','HEAD'),...(guidance?{guidance}:{}),context,...(codeGraph?{codeGraph}:{}),execution:'current-host-worktree',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this worktree','independent context review of actual diff, unless risk-check allows the light path','verified commit matches submitted PR and CI'],verified:false};
 }
@@ -255,6 +263,7 @@ export function createdView(created,start,next,environment=process.env,platform=
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
    ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
   ...(start&&start.gitManaged===false?{gitManaged:false}:{}),
+  ...(start?.codeGraph?{codeGraph:start.codeGraph}:{}),
   ...(start?.hostSandbox?{hostSandbox:start.hostSandbox}:{}),
  };
  return {...where,

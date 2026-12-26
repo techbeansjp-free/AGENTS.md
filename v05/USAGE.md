@@ -684,6 +684,22 @@ LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/li
 | 検査ごとの「未確認になる条件」に当たる対象（`may_`の線だけで決まらない等） | `unsure`として件数と場所が出る。失敗にはしない。読めない所（`unread`）があるだけでは`problem`を`unsure`へ下げず、`problem`のまま「この点には、読めない所がある」を添えて失敗する。`may_`の線でも、検査の条件に当たらなければ`problem`のまま |
 | 入口の中で終了値を隠す（`… \|\| true`等） | `review-run`が断るのは`--test-command`に渡した命令の形だけで、`testCommand`の入口のscript・Makefileの中は読まない。入口の中で失敗を隠さない |
 
+### 1点の問い合わせ
+
+`asc-v05 code-graph query <repo> <点のID> [--reverse]` は、同じ設定と抽出器でコードグラフを作り直し、1点のつながりをJSON（`schema: code-graph-query/v1`）で標準出力に出す。結果は書かず、古い結果も読まない。`code-graph.json`があるprojectでは、`start`・`worktree-create`の出力の`codeGraph`がこの命令を案内する（コードグラフは作らない）。
+
+| 項目 | 中身 |
+|---|---|
+| `confirmed`・`possible` | 聞いた点に直接つながる線だけ（`--reverse`では聞いた点に来ている線）。`may_`で始まる線が`possible` |
+| `uncertain_edges` | 前向きで、先までたどる途中に通った`may_`の線。直接の線は入れない。`--reverse`は先までたどらないので、いつも空 |
+| `unresolved` | 答えを全部と言えなくする読めない所。`read_next`（次に読む所）と`question`（確かめる問い）を持つ。前向きは、たどって着いた点（聞いた点を含む）の読めない所。`--reverse`は、聞いた点の種類へ線を引ける種類の点の読めない所。どちらも、点の決まらない読めない所を含む |
+| `complete` | `unresolved`・`possible`・`uncertain_edges`のどれかがあれば`false`。出た物で全部とは言えないので、「無い」と答えずに`read_next`を読む。`true`でも、コードグラフの扱う種類の中だけの話である |
+| `outside` | コードグラフが答えを持たない問い。毎回全部出す |
+
+前向きは、線を向きのとおりに、種類を問わず、行ける所までたどる。1度通った点は再び通らないので、循環があっても終わる。`complete: false`でもexit 0。設定が無い・誤り、抽出器の失敗、出力の形の誤り、無い点、コードグラフ自身の問題（`duplicate-id`・`unknown-kind`・`missing-node`）では、答えずにexit 1。
+
+問い合わせは、どの抽出器も読まないfile（未対応のfile）を`complete`に数えない。その点の先が未対応のfileにあれば、線も読めない所も出ないので、`code-graph check`が毎回出す未対応のfileの一覧と一緒に読む。
+
 ## Mac・Windowsネイティブ対応の検証入口
 
 対応対象はmacOS（Apple Silicon・Intel）とWindows 10／11。VM・WSL2を必須にしない。
