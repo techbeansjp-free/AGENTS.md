@@ -638,6 +638,28 @@ Claude Codeを登録すると、独立レビュー用のサブエージェント
 
 LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/list`で、ASCの入口がrepoスコープの有効なSkillとして認識されることを確認した。同じHostプロセスから別の未登録worktreeを照会すると、そこにはASC Skillが現れない。これはローカル一覧取得の実測であり、IDE・Claudeでの認識や、モデルがSkillを選んで開発を完走することの実証ではない。
 
+## コードグラフの検査（任意）
+
+`asc-v05 code-graph check <repo> [--output-dir <new-directory>]` は、プロジェクトが用意した抽出器（ソースを構文として読む普通のプログラム。AIは使わない）でソースから点と線を取り出し、抜けと矛盾をSQLで検査する。導入は選べる。`.agent-skill-chain/code-graph.json` が無いprojectでは、ASCのほかの命令はコードグラフに触れない。この命令を直接呼んで設定が無ければ、合格にせずexit 1で止まる。
+
+```json
+{
+  "schema": "code-graph-config/v1",
+  "extractors": [
+    { "name": "backend", "command": ["node", "scripts/code-graph/backend.mjs"], "covers": ["src/**/*.ts"], "timeout_seconds": 120 }
+  ],
+  "ignored": [{ "files": "docs/**", "reason": "動くコードではない" }],
+  "annotated": ["src/**/*.ts"]
+}
+```
+
+- 抽出器は書いた順に、引数の配列で（shellを通さず）起動する。作業directoryはrepoの根で、最後の引数にrepoの絶対pathを足す。標準入力には、それまでの抽出器の出力の `nodes`・`edges`・`unread`・`coverage` をつないだJSONを渡す（最初は4つとも空）。標準出力にはrepo全体の結果のJSONを1つだけ出す。時間は `timeout_seconds`（既定120秒）、出力は256MBまで。起動の前に、ASCの確認（Bashの命令と同じ判定）が拒否か確認と答えた抽出器は起動しない。抽出器は隔離されず、利用者と同じ権限でfileと環境変数に触れる。ASCの確認が通すのは外部を変えると読めない命令というだけで、抽出器が安全な証拠ではない。設定に書く抽出器は、中身を確かめた、ソースを読むだけのものにする。時間切れや中断のときは抽出器の子孫まで止める（WindowsはWindowsの`taskkill /T`に頼り、実機では確かめていない）。
+- 出力の形（未定義のkeyを含む）、検査が使う性質、IDが種類で始まることを確かめる。1つでも失敗、時間切れ、形の違いがあれば、残りの結果だけで検査せず全体をexit 1にする。
+- 例外は、対象の点のすぐ上の行（間は空行・コメント・属性の行だけ）に `// code-graph-allow(検査): 理由`（直さなくてよい。excluded）か `// code-graph-gap(検査): 理由と #<Issue番号>`（直すつもりの抜け。known）と書く。`#` のコメントも使える。読むのは `annotated` に当たるfileだけ。例外は抽出の後に読むため、`annotated` に当たるfileが抽出器の起動から例外を読み終えるまでに増減・変更されたら、点と例外が同じソースを見たと言えないのでexit 1にする。理由や番号の無い例外、無い検査の名前、指摘がもう無い例外は `stale-allow` のproblemになる。
+- 毎回、problem・known・excluded・unsure（ソースからは決められない）・照合する対象が0件の検査（「対象なし」。合格とは分ける）・読めない所・まとめで採らなかった物と理由・未対応のfile（Gitが追跡し、どの `covers` にも `ignored` にも当たらないfile。Gitのrepoでなければ「分からない」）・コードグラフが扱わない問いを表示する。
+- 結果の `code-graph.json`（1行1件、並びを揃えたJSON。同じ入力からは同じbyte）と `code-graph.sqlite` は、`--output-dir` の新しいdirectory（既定はOSの一時directory）に書く。この命令はrepoの中に書かない（抽出器が書かないことは保証しない）。
+- problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
+
 ## Mac・Windowsネイティブ対応の検証入口
 
 対応対象はmacOS（Apple Silicon・Intel）とWindows 10／11。VM・WSL2を必須にしない。
