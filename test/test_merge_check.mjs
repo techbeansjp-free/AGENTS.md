@@ -2498,7 +2498,7 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
 });
 
 // #2398: findings left by a branch that was merged and deleted do not stop an unrelated PR when the PR's merge target
-// tip (baseRefOid) contains their reviewed HEAD; a tip that does not contain it, or that Git lacks, keeps the stop.
+// tip (the base branch this run reads, #2546) contains their reviewed HEAD; a tip that does not contain it, or that Git lacks, keeps the stop.
 test('CLI: a deleted branch\'s findings in the merge target tip do not stop an unrelated PR',{skip:process.platform==='win32'},t=>{
  const {root,w,result,head,baseSha}=localFixture(t);
  const git=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -2511,13 +2511,13 @@ test('CLI: a deleted branch\'s findings in the merge target tip do not stop an u
  const run=()=>JSON.parse(spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--light','--local-check',result.evidence],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root}).stdout);
  recordReview({commonDir:path.join(root,'.git'),branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
- shim({...w,pr:{...w.pr,baseRefOid:tip}});
+ shim({...w,pr:{...w.pr,baseRefOid:tip},branch:{...w.branch,commit:{sha:tip}}});
  assert.equal(status(run(),'openFindings'),'pass','the deleted branch\'s reviewed HEAD is in the merge target tip');
  // #2434: with the old base as the tip the reviewed HEAD is in neither the tip nor the PR, so it is not the PR's.
- shim({...w,pr:{...w.pr,baseRefOid:baseSha}});
+ shim({...w,pr:{...w.pr,baseRefOid:baseSha},branch:{...w.branch,commit:{sha:baseSha}}});
  assert.equal(status(run(),'openFindings'),'pass','the reviewed HEAD is in neither the merge target nor the PR');
  for(const baseRefOid of [MAIN]){
-  shim({...w,pr:{...w.pr,baseRefOid}});
+  shim({...w,pr:{...w.pr,baseRefOid},branch:{...w.branch,commit:{sha:baseRefOid}}});
   const r=run();assert.equal(status(r,'openFindings'),'fail');assert.match(detail(r,'openFindings'),/open findings and its mapping is unknown/);
  }
 });
@@ -2535,7 +2535,7 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
  git('branch','-q','-D','merged-topic');
- const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.branch={protected:true,protection:w.protection,commit:{sha:baseRefOid}};w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  shim(tip);
@@ -2581,6 +2581,46 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
  }
 });
 
+// #2546: on a merge-queue base the PR takes no merge of the base, so its baseRefOid stays at the base of its last update.
+// The tip this run reads (the branch's commit) decides whether a record is merged work: a merged PR's record on
+// uncommitted content stops neither path once that tip contains it, although the stale baseRefOid does not. A tip local
+// Git lacks falls back to the baseRefOid (judged as before) and the failure names the fetch.
+test('CLI: records merged into the base tip this run reads count as merged with a stale baseRefOid',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-stale-base-ref-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base');git('switch','-q','-c','merged-topic');const merged=commit('merged work');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',baseSha);const head=commit('this PR'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:false}});
+ git('branch','-q','-D','merged-topic');
+ const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
+ const shim=readTip=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.branch={protected:true,protection:w.protection,commit:{sha:readTip}};
+  w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls={'o:merged-topic':[mergedPr]};
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
+  shim(tip);const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.equal(r.baseSha,baseSha);assert.equal(r.baseTip,tip);
+  // The settlement after the pass reads the same tip: its receipt carries it.
+  if(name==='reviewEvidence'){const dir=path.join(common,'asc-merge-check','review-settlements');const receipts=fs.readdirSync(dir).filter(file=>file.endsWith('.json')).map(file=>JSON.parse(fs.readFileSync(path.join(dir,file),'utf8')));
+   assert(receipts.length>0&&receipts.every(receipt=>receipt.baseSha===baseSha&&receipt.baseTip===tip),JSON.stringify(receipts));}
+  // A tip local Git lacks: judged at the stale baseRefOid, which does not contain the record, and the fetch is named.
+  shim('e'.repeat(40));const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
+  const f=JSON.parse(refused.stdout);assert.equal(status(f,name),'fail');assert.equal(f.baseTip,baseSha);
+  assert.match(detail(f,name),/\(merged-topic\) has open findings and its mapping is unknown/);
+  assert.match(detail(f,name),new RegExp(`the current tip ${'e'.repeat(40)} of main is not in local Git.*git fetch <remote> main`));
+ }
+ // (review L1) A judgement left unreadable with the tip missing locally names the fetch too.
+ const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.branch={protected:true,protection:w.protection,commit:{sha:'e'.repeat(40)}};
+ w.fail=args=>args[1]===`repos/${REPO}/compare/main...${head}`;
+ const unread=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:root});
+ assert.equal(status(unread,'openFindings'),'unreadable');assert.match(detail(unread,'openFindings'),/HTTP 502; the current tip e{40} of main is not in local Git.*git fetch <remote> main/);
+});
+
 // #2434: an unpushed local branch (no upstream) with open findings outside this PR and its merge target stops neither
 // merge-check path nor the settlement; once its commits are in this PR, both stop and name the branch.
 test('CLI: an unpushed branch\'s open findings outside the PR stop neither path; in the PR both stop by name',{skip:process.platform==='win32'},t=>{
@@ -2624,7 +2664,7 @@ test('CLI --review-status: another branch\'s question on a merge target commit d
  const [review]=reviewChain([{head,mergeBase:chainBase,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
  // The proof branch reviewed main's commit, left a question and was deleted (as 93b5adf on chore/2348-base-suffix-proof).
  rememberQuestionHead(common,tip,sha256('proof question'),'proof-topic',{count:1,result:'Q1 reach?',committedOnly:true});
- const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.branch={protected:true,protection:w.protection,commit:{sha:baseRefOid}};w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${chainBase}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  shim(tip);
@@ -3451,9 +3491,10 @@ test('#2504: a branch mapping changed after the record was judged fails at the f
  git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
  git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
  const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
- // The change is made when the base rules are read: after the review record and the open findings were judged.
+ // The change is made when the PR HEAD's check runs are read: after the review record and the open findings were judged
+ // (#2546 reads the base rules before them).
  let change=null;
- w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/rules/branches/main`)){const c=change;change=null;c();}return false;};
+ w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/commits/${head}/check-runs`)){const c=change;change=null;c();}return false;};
  const upstream=()=>{git('config','branch.feature.remote','origin');git('config','branch.feature.merge','refs/heads/feature');};
  const reset=()=>{spawnSync('git',['-C',repo,'config','--unset','branch.feature.remote']);spawnSync('git',['-C',repo,'config','--unset','branch.feature.merge']);};
  const withStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common}])},{runner:runner(w),sleep:()=>{}});

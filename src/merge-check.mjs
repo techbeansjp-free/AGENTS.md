@@ -379,6 +379,11 @@ function recordGitDir(outputDir){
  return dir&&fs.existsSync(path.join(dir,'HEAD'))?dir:null;
 }
 
+/** #2546: whether local Git at dir has the commit sha (no fetch; GIT_* of the caller left out, as the other reads here). */
+function hasCommit(dir,sha){
+ const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^GIT_/i.test(name)));
+ return spawnSync('git',['-C',dir,'--no-replace-objects','cat-file','-e',`${sha}^{commit}`],{encoding:'utf8',timeout:10000,env}).status===0;
+}
 /** The worktree the first review ran in (status.targetDirectory), the local clone a base merge is reproduced in. */
 function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;return typeof dir==='string'&&dir&&fs.existsSync(dir)?dir:null;}
 
@@ -1060,7 +1065,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
  // Date.now, the clock the merge evidence is written and judged by (src/merge-evidence.mjs).
  const readStartedAt=new Date(Date.now()).toISOString();
- let prData;
+ let prData,judgedTip=null;
  try{
   prData=readPr(gh,repo,pr);
   if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);prData=readPr(gh,repo,pr);}
@@ -1092,7 +1097,18 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   if(typeof queue!=='boolean')items.push(item('mergeQueue','unreadable','whether the base requires a merge queue (isMergeQueueEnabled) could not be read'));
   const headRepo=prData.headRepository?.nameWithOwner;
   // #2398: the merge target's current tip decides whether an unmapped branch's record is already merged work.
-  const baseTip=SHA.test(prData.baseRefOid??'')?prData.baseRefOid:null;
+  // #2546: that tip is the one this run reads (baseRules' baseSha), read before the judgements that use it, not the PR's
+  // baseRefOid (the base at the PR's last update, which stays behind on a merge-queue base the PR takes no merge of).
+  // merge-check does not fetch: a tip local Git lacks is replaced by baseRefOid (what was judged before #2546, never
+  // more records counted as merged), and a failure then names the fetch that lets the current tip decide.
+  let rules=null,rulesError=null;
+  try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){rulesError=error;}
+  const staleTip=SHA.test(prData.baseRefOid??'')?prData.baseRefOid:null,readTip=SHA.test(rules?.baseSha??'')?rules.baseSha:null;
+  const tipGit=reviewLocal(reviewStatus)??localWorktree;
+  const baseTip=readTip&&(!tipGit||readTip===staleTip||hasCommit(tipGit,readTip))?readTip:staleTip;
+  judgedTip=baseTip;
+  const tipNote=readTip&&baseTip!==readTip?`; the current tip ${readTip} of ${base} is not in local Git, so records merged into ${base} were judged against the PR's older base ${staleTip??'(none)'}: fetch ${base} (git fetch <remote> ${base}) and run merge-check again`:'';
+  const withTipNote=entry=>['fail','unreadable'].includes(entry?.status)&&tipNote?{...entry,detail:`${entry.detail}${tipNote}`}:entry;
   if(typeof headRepo!=='string'||!/^[-\w.]+\/[-\w.]+$/.test(headRepo))items.push(item('headRepository','fail','The PR head repository cannot be identified'));
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
@@ -1101,10 +1117,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`)
    :queue===true&&ms==='BLOCKED'?item('mergeState','unreadable','mergeStateStatus BLOCKED on a base that requires a merge queue; decided after the base rules are read')
    :item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
+  if(!reviewStatus&&localWorktree)items.push(withTipNote(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
-  }));
+  })));
   let questionCheck=null;
   let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
@@ -1112,7 +1128,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
     try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
-    items.push(evidence);
+    items.push(withTipNote(evidence));
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
     // --reviewed carries no status.json, so the questions cannot be matched: a PR body that records some must not pass
@@ -1136,8 +1152,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   }
   const unsettled=marker=>markedLines(prData.body,marker).filter(line=>!settled.some(q=>q.id===line.split(/\s+/)[0]));
   if(!questionCheck&&(unsettled(QUESTION_LINE).length||unsettled(QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
-  let rules=null;
-  try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
+  if(rulesError)items.push(item('requiredChecks','unreadable',rulesError.message),item('upToDate','unreadable',rulesError.message));
   // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
   const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
   if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules,()=>commitsAttributed(gh,repo,pr));
@@ -1176,6 +1191,6 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status)),observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
  const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }
