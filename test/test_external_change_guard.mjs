@@ -2435,6 +2435,25 @@ test('#2576 (re-check 1 M2): the whole argument of eval is read as before',()=>{
   `perl -e 'eval(""); print q{spawn(x)}'`,`perl -e 'eval "1" or print q{spawn(x)}'`,`perl -e 'my @a = (eval "1", q{spawn(x)})'`])
   assert.equal(decide(c),null,c);
 });
+// #2576 (new first review 2, M1, M2): a / after a method, a name in a package or $# divides (the code between is read), and
+// a y after $# is not tr; a directory letter among bundled short options of a launcher (mise exec -qC d, pnpm -rC d,
+// poetry -qC d) moves the command, and after a letter that may take a value the directory is not known.
+test('#2576 (new first review 2 M1, M2): perl division after a method and bundled directory options',t=>{
+ for(const c of [`perl -e 'STDOUT->print / system(shift) / 1' "$CMD"`,`perl -e 'Foo::print / system(shift) / 1' "$CMD"`,
+  `perl -e '$#y + system(shift) + 1 + 0' "$CMD"`])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of [`perl -ne 'print if /spawn(x)/' f`,`perl -ne 'print if m{exec(x)}' f`])assert.equal(decide(c),null,c);
+ const dir=tempDir('asc-external-launch-bundle-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'b','work');
+ for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.mkdirSync(path.join(wt,'src'));
+ const W=sq(work),S=sq(path.join(wt,'src'));
+ for(const c of [`mise exec -qC ${W} -- git reset --hard`,`mise exec -qC${work} -- git reset --hard`,`mise exec -jC ${S} -- git reset --hard`,
+  `pnpm -rC ${W} exec git reset --hard`,`poetry -qC ${W} run git reset --hard`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ assert.match(decide(`mise exec -qC ${W} -- git reset --hard`,wt)?.reason??'',/別の作業場所/);
+ for(const c of [`mise exec -qC ${S} -- git reset --hard`,`pnpm -rC ${S} exec git reset --hard`])assert.equal(decide(c,wt),null,c);
+});
 // #2576 (CodeRabbit): a here-document in perl code leaves the text as it was (its bounds are not read); a method or a
 // name after spaces ($o-> s(…)) is not the operator; the value of a match, a substitution (s///r) or tr is not a constant
 // (it comes from the input), while q and qw are; a script under mise exec --cd is read in that folder.

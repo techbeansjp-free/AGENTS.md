@@ -1579,6 +1579,10 @@ function launchStarts(cw){
     const w=cw[i];
     if(w==='--'){if(i+1<cw.length)out.push(i+1);break;}
     if(spec.value.test(w)){i++;amb=false;continue;}
+    // bundled short options (mise exec -qC d): the first letter that takes a value takes the rest of the word, or the
+    // next word when it is the last letter
+    const lt=/^-([A-Za-z]{2,})$/.exec(w)?.[1],vj=lt?[...lt].findIndex(c=>spec.value.test(`-${c}`)):-1;
+    if(vj>=0){if(vj===lt.length-1)i++;amb=false;continue;}
     if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');continue;}
     out.push(i);
     if(!amb&&!spec.tools)break;
@@ -1613,16 +1617,27 @@ function launchStarts(cw){
 const CUT_STARTS=Object.freeze([-1]);
 // The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd, pnpm -C, yarn and
 // bun --cwd, poetry -C) run the command
-// that starts at k in, in order ('$': a word with an expansion, or no word after the option)
+// that starts at k in, in order ('$': a word with an expansion, or no word after the option). A short option among
+// others (mise exec -qC d, pnpm -rC d): its value is the rest of the word or the next word, after letters that take no
+// value; after a letter that may take one, or a letter the hook does not know, the directory is not known ('$')
+const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
 function launchDirs(cw,k){
  const spec=LAUNCHERS.get(base(cw[0])),out=[];
  if(!spec?.dir)return out;
+ const dirLetters=LETTERS.filter(c=>spec.dir.test(`-${c}`));
  for(let i=1;i<k;i++){
   const w=cw[i];
   if(w==='--')break;
   if(spec.dir.test(w)){out.push(cw[i+1]??'$');i++;continue;}
   const m=spec.dirGlued.exec(w);
   if(m){out.push(m[1]);continue;}
+  const b=/^-([A-Za-z]+)/.exec(w),j=b?[...b[1]].findIndex(c=>dirLetters.includes(c)):-1;
+  if(j>0){
+   const rest=w.slice(j+2),plain=[...b[1].slice(0,j)].every(c=>!spec.value?.test(`-${c}`));
+   if(!plain){out.push('$');continue;}
+   if(rest)out.push(rest);else{out.push(cw[i+1]??'$');i++;}
+   continue;
+  }
   if(spec.value?.test(w))i++;
  }
  return out.map(d=>/[$`]/.test(d)?'$':d);
@@ -2422,7 +2437,8 @@ function perlCode(t){
  const term=j=>{
   let k=j-1;while(k>=0&&/\s/.test(t[k]))k--;
   if(k<0)return true;
-  if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*]/.test(t[s-1]??'')&&PERL_TERM_WORD.test(t.slice(s,k+1));}
+  // a word after a sigil, $#, ->, :: or ' (a variable, a method, a name in a package) is an operand: the / after it divides
+  if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*#:'>]$/.test(t.slice(0,s).trimEnd())&&PERL_TERM_WORD.test(t.slice(s,k+1));}
   return /[(,;{!=~&|?:]/.test(t[k]);
  };
  // the body of a string in the argument of eval, as code on lines of its own
@@ -2449,7 +2465,7 @@ function perlCode(t){
    if(ev&&!ev.depth&&/^(?:or|and|xor|if|unless|while|until|for|foreach)$/.test(w)&&!/\w/.test(pre)){if(!ev.any)return t;ev=null;i=j;continue;}
    if(ev)ev.any=true;
    // CodeRabbit: a method or a name after spaces ($o-> s(…), Foo:: s) is not the operator
-   if(PERL_QUOTE.test(w)&&/\w/.test(c)&&!/[\w$@%&*:>-]/.test(pre)&&!/\bsub$|->$|::$|[$@%&*]$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
+   if(PERL_QUOTE.test(w)&&/\w/.test(c)&&!/[\w$@%&*:>#'-]/.test(pre)&&!/\bsub$|->$|::$|[$@%&*]$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
    else{i=j;continue;}
   }
   else if(c==='/'&&term(i)){w='m';at=i;}
