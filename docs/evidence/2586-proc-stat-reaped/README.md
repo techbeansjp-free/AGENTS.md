@@ -18,7 +18,7 @@ run 51980222045 attempt 1（linux job、2026-12-27 02:23 JST）。試験は 215m
 
 ## 付録B：Linux での観測（observed.txt）
 
-`docker run --rm -v <この directory>:/p:ro node:24 sh -c 'uname -r; node --version; node /p/probe.cjs 500'` の出力。1行目が kernel、2行目が node の版。各行は、子を SIGKILL して回収する間に別 process が読んだ状態の列（同じ状態の連続は1つにまとめた）と、その間の start が一つだったか（`sameStart`）、およびその回数。500回のうち、Z の後に X を読んだ列が45回あり、どれも start は同じだった。
+`docker run --rm -v <この directory>:/p:ro node:24 sh -c 'uname -r; node --version; node /p/probe.mjs 500'` の出力。1行目が kernel、2行目が node の版。各行は、子を SIGKILL して回収する間に別 process が読んだ状態の列（同じ状態の連続は1つにまとめた）と、その間の start が一つだったか（`sameStart`）、およびその回数。500回のうち、Z の後に X を読んだ列が44回あり、どれも start は同じだった。
 
 ## 付録C：修正前の判定での失敗（before-fix.txt）
 

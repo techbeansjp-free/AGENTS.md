@@ -1,8 +1,9 @@
 // #2586: on Linux, how /proc/<pid>/stat reads while a child is killed and reaped by its parent. The parent (this file)
 // starts a child, kills it with SIGKILL and reaps it (libuv waits for it); another process (the same file with
 // `observe`) reads the child's stat as fast as it can meanwhile and reports each distinct (state, start) it read.
-// Usage: node probe.cjs [count]  ->  JSON: {sequence: times}
-const fs=require('fs'),{spawn}=require('child_process');
+// Usage: node probe.mjs [count]  ->  JSON: {sequence: times}
+import fs from 'node:fs';import {spawn} from 'node:child_process';import {fileURLToPath} from 'node:url';
+const self=fileURLToPath(import.meta.url);
 if(process.argv[2]==='observe'){
  let buf='';
  process.stdin.on('data',d=>{buf+=d;let i;while((i=buf.indexOf('\n'))>=0){const pid=buf.slice(0,i);buf=buf.slice(i+1);
@@ -11,7 +12,7 @@ if(process.argv[2]==='observe'){
    if(s!==last){seq.push(s);last=s;}if(s.startsWith('gone')||Date.now()>end)break;}
   process.stdout.write(JSON.stringify(seq)+'\n');}});
 }else{
- const obs=spawn(process.execPath,[__filename,'observe'],{stdio:['pipe','pipe','inherit']});
+ const obs=spawn(process.execPath,[self,'observe'],{stdio:['pipe','pipe','inherit']});
  let out='';const waiters=[];obs.stdout.on('data',d=>{out+=d;let i;while((i=out.indexOf('\n'))>=0){const l=out.slice(0,i);out=out.slice(i+1);waiters.shift()(l);}});
  const next=()=>new Promise(r=>waiters.push(r));
  (async()=>{const counts={};const N=Number(process.argv[2]||500);

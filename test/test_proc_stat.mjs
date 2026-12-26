@@ -1,6 +1,6 @@
 // #2586: the liveness read from /proc/<pid>/stat. A process that is killed and reaped reads S or R, then Z, then X
 // (being reaped), then not at all (ENOENT, or ESRCH between the open and the read), with the same start throughout:
-// docs/evidence/2586-proc-stat-reaped records it on Linux (probe.cjs, observed.txt: Z then X in 45 of 500). These
+// docs/evidence/2586-proc-stat-reaped records it on Linux (probe.mjs, observed.txt: Z then X in 44 of 500). These
 // replay such sequences through an injected reader, so they run on any platform.
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {endedState,parseStat,readStat,runningStart} from '../src/proc-stat.mjs';
