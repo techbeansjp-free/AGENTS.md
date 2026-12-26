@@ -252,24 +252,30 @@ function shellOf(token,code){
 // an expansion, a brace, and in a field or option value a glob) is not read.
 function apiWords(cw,tokens,code){
  if(!cw.length||base(cw[0])!=='gh')return null;
- const shell=tokens.map(t=>shellOf(t,code));
+ let shell=tokens.map(t=>shellOf(t,code));
  const changed=(k,value=true)=>shell[k]?.expand||shell[k]?.brace||value&&shell[k]?.glob;
+ // gh takes the options of api before it too (gh -H x api …, gh --hostname h api …): the options before the
+ // subcommand are skipped with the gh pr merge and the gh api tables, and read below with the others.
  let i=1,shifted=false;
  for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i,false);i++){
   if(cw[i]==='-h'||cw[i]==='--help')return null;
-  if(VALUE_OPTION.test(cw[i])){i++;if(changed(i,false))shifted=true;}
+  if(VALUE_OPTION.test(cw[i])||API_VALUE.has(cw[i])){i++;if(changed(i,false))shifted=true;}
  }
- if(cw[i]!=='api'&&!changed(i,false))return shifted&&cw.slice(i).some((w,k)=>MAY_BE_API(w)||changed(i+k,false))?{unreadable:true}:null;
  // A subcommand, or the value of an option before it, that the shell may change may vanish or split into words
- // (gh $X api …, gh $A -f …, gh -t $X graphql …): where the subcommand is is not known. Such a call is not read when a
- // later word may be part of gh api with a body (api, graphql, the name, a field or --input) or may itself be changed;
- // else it is not gh api with an enqueue (gh "$S" view 12).
- // A literal api after it is read as the subcommand (the words before it vanish: gh $X api …).
+ // (gh $X api …, gh $A -f …, gh -t $X graphql …): where the subcommand is is not known. A literal api after it is read
+ // as the subcommand. Without one, the call is not read when a later word may be part of gh api with a body (graphql,
+ // the name, a field or --input) or may itself be changed; else it is not gh api with an enqueue (gh "$S" view 12).
+ // What the variable itself holds is a command built at run time.
  if(changed(i,false)||shifted){
   const k=cw.indexOf('api',i+1);
-  if(k>0)return apiWords(['gh',...cw.slice(k)],[tokens[0],...tokens.slice(k)],code);
-  return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n,false))?{unreadable:true}:null;
+  if(k<0)return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n,false))?{unreadable:true}:null;
+  i=k;
  }
+ else if(cw[i]!=='api')return null;
+ // The words before the subcommand are read as gh api's: the subcommand is moved to the front.
+ const order=[0,i,...cw.keys()].filter((k,n,all)=>n<2||k!==0&&k!==i);
+ if(i>1){cw=order.map(k=>cw[k]);tokens=order.map(k=>tokens[k]);shell=order.map(k=>shell[k]);}
+ i=1;
  const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
  const take=(name,text,expand)=>{
   if(name==='-X'||name==='--method')call.method.push({text,expand});

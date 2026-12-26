@@ -66,6 +66,8 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `env GH_DEBUG= gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
   `sh -c "gh api graphql -f query='${MUTATION.replaceAll('$','\\$')}' -f id=${ID} -f h=${H}"`,
   `g'h' a"pi" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
+  // gh reads the options of api before it too.
+  `gh -H 'X-A: b' api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh -f id=${ID} -f h=${H} api graphql -f query='${MUTATION}'`,
   // An escaped \$ in double quotes is literal (lex marks the word as an expansion all the same).
   `gh api graphql -f query="${MUTATION.replaceAll('$','\\$')}" -f id="${ID}" -f h="${H}"`,
  ]){
@@ -94,6 +96,8 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
   'gh $X api graphql --input q.json',`gh $X api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
   `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json',
+  // Options of gh api written before it.
+  'gh --hostname github.com api graphql --input q.json',`gh -f id=${ID} -f h=${H} api graphql -F query=@q.graphql`,
   `gh "$SUB" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh api graphql -f "$KEY"='${MUTATION}' -f id=${ID} -f h=${H}`,
  ]){
   const d=decide(root,command);
@@ -128,7 +132,8 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
   `gh api graphql --paginate -f query="query(\\$endCursor:String){viewer{repositories(first:10,after:\\$endCursor){nodes{name}}}}"`,
   `gh api graphql -f query='{viewer{login}}' --jq=.data[0]`,'gh api repos/o/r/issues?state=open',`gh "$SUB" view 12`,
   // gh's own placeholders are not brace expansion.
-  'gh api repos/{owner}/{repo}/pulls --input body.json','gh api repos/{owner}/{repo}/contents/a,b.json -X PUT --input body.json',`gh api graphql -f query={viewer{login}}`,
+  'gh api repos/{owner}/{repo}/pulls --input body.json','gh api repos/{owner}/{repo}/contents/a,b.json -X PUT --input body.json',
+  'gh --hostname github.com api repos/o/r/pulls/12',`gh -H 'X-A: b' api graphql -f query='{viewer{login}}'`,'gh pr view api','gh pr comment 12 -F body.md',`gh api graphql -f query={viewer{login}}`,
   // The stop command merge-check prints (dequeue) is not a merge.
   `gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${ID}`,
   'gh api --help','gh api graphql -h','echo enqueuePullRequest','gh pr view 12 --json id',
