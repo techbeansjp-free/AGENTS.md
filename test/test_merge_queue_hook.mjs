@@ -68,8 +68,6 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `g'h' a"pi" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
   // An escaped \$ in double quotes is literal (lex marks the word as an expansion all the same).
   `gh api graphql -f query="${MUTATION.replaceAll('$','\\$')}" -f id="${ID}" -f h="${H}"`,
-  // A subcommand written with a variable is read as gh api.
-  `gh "$SUB" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
  ]){
   assert.deepEqual(queueCalls(command),[{id:ID,sha:H}],command);
   assert.equal(decide(root,command),null,command);
@@ -91,7 +89,10 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `gh api graphql -f {query,query}='${MUTATION}' -f id=${ID} -f h=${H}`,
   `gh api graphql -f query='${MUTATION}' -f id=${ID} -f h={${H},${H}}`,
   // A glob in a field may name a file; a word after the endpoint written with a variable may be an option.
-  `gh api graphql -f query=* -f id=${ID} -f h=${H}`,`gh api graphql "$ARG"`,`gh "$SUB" graphql -f query="$Q"`,`gh api graphql -f "$KEY"='${MUTATION}' -f id=${ID} -f h=${H}`,
+  `gh api graphql -f query=* -f id=${ID} -f h=${H}`,`gh api graphql "$ARG"`,`gh "$SUB" graphql -f query="$Q"`,
+  // A subcommand the shell may change may vanish or split (X empty, A="api graphql").
+  `gh $X api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
+  `gh "$SUB" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh api graphql -f "$KEY"='${MUTATION}' -f id=${ID} -f h=${H}`,
  ]){
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);assert.match(d.reason,/命令の文字から読めない/,command);
@@ -124,6 +125,8 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
   `gh api graphql --paginate -f query='query($endCursor:String){viewer{repositories(first:10,after:$endCursor){nodes{name}}}}'`,
   `gh api graphql --paginate -f query="query(\\$endCursor:String){viewer{repositories(first:10,after:\\$endCursor){nodes{name}}}}"`,
   `gh api graphql -f query='{viewer{login}}' --jq=.data[0]`,'gh api repos/o/r/issues?state=open',`gh "$SUB" view 12`,
+  // gh's own placeholders are not brace expansion.
+  'gh api repos/{owner}/{repo}/pulls --input body.json',`gh api graphql -f query={viewer{login}}`,
   // The stop command merge-check prints (dequeue) is not a merge.
   `gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${ID}`,
   'gh api --help','gh api graphql -h','echo enqueuePullRequest','gh pr view 12 --json id',

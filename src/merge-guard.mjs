@@ -229,25 +229,25 @@ const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate'
 const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i,NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // What the shell may still do to a word, from its text as written (code.slice(start, adjacent)): expand (a $ or `
 // outside single quotes and not escaped: lex marks a double-quoted escaped \$ as an expansion too, though its value is
-// literal), brace (an unquoted {: bash's brace expansion, which lex does not apply, may join a name such as
-// '{enqueue,enqueue}'PullRequest) and glob (an unquoted *, ? or [, which may name files). A word without its text keeps
+// literal), brace (an unquoted { followed by an unquoted , or ..: bash's brace expansion, which lex does not apply, may
+// join a name such as '{enqueue,enqueue}'PullRequest; gh's own {owner} has neither) and glob (an unquoted *, ? or [, which may name files). A word without its text keeps
 // lex's expand and counts as both.
 function shellOf(token,code){
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
  if(raw===null)return {expand:!!token?.expand,brace:true,glob:true};
- let q=null,expand=false,brace=false,glob=false;
+ let q=null,expand=false,open=false,brace=false,glob=false;
  for(let i=0;i<raw.length;i++){
   const c=raw[i];
   if(q==="'"){if(c==="'")q=null;continue;}
   if(c==='\\'){i++;continue;}
   if(c==='$'||c==='`'){expand=true;continue;}
   if(q==='"'){if(c==='"')q=null;continue;}
-  if(c==="'"||c==='"')q=c;else if(c==='{')brace=true;else if('*?['.includes(c))glob=true;
+  if(c==="'"||c==='"')q=c;else if(c==='{')open=true;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c))glob=true;
  }
  return {expand,brace,glob};
 }
 // The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
-// or help). A subcommand written with a variable (gh "$S" …) is read as gh api. A word the shell may change (shellOf:
+// or help), or {unreadable} (a subcommand the shell may change, see below). A word the shell may change (shellOf:
 // an expansion, a brace, and in a field or option value a glob) is not read.
 function apiWords(cw,tokens,code){
  if(!cw.length||base(cw[0])!=='gh')return null;
@@ -256,6 +256,9 @@ function apiWords(cw,tokens,code){
  let i=1;
  for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i,false);i++){if(cw[i]==='-h'||cw[i]==='--help')return null;if(VALUE_OPTION.test(cw[i]))i++;}
  if(cw[i]!=='api'&&!changed(i,false))return null;
+ // A subcommand the shell may change may vanish or split into words (gh $X api …, gh $A -f …): it is not read as api.
+ // Such a call is not read when a later word holds the name or may itself be changed; else it is not gh api with an enqueue.
+ if(changed(i,false))return cw.slice(i+1).some((w,k)=>w.includes(ENQUEUE)||changed(i+1+k,false))?{unreadable:true}:null;
  const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
  const take=(name,text,expand)=>{
   if(name==='-X'||name==='--method')call.method.push({text,expand});
@@ -327,6 +330,7 @@ function enqueueBinding(doc,fields){
 // The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
 function queueCall(cw,tokens,code){
  const call=apiWords(cw,tokens,code);
+ if(call?.unreadable)return {problem:'unreadable'};
  if(!call||call.endpoint===null)return null;
  const literalGet=call.method.length>0&&call.method.every(x=>!x.expand&&x.text.toUpperCase()==='GET');
  const graphql=call.endpoint.expand?!literalGet&&(call.method.length>0||call.fields.length>0||call.input):GRAPHQL.test(call.endpoint.text);
