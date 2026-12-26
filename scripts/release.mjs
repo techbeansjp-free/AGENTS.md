@@ -31,7 +31,10 @@ export async function nextVersion({api,repo,sha}){
  return `0.5.${Math.max(max+1,floor)}`;
 }
 // A merge can land while a required check is re-running (for example after ready_for_review); wait for it to settle.
-export const checkWait={timeoutMs:20*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
+// After a queue, macos is the push run on main, which starts with the release and may wait for a macOS runner: a run not
+// acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it, up to 8 attempts (#2547). Its
+// unsuccessful result is held as pending for pushTimeoutMs, so that a rerun can still pass the release.
+export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
 export const pullScanPages=3;
@@ -57,7 +60,7 @@ async function checkRuns(api,prefix,commit){
  }
 }
 export async function verify({api,repo,sha,version,wait={}}){
- const {timeoutMs,intervalMs,sleep,now}={...checkWait,...wait};
+ const {timeoutMs,pushTimeoutMs,intervalMs,sleep,now}={...checkWait,...wait};
  releaseVersion(version);demand(/^[0-9a-f]{40}$/.test(sha),'Invalid source SHA');
  const prefix=`/repos/${repo}`;
  const main=await api(`${prefix}/commits/main`);demand(main.sha===sha,'Source must be current main');
@@ -102,16 +105,20 @@ export async function verify({api,repo,sha,version,wait={}}){
   for(const commit of new Set(checks.map(testedOf)))runsOf.set(commit,await checkRuns(api,prefix,commit));
   selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)&&!(pushed(name)&&r.conclusion==='skipped')).sort((a,b)=>b.id-a.id)[0]]));
   verifiedRuns=new Map();
-  let pending=false,failed=false;
-  for(const check of selected.values()){
+  let pending=false,failed=false,pushPending=false;
+  for(const [name,check] of selected){
+   if(pushed(name)&&!(check?.status==='completed'&&check.conclusion==='success')){pushPending=true;continue;}
    if(check?.status!=='completed'){pending=true;continue;}
    if(check.conclusion!=='success'){failed=true;continue;}
    const runId=/\/actions\/runs\/(\d+)\//.exec(check.details_url??'')?.[1];
    if(runId&&!verifiedRuns.has(runId))verifiedRuns.set(runId,await api(`${prefix}/actions/runs/${runId}`));
    if(runId&&verifiedRuns.get(runId).status!=='completed')pending=true;
   }
-  if(failed||!pending||now()-started>=timeoutMs)break;
+  const elapsed=now()-started;
+  if(failed||!(pending||pushPending)||elapsed>=timeoutMs&&(pending||elapsed>=pushTimeoutMs))break;
   await sleep(intervalMs);waited=true;
+  // A newer main makes this release fail anyway; stop waiting (macos can hold the wait for pushTimeoutMs).
+  demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
  }
  // Main may advance while waiting; stop here instead of building an artifact publish would reject.
  if(waited)demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');

@@ -25,10 +25,10 @@ const decideSource=(()=>{
 })();
 
 // current is the run as read just before the POST; by default it is the run of the event, still at the same attempt.
-function decide(t,{run,jobs,runs={workflow_runs:[]},current=run}){
+function decide(t,{run,jobs,runs={workflow_runs:[]},current=run,repository}){
  const dir=tempDir('asc-rerun-decide-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const files=['event.json','jobs.json','runs.json','current.json'].map(name=>path.join(dir,name));
- [{workflow_run:run},jobs,runs,current].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
+ [{workflow_run:run,...(repository?{repository}:{})},jobs,runs,current].forEach((value,i)=>fs.writeFileSync(files[i],JSON.stringify(value)));
  const r=spawnSync(process.execPath,['--input-type=module','-',...files],{input:decideSource,encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);const [decision,...prs]=r.stdout.trim().split(' ');
  return {decision,reason:r.stderr.trim().split('\n').at(-1),...(prs.length?{prs}:{})};
@@ -44,6 +44,14 @@ test('a run whose only failed job was not acquired by a runner is rerun, also wh
   assert.equal(run.conclusion,'failure');assert.ok(jobs.jobs.some(job=>job.conclusion==='cancelled'&&job.steps.length===0));
   assert.equal(decide(t,{run,jobs,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'rerun',id);
  }
+});
+
+// #2547: the merge queue skips macOS, which runs again on the push to main; the release waits for that run.
+test('a push run on the default branch whose only job was not acquired is rerun, unless a newer push run exists',t=>{
+ const {run,jobs}=notAcquired,push={...run,event:'push',head_branch:'main'},repository={default_branch:'main'};
+ assert.equal(decide(t,{run:push,jobs,repository,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'rerun');
+ assert.match(decide(t,{run:push,jobs,repository,runs:{workflow_runs:[{id:run.id+1,run_number:run.run_number+1},{id:run.id,run_number:run.run_number}]}}).reason,/a newer run/);
+ assert.equal(decide(t,{run:{...push,run_attempt:maxAttempt},jobs,repository,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'exhausted');
 });
 
 test('a run cancelled by a newer push is not rerun, though its job also has no step',t=>{
@@ -62,6 +70,10 @@ test('the rerun is skipped for an invalid attempt, a fork, other events, a newer
   [{run:{...run,head_repository:{full_name:'fork/AGENTS.md'}},jobs},/a run of a fork/],
   [{run:{...run,head_repository:null},jobs},/a run of a fork/],
   [{run:{...run,event:'push'},jobs},/event push/],
+  // #2547: a push run is rerun only on the default branch, which the event must name.
+  [{run:{...run,event:'push',head_branch:'feature'},jobs,repository:{default_branch:'main'}},/event push/],
+  [{run:{...run,event:'push',head_branch:'main'},jobs,repository:{default_branch:''}},/event push/],
+  [{run:{...run,event:'push',head_branch:undefined},jobs,repository:{}},/event push/],
   // #2488: a failed merge group check has already removed its PR from the queue, so a rerun cannot merge it: the PR is queued again.
   [{run:{...run,event:'merge_group',head_branch:'gh-readonly-queue/main/pr-1-'+'a'.repeat(40)},jobs},/event merge_group/],
   [{run,jobs,runs:{workflow_runs:[{id:run.id+1,run_number:run.run_number+1},{id:run.id,run_number:run.run_number}]}},/a newer run/],
@@ -147,7 +159,7 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
   const log=path.join(dir,`${name}.log`),summary=path.join(dir,`${name}-summary.md`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`),currentFile=path.join(dir,`${name}-current.json`);
   fs.writeFileSync(event,JSON.stringify({workflow_run:run}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));fs.writeFileSync(currentFile,JSON.stringify(current));
   const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,FAIL_PR:failPr,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,FIX_CURRENT:currentFile,
-   GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:'fix/1-branch;$(exit 7)'}});
+   GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:'fix/1-branch;$(exit 7)',RUN_EVENT:run.event}});
   return {status:r.status,stdout:r.stdout,stderr:r.stderr,calls:fs.readFileSync(log,'utf8').trim().split('\n'),summary:fs.existsSync(summary)?fs.readFileSync(summary,'utf8'):''};
  };
  const {run,jobs}=notAcquired;

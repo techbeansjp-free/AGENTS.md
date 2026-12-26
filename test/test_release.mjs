@@ -189,7 +189,7 @@ test('after a merge queue the release binds macos to the push run on the source 
  const groups=`/repos/${repo}/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`;
  const api=(checkRuns,runs={})=>{const base=verification({[onSource]:{check_runs:checkRuns},[groups]:{workflow_runs:[{event:'merge_group',head_sha:sha}]},[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...runs});
   return async route=>{const r=await base(route);if(!route.includes('/actions/runs/')||Object.hasOwn(runs,route)||r.path.endsWith('/trusted-quality.yml'))return r;return {...r,head_sha:sha,event:r.path.endsWith('/native-verification.yml')?'push':'merge_group'};};};
- const noWait={timeoutMs:0,sleep:async()=>{}};
+ const noWait={timeoutMs:0,pushTimeoutMs:0,sleep:async()=>{}};
  // The skipped queue check is newer than nothing else; the push run passes the release.
  assert.equal((await verify({api:api([...others,run(macos,'macos'),skipped]),repo,sha,version:'0.5.1'})).mergeQueue,true);
  // Only the skipped queue check: macos is pending (the push run has not reported), and fails only at the timeout.
@@ -202,6 +202,20 @@ test('after a merge queue the release binds macos to the push run on the source 
  // A failed push run fails the release; a macos run that is not the push (a merge_group run that ran it) does not bind.
  await assert.rejects(verify({api:api([...others,run(macos,'macos','failure'),skipped]),repo,sha,version:'0.5.1',wait:noWait}),/Required check not successful: macos/);
  await assert.rejects(verify({api:api([...others,run(macos,'macos')],{[`/repos/${repo}/actions/runs/${macos}`]:{path:'.github/workflows/native-verification.yml',head_sha:sha,event:'merge_group',status:'completed',conclusion:'success'}}),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
+ // A push run not acquired by a runner is held as pending past timeoutMs, up to pushTimeoutMs, so that its automatic
+ // rerun (a newer check run) can still pass the release; other pending checks still end at timeoutMs.
+ const sequence=(...lists)=>{let n=0;const base=api([],{[`/repos/${repo}/actions/runs/${macos+200}`]:{path:'.github/workflows/native-verification.yml',head_sha:sha,event:'push',status:'completed',conclusion:'success'}});return async route=>route===onSource?{check_runs:lists[Math.min(n++,lists.length-1)]}:base(route);};
+ const clocked=()=>{let clock=0;return {timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15*60_000,sleep:async ms=>{clock+=ms;},now:()=>clock};};
+ const cancelled=run(macos,'macos','failure'),rerun=run(macos+200,'macos');
+ assert.equal((await verify({api:sequence([...others,cancelled,skipped],[...others,cancelled,skipped],[...others,rerun,cancelled,skipped]),repo,sha,version:'0.5.1',wait:clocked()})).mergeQueue,true);
+ await assert.rejects(verify({api:sequence([...others,cancelled,skipped]),repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos \(completed\/failure\)/);
+ const linuxPending=others.map(r=>r.name==='linux'?{...r,status:'in_progress',conclusion:null}:r);
+ let reads=0;const counting=sequence([...linuxPending,cancelled,skipped]);
+ await assert.rejects(verify({api:async route=>{if(route===onSource)reads++;return counting(route);},repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos/);
+ assert.equal(reads,3,'a pending check other than macos ends the wait at timeoutMs');
+ // A newer main ends the wait at once, instead of holding the release for pushTimeoutMs.
+ let mains=0;const moving=sequence([...others,cancelled,skipped]);
+ await assert.rejects(verify({api:async route=>route===`/repos/${repo}/commits/main`&&++mains>1?{sha:'c'.repeat(40)}:moving(route),repo,sha,version:'0.5.1',wait:clocked()}),/Source must be current main/);
  // Without a queue a skipped macos check on the PR HEAD is still not a success.
  const onHead=`/repos/${repo}/commits/${head}/check-runs?filter=latest&per_page=100&page=1`;
  const headRuns=checks.map((name,id)=>({...run(id,name,id===macos?'skipped':'success'),head_sha:head}));
