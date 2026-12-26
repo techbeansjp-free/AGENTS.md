@@ -1976,6 +1976,14 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  for(const c of ["find . -execdir bash ok.sh {} \\;",'fd --base-directory /x -x bash ok.sh','ls | xargs -I% env -C % bash ok.sh']){
   const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/実行するscript fileの場所が決まらない/,c);
  }
+ // review 003 L1: a script path that holds the string the input fills (X of xargs -I X) names a file not known: its code is
+ // not read (refused); a sign elsewhere asks, and so does a listed operation in the file of that literal name, which the
+ // files named are read for (A before B)
+ assert.equal(decide('ls | xargs -I X bash X.sh',dir)?.decision,'deny');
+ assert.equal(decide('ls | xargs -I X bash X.sh; gh release create v1',dir)?.decision,'ask');
+ put('X.sh','terraform apply\n');
+ assert.equal(decide('ls | xargs -I X bash X.sh',dir)?.decision,'ask');
+ fs.rmSync(path.join(dir,'X.sh'));
  assert.equal(decide('bash ~/deploy.sh',dir,{HOME:dir})?.decision,'ask');
  // #2560: a script that cannot be read whole, or whose code is not read (a variable as a command, a path from a variable),
  // is refused with guidance
