@@ -2485,8 +2485,26 @@ function writtenName(cmd,v,bound,names,own,load){
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
+// #2548 (review M1): the programs that write, copy, move, link or unpack files named by their words, and the git
+// subcommands that change the files of the work tree: a script file that one of them may change is not read from disk as
+// it is now (writtenRuns: a script run after them in the Bash command; recordRuns keeps what was recorded before it).
+const TOUCHERS=/^(?:cp|mv|ln|install|rsync|ditto|dd|tee|g?sed|perl|ruby|patch|ed|ex|truncate|scp|sftp)$/;
+const UNPACKERS=/^(?:tar|bsdtar|gtar|unzip|7z|7za|cpio|pax|ar|bunzip2|gunzip|unxz|zstd)$/;
+const GIT_TREE=/^(?:checkout|restore|switch|reset|stash|pull|merge|rebase|am|apply|cherry-pick|revert|worktree|read-tree|checkout-index|sparse-checkout|submodule|clone)$/;
+function recordTouches(vs,bound){
+ for(const {cw} of vs){
+  if(!cw.length)continue;
+  const n=base(cw[0]);
+  if(UNPACKERS.test(n))bound.touchedAll=true;
+  // git: the paths it is given (git checkout x -- deploy.sh); a git pull or a checkout of a branch changes the files of the
+  // repository's own history, which a script run after it is read as (as before #2548)
+  else if(n==='git'&&positionals(cw.slice(1)).some(x=>GIT_TREE.test(x)))for(const w of positionals(cw.slice(1)))(bound.gitTouched??=new Set()).add(pathKey(w));
+  else if(TOUCHERS.test(n))for(const w of cw.slice(1)){const x=w.startsWith('-')?w.slice(w.indexOf('=')+1||w.length):w;if(x)(bound.touched??=new Set()).add(pathKey(x));}
+ }
+}
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ recordTouches(vs,bound);
  // what a clone writes (also its output) is not read by git as its settings
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
@@ -2580,7 +2598,7 @@ function recordRuns(cmd,v,bound,dir){
  if(!cw.length)return;
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p}:{}});
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true||bound.gitTouched?.has(pathKey(p))===true,touched:bound.touched?.has(pathKey(p))||bound.touched?.has('*')}:{}});
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
@@ -2610,6 +2628,11 @@ function writtenRuns(bound,ctx){
   }
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
+   // a file that a command in the Bash command may unpack or check out: its text when it runs is not known
+   if(r.touchedAll)return TOUCHED_SCRIPT;
+   // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
+   // read for a sign: operandFiles)
+   if(r.touched)unsure(bound,TOUCHED_COPY);
    const t=scriptFile(r,ctx,bound,read);
    if(t===UNREADABLE)return UNREADABLE_SCRIPT;
    if(t!==null){(bound.scriptTexts??=[]).push(t);const d=runText(r,t,bound,ctx,`script file ${r.path}`);if(d)return d;}
@@ -2632,15 +2655,57 @@ function runText(r,t,bound,ctx,what){
 // directory, a binary with a NUL in its start, or a relative path where the directory is not known: as before, it is
 // not read); UNREADABLE: a file that is there and cannot be read whole (too large, no permission, not a regular file).
 const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,UNREADABLE={};
+const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で展開・checkoutするcommandが書き換え得る';
+const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscript fileへcopy・移動・linkし得る');
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・読む権限が無い・通常のfileでない）';
+// #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
+// those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
+// literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
+// read whole, when more than OPERAND_FILES files or OPERAND_WORDS words are named, or when the directory of the hook is
+// not known. A path that is not there, a directory and a binary are not read.
+const OPERAND_FILES=16,OPERAND_WORDS=1024;
+function operandFiles(command,bound,cwd){
+ const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
+ if(!readTexts(command,b,texts))return UNREADABLE;
+ const words=new Set(),dirs=new Set(cwd?[cwd]:[]);
+ for(const t of texts){
+  const ws=t.split(/[\s;&|()<>"'`]+/);
+  for(let i=0;i<ws.length;i++){
+   let w=ws[i];
+   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1]))dirs.add(ws[i+1]);
+   if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
+   if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
+   words.add(w);
+   if(words.size>OPERAND_WORDS)return UNREADABLE;
+  }
+ }
+ if(!cwd&&words.size)return UNREADABLE;
+ const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
+ const out=[],read=new Set(),fb={left:READ_LIMIT,text:TEXT_BASE};
+ for(const w of words){
+  const ps=w.startsWith('~/')?bound.home?[P.join(bound.home,w.slice(2))]:[]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
+  for(const p0 of ps){
+   const t=localText(P.normalize(p0),fb,read);
+   if(t===UNREADABLE)return UNREADABLE;
+   if(t!==null){out.push(t);if(out.length>OPERAND_FILES)return UNREADABLE;}
+  }
+ }
+ return out;
+}
 function scriptFile(r,ctx,bound,read){
  let p=r.path;
  if(p.startsWith('~/')){const h=bound.home;if(!h)return null;p=P.join(h,p.slice(2));}
  else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return null;p=P.join(r.dir,p);}
  p=P.normalize(p);
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
- read.add(p);
  if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
+ return localText(p,bound,read);
+}
+// The text of a local file (null: not there, a directory, a binary, a device, or read already; UNREADABLE: there and
+// not read whole), paid for from the text bound.
+function localText(p,bound,read){
+ if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
+ read.add(p);
  // not there (ENOENT, ENOTDIR): nothing runs from it; any other error: not known, so it asks
  let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
  if(st.isDirectory())return null;
@@ -3039,17 +3104,23 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // (read through its quotes, substitutions and here-documents by holds) or in a text written in it, a program of the list
 // that only changes something outside (TOOLS), a program of other uses with a word of its listed operations (SIGN_PAIRS),
 // or code from outside: a fetch from another host in the Bash command (bound.fetched: recordWrites), a URL, a network
-// program or a socket path (FROM_OUTSIDE). A command read only in part (cut) asks also with any listed program. The files
-// that the Bash command names are not read (as bash deploy.sh is not read); a name built from variables is not a sign.
+// program or call, or a socket path (FROM_OUTSIDE; NETWORK in a file read from disk). A command read only in part (cut)
+// asks also with any listed program. The script files run (scriptFile) and the local files named (operandFiles) are
+// read; a name built from variables is not a sign.
 // #2548: the decision on a Bash command by the class of what checkExternal found, in one table (input class -> decision):
 // listed: a listed operation, or code whose text holds a sign of the list, or a script file that cannot be read whole;
+// unread-file: code that is not read, where a local file named in the Bash command cannot be read whole (operandFiles);
 // unread-signed / unread-outside: code that is not read, with a sign of the list or of code from outside in the Bash
 // command or in a text written or read for it; unread: code that is not read, with neither; cut-*: the same for a
 // command read only in part (any listed program is a sign there).
-export const EXTERNAL_DECISION=Object.freeze({listed:'ask','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
-function decisionClass(op,command,bound){
+export const EXTERNAL_DECISION=Object.freeze({listed:'ask','unread-file':'ask','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
+function decisionClass(op,command,bound,cwd){
  const cut=op===CUT;
  if(!cut&&!bound.unsureOnly)return 'listed';
+ // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
+ const files=operandFiles(command,bound,cwd);
+ if(files===UNREADABLE)return 'unread-file';
+ bound.operandTexts=files;
  const sign=externalSign(command,bound,cut);
  return cut?sign?'cut-signed':'cut':sign==='outside'?'unread-outside':sign?'unread-signed':'unread';
 }
@@ -3058,20 +3129,22 @@ function decisionClass(op,command,bound){
 // The texts are read once (readTexts; past the bound b: a sign is not ruled out).
 const signIn=texts=>{const any=re=>texts.some(t=>re.test(t));return any(TOOLS)||SIGN_PAIRS.some(([p,w])=>any(p)&&any(w));};
 const signs=(t,b)=>{const texts=[];return !readTexts(t,b,texts)||signIn(texts);};
-const FROM_OUTSIDE=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet)\b|\w:\/\/|\/dev\/(?:tcp|udp)\//;
+// #2548 (review H2): the network programs, and the network calls of interpreters (code that fetches by a URL in a value)
+const NETWORK=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][\/.~\w])|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
+const FROM_OUTSIDE=new RegExp(`${NETWORK.source}|\\w:\\/\\/`);
 function externalSign(command,bound,cut){
  if(bound.fetched||bound.outside)return 'outside';
  const top=[command];
  for(const w of bound.written?.values()??[])top.push(...w.texts);
- const b={left:READ_LIMIT,text:TEXT_TIMES*[...top,...bound.scriptTexts??[]].reduce((n,t)=>n+t.length,0)+TEXT_BASE},texts=[];
+ const b={left:READ_LIMIT,text:TEXT_TIMES*top.reduce((n,t)=>n+t.length,0)+TEXT_BASE},texts=[];
  // past the bound: not read to the end, so a sign is not ruled out
  if(!top.every(t=>readTexts(t,b,texts)))return true;
  const any=re=>texts.some(t=>re.test(t));
  if(any(FROM_OUTSIDE))return 'outside';
- // a script file read from disk (scriptFile) was read as code: only a sign of the list in it counts (a URL in it is data
- // unless its code fetches, which recordWrites finds)
- const files=[];
- if(!(bound.scriptTexts??[]).every(t=>readTexts(t,b,files)))return true;
+ // the files read from disk (scriptFile, operandFiles): a sign of the list or a network program or call in them counts
+ // (a URL alone in a file is data)
+ const files=[...bound.scriptTexts??[],...bound.operandTexts??[]];
+ if(files.some(t=>NETWORK.test(t)))return 'outside';
  return signIn(texts)||signIn(files)||cut&&(any(PROGRAMS)||files.some(t=>PROGRAMS.test(t)));
 }
 // The texts that holds tests for a word: s, and when it has a quote or a backslash, the words, substitutions and
@@ -3111,7 +3184,7 @@ export function externalChangeDecision(input,options={}){
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined},op=checkExternal(command,{cwd},0,bound);
  // fail-closed: only a class that the table allows passes
- if(!op||EXTERNAL_DECISION[decisionClass(op,command,bound)]==='allow')return null;
+ if(!op||EXTERNAL_DECISION[decisionClass(op,command,bound,cwd)]==='allow')return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
 
