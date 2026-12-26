@@ -2672,7 +2672,10 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  if(!cw.length)return;
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed)=>runs.push({key:pathKey(p),kind,n,dir,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ // CodeRabbit (#2565): a script operand is resolved where the command runs, after its wrappers (v.at: env -C, sudo -D);
+ // a file that the shell opens or prints before (a redirection, cat in a substitution or a pipe) where the shell is (dir)
+ const at='at' in v?v.at:dir;
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:at)=>runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -2687,7 +2690,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
   else if(!shell){const x=interpFed(cw,v.tok,src);for(const f of x?.files??[])add(f,'interp',-1,true);}
   const own=cmd.redirs.some(r=>r.op.startsWith('<')&&(r.fd==null||r.fd===0));
   if(src.stdin&&!own)for(const f of piped?.files??[])add(f,shell?'shell':'interp',-1,true);
-  if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
+  if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1,undefined,dir);
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  else if(cw[0].includes('/'))add(cw[0],'exec',0);
@@ -2900,8 +2903,8 @@ const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で�
 const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscript fileへcopy・移動・linkし得る');
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・数が読む上限（8個）を超える・読む権限が無い・通常のfileでない）';
 // #2565: a script file run by a relative path where the directory is not known (after cd "$D", cd -, a function that may
-// move), or by ~/ where HOME is not known: where it is, and so its code, is not known
-const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`等で決まるdirectoryや、無いdirectoryへの`cd`の後の相対path、HOMEの無い`~/`）';
+// move, a cd to a directory that is not there; also where the hook input has no cwd), or by ~/ where HOME is not known: where it is, and so its code, is not known
+const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`等で決まるdirectoryや、無いdirectoryへの`cd`の後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
 // those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
@@ -2910,10 +2913,10 @@ const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所�
 const OPERAND_FILES=256,OPERAND_WORDS=1024,OPERAND_DIRS=8,OPERAND_BYTES=1<<26,CHUNK=1<<20,OVERLAP=256;
 function operandFiles(command,bound,cwd,ctx){
  const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
- // #2565: past a bound of the reading (bound.fileLimit) the files after it are not read: refused as not read, and the
- // reason names the bound
+ // #2565: past a bound of the files named (bound.fileLimit) the files after it are not read: refused as not read, and the
+ // reason names the bound (the text bound of readTexts is not one of them: it is not named)
  const over=()=>{bound.fileLimit=true;return UNREADABLE;};
- if(!readTexts(command,b,texts))return over();
+ if(!readTexts(command,b,texts))return UNREADABLE;
  const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false;
  for(const t of texts){
   const ws=t.split(OPERAND_SPLIT);
