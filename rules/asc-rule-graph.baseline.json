@@ -1,6 +1,6 @@
 {
  "schema": "asc-rule-graph-baseline/v1",
- "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX1・X2）。checkとkeyで照合する。A1・A3は#2548で解消した。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
+ "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX2。X1は判断者が局面ごとの上限を正としたので、#2554で外した（決定：#2550 issuecomment-8085204290「局面ごとでよい」。#2554の範囲への追加：#2554 issuecomment-8086440158））。checkとkeyで照合する。A1・A3は#2548で解消した。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
  "known": [
   {
    "label": "A2",
@@ -97,30 +97,6 @@
    "check": "independent-of",
    "key": "INV-evaluator:rc.T.recheck-open|rc.X.design-escalation",
    "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
-  },
-  {
-   "label": "X1",
-   "check": "state-bound",
-   "key": "INV-cap-chain:rc.T.recheck-open",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
-  },
-  {
-   "label": "X1",
-   "check": "state-overflow",
-   "key": "rc.T.recheck-open:chainRechecks",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
-  },
-  {
-   "label": "X1",
-   "check": "state-bound",
-   "key": "INV-cap-chain:rc.X.in-scope-question",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
-  },
-  {
-   "label": "X1",
-   "check": "state-overflow",
-   "key": "rc.X.in-scope-question:chainRechecks",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
   },
   {
    "label": "X2",

@@ -1,7 +1,7 @@
 /**
  * #2551 (#2550 phase 1): the rule graph (rules/asc-rule-graph.json) and its checker (scripts/rule-graph-check.mjs).
  * - The checker runs on the graph with the baseline: no new violation and no stale baseline entry, and every known
- *   label (A1–A4, B1–B4, C1–C4, X1, X2) is still found by a check (a pinned label nobody finds would pass vacuously).
+ *   label (A1–A4, B1–B4, C1–C4, X2, X3) is still found by a check (a pinned label nobody finds would pass vacuously).
  * - Each check is shown to fire on a small graph made for it (overlap at the boundary 2 of "<= 2" and ">= 2", a gap, an
  *   unreachable row, ...), so a check that never fires cannot pass here.
  * - The graph is compared with the code it claims to describe: reviewTransitions and MAX_RECHECKS, the merge-check items,
@@ -38,8 +38,8 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(fresh.map(v=>`${v.check} ${v.key}: ${v.message}`),[]);
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
- // A1 and A3 are resolved by #2548 (a script file's listed operation asks; code not read without a sign passes)
- for(const label of ['A2','A4','B1','B2','B3','B4','C1','C2','C3','C4','X1','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
+ // A1 and A3 are resolved by #2548 (a script file's listed operation asks; code not read without a sign is not asked about: refused with guidance, #2560)
+ for(const label of ['A2','A4','B1','B2','B3','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
  // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
  // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
@@ -101,8 +101,13 @@ test('a cycle needs a bound that holds and that its own component does not reset
   return g;};
  // Bounded: the row raises c and its condition caps c.
  assert.deepEqual(await found(make({when:[['c','le',2]],set:{c:'+1'}}),'unbounded-cycle'),[]);
- // (review M1) A declared bound that does not hold: no cap on c, or c is not raised.
- for(const loop of [{when:[],set:{c:'+1'}},{when:[['c','le',2]],set:{}},{when:[['c','le',3]],set:{c:'+1'}}])assert.deepEqual((await found(make(loop),'unbounded-cycle')).map(v=>v.key),['back|loop'],json(loop));
+ // (#2554) "c < 3" with c's maximum 3 caps c: the row fires at c <= 2 and takes c to 3 at most, so it bounds as "c <= 2"
+ // and "c = 2" do; so does a constant whose value is the maximum.
+ for(const when of [[['c','lt',3]],[['c','eq',2]],[['c','lt','MAX']]]){const g=make({when,set:{c:'+1'}});g.constants.MAX={value:3};
+  assert.deepEqual(await found(g,'unbounded-cycle'),[],json(when));}
+ // (review M1) A declared bound that does not hold: no cap on c, or c is not raised, or the cap lets c past its maximum
+ // ("c <= 3", "c < 4", "c = 3").
+ for(const loop of [{when:[],set:{c:'+1'}},{when:[['c','le',2]],set:{}},{when:[['c','le',3]],set:{c:'+1'}},{when:[['c','lt',4]],set:{c:'+1'}},{when:[['c','eq',3]],set:{c:'+1'}}])assert.deepEqual((await found(make(loop),'unbounded-cycle')).map(v=>v.key),['back|loop'],json(loop));
  // A bound on a variable that is not a state variable is refused as malformed.
  const input=make({when:[['c','le',2]],set:{c:'+1'}});input.edges[1].bound={var:'b'};
  await assert.rejects(runChecks(input,{root}),/edge loop: b is not a state variable/);
@@ -128,7 +133,9 @@ test('(review M1) every edge that raises a variable past its domain is reported,
 
 test('(review M2) a new unbounded edge or a new way past the cap in a baselined component is a new violation',async()=>{
  const copy=JSON.parse(JSON.stringify(graph)),open=copy.edges.find(e=>e.id==='rc.T.recheck-open');
- copy.edges.push({...open,id:'rc.T.recheck-open-again'});
+ // (#2554) The cap is per phase (INV-cap-phase): a copy of the re-check row that fires at round 3 takes round past the
+ // cap and past its domain, in the component of the baselined X2.
+ copy.edges.push({...open,id:'rc.T.recheck-open-again',when:open.when.map(([v,op,x])=>v==='round'?[v,'le',3]:[v,op,x])});
  const {violations}=await runChecks(copy,{root}),{new:fresh}=compareBaseline(violations,baseline);
  const checks=new Set(fresh.map(v=>v.check));
  assert.ok(checks.has('unbounded-cycle'),fresh.map(v=>v.key).join('\n'));
