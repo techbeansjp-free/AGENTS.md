@@ -1049,6 +1049,10 @@ function npmCallDir(cw,n,runs,words,at,ws,npx){
 // git after the subcommand (git reset --hard %) does not move it (review M2). Past REPS_MAX strings: held (their test
 // would take time in their number times the words).
 const REPS_MAX=16,ITEM_RUNNERS=new Set(['find','fd','fdfind','parallel','sem','env_parallel']);
+// #2565 (review 002 M1): where a command itself runs, whatever its arguments the input fills (xargs -I{} bash ok.sh {}
+// runs bash ok.sh in the shell's directory): not known only where the input may fill a directory of its wrappers
+// (env -C %) or past REPS_MAX strings. The script files it runs by a literal path are resolved there (recordRuns).
+const placeAt=(reps,dirs,from)=>reps.length>REPS_MAX||reps.length&&dirs.some(w=>reps.some(x=>w.includes(x)))?null:chdirTo(from,dirs);
 function fedBy(reps,cw,dirs){
  if(!reps.length)return false;
  if(reps.length>REPS_MAX)return true;
@@ -2674,8 +2678,10 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
  // CodeRabbit (#2565): a script operand is resolved where the command runs, after its wrappers (v.at: env -C, sudo -D);
  // a file that the shell opens or prints before (a redirection, cat in a substitution or a pipe) where the shell is (dir)
- const at='at' in v?v.at:dir;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:at)=>runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ // review 002 M1: where the command runs apart from whether its arguments are filled (runAt); a script path that holds a
+ // string the input fills (xargs -I X bash X.sh) names a file not known
+ const at='runAt' in v?v.runAt:'at' in v?v.at:dir,filledPath=p=>(v.reps??[]).some(x=>x&&p.includes(x));
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3412,7 +3418,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // The token of cw[i] (for its expand flag).
    const pre=words.length-cw.length,lead=words.slice(0,pre);
    for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-   views.push({cw,n,at,npmRead,pre,tok:i=>cmd.words[pre+i],reps:rd.reps,xa:lead.some(v=>base(v)==='xargs'),lead,leadTok:i=>cmd.words[i]});
+   views.push({cw,n,at,runAt:placeAt(rd.reps,rd.dirs,run),npmRead,pre,tok:i=>cmd.words[pre+i],reps:rd.reps,xa:lead.some(v=>base(v)==='xargs'),lead,leadTok:i=>cmd.words[i]});
   }
   // #2311: the commands that find, fd and parallel run for each item (and those that these run in turn: items), read like the
   // command's own (listed operations, git reset --hard, their shell code), not as moves of the shell. A command that its
@@ -3443,7 +3449,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      for(const c of [...rs.calls,...execCalls(cw,0,r),...rs.runs.flatMap(s=>execCalls(s,0,r))])put(c,dir===null||fedBy(reps,[c],[])?LOST:dir);
      const pre=v.pre+it.from+seg.length-cw.length,from=v.pre+it.from,lead=seg.slice(0,seg.length-cw.length);
      for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-     items.push({cw,n,at,pre,tok:i=>cmd.words[pre+i],reps,item:true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
+     items.push({cw,n,at,runAt:it.known?placeAt(reps,rd.dirs,v.runAt):null,pre,tok:i=>cmd.words[pre+i],reps,item:true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
     }
    }
   }

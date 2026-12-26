@@ -1969,6 +1969,13 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  for(const c of [`cd "$D" && env -C ${sq(sub)} bash a.sh`,`cd "$D" && sudo -D ${sq(sub)} bash a.sh`])assert.equal(decide(c,dir),null,c);
  for(const c of [`env -C ${sq(sub)} bash deploy.sh`,`cd "$D" && env -C ${sq(sub)} bash deploy.sh`])assert.equal(decide(c,dir)?.decision,'ask',c);
  assert.equal(decide(`cd "$D" && env -C ${sq(sub)} bash < a.sh`,dir)?.decision,'deny');
+ // review 002 M1: find -exec and xargs -I run the command where the shell is, whatever the input fills in its arguments:
+ // the script is read there; -execdir, fd --base-directory and a wrapper directory that the input fills are not known
+ for(const c of ["find . -name '*.md' -exec bash ok.sh {} \\;",'ls | xargs -I{} bash ok.sh {}',"find . -exec python3 ok.py {} \\;",'ls | xargs bash ok.sh','fd -x bash ok.sh'])assert.equal(decide(c,dir),null,c);
+ for(const c of ["find . -exec bash deploy.sh {} \\;",'ls | xargs -I{} bash deploy.sh {}','fd -x bash deploy.sh'])assert.equal(decide(c,dir)?.decision,'ask',c);
+ for(const c of ["find . -execdir bash ok.sh {} \\;",'fd --base-directory /x -x bash ok.sh','ls | xargs -I% env -C % bash ok.sh']){
+  const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/実行するscript fileの場所が決まらない/,c);
+ }
  assert.equal(decide('bash ~/deploy.sh',dir,{HOME:dir})?.decision,'ask');
  // #2560: a script that cannot be read whole, or whose code is not read (a variable as a command, a path from a variable),
  // is refused with guidance
