@@ -2489,17 +2489,41 @@ function writtenName(cmd,v,bound,names,own,load){
 // subcommands that change the files of the work tree: a script file that one of them may change is not read from disk as
 // it is now (writtenRuns: a script run after them in the Bash command; recordRuns keeps what was recorded before it).
 const TOUCHERS=/^(?:cp|mv|ln|install|rsync|ditto|dd|tee|g?sed|perl|ruby|patch|ed|ex|truncate|scp|sftp)$/;
+const COPIERS=/^(?:cp|mv|ln|install|rsync|ditto|scp|sftp)$/,EDITORS=/^(?:g?sed|perl|ruby)$/;
 const UNPACKERS=/^(?:tar|bsdtar|gtar|unzip|7z|7za|cpio|pax|ar|bunzip2|gunzip|unxz|zstd)$/;
 const GIT_TREE=/^(?:checkout|restore|switch|reset|stash|pull|merge|rebase|am|apply|cherry-pick|revert|worktree|read-tree|checkout-index|sparse-checkout|submodule|clone)$/;
+// Whether an unpacker writes files (review N2: creating, listing or printing an archive does not): tar and the like with
+// x, --extract or --get; unzip without -l, -t, -v, -Z, -p; 7z x or e; cpio -i; pax -r; ar x; a decompressor without -c,
+// -t, -l, --stdout (zstd only with -d).
+function extracts(n,cw){
+ const a=cw.slice(1);
+ if(/^(?:g|bsd)?tar$/.test(n))return a.some((w,i)=>/^--(?:extract|get)$/.test(w)||/^-[A-Za-z]*x/.test(w)||i===0&&/^[A-Za-z]*x[A-Za-z]*$/.test(w));
+ if(n==='unzip')return !a.some(w=>/^-[A-Za-z]*[ltvZp]/.test(w));
+ if(/^7za?$/.test(n))return /^[xe]$/.test(a[0]??'');
+ if(n==='cpio')return a.some(w=>/^-[A-Za-z]*i|^--extract$/.test(w));
+ if(n==='pax')return a.some(w=>/^-[A-Za-z]*r/.test(w));
+ if(n==='ar')return /^-?[A-Za-z]*x/.test(a[0]??'');
+ if(n==='zstd'&&!a.some(w=>/^-[A-Za-z]*d|^--decompress$/.test(w)))return false;
+ return !a.some(w=>/^-[A-Za-z]*[ctl]|^--(?:stdout|to-stdout|test|list)$/.test(w));
+}
+// A copy, move or link into a directory (., .., a path that ends in /, -r, -a, -t and the like) may change any file under
+// it (review M1): every script run after it is changed.
+const TO_DIR=/^-(?:[A-Za-z]*[rRat]|-(?:recursive|archive|target-directory)(?:=|$))/;
 function recordTouches(vs,bound){
  for(const {cw} of vs){
   if(!cw.length)continue;
   const n=base(cw[0]);
-  if(UNPACKERS.test(n))bound.touchedAll=true;
-  // git: the paths it is given (git checkout x -- deploy.sh); a git pull or a checkout of a branch changes the files of the
-  // repository's own history, which a script run after it is read as (as before #2548)
-  else if(n==='git'&&positionals(cw.slice(1)).some(x=>GIT_TREE.test(x)))for(const w of positionals(cw.slice(1)))(bound.gitTouched??=new Set()).add(pathKey(w));
-  else if(TOUCHERS.test(n))for(const w of cw.slice(1)){const x=w.startsWith('-')?w.slice(w.indexOf('=')+1||w.length):w;if(x)(bound.touched??=new Set()).add(pathKey(x));}
+  if(UNPACKERS.test(n)){if(extracts(n,cw))bound.touchedAll=true;}
+  // git: a subcommand that changes the files of the work tree (checkout, switch, reset, pull, merge, rebase …; review
+  // M1) may change every tracked file
+  else if(n==='git'&&positionals(cw.slice(1)).some(x=>GIT_TREE.test(x)))bound.touchedAll=true;
+  else if(TOUCHERS.test(n)){
+   // sed, perl and ruby change files only in place (-i); only the copiers copy into a directory
+   if(EDITORS.test(n)&&!cw.slice(1).some(w=>/^-[A-Za-z]*i|^--in-place/.test(w)))continue;
+   const ops=cw.slice(1).filter(w=>!w.startsWith('-'));
+   if(COPIERS.test(n)&&(cw.slice(1).some(w=>TO_DIR.test(w))||ops.some(w=>w==='.'||w==='..'||w.endsWith('/'))))bound.touchedAll=true;
+   for(const w of cw.slice(1)){const x=w.startsWith('-')?w.slice(w.indexOf('=')+1||w.length):w;if(x)for(const k of x.split('/').filter(Boolean))(bound.touched??=new Set()).add(k);}
+  }
  }
 }
 function recordWrites(cmd,vs,bound,text,piped){
@@ -2598,7 +2622,7 @@ function recordRuns(cmd,v,bound,dir){
  if(!cw.length)return;
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true||bound.gitTouched?.has(pathKey(p))===true,touched:bound.touched?.has(pathKey(p))||bound.touched?.has('*')}:{}});
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
@@ -2655,7 +2679,7 @@ function runText(r,t,bound,ctx,what){
 // directory, a binary with a NUL in its start, or a relative path where the directory is not known: as before, it is
 // not read); UNREADABLE: a file that is there and cannot be read whole (too large, no permission, not a regular file).
 const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,UNREADABLE={};
-const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で展開・checkoutするcommandが書き換え得る';
+const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で先に、書庫の展開・作業treeを変えるgit・directoryへのcopy等が書き換え得る';
 const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscript fileへcopy・移動・linkし得る');
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・読む権限が無い・通常のfileでない）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
@@ -2663,7 +2687,7 @@ const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（�
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
 // read whole, when more than OPERAND_FILES files or OPERAND_WORDS words are named, or when the directory of the hook is
 // not known. A path that is not there, a directory and a binary are not read.
-const OPERAND_FILES=16,OPERAND_WORDS=1024;
+const OPERAND_FILES=256,OPERAND_WORDS=1024,OPERAND_DIRS=8,OPERAND_BYTES=1<<26,CHUNK=1<<20,OVERLAP=256;
 function operandFiles(command,bound,cwd){
  const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
  if(!readTexts(command,b,texts))return UNREADABLE;
@@ -2672,7 +2696,7 @@ function operandFiles(command,bound,cwd){
   const ws=t.split(/[\s;&|()<>"'`]+/);
   for(let i=0;i<ws.length;i++){
    let w=ws[i];
-   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1]))dirs.add(ws[i+1]);
+   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return UNREADABLE;}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
    words.add(w);
@@ -2681,16 +2705,48 @@ function operandFiles(command,bound,cwd){
  }
  if(!cwd&&words.size)return UNREADABLE;
  const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
- const out=[],read=new Set(),fb={left:READ_LIMIT,text:TEXT_BASE};
+ const hits=new Set(),read=new Set(),state={files:0,bytes:0};
  for(const w of words){
   const ps=w.startsWith('~/')?bound.home?[P.join(bound.home,w.slice(2))]:[]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
-  for(const p0 of ps){
-   const t=localText(P.normalize(p0),fb,read);
-   if(t===UNREADABLE)return UNREADABLE;
-   if(t!==null){out.push(t);if(out.length>OPERAND_FILES)return UNREADABLE;}
-  }
+  for(const p0 of ps)if(scanFile(P.normalize(p0),read,state,hits)===UNREADABLE)return UNREADABLE;
  }
- return out;
+ return hits;
+}
+// The signs (SIGN_RES, by index) in a local file named in the Bash command, read in chunks of CHUNK bytes (each with the
+// last OVERLAP bytes of the one before), so a large data file (a lock file, a log) is looked at whole: null when it is
+// not there, a directory or a binary; UNREADABLE when it cannot be read, or past OPERAND_FILES files or OPERAND_BYTES.
+let SIGN_RES;
+function scanFile(p,read,state,hits){
+ if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
+ read.add(p);
+ let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
+ if(st.isDirectory())return null;
+ if(!st.isFile())return UNREADABLE;
+ if(++state.files>OPERAND_FILES||(state.bytes+=st.size)>OPERAND_BYTES)return UNREADABLE;
+ let fd;try{fd=fs.openSync(p,'r');}catch{return UNREADABLE;}
+ try{
+  const buf=Buffer.alloc(Math.min(st.size,CHUNK));let at=0,tail='';
+  for(;;){
+   const n=fs.readSync(fd,buf,0,buf.length,at);
+   if(n<=0)break;
+   const part=buf.subarray(0,n);
+   if(at===0&&part.subarray(0,8192).includes(0))return null;
+   const t=tail+part.toString('utf8');
+   (SIGN_RES??=[TOOLS,NETWORK,PROGRAMS,...SIGN_PAIRS.flat()]).forEach((re,i)=>{if(!hits.has(i)&&re.test(t))hits.add(i);});
+   tail=t.slice(-OVERLAP);at+=n;
+   if(n<buf.length)break;
+  }
+ }catch{return UNREADABLE;}
+ finally{fs.closeSync(fd);}
+ return true;
+}
+// Whether the signs found (hits: indexes of SIGN_RES) are a sign of the list, of code from outside ('outside'), or, for a
+// command read only in part, a listed program.
+function hitSign(hits,cut){
+ if(hits.has(1))return 'outside';
+ if(hits.has(0))return true;
+ for(let i=0;i<SIGN_PAIRS.length;i++)if(hits.has(3+2*i)&&hits.has(4+2*i))return true;
+ return cut&&hits.has(2);
 }
 function scriptFile(r,ctx,bound,read){
  let p=r.path;
@@ -3120,7 +3176,7 @@ function decisionClass(op,command,bound,cwd){
  // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
  const files=operandFiles(command,bound,cwd);
  if(files===UNREADABLE)return 'unread-file';
- bound.operandTexts=files;
+ bound.operandHits=files;
  const sign=externalSign(command,bound,cut);
  return cut?sign?'cut-signed':'cut':sign==='outside'?'unread-outside':sign?'unread-signed':'unread';
 }
@@ -3130,7 +3186,12 @@ function decisionClass(op,command,bound,cwd){
 const signIn=texts=>{const any=re=>texts.some(t=>re.test(t));return any(TOOLS)||SIGN_PAIRS.some(([p,w])=>any(p)&&any(w));};
 const signs=(t,b)=>{const texts=[];return !readTexts(t,b,texts)||signIn(texts);};
 // #2548 (review H2): the network programs, and the network calls of interpreters (code that fetches by a URL in a value)
-const NETWORK=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][\/.~\w])|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
+const NET_MODULES='requests|socket|urllib\\d?|urllib3|http\\.client|httpx|aiohttp|websockets?|ftplib|telnetlib|smtplib|paramiko|pycurl|https?|http2|net|dgram|tls|node-fetch|axios|undici|got|superagent|needle|ws|net/https?|open-uri|socket\\.io-client|faraday|httparty|rest-client|LWP(?:::\\w+)*|HTTP::\\w+|IO::Socket(?:::\\w+)*|Net::\\w+|Mojo::UserAgent|WWW::\\w+|guzzlehttp\\S*';
+// #2548 (review recheck H2): the import, require or use of a network module (import os,requests as r; require("https");
+// from urllib.request import …; use LWP::Simple; -MLWP; require 'socket'; __import__('socket')) is code that may fetch
+const NET_IMPORT=new RegExp(`(?:\\bimport\\s+[\\w,. ]{0,80}?\\b|\\bfrom\\s+|\\bfrom\\s*['"](?:node:)?|\\b(?:require|import|__import__|load|use)\\s*\\(?\\s*['"]?(?:node:)?|\\buse\\s+|-M-?)(?:${NET_MODULES})(?![\\w-]|:\\/\\/)`);
+const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][\/.~\w])|\b(?:TCPSocket|UDPSocket|WebSocket|Socket\.new)\b|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
+const NETWORK=new RegExp(`${NETWORK_CALLS.source}|${NET_IMPORT.source}`);
 const FROM_OUTSIDE=new RegExp(`${NETWORK.source}|\\w:\\/\\/`);
 function externalSign(command,bound,cut){
  if(bound.fetched||bound.outside)return 'outside';
@@ -3143,9 +3204,10 @@ function externalSign(command,bound,cut){
  if(any(FROM_OUTSIDE))return 'outside';
  // the files read from disk (scriptFile, operandFiles): a sign of the list or a network program or call in them counts
  // (a URL alone in a file is data)
- const files=[...bound.scriptTexts??[],...bound.operandTexts??[]];
- if(files.some(t=>NETWORK.test(t)))return 'outside';
- return signIn(texts)||signIn(files)||cut&&(any(PROGRAMS)||files.some(t=>PROGRAMS.test(t)));
+ const files=bound.scriptTexts??[];
+ const fh=hitSign(bound.operandHits??new Set(),cut);
+ if(files.some(t=>NETWORK.test(t))||fh==='outside')return 'outside';
+ return signIn(texts)||signIn(files)||fh||cut&&(any(PROGRAMS)||files.some(t=>PROGRAMS.test(t)));
 }
 // The texts that holds tests for a word: s, and when it has a quote or a backslash, the words, substitutions and
 // here-documents that lex reads from it, each once (false: past the bound b). A text with a backslash is also tested with
