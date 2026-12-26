@@ -402,6 +402,7 @@ test('an ssh -G that does not answer in time leaves the repository unknown: the 
  // sshHostname a caller gives (it records being started) and with the default one delegationCheck uses when none is
  // given. Reading the URL returns only past the deadline (counted from before each call), so a slower machine only
  // passes it by more; the deadline is long enough that reading the top level, before it, is not stalled past it.
+ // If boundedSsh took no time left as no mapping (null) instead of no answer, late.repo would be the alias's 'o/r'.
  const started=[],deadline=2000;
  for(const given of [{sshHostname:h=>{started.push(h);return 'github.com';}},{}]){
   const t0=Date.now();
@@ -420,6 +421,8 @@ test('an ssh -G that reaches its own time limit never names the alias as the Git
  fs.writeFileSync(path.join(dir,'ssh'),'#!/bin/sh\nexec sleep 60\n',{mode:0o755});
  const saved=process.env.PATH;t.after(()=>{process.env.PATH=saved;});process.env.PATH=`${dir}${path.delimiter}${saved}`;
  // A short limit: the fake ssh never answers, so the limit is reached on any machine, and load only makes it later.
+ // If defaultSshHostname took ETIMEDOUT as no mapping, or originRepository took no answer as the name itself, found.repo
+ // and timed.repo would be the alias's 'o/r'.
  const silent=(h,u,_t,p)=>defaultSshHostname(h,u,200,p);
  const read=args=>args[0]==='config'&&args[2]==='core.sshCommand'?null:'git@github-work:o/r.git';
  const found=originRepository(read,{sshHostname:silent,env:{}});
