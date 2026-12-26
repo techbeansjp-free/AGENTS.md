@@ -658,7 +658,7 @@ LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/li
 - 例外は、対象の点のすぐ上の行（間は空行・コメント・属性の行だけ）に `// code-graph-allow(検査): 理由`（直さなくてよい。excluded）か `// code-graph-gap(検査): 理由と #<Issue番号>`（直すつもりの抜け。known）と書く。`#` のコメントも使える。読むのは `annotated` に当たるfileだけ。例外は抽出の後に読むため、`annotated` に当たるfileが抽出器の起動から例外を読み終えるまでに増減・変更されたら、点と例外が同じソースを見たと言えないのでexit 1にする。理由や番号の無い例外、無い検査の名前、指摘がもう無い例外は `stale-allow` のproblemになる。
 - 毎回、problem・known・excluded・unsure（ソースからは決められない）・照合する対象が0件の検査（「対象なし」。合格とは分ける）・読めない所・まとめで採らなかった物と理由・未対応のfile（Gitが追跡し、どの `covers` にも `ignored` にも当たらないfile。Gitのrepoでなければ「分からない」）・コードグラフが扱わない問いを表示する。
 - 結果の `code-graph.json`（1行1件、並びを揃えたJSON。同じ入力からは同じbyte）と `code-graph.sqlite` は、`--output-dir` の新しいdirectory（既定はOSの一時directory）に書く。この命令はrepoの中に書かない（抽出器が書かないことは保証しない）。
-- problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。problemがあるときは、結果の行と各problemの行の先頭に`✖`を付ける。試験の失敗の行だけを示す呼出し元（`review-run --pre-commit`が示す最初の数行）でも、1行目がproblemの件数を、続く行がproblemを示す。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
+- problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。problemがあるときは、結果の行と各problemの行の先頭に`✖`を付ける。試験の失敗の行だけを示す呼出し元（`review-run --pre-commit`が示す最初の5行）でも、problemの件数とproblemが出る。`testCommand`が直接`code-graph check`を呼ぶときは、1行目が件数になる。入口の中で先に落ちた試験があれば、その失敗の行が先に出て、件数の行が5行に入らないことがある（全文はlogにある）。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
 
 ### 導入の手順
 

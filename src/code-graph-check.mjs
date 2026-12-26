@@ -142,8 +142,9 @@ function report({root,extractors,graph,inspected,unhandled,unreadable,outputDir}
  lines.push(`コードグラフの検査: ${root}`);
  lines.push(`抽出器: ${extractors.map(x=>`${x.name}（点 ${x.nodes}、線 ${x.edges}、読めない所 ${x.unread}）`).join('、')}`);
  // A failing run marks its result line and each problem with ✖, the mark test runners use for a failure: a caller that
- // shows only a test log's failure lines (review-run before a commit shows the first few) names the problems, and the
- // first marked line carries their count, so problems beyond the lines shown are not lost without a word.
+ // shows only a test log's failure lines (review-run before a commit shows the first five) names the problems, and the
+ // first marked line of this report carries their count, so problems beyond the lines shown are not lost without a word.
+ // In a log where another test failed first (an entry that runs the tests, then this check), those lines come first.
  lines.push(`${problems.length?'✖ ':''}結果: problem ${problems.length}、known ${by('known').length}、excluded ${by('excluded').length}、unsure ${by('unsure').length}`+
   (problems.length?'。problem があるので失敗（終了コード 2）':'。problem は無い（終了コード 0）'));
  section('problem（例外の無い問題。失敗させる）',problems.map(finding),'なし','✖');
