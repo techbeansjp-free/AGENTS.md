@@ -2212,6 +2212,13 @@ test('#2560: a command that cannot be read and shows no sign is refused with gui
   "awk '{system($0)}' deploy.sh big.sh","sed 's/x/y/' big.sh deploy.sh | sh","tr -d '\\r' < big.sh | sh; sed 's/x/y/' deploy.sh | sh"])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  assert.equal(decide('cat big.sh ok.sh | sh',dir)?.decision,'deny');
+ // review 006 recheck M1: a script that cannot be read (too large, or one that the command may first change) does not
+ // stop the scripts after it being read, an interpreter's too; a script that may be changed is read as it is now for a sign
+ put('s.py','import subprocess\nsubprocess.run(["kubectl","apply","-f","k.yaml"])\n');put('ok.py','print(1)\n');put('run.sh','echo hi\n');
+ put('app.js',"require('child_process').execSync('kubectl apply -f k')\n");
+ for(const c of ['bash big.sh; python3 s.py','python3 s.py; bash big.sh','git pull && ./run.sh; python3 s.py','bash big.sh; node -e "$(cat app.js)"',
+  'bash big.sh; bash deploy.sh'])assert.equal(decide(c,dir)?.decision,'ask',c);
+ for(const c of ['bash big.sh; python3 ok.py','git pull && ./run.sh'])assert.equal(decide(c,dir)?.decision,'deny',c);
  // an unquoted expansion refused for splitting passes quoted, as the guidance says
  assert.equal(decide('node "$D/bin/asc-v05.mjs" merge-check o/r 1',dir),null);
  // the Monitor tool is decided as Bash; ASC_EXTERNAL_CHANGE_ASK=0 turns the refusal off too

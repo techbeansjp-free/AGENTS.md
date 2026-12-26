@@ -2831,6 +2831,9 @@ function writtenRuns(bound,ctx){
  if(!bound.runs?.length)return null;
  // review 005 M3: a file that an interpreter reads is read again where a shell runs it (each reading by its own kind)
  const read=new Set(),readInterp=new Set();
+ // review 006 recheck M1 (A before B): a script that cannot be read does not stop the runs after it being read (bash
+ // big.sh; python3 s.py asks for s.py as python3 s.py; bash big.sh does); it is given after them
+ let late=null;
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);continue;}
@@ -2847,12 +2850,13 @@ function writtenRuns(bound,ctx){
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
    // a file that a command in the Bash command may unpack or check out: its text when it runs is not known
-   if(r.touchedAll)return TOUCHED_SCRIPT;
+   // (its text as it is now is still read for a listed operation or a sign: A before B)
+   if(r.touchedAll)late??=TOUCHED_SCRIPT;
    // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
    // read for a sign: operandFiles)
    if(r.touched)unsure(bound,TOUCHED_COPY);
    const t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
-   if(t===UNREADABLE)return UNREADABLE_SCRIPT;
+   if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;continue;}
    if(t!==null){
     // #2548 (decision 1): a file run by a program (./x) is read as its #! line names: an interpreter's code or a shell's
     const run=r.kind==='exec'?shebangRun(r,t):r;
@@ -2864,7 +2868,7 @@ function writtenRuns(bound,ctx){
    }
   }
  }
- return null;
+ return late;
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
 // an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
