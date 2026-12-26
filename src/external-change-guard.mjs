@@ -2323,7 +2323,7 @@ function perlCode(t){
   const c=t[i];
   if(c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
   if(c==='"'||c==="'"||c==='`'){let j=i+1;for(;j<t.length&&t[j]!==c;j++)if(t[j]==='\\')j++;if(j>=t.length)return t;i=j+1;continue;}
-  let r,at=-1,w;
+  let at,w;
   if(/[A-Za-z_]/.test(c)){
    let j=i;while(j<t.length&&/\w/.test(t[j]))j++;
    w=t.slice(i,j);
@@ -2335,7 +2335,7 @@ function perlCode(t){
   }
   else if(c==='/'&&term(i)){w='m';at=i;}
   else{i++;continue;}
-  r=quoted(w,at);
+  const r=quoted(w,at);
   if(!r)return t;
   out+=`${t.slice(last,i)}${r.value?'"$x"':"''"}`;tail+=r.code;i=last=r.end;
  }
@@ -2804,9 +2804,13 @@ function recordRuns(cmd,v,bound,dir,piped){
 function recordRunsOf(cmd,v,bound,dir,piped){
  const {cw}=v;
  if(!cw.length)return;
- // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
+ // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile. #2576 (review N3): a
+ // path named as a word of the command (its script, its program, the file of source) is found where the command runs
+ // (v.runAt: env -C d ./x.sh, mise exec --cd d -- bash x.sh); a file that the shell opens or expands for it (< f, a pipe,
+ // $(cat f), <(cat f)) where the shell runs (dir)
+ const wordDir=typeof v.runAt==='string'?v.runAt:dir;
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed)=>runs.push({key:pathKey(p),kind,n,dir,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed)=>runs.push({key:pathKey(p),kind,n,dir:i>=0?wordDir:dir,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3621,10 +3625,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
   for(const v of [...views,...items]){
-   // #2576 (review H1): a script named relative to the directory that a wrapper or a launcher moves it to (env -C d
-   // ./x.sh, mise exec --cd d -- ./x.sh) is read there
-   // (where the input may move it, it is still read here as before: xargs -I % env -C % ./x.sh)
-   const fed=recordRuns(cmd,v,bound,typeof v.runAt==='string'?v.runAt:run,pipeIn),u=found.get(v);
+   // #2576 (review H1, N3): the files that the shell opens are found where it runs (run), the paths named as words where
+   // the command runs (v.runAt: recordRunsOf)
+   const fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
   }

@@ -2331,7 +2331,12 @@ test('#2576 (review 2): /ee behind a comment, scripts of xargs and find, bundled
  fs.writeFileSync(path.join(wt,'deploy.sh'),'gh release create v1\n');
  for(const c of ['ls | xargs -I % ./deploy.sh %',"find . -name '*.txt' -exec ./deploy.sh {} \\;",'ls | xargs -I % env -C % ./deploy.sh'])
   assert.equal(decide(c,wt)?.decision,'ask',c);
+ // review N3: a file that the shell opens or expands for the command (< f, a pipe, $(cat f)) is found where the shell
+ // runs, not where env -C or mise exec --cd moves the command (b/work has no deploy.sh)
  const W=sq(work);
+ for(const c of [`env -C ${W} bash < deploy.sh`,`mise exec --cd ${W} -- bash -c "$(cat deploy.sh)"`,`cat deploy.sh | env -C ${W} bash`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ assert.equal(decide(`env -C ${W} ./deploy.sh`,wt),null);
  for(const c of [`pnpm -C ${W} exec git reset --hard`,`pnpm --dir ${W} exec git reset --hard`,`yarn --cwd ${W} exec git reset --hard`,
   `bun --cwd=${work} x git reset --hard`,`poetry -C ${W} run git reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
