@@ -1263,6 +1263,29 @@
           "afterSha256": "31489056e0916d59fe3add79e63f095af3ffb81604691f21cad442a85c7be617"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-FLOOR-CI-TIMEOUT-001",
+      "status": "staged",
+      "fromVersion": 48,
+      "toVersion": 49,
+      "owner": "repository maintainer (owner request in Issue #2567 on 2026-12-26: 「根本解決するようにしてください！！！」、直すことの当面：「engines floor の上限を、実測の時間に余裕を持たせた値にする」、完了の基準：「実測の時間と上限の比が、決めた余裕（例：上限の 2/3 以下）に収まる」)",
+      "rationale": "Issue #2567: linux (engines floor)（Node.js 22.13.0、npm testの全件を1つのjobで流す）が、PR #2555のmerge queueのrun 51940698776で15分の上限に達して取り消され、PRが列から外れた（同じHEADのPRのrunは12分で通った）。直近80 runの実測（2026-12-26、ubuntu-24.04）では、成功した63 jobの所要が中央値11.6分・90パーセンタイル14.0分・最大14.5分で、ほかに2 jobが15分の上限で取り消された。取り消されたrunは、同じ試験に速いrunの約1.75倍の時間がかかり（top-levelのtestの所要の合計が、速いrun 51937508684では全件で1,338秒、取り消されたrunでは打切りまでの2,697件で2,338秒）、特定のtestが止まったのではなくrunnerの速さのぶれである。上限の2/3以下に収める基準は、完了したjobの実測の最大14.5分に当て、25分では0.58になる（通常のlinuxの脚の最大15.5分も0.62）。打ち切られたrunの所要は測れていない。残りの件数からの見込み約16.7分は25分の内に終わる（比0.67）。下限の脚の上限を15分から25分にし、通常のlinuxの脚（品質契約40で25分）と揃える。matrixのtimeoutの値と、その理由のcommentだけを変える。check名、runner、Node版、隔離準備、権限、testのcommand、concurrency、checkout、必須checkとmerge条件、project-policy.jsonの15分の計測目標（prGateMs=900000）は変えない。品質契約40の「linux (engines floor) は15分を維持する」を、この実測で置き換える。testの件数・内容は変えず、打切りによる偽の失敗をなくすもので、品質検査の緩和ではない。所要そのものを縮める変更（npm testをshardに分けて並列に流す等）は別のIssue（#2568）で扱う。この版は48→49である。47→48はTQP-ASC-RULE-GRAPH-SCRIPT-001（#2554、登録PR #2562）が先に使い、その適用がmainに入った後にだけ、この登録をmainに入れる（validatorはfromVersionがmainの版と等しいことを求める）。このPRは登録だけで、#2567の適用は別のPRで行う。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、下限の脚の上限を15分へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "88c496f81b61a409f58d6bebfd9c87ebf6ba7959f3a26dc4d63d10587aa94544",
+          "afterSha256": "0e78b2e22cd486de3a9a235cacdbb31fab5a3afafef7140332b04eb52dcbb461"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "98010bd9270f9b100b6214a21754fd33bdc8d41b2bc9f9dd16ff54d3c34ffd71",
+          "afterSha256": "0e17daca5f3e175f448bacace3bc0da47d0655a74c8dd0dc497a3afbdad95f1f"
+        }
+      ]
     }
   ]
 }
