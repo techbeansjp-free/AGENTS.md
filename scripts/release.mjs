@@ -35,7 +35,9 @@ export async function nextVersion({api,repo,sha}){
 // acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it (#2547). A cancelled or unfinished
 // result is held as pending for pushTimeoutMs, so that a rerun can still pass the release; a failure fails at once.
 // 120 minutes covers about 7 of the 8 automatic attempts; a later success needs the release workflow rerun by hand.
-export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
+// While only macos is held, poll every pushIntervalMs: one poll reads about 8 API routes, and GITHUB_TOKEN allows about
+// 1,000 requests an hour per repository, shared with rerun-not-acquired.yml (2 minutes: about 240 an hour).
+export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,pushIntervalMs:2*60_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
 export const pullScanPages=3;
@@ -61,7 +63,7 @@ async function checkRuns(api,prefix,commit){
  }
 }
 export async function verify({api,repo,sha,version,wait={}}){
- const {timeoutMs,pushTimeoutMs,intervalMs,sleep,now}={...checkWait,...wait};
+ const {timeoutMs,pushTimeoutMs,intervalMs,pushIntervalMs,sleep,now}={...checkWait,...wait};
  releaseVersion(version);demand(/^[0-9a-f]{40}$/.test(sha),'Invalid source SHA');
  const prefix=`/repos/${repo}`;
  const main=await api(`${prefix}/commits/main`);demand(main.sha===sha,'Source must be current main');
@@ -117,7 +119,7 @@ export async function verify({api,repo,sha,version,wait={}}){
   }
   const elapsed=now()-started;
   if(failed||!(pending||pushPending)||elapsed>=timeoutMs&&(pending||elapsed>=pushTimeoutMs))break;
-  await sleep(intervalMs);waited=true;
+  await sleep(pending?intervalMs:Math.max(intervalMs,pushIntervalMs));waited=true;
   // A newer main makes this release fail anyway; stop waiting (macos can hold the wait for pushTimeoutMs).
   demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
  }
