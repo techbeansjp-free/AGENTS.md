@@ -148,7 +148,8 @@
     "test": "node --test test/test_*.mjs",
     "quality": "npm run lint && npm test",
     "verify:distribution": "npm run quality",
-    "test:v05": "npm test"
+    "test:v05": "npm test",
+    "rule-graph": "node scripts/rule-graph-check.mjs"
   },
   "devDependencies": {
     "@babel/parser": "7.29.21",
@@ -168,5 +169,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 47
+  "qualityContractVersion": 48
 }
