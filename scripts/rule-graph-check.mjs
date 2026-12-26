@@ -46,9 +46,11 @@ function parseRef(ref){
 function boundHolds(e,variables,constants={}){
  if(!e.bound)return false;
  if(e.bound.var===undefined)return typeof e.bound.by==='string'&&e.bound.by.length>0;
- // (review L1) Only a row's condition is applied by the explorer, and a cap at or above the variable's maximum caps nothing.
+ // (review L1) Only a row's condition is applied by the explorer, and a cap must keep the raised value within the
+ // variable's maximum: the largest value the row fires at is the cap for le and eq and one less for lt (#2554).
  const max=variables.find(v=>v.id===e.bound.var)?.max,cap=value=>typeof value==='string'&&constants[value]?constants[value].value:value;
- return e.type==='row'&&e.set?.[e.bound.var]==='+1'&&(e.when??[]).some(([v,op,value])=>v===e.bound.var&&['le','lt','eq'].includes(op)&&Number.isInteger(cap(value))&&cap(value)<max);
+ const highest={le:x=>x,eq:x=>x,lt:x=>x-1};
+ return e.type==='row'&&e.set?.[e.bound.var]==='+1'&&(e.when??[]).some(([v,op,value])=>v===e.bound.var&&Object.hasOwn(highest,op)&&Number.isInteger(cap(value))&&highest[op](cap(value))<max);
 }
 
 /** Load the graph into a new node:sqlite database (':memory:' or a new file) as flat tables. */
