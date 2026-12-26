@@ -2132,9 +2132,13 @@ function unknownCode(v,cmd,io,bound,text){
  // words, or the input of xargs or parallel put at the start of a word, may give -c or -e with a code; the input that they
  // append when no word gives the code or the script comes where the options are read. A quoted expansion is one word (a
  // path), and so is the script named by $NAME set before it in the Bash command to one word of fixed text (fixedRef).
- const last=src.file!==undefined?src.at:src.code!==undefined?src.code-1:cw.length-1;
+ // a shell reads no option after a literal -- (cat f | bash -s -- $ARGS: the words after it are positional)
+ const dd=shell?cw.findIndex((x,j)=>j>=1&&x==='--'&&v.tok(j)?.expand===false):-1;
+ const last=Math.min(src.file!==undefined?src.at:src.code!==undefined?src.code-1:cw.length-1,dd>0?dd-1:Infinity);
+ // A whole process substitution (bash <(cat f)) is one word, a path: it is not split (review 006 M1)
+ const procSub=i=>/^[<>]\([\s\S]*\)$/.test(v.tok(i)?.v??'')&&v.tok(i)?.start===undefined;
  for(let i=1;i<=last&&i<cw.length;i++)
-  if(f.split(i)&&!(i===src.at&&fixedRef(v.tok(i),text,textFacts(bound,text)))||(v.xa||v.par)&&(v.reps??[]).some(x=>x&&cw[i].startsWith(x)))
+  if(f.split(i)&&!procSub(i)&&!(i===src.at&&fixedRef(v.tok(i),text,textFacts(bound,text)))||(v.xa||v.par)&&(v.reps??[]).some(x=>x&&cw[i].startsWith(x)))
    return UNKNOWN_CODE(`${n} のoptionになり得る語が、分割される展開・xargs等の入力で決まる`);
  const appends=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
  if(appends&&src.stdin)return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のoption・codeになり得る`);
@@ -2145,7 +2149,11 @@ function unknownCode(v,cmd,io,bound,text){
  }
  // python3 -m or php -f as the last word: the input that xargs or parallel append gives the module or the file (H2)
  if(src.file!==undefined&&src.at>=cw.length)return appends?UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のmodule・fileになり得る`):null;
- if(src.file!==undefined)return pathUnknown(src.file,src.at,src.module)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
+ // review 006 M1: a shell's script named by an expansion after a literal -- (bash -- "$X", bash -- $X) is code that is
+ // not read, unless the name is set before it to fixed text (without --, the script word is read as the command's
+ // name; find -exec and xargs -I fill it from the files they list, as before)
+ const varScript=shell&&dd>0&&dd<src.at&&src.at<cw.length&&filled(src.at)&&!(v.reps??[]).some(x=>x&&cw[src.at]?.includes(x))&&!fixedRef(v.tok(src.at),text,textFacts(bound,text));
+ if(src.file!==undefined)return varScript||pathUnknown(src.file,src.at,src.module)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
  const s=stdin();
  if(s?.unknown)return UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`);
  return s?.texts?lit(s.texts):null;
@@ -2911,6 +2919,8 @@ function operandFiles(command,bound,cwd,ctx){
  // passes: a data file there is not read)
  if(!cwd||lost){for(const w of words)if(bound.codeWords?.has(w))return UNREADABLE;}
  const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
+ // review 006 M1 (A before B): a file that cannot be read does not stop the others being read for a sign (cat big.sh
+ // deploy.sh | sh asks as cat deploy.sh big.sh | sh does); the hits say that one was not read (unreadable)
  const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
  for(const w of words){
   const ps=w.startsWith('~/')?[P.join(bound.home,w.slice(2))]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
@@ -2924,7 +2934,7 @@ function operandFiles(command,bound,cwd,ctx){
    if(place==='code'){
     if(read.has(p))continue;
     const t=codeFile(p,bound,read);
-    if(t===UNREADABLE)return UNREADABLE;
+    if(t===UNREADABLE){hits.unreadable=true;continue;}
     if(t!==null){
      (bound.scriptTexts??=[]).push(t);
      const d=checkExternal(t,{cwd:ctx?.cwd??cwd,dir:P.dirname(p)},1,{left:READ_LIMIT});
@@ -2932,7 +2942,7 @@ function operandFiles(command,bound,cwd,ctx){
     }
     continue;
    }
-   if(scanFile(p,read,state,hits)===UNREADABLE)return UNREADABLE;
+   if(scanFile(p,read,state,hits)===UNREADABLE)hits.unreadable=true;
   }
  }
  return hits;
@@ -2946,6 +2956,8 @@ let SIGN_RES;
 function scanFile(p,read,state,hits){
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  read.add(p);
+ // past the bound, no more is read (the files after it are not looked at: they are not read)
+ if(state.files>=OPERAND_FILES||state.bytes>=OPERAND_BYTES)return UNREADABLE;
  let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
  if(st.isDirectory())return null;
  if(!st.isFile())return UNREADABLE;
@@ -3587,10 +3599,10 @@ function decisionClass(op,command,bound,cwd){
  // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
  const files=operandFiles(command,bound,cwd,{cwd});
  // #2560: a sign in the command or in what is read for it asks before a file that cannot be read is refused (A before B)
- if(files===UNREADABLE){const sign=externalSign(command,bound,cut);return sign==='outside'?'unread-outside':sign?'unread-signed':'unread-file';}
  // a listed operation in a file named that is read as code
  if(files.listed)return 'listed';
- bound.operandHits=files;
+ if(files!==UNREADABLE)bound.operandHits=files;
+ if(files===UNREADABLE||files.unreadable){const sign=externalSign(command,bound,cut);return sign==='outside'?'unread-outside':sign?'unread-signed':'unread-file';}
  const sign=externalSign(command,bound,cut);
  if(bound.allCovered&&!cut)return sign==='outside'?'unread-outside':sign?'unread-signed':'fed-read';
  return cut?sign?'cut-signed':'cut':sign==='outside'?'unread-outside':sign?'unread-signed':'unread';
@@ -3671,14 +3683,16 @@ export function externalChangeDecision(input,options={}){
 }
 
 // #2560: the reasons that a reading gives for code that is all the text of files given to it (recordRuns: fed): its
-// standard input, its code word, the path of its code, or a word of it that a split expansion fills (bash <(cat f))
-const FED_CODE=/標準入力からcodeを読む|のcodeが変数・コマンド置換・入力で決まる|の内容が変数・コマンド置換・入力で決まる|標準入力・process substitution・変数で決まるpathのcodeを読む|optionになり得る語が、分割される展開/;
+// standard input, its code word, or the path of its code. A word that a split expansion fills is not one (review 006 M1:
+// cat f | bash -s $X may run bash -c with code from outside)
+const FED_CODE=/標準入力からcodeを読む|のcodeが変数・コマンド置換・入力で決まる|の内容が変数・コマンド置換・入力で決まる|標準入力・process substitution・変数で決まるpathのcodeを読む/;
 // #2560: the refusal of a command that cannot be read and shows no sign of the outside: what was not read, that it was
 // not judged to change the outside, and for the kind of what was not read at least one way to write it that is read (the
 // rewritten command is decided by this hook again: none of them goes around it). unreadDeny marks it for the hook, which
 // adds the guidance for a refusal repeated in the session (src/edit-context.mjs: repeatedDeny).
 const DENY_WAYS={
  written:'fileはWriteツールで作り、次の別のBashで実行する（同じBashの中で書いて実行しない）',
+ touched:'書庫の展開・作業treeを変えるgit・copy・移動は先の別のBashで行い、scriptは次のBashで実行する（実行する時の中身を読めるように）',
  value:'変数・コマンド置換をやめ、実行する命令と値を字句で直接書く（`$CMD`・`$(cat f)`でなく`npm test`のように）',
  stdin:'shell・interpreterへpipe・`<(…)`・標準入力でcodeを渡さず、codeはWriteツールでfileに書き、そのfileを字句のpathで実行する',
  input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
@@ -3693,12 +3707,13 @@ export const DENY_KINDS=Object.freeze(Object.keys(DENY_WAYS));
 // that names more than one (sed のscriptが標準入力・process substitution・変数で決まる) gives each.
 export function denyKinds(op,cls){
  if(cls==='unread-file')return ['file'];
- if(cls==='unread-script')return [op===TOUCHED_SCRIPT?'written':'file'];
+ if(cls==='unread-script')return [op===TOUCHED_SCRIPT?'touched':'file'];
  if(cls==='cut'||op===CUT||/入れ子/.test(op))return ['cut'];
  // an unquoted expansion that may split into options (node $D/x.mjs): quoting it makes one word
  if(/分割される展開/.test(op))return ['split'];
  const kinds=[];
- if(/同じBash commandの中で/.test(op))kinds.push('written');
+ if(op===TOUCHED_COPY)kinds.push('touched');
+ else if(/同じBash commandの中で/.test(op))kinds.push('written');
  if(/xargs|parallel|の入力がcommand|入力をcommandとして/.test(op))kinds.push('input');
  if(/標準入力|pipe|process substitution|stream/.test(op))kinds.push('stdin');
  if(/変数|コマンド置換|入力で決まる/.test(op))kinds.push('value');

@@ -2168,8 +2168,9 @@ test('#2560: a command that cannot be read and shows no sign is refused with gui
  put('ok.sh','echo ok\n');put('big.sh','#'.repeat(1<<19)+'\n');put('edit.mjs','console.log(1)\n');
  const WAYS={written:/Writeツールで作り、次の別のBashで実行する/,value:/変数・コマンド置換をやめ、実行する命令と値を字句で直接書く/,
   stdin:/pipe・`<\(…\)`・標準入力でcodeを渡さず/,input:/xargs・parallelに命令を組み立てさせず/,cut:/入れ子.*を減らし、命令を分けて別のBashで実行する/,
-  file:/名指すfileを字句のpath/,loop:/run_in_backgroundで動かして終了の通知を待つ/,split:/展開を二重引用符で囲んで1つの語にする/};
- const KINDS={written:[`printf '%s\\n' "$c" > s.py && python3 s.py`,'cp ok.sh run.sh && bash run.sh','git pull && ./run.sh'],
+  file:/名指すfileを字句のpath/,loop:/run_in_backgroundで動かして終了の通知を待つ/,split:/展開を二重引用符で囲んで1つの語にする/,
+  touched:/書庫の展開・作業treeを変えるgit・copy・移動は先の別のBashで行い、scriptは次のBashで実行する/};
+ const KINDS={written:[`printf '%s\\n' "$c" > s.py && python3 s.py`],touched:['cp ok.sh run.sh && bash run.sh','git pull && ./run.sh','tar xf l.tar && bash ok.sh'],
   value:['bash -c "$CMD"','python3 -c "$code"','eval "$c"'],stdin:['cat x | npx prettier --stdin-filepath f','coproc { bash; }'],
   input:['ls | xargs gosu app','xargs -a list.txt gosu app'],cut:['echo $(echo $(echo $(echo $(echo ok))))'],
   file:['cd "$D" && cat ok.sh | sh','bash big.sh','cd "$D" && sed -i "s/$A/b/" f.txt && cat ok.sh | sh'],loop:['for c in $(cat list); do $c; done'],
@@ -2200,6 +2201,17 @@ test('#2560: a command that cannot be read and shows no sign is refused with gui
  // written from a value not known and run: refused; written by the Write tool and run by its own Bash: passes
  assert.equal(decide(`printf '%s\\n' "$c" > edit.mjs && node edit.mjs`,dir)?.decision,'deny');
  assert.equal(decide('node edit.mjs',dir),null);
+ // review 006 M1: an option of the shell that an expansion fills is not covered by the files fed to it (bash -s $X may
+ // be bash -s -c '$Y'), nor is a script named by an expansion after --; the words after a literal -- are positional
+ for(const c of ['cat ok.sh | bash -s $X','bash -s $X <<<"$(cat ok.sh)"','cat ok.sh | xargs -I{} bash -s {}','bash -- $X','bash -- "$X"'])
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ for(const c of ['bash <(cat ok.sh)','source <(cat ok.sh)','cat ok.sh | bash -s -- $ARGS'])assert.equal(decide(c,dir),null,c);
+ // review 006 M1 (A before B): a file that cannot be read does not stop the others being read for a sign, in any order
+ put('deploy.sh','terraform apply\n');
+ for(const c of ['cat big.sh deploy.sh | sh','cat deploy.sh big.sh | sh','bash big.sh; cat deploy.sh | sh',"awk '{system($0)}' big.sh deploy.sh",
+  "awk '{system($0)}' deploy.sh big.sh","sed 's/x/y/' big.sh deploy.sh | sh","tr -d '\\r' < big.sh | sh; sed 's/x/y/' deploy.sh | sh"])
+  assert.equal(decide(c,dir)?.decision,'ask',c);
+ assert.equal(decide('cat big.sh ok.sh | sh',dir)?.decision,'deny');
  // an unquoted expansion refused for splitting passes quoted, as the guidance says
  assert.equal(decide('node "$D/bin/asc-v05.mjs" merge-check o/r 1',dir),null);
  // the Monitor tool is decided as Bash; ASC_EXTERNAL_CHANGE_ASK=0 turns the refusal off too
