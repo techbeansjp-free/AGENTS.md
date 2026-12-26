@@ -1827,14 +1827,17 @@ test('host-session options: --in-scope-question repeats, needs --previous-review
 });
 // #2509: the gate's bound reached at an event of the run, not at a time: `ready()` is polled and the bound fires once it
 // holds (the run then is killed as at the timer). A run that never gets there fires it at WAIT_BOUND_MS, so a stuck run
-// ends and its assertion fails; that bound only keeps a regression from hanging the test.
+// ends; atEvent() then is false, and the test says so before reading the result (that bound only keeps a regression
+// from hanging the test, and reaching it is not the result under test).
 function boundAt(ready){
- return fire=>{
+ let atEvent=false;
+ const bound=fire=>{
   const started=Date.now();let timer;
-  const poll=()=>{if(ready()||Date.now()-started>=WAIT_BOUND_MS)fire();else timer=setTimeout(poll,20);};
+  const poll=()=>{if(ready()){atEvent=true;fire();}else if(Date.now()-started>=WAIT_BOUND_MS)fire();else timer=setTimeout(poll,20);};
   timer=setTimeout(poll,0);
   return ()=>clearTimeout(timer);
  };
+ return {bound,atEvent:()=>atEvent};
 }
 // #2179 (v0.5.408 bench): 2 of 20 parents launched a re-check on a commit whose tests failed. Before a re-check ASC runs
 // the declared testCommand once at HEAD; a failure stops before any output and uses no round.
@@ -1906,8 +1909,9 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  s.commit('mode.txt','slow-untracked\n');
  // #2509: the bound is reached once the run has left the file (the child writes it after more than the 300 ms named in the
  // messages, so a timer at 300 ms would kill it first); then the run is killed as at the timer.
- const sGates=[];
- const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300,recheckTestBound:boundAt(()=>s.runLines().includes('wrote')),onRecheckTest:gate=>sGates.push(gate)}));
+ const sGates=[],wrote=boundAt(()=>s.runLines().includes('wrote'));
+ const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300,recheckTestBound:wrote.bound,onRecheckTest:gate=>sGates.push(gate)}));
+ assert(wrote.atEvent(),`the run did not leave report.out within the ${WAIT_BOUND_MS} ms bound for a stuck run (not the result under test)`);
  assert.deepEqual(sGates,[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
  assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
  assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
