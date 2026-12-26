@@ -404,3 +404,27 @@ test('an ssh -G that does not answer in time leaves the repository unknown: the 
  const started=[];const late=delegationCheck('/w',{git:slow,gh:()=>{throw Error('gh is not asked');},deadline,env:{},sshHostname:h=>{started.push(h);return 'github.com';}});
  assert.deepEqual(started,[]);assert.equal(late.verdict,'UNKNOWN');assert.match(late.reasons.join('\n'),/GitHubのrepositoryを特定できない/);
 });
+// The two ways ssh -G goes unanswered, end to end with only what callers already use (originRepository, delegationCheck,
+// defaultSshHostname): the spawn's own time limit (ETIMEDOUT) on an ssh that never answers, and the check's deadline
+// passing before ssh -G. Either way the alias is not taken as the host, and gh is never asked about the alias's name.
+test('an unanswered ssh -G (its time limit or the check deadline) never names the alias as the GitHub host',{skip:process.platform==='win32'},t=>{
+ const dir=tempDir('asc-ssh-unanswered-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'ssh'),'#!/bin/sh\nexec sleep 60\n',{mode:0o755});
+ const saved=process.env.PATH;t.after(()=>{process.env.PATH=saved;});process.env.PATH=`${dir}${path.delimiter}${saved}`;
+ // A short limit: the fake ssh never answers, so the limit is reached on any machine, and load only makes it later.
+ const silent=(h,u,_t,p)=>defaultSshHostname(h,u,200,p);
+ const read=args=>args[0]==='config'&&args[2]==='core.sshCommand'?null:'git@github-work:o/r.git';
+ const found=originRepository(read,{sshHostname:silent,env:{}});
+ assert.equal(found.repo,undefined,JSON.stringify(found));assert.match(found.reason,/ssh -G github-work did not answer in time/);
+ const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args.includes('core.sshCommand')?{status:1,stdout:'',stderr:''}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
+ const ghCalls=[];const gh=args=>{ghCalls.push(args);return {status:1,stdout:'',stderr:'not asked'};};
+ const timed=delegationCheck('/w',{git:alias,gh,env:{},sshHostname:silent});
+ assert.equal(timed.verdict,'UNKNOWN');assert.equal(timed.repo,null);assert.match(timed.reasons.join('\n'),/GitHubのrepositoryを特定できない/);
+ // The deadline passes while the URL is read (it returns only past it, counted from before the call), so ssh -G is not
+ // started at all; the real defaultSshHostname is the one delegationCheck would otherwise call.
+ const deadline=2000,t0=Date.now();
+ const slow=(cwd,args)=>{if(args[0]==='config'){while(Date.now()<t0+deadline+500);}return alias(cwd,args);};
+ const late=delegationCheck('/w',{git:slow,gh,deadline,env:{}});
+ assert.equal(late.verdict,'UNKNOWN');assert.equal(late.repo,null);assert.match(late.reasons.join('\n'),/GitHubのrepositoryを特定できない/);
+ assert.deepEqual(ghCalls,[],'gh is not asked about a repository the alias was guessed to be');
+});
