@@ -964,8 +964,12 @@ function notMerged(gh,repo,pr,head,base,prData){
  const recheck=`run merge-check ${repo} ${pr} --head <HEAD> --base ${base} with the review evidence again before queueing it again`;
  if(prData.isInMergeQueue===true){
   const enqueuedAt=prData.mergeQueueEntry?.enqueuedAt??null,since=Date.parse(enqueuedAt??'');
-  // Only runs of this queueing count: a run of an earlier queueing, before its cause was fixed, does not stop this one.
-  const runs=mergeGroupRuns(gh,repo,pr,head,base),stalled=Number.isFinite(since)?startupFailures(runs).filter(r=>Date.parse(r.createdAt??'')>=since):[];
+  // Only the current merge group of this queueing counts: a run of an earlier queueing (before its cause was fixed) or of a group
+  // replaced when a PR ahead left the queue does not stop this one. Every page since enqueuedAt is read, so a busy repository's
+  // newer runs do not hide it.
+  const runs=Number.isFinite(since)?mergeGroupRuns(gh,repo,pr,head,base,new Date(since).toISOString()):[];
+  const current=runs.filter(r=>r.branch&&Date.parse(r.createdAt??'')>=since)[0]?.branch;
+  const stalled=current?startupFailures(runs.filter(r=>r.branch===current&&Date.parse(r.createdAt??'')>=since)):[];
   if(stalled.length)return item('merged','fail',`${state}; it is in the merge queue of ${base}, but ${stalled.length} merge group run(s) of it ended in startup_failure, so their checks never report and the queue does not merge it: ${STARTUP_FAILURE_CAUSE}. Take it out of the queue with stop (only when a new --after-merge read shows the same enqueuedAt, ${enqueuedAt??'unknown'}), fix the cause, then ${recheck}`,{queued:true,enqueuedAt,stop:stopQueued(repo,pr,prData),mergeGroupRuns:runs});
   return item('merged','pending',`${state}; it is in the merge queue of ${base} (entry ${prData.mergeQueueEntry?.state??'state unknown'}, position ${prData.mergeQueueEntry?.position??'unknown'}): the queue merges it after its checks pass; run this again later (bounded) and do the sync and cleanup only after it is merged. If the merge permission is revoked meanwhile, run stop to take it out of the queue, only when a new --after-merge read shows the same enqueuedAt (${enqueuedAt??'unknown'}): another queueing of it, checked and permitted anew, is not stopped`,{queued:true,enqueuedAt,stop:stopQueued(repo,pr,prData)});
  }
@@ -988,12 +992,14 @@ function startupFailures(runs){return runs.filter(r=>r?.conclusion==='startup_fa
 
 /** The workflow runs of this PR's merge groups (branches gh-readonly-queue/<base>/pr-<N>-<SHA>, newest first); a read failure is
  * listed as such. The SHA in the branch name is the merge group's parent, not the PR HEAD, so runs are matched by PR number. */
-function mergeGroupRuns(gh,repo,pr,head,base){
+function mergeGroupRuns(gh,repo,pr,head,base,since=null){
  try{
   const prefix=`gh-readonly-queue/${base}/pr-${pr}-`;
-  const data=gh(['api',`repos/${repo}/actions/runs?event=merge_group&per_page=100`]);
-  if(!Array.isArray(data?.workflow_runs))throw Error('no run list');
-  return data.workflow_runs.filter(r=>String(r?.head_branch??'').startsWith(prefix)).map(r=>({name:r.name,status:r.status,conclusion:r.conclusion,url:r.html_url,branch:r.head_branch,createdAt:r.created_at??null}));
+  // With since (the queue entry's time) every page of the runs created since then is read; without it, the newest 100.
+  const all=since?pages(gh,`repos/${repo}/actions/runs?event=merge_group&created=${encodeURIComponent(`>=${since}`)}`,d=>d?.workflow_runs,d=>d?.total_count)
+   :gh(['api',`repos/${repo}/actions/runs?event=merge_group&per_page=100`])?.workflow_runs;
+  if(!Array.isArray(all))throw Error('no run list');
+  return all.filter(r=>String(r?.head_branch??'').startsWith(prefix)).map(r=>({name:r.name,status:r.status,conclusion:r.conclusion,url:r.html_url,branch:r.head_branch,createdAt:r.created_at??null}));
  }catch(error){return [{unreadable:error.message}];}
 }
 

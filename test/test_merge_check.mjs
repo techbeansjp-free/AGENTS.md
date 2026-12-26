@@ -484,6 +484,13 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
  assert.equal(sr.pending,false,'a stalled entry is not waiting');assert.equal(sm.status,'fail');
  assert.match(sm.detail,/startup_failure[\s\S]*Actions policy[\s\S]*merge_group[\s\S]*on: triggers[\s\S]*same enqueuedAt, 2026-12-24T01:00:00Z/);
  assert.equal(sm.stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');assert.equal(sm.mergeGroupRuns[0].conclusion,'startup_failure');
+ // M1: a group replaced when a PR ahead left the queue (its startup_failure) does not stop the current group of this queueing.
+ const replaced=queued();Object.assign(replaced.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ replaced.groupRuns=[{name:'trusted-quality',status:'in_progress',conclusion:null,html_url:'https://github.com/o/r/actions/runs/96',head_branch:'gh-readonly-queue/main/pr-7-'+'f'.repeat(40),created_at:'2026-12-24T01:01:00Z'},startup('2026-12-24T01:00:05Z')];
+ assert.equal(status(after(replaced),'merged'),'pending','only the current merge group counts');
+ // Q1: in the queue every page of the runs since enqueuedAt is read, so newer runs of a busy repository do not hide this PR's.
+ const qlog=[];mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(stalled,qlog)});
+ assert(qlog.some(args=>/actions\/runs\?event=merge_group&created=%3E%3D2026-12-24T01%3A00%3A00\.000Z&per_page=100&page=1$/.test(args[1])),'the runs are read since enqueuedAt, by page');
  const older=queued();Object.assign(older.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T02:00:00Z'}});older.groupRuns=[startup('2026-12-24T01:00:05Z')];
  assert.equal(status(after(older),'merged'),'pending','a startup_failure before this queueing does not stop it');
  const noAt=queued();Object.assign(noAt.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1}});noAt.groupRuns=[startup('2026-12-24T01:00:05Z')];
