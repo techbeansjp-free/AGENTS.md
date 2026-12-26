@@ -31,7 +31,13 @@ export async function nextVersion({api,repo,sha}){
  return `0.5.${Math.max(max+1,floor)}`;
 }
 // A merge can land while a required check is re-running (for example after ready_for_review); wait for it to settle.
-export const checkWait={timeoutMs:20*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
+// After a queue, macos is the push run on main, which starts with the release and may wait for a macOS runner: a run not
+// acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it (#2547). A cancelled or unfinished
+// result is held as pending for pushTimeoutMs, so that a rerun can still pass the release; a failure fails at once.
+// 120 minutes covers about 7 of the 8 automatic attempts; a later success needs the release workflow rerun by hand.
+// While only macos is held, poll every pushIntervalMs: one poll reads about 8 API routes, and GITHUB_TOKEN allows about
+// 1,000 requests an hour per repository, shared with rerun-not-acquired.yml (2 minutes: about 240 an hour).
+export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,pushIntervalMs:2*60_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
 export const pullScanPages=3;
@@ -57,7 +63,7 @@ async function checkRuns(api,prefix,commit){
  }
 }
 export async function verify({api,repo,sha,version,wait={}}){
- const {timeoutMs,intervalMs,sleep,now}={...checkWait,...wait};
+ const {timeoutMs,pushTimeoutMs,intervalMs,pushIntervalMs,sleep,now}={...checkWait,...wait};
  releaseVersion(version);demand(/^[0-9a-f]{40}$/.test(sha),'Invalid source SHA');
  const prefix=`/repos/${repo}`;
  const main=await api(`${prefix}/commits/main`);demand(main.sha===sha,'Source must be current main');
@@ -76,7 +82,11 @@ export async function verify({api,repo,sha,version,wait={}}){
  // The base validator stays bound to its pull_request_target run on the PR HEAD even then: that workflow is the base's,
  // while a merge_group run executes the workflow of the merged result, which the PR can change (#2488 M2).
  const trusted=name=>workflowFor(name)==='trusted-quality.yml';
- const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':queued?'merge_group':'pull_request';
+ // #2547: the queue skips the macos job (macOS runners are hard to get), and it runs again on the push to main. After a
+ // queue, macos is bound to that push run on the source; its skipped merge_group check is ignored, so until the push run
+ // reports, macos is pending, not failed.
+ const pushed=name=>queued&&name==='macos';
+ const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':pushed(name)?'push':queued?'merge_group':'pull_request';
  const tested=queued?sha:pr.head.sha;
  const head=await api(`${prefix}/commits/${pr.head.sha}`);
  if(!queued)demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
@@ -96,18 +106,30 @@ export async function verify({api,repo,sha,version,wait={}}){
  for(;;){
   const runsOf=new Map();
   for(const commit of new Set(checks.map(testedOf)))runsOf.set(commit,await checkRuns(api,prefix,commit));
-  selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)).sort((a,b)=>b.id-a.id)[0]]));
+  selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)&&!(pushed(name)&&r.conclusion==='skipped')).sort((a,b)=>b.id-a.id)[0]]));
   verifiedRuns=new Map();
-  let pending=false,failed=false;
-  for(const check of selected.values()){
+  let pending=false,failed=false,pushPending=false;
+  for(const [name,check] of selected){
+   // Only a job no runner acquired (cancelled with no step, as rerun-not-acquired.yml judges it) is rerun automatically;
+   // a job cancelled after its steps started (by hand, or at its timeout) is not, so it fails at once instead of holding
+   // the release for pushTimeoutMs.
+   if(pushed(name)&&check?.status==='completed'&&check.conclusion==='cancelled'){
+    const jobId=/\/job\/(\d+)/.exec(check.details_url??'')?.[1];
+    const job=jobId?await api(`${prefix}/actions/jobs/${jobId}`):null;
+    if(!(Array.isArray(job?.steps)&&job.steps.length===0)){failed=true;continue;}
+   }
+   if(pushed(name)&&(check?.status!=='completed'||check.conclusion==='cancelled')){pushPending=true;continue;}
    if(check?.status!=='completed'){pending=true;continue;}
    if(check.conclusion!=='success'){failed=true;continue;}
    const runId=/\/actions\/runs\/(\d+)\//.exec(check.details_url??'')?.[1];
    if(runId&&!verifiedRuns.has(runId))verifiedRuns.set(runId,await api(`${prefix}/actions/runs/${runId}`));
    if(runId&&verifiedRuns.get(runId).status!=='completed')pending=true;
   }
-  if(failed||!pending||now()-started>=timeoutMs)break;
-  await sleep(intervalMs);waited=true;
+  const elapsed=now()-started;
+  if(failed||!(pending||pushPending)||elapsed>=timeoutMs&&(pending||elapsed>=pushTimeoutMs))break;
+  await sleep(pending?intervalMs:Math.max(intervalMs,pushIntervalMs));waited=true;
+  // A newer main makes this release fail anyway; stop waiting (macos can hold the wait for pushTimeoutMs).
+  demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
  }
  // Main may advance while waiting; stop here instead of building an artifact publish would reject.
  if(waited)demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
