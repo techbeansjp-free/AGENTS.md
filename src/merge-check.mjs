@@ -1093,7 +1093,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const baseTip=readTip&&(!tipGit||readTip===staleTip||hasCommit(tipGit,readTip))?readTip:staleTip;
   judgedTip=baseTip;
   const tipNote=readTip&&baseTip!==readTip?`; the current tip ${readTip} of ${base} is not in local Git, so records merged into ${base} were judged against the PR's older base ${staleTip??'(none)'}: fetch ${base} (git fetch <remote> ${base}) and run merge-check again`:'';
-  const withTipNote=entry=>entry?.status==='fail'&&tipNote?{...entry,detail:`${entry.detail}${tipNote}`}:entry;
+  const withTipNote=entry=>['fail','unreadable'].includes(entry?.status)&&tipNote?{...entry,detail:`${entry.detail}${tipNote}`}:entry;
   if(typeof headRepo!=='string'||!/^[-\w.]+\/[-\w.]+$/.test(headRepo))items.push(item('headRepository','fail','The PR head repository cannot be identified'));
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
@@ -1102,10 +1102,10 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`)
    :queue===true&&ms==='BLOCKED'?item('mergeState','unreadable','mergeStateStatus BLOCKED on a base that requires a merge queue; decided after the base rules are read')
    :item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  if(!reviewStatus&&localWorktree)items.push(attempt('openFindings',()=>{
+  if(!reviewStatus&&localWorktree)items.push(withTipNote(attempt('openFindings',()=>{
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
-   return withTipNote(checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches)));
-  }));
+   return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
+  })));
   let questionCheck=null;
   let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));

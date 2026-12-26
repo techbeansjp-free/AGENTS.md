@@ -2582,6 +2582,11 @@ test('CLI: records merged into the base tip this run reads count as merged with 
   assert.match(detail(f,name),/\(merged-topic\) has open findings and its mapping is unknown/);
   assert.match(detail(f,name),new RegExp(`the current tip ${'e'.repeat(40)} of main is not in local Git.*git fetch <remote> main`));
  }
+ // (review L1) A judgement left unreadable with the tip missing locally names the fetch too.
+ const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.branch={protected:true,protection:w.protection,commit:{sha:'e'.repeat(40)}};
+ w.fail=args=>args[1]===`repos/${REPO}/compare/main...${head}`;
+ const unread=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:root});
+ assert.equal(status(unread,'openFindings'),'unreadable');assert.match(detail(unread,'openFindings'),/HTTP 502; the current tip e{40} of main is not in local Git.*git fetch <remote> main/);
 });
 
 // #2434: an unpushed local branch (no upstream) with open findings outside this PR and its merge target stops neither
