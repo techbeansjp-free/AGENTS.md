@@ -968,14 +968,31 @@ function mergeParent(gh,repo,oid,head){
  return item('mergeParent','unreadable',`the parents of the merge commit ${oid} could not be read`);
 }
 
-/** #2488: on a merge-queue base the required checks ran on the merge commit (the queue's merge group); listed, not judged. */
+/** #2488: on a merge-queue base the required checks ran on the merge commit (the queue's merge group); listed, not judged.
+ * #2558: the same commit also gets runs after the merge (a push to the base), so each check run is bound to the event of its workflow
+ * run by the check suite: only merge_group runs are the queue's checks, push runs are listed as post-merge verification, and a run of
+ * neither event (another event, or another app with no workflow run) is listed apart. None of the latter two is counted. */
 function mergeCommitChecks(gh,repo,oid,base){
  try{
-  const required=baseRules(gh,repo,base,[]).contexts.map(c=>c.context);
+  const required=baseRules(gh,repo,base,[]).contexts;
   const runs=pages(gh,`repos/${repo}/commits/${oid}/check-runs`,d=>d.check_runs,d=>d.total_count);
-  const results=required.map(context=>{const run=runs.filter(r=>r.name===context).sort((a,b)=>b.id-a.id)[0];return {context,state:!run?'missing':run.status!=='completed'?'pending':run.conclusion};});
-  const ok=results.filter(r=>r.state==='success').length;
-  return item('mergeCommitChecks','info',`${ok} of ${results.length} required checks succeeded on the merge commit ${oid} (the merge queue ran them on the merged result before merging)`,{checks:results});
+  // Only a valid suite id binds: a run or a check run without one is bound to no event (never undefined to undefined).
+  const suite=id=>Number.isSafeInteger(id)&&id>0,eventOf=new Map(pages(gh,`repos/${repo}/actions/runs?head_sha=${oid}`,d=>d?.workflow_runs,d=>d?.total_count)
+   .filter(r=>suite(r?.check_suite_id)&&typeof r.event==='string'&&r.event).map(r=>[r.check_suite_id,r.event]));
+  const event=run=>suite(run.check_suite?.id)?eventOf.get(run.check_suite.id)??null:null;
+  const stateOf=run=>!run?'missing':run.status!=='completed'?'pending':run.conclusion;
+  // A required check is matched as checkRequired matches it: by name, and by its app when the rule names one.
+  const matches=(run,req)=>run?.name===req.context&&(req.integrationId===null||run.app?.id===req.integrationId);
+  const latest=(req,pick)=>typeof req?.context!=='string'||!req.context?undefined:runs.filter(r=>matches(r,req)&&pick(event(r))).sort((a,b)=>b.id-a.id)[0];
+  const results=required.map(req=>({context:req.context,state:stateOf(latest(req,e=>e==='merge_group'))}));
+  const postMerge=required.flatMap(req=>{const run=latest(req,e=>e==='push');return run?[{context:req.context,state:stateOf(run)}]:[];});
+  const unattributed=required.flatMap(req=>{const run=latest(req,e=>e!=='merge_group'&&e!=='push');return run?[{context:req.context,state:stateOf(run),event:event(run)}]:[];});
+  const ok=results.filter(r=>r.state==='success').length,failed=results.filter(r=>r.state!=='success');
+  const list=rows=>rows.map(r=>`${r.context} ${r.state}${'event' in r?` (${r.event??'no workflow run'})`:''}`).join(', ');
+  return item('mergeCommitChecks','info',`${ok} of ${results.length} required checks succeeded in the merge queue (merge_group runs) on the merge commit ${oid}`
+   +(failed.length?`; not successful in the queue: ${list(failed)}`:'')
+   +(postMerge.length?`; after the merge, push runs on the same commit (post-merge verification, not queue checks): ${list(postMerge)}`:'')
+   +(unattributed.length?`; runs bound to neither event (not counted): ${list(unattributed)}`:''),{checks:results,postMerge,unattributed});
  }catch(error){return item('mergeCommitChecks','info',`unreadable: ${error.message}; the checks on the merge commit were not read`);}
 }
 
