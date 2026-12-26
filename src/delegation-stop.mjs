@@ -25,8 +25,8 @@ import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegati
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {openChain,reviewQuestionsAtHead} from './review-run.mjs';
-import {ORIGIN_FILE,ORIGIN_SCHEMA} from './session-request.mjs';
+import {openChain,reviewQuestionsAtHead,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
+import {ORIGIN_FILE,ORIGIN_SCHEMA,reviewBase} from './session-request.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
 import {stopMark,defaultStateDir} from './edit-context.mjs';
@@ -172,7 +172,9 @@ export function newestOpen(evidence){
 function unreviewedHead({worktree,stateDir,origin},git){
  const h=git(worktree,['rev-parse','HEAD']);if(h.error||h.status!==0)return null;
  const head=h.stdout.trim();if(!SHA.test(head))return null;
- const n=git(worktree,['rev-list','--count',`${origin.base}..HEAD`]);
+ // The base review-run reviews from (reviewBase: the default base once the recorded branch is merged into it).
+ const base=reviewBase(origin.base,REVIEW_RUN_DEFAULT_BASE,args=>{const r=git(worktree,args);return r.error||r.status!==0?null:String(r.stdout).trim();});
+ const n=git(worktree,['rev-list','--count',`${base}..HEAD`]);
  if(n.error||n.status!==0||!(Number(n.stdout.trim())>0))return null;
  const evidence=reviewEvidence(stateDir);
  if(reviewedHead(evidence,head))return null;
@@ -180,7 +182,7 @@ function unreviewedHead({worktree,stateDir,origin},git){
  if(light?.head===head&&SHA.test(light.mergeBase??'')){
   // The light verdict covers the work only when it was judged from where the work began (or before), and it does not
   // close a High or Medium the newest review left open, or substitute for relevant question evidence.
-  const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
+  const mb=git(worktree,['merge-base',base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
   // Use the same durable obligations and resolution proofs as review-run. Incomplete or contradictory records
   // cannot be interpreted as no findings, while a valid successor can settle a previously incomplete review.
