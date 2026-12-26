@@ -2317,3 +2317,23 @@ test('#2576 (review M1-M3, Q1): perl interpolations stay values, moved code stay
  assert.equal(decide("mise exec -c'ls -la'"),null);
  assert.equal(decide('./tool https://x/p.js')?.decision,'ask');
 });
+// #2576 (review 2: M2, N1, N2): the eval of /ee is on its own line; a script that xargs or find runs by a path is read
+// where it is found (only its arguments are filled); a code option after other one-letter options is read; the folder
+// options of pnpm, yarn, bun and poetry move the command they start.
+test('#2576 (review 2): /ee behind a comment, scripts of xargs and find, bundled code options, more launcher folders',t=>{
+ assert.equal(decide("perl -pe 's/(.*)/$1 # run/ee' cmds.txt")?.decision,'ask');
+ for(const c of ['rsync -avze "$c" a host:b','tar -xI"$c" -f a.tar','scp -qS"$c" a host:b',"rsync -avze 'gh release create v1' a host:b"])
+  assert.notEqual(decide(c)?.decision??null,null,c);
+ for(const c of ['rsync -avz -e ssh a host:b','mise exec -C/src/code -- npm run a:b'])assert.equal(decide(c),null,c);
+ const dir=tempDir('asc-external-launch-dir2-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'b','work');
+ for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(wt,'deploy.sh'),'gh release create v1\n');
+ for(const c of ['ls | xargs -I % ./deploy.sh %',"find . -name '*.txt' -exec ./deploy.sh {} \\;",'ls | xargs -I % env -C % ./deploy.sh'])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ const W=sq(work);
+ for(const c of [`pnpm -C ${W} exec git reset --hard`,`pnpm --dir ${W} exec git reset --hard`,`yarn --cwd ${W} exec git reset --hard`,
+  `bun --cwd=${work} x git reset --hard`,`poetry -C ${W} run git reset --hard`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ assert.equal(decide('pnpm exec git reset --hard',wt),null);
+});

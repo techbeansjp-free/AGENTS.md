@@ -1455,9 +1455,11 @@ const LAUNCHERS=new Map([
  ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
  ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
  ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
- ...'poetry pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
+ ['poetry',{sub:/^run$/,dir:/^(?:-C|--directory)$/,dirGlued:/^(?:--directory=|-C)(.+)$/s}],
+ ...'pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
  ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
- ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],...'pnpm yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/}]),
+ ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
+ ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
 ]);
 const SUB_DEPTH=3;
 // The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
@@ -1507,7 +1509,8 @@ function launchStarts(cw){
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
 const CUT_STARTS=Object.freeze([-1]);
-// The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd) run the command
+// The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd, pnpm -C, yarn and
+// bun --cwd, poetry -C) run the command
 // that starts at k in, in order ('$': a word with an expansion, or no word after the option)
 function launchDirs(cw,k){
  const spec=LAUNCHERS.get(base(cw[0])),out=[];
@@ -1550,10 +1553,12 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // --exec of a program not known to take another value there (a shell, an interpreter or a runner not in the tables above:
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
-// #2576 (review M3): also with the value in the same word (tar -I"$c", rsync -e'ssh -x', mise exec -c'…'), and mise's -c
-// after its one-letter flags (-qc, -qc'…')
-const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/,mise:/^-[qvy]*c$/,rtx:/^-[qvy]*c$/};
-const CODE_GLUED={tar:/^-[IF](.+)$/s,rsync:/^-e(.+)$/s,scp:/^-S(.+)$/s,sftp:/^-S(.+)$/s,mise:/^-[qvy]*c(.+)$/s,rtx:/^-[qvy]*c(.+)$/s};
+// The letters of the short options whose value is code. #2576 (review M3, N2): in a bundle of one-letter options the
+// first such letter takes the rest of the word as its value, or the next word when it is last (rsync -avze "$c",
+// tar -xI"$c", scp -qS…, mise exec -qc '…'); a letter before it that may take a value is not told apart, so the code
+// letter is read wherever it is among the leading letters (a value of letters that holds it is read as code too: the
+// safe side).
+const CODE_LETTERS={tar:'IF',rsync:'e',scp:'S',sftp:'S',mise:'c',rtx:'c'};
 // The commands that may take the input that xargs or parallel append (no replacement string): those known to take no
 // code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
 // -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
@@ -1593,9 +1598,16 @@ function codeOptions(n,cw){
    continue;
   }
   const e=v.indexOf('='),name=e<0?v:v.slice(0,e),long=v.startsWith('--');
-  const glued=!long&&Object.hasOwn(CODE_GLUED,n)?CODE_GLUED[n].exec(v):null;
-  if(glued&&!CODE_SHORT[n].test(v)){out.push({i,v:glued[1],shell:true});continue;}
-  const shell=long&&CODE_LONG.test(name)||Object.hasOwn(CODE_SHORT,n)&&CODE_SHORT[n].test(v);
+  if(!long&&Object.hasOwn(CODE_LETTERS,n)){
+   // within the leading letters only (a value glued to an option before it, -C/src/code, is not letters)
+   const j=[.../^-([A-Za-z]*)/.exec(v)[1]].findIndex(c=>CODE_LETTERS[n].includes(c));
+   if(j>=0){
+    const rest=v.slice(j+2);
+    if(rest)out.push({i,v:rest,shell:true});else if(i+1<cw.length){out.push({i:i+1,v:cw[i+1],shell:true});i++;}
+    continue;
+   }
+  }
+  const shell=long&&CODE_LONG.test(name);
   if(!shell&&!(generic&&GENERIC_CODE.test(name)))continue;
   if(long&&e>=0)out.push({i,v:v.slice(e+1),shell});
   else if(i+1<cw.length){out.push({i:i+1,v:cw[i+1],shell});i++;}
@@ -2293,7 +2305,7 @@ function perlCode(t){
   let value=!list&&d!=="'"&&/[$@]/.test(p1);
   if(w==='s'){
    const e=(flags.match(/e/g)??[]).length;
-   if(e)code+=`\n;${p2};${e>1?'eval($&);':''}\n`;
+   if(e)code+=`\n;${p2};\n${e>1?'eval($&);\n':''}`;
    else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`\n;${p2};\n`;
    if(e||d2!=="'"&&/[$@]/.test(p2))value=true;
   }
@@ -3521,7 +3533,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // The token of cw[i] (for its expand flag).
    const pre=words.length-cw.length,lead=words.slice(0,pre);
    for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-   views.push({cw,n,at,npmRead,pre,tok:i=>cmd.words[pre+i],reps:rd.reps,xa:lead.some(v=>base(v)==='xargs'),lead,leadTok:i=>cmd.words[i]});
+   // #2576 (review N1): the folder where its program (a script named by a path) is found: known unless the input fills
+   // the program's name or a folder it is moved to (xargs -I % ./deploy.sh % runs ./deploy.sh here)
+   const runAt=fedBy(rd.reps,cw.slice(0,1),rd.dirs)?null:chdirTo(run,rd.dirs);
+   views.push({cw,n,at,runAt,npmRead,pre,tok:i=>cmd.words[pre+i],reps:rd.reps,xa:lead.some(v=>base(v)==='xargs'),lead,leadTok:i=>cmd.words[i]});
   }
   // #2311: the commands that find, fd and parallel run for each item (and those that these run in turn: items), read like the
   // command's own (listed operations, git reset --hard, their shell code), not as moves of the shell. A command that its
@@ -3552,7 +3567,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      for(const c of [...rs.calls,...execCalls(cw,0,r),...rs.runs.flatMap(s=>execCalls(s,0,r))])put(c,dir===null||fedBy(reps,[c],[])?LOST:dir);
      const pre=v.pre+it.from+seg.length-cw.length,from=v.pre+it.from,lead=seg.slice(0,seg.length-cw.length);
      for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-     items.push({cw,n,at,pre,tok:i=>cmd.words[pre+i],reps,item:true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
+     const runAt=!it.code&&it.known&&!fedBy(reps,cw.slice(0,1),rd.dirs)?chdirTo(v.runAt,rd.dirs):null;
+     items.push({cw,n,at,runAt,pre,tok:i=>cmd.words[pre+i],reps,item:true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
     }
    }
   }
@@ -3607,7 +3623,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){
    // #2576 (review H1): a script named relative to the directory that a wrapper or a launcher moves it to (env -C d
    // ./x.sh, mise exec --cd d -- ./x.sh) is read there
-   const fed=recordRuns(cmd,v,bound,v.at,pipeIn),u=found.get(v);
+   // (where the input may move it, it is still read here as before: xargs -I % env -C % ./x.sh)
+   const fed=recordRuns(cmd,v,bound,typeof v.runAt==='string'?v.runAt:run,pipeIn),u=found.get(v);
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
   }
