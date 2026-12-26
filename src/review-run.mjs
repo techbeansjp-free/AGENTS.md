@@ -904,11 +904,12 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null}){
+export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null,protectedBases=[]}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
- const branchStop=commitBranchStop(worktree,base);
+ // The recorded base a merged branch gave way to stays protected: the PR may still target it.
+ const branchStop=[base,...protectedBases].map(ref=>commitBranchStop(worktree,ref)).find(Boolean);
  if(branchStop)return stop(branchStop);
  const status=git(worktree,['status','--porcelain']);
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -960,7 +961,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  if(x.countStop)return stop(x.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
- const branchAfter=commitBranchStop(worktree,base);
+ const branchAfter=[base,...protectedBases].map(ref=>commitBranchStop(worktree,ref)).find(Boolean);
  if(branchAfter)return stop(branchAfter.replace('testしていない。',`testの後に確かめた（log: ${x.logFile}）。`));
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
@@ -1491,8 +1492,11 @@ export async function runReviewRun(args,deps={}){
  }
  const recheck=Boolean(last);
  // A chain begun at the recorded base before that branch was merged: merge-check takes only a first review from the PR's merge base.
- if(recheck&&originMerged&&lastBase===recordedBase&&git(worktree,['merge-base',recordedBase,'HEAD'])!==git(worktree,['merge-base',originBase,'HEAD']))
-  stdout.push(`ASC review-run: この鎖の初回は作った時のbase（${recordedBase}）から始まっている。そのbaseは${originBase}へmerge済みで、merge-checkはPRのmerge baseから始まる初回だけを受け付ける。High・Mediumを解決した後に--restartを付けて実行すると、${originBase}からの新しい初回になる。`);
+ // As merge-check judges it: the merge base of the default base and the first review's HEAD against where that review started.
+ const firstRun=recheck?runs.slice(0,runs.indexOf(last)+1).findLast(run=>usable(run)&&run.status.review.kind==='initial'):null;
+ const firstHead=firstRun?.status.targetHead,firstStart=firstRun?.status.diff?.mergeBase;
+ if(recheck&&originMerged&&lastBase===recordedBase&&firstHead&&firstStart&&git(worktree,['merge-base',originBase,firstHead])!==firstStart)
+  stdout.push(`ASC review-run: この鎖の初回は作った時のbase（${recordedBase}）から始まっている。そのbaseは${originBase}へmerge済みで、PRのbaseが${originBase}なら、merge-checkはこの鎖を受け付けない（PRのmerge baseから始まる初回だけを受け付ける）。High・Mediumを解決した後に${o.base!==undefined?`--baseを外して（または--base ${originBase}にして）`:''}--restartを付けて実行すると、${originBase}からの新しい初回になる。PRのbaseが${recordedBase}のままなら、この鎖を続ける。`);
  if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  if(o.unreachedQuestions?.length&&!recheck){stdout.push('ASC review-run: --unreached-question を確かめる前回のレビューが無い。');return done(2);}
@@ -1568,7 +1572,7 @@ export async function runReviewRun(args,deps={}){
  if(o.preCommit){
   // A new first review that takes over a failed re-check verifies with that chain's command (unless a declaration runs).
   const chainTest=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)?.binding.test??null;
-  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chainTest});
+  const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chainTest,protectedBases:originMerged&&base!==recordedBase?[recordedBase]:[]});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();

@@ -141,14 +141,15 @@ export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_
  * that starts at the merge base of the PR's base and HEAD; a worktree made from another change's branch (a registration
  * of a quality contract, then its application) is a PR to the default base once that branch is in it, so review-run and
  * the Stop hook take the same start. The start is never later than that merge base and skips no commit of the work: the
- * commits between the two starts are all in the default base, which the PR does not change. A recorded name of the
- * default branch itself and a default base that is not there keep the recorded one. A recorded branch that is gone (deleted
+ * commits between the two starts are all in the default base, which the PR does not change. The same holds for the
+ * local default branch (`main`) behind `origin/main` after main moved and HEAD took it in. A default base that is not
+ * there, and a recorded branch with commits the default base lacks, keep the recorded one. A recorded branch that is gone (deleted
  * after its merge and pruned) gives the default base: a PR whose base branch is deleted no longer targets it, and the
  * default base's start skips only commits already in it.
  * `git(args)` gives the trimmed stdout, or null where git exits other than 0.
  */
 export function reviewBase(recorded,defaultBase,git){
- if(!recorded||!defaultBase||recorded===defaultBase||defaultBase.endsWith(`/${recorded}`))return recorded||defaultBase||null;
+ if(!recorded||!defaultBase||recorded===defaultBase)return recorded||defaultBase||null;
  if(!git(['rev-parse','--verify','--quiet',`${defaultBase}^{commit}`]))return recorded;
  const tip=git(['rev-parse','--verify','--quiet',`${recorded}^{commit}`]);
  return !tip||git(['merge-base','--is-ancestor',tip,defaultBase])!==null?defaultBase:recorded;

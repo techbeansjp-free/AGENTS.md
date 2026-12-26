@@ -1068,7 +1068,8 @@ export function reviewNextGuidance(input,options={}){
  // worktree was made from declares no testCommand (review-run would stop for it after the edit); none when it cannot be read.
  let testDeclared=options.testDeclared;
  // The base review-run reads the declaration from (reviewBase: the default base once the recorded branch is merged into it).
- const gitOut=args=>{const g=(options.git??((cwd,a)=>spawnSync('git',['-C',cwd,...a],{encoding:'utf8',timeout:3000})))(top,args);return g.error||g.status!==0?null:String(g.stdout).trim();};
+ // Read with Git itself, as localConfig reads the base (options.git answers this hook's own lookups).
+ const gitOut=args=>{const g=spawnSync('git',['-C',top,...args],{encoding:'utf8',timeout:3000});return g.error||g.status!==0?null:String(g.stdout).trim();};
  if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?reviewBase(origin.base,'origin/main',gitOut):'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
  const test=testDeclared?'':TEST_PLACEHOLDER;
  return `${REVIEW_NEXT_START}、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':issue?` --issue ${issue}`:" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
