@@ -143,6 +143,12 @@ test('the workflow triggers on the pull_request workflows by name, with only act
  assert.match(workflowText,/^ {4}types: \[completed\]$/m);
  assert.match(workflowText,/^permissions:\n {2}actions: write\n {2}pull-requests: write\njobs:/m);
  assert.doesNotMatch(workflowText,/actions\/checkout|uses:/);
+ // #2547: the job starts for a push run only on the default branch, and the run list is read with the event of the run
+ // (the run: block test above sets RUN_EVENT itself, so the env line that fills it is checked here).
+ assert.match(workflowText,/^ {4}if: >-\n {6}github\.event\.workflow_run\.conclusion == 'failure' &&\n {6}\(github\.event\.workflow_run\.event == 'pull_request' \|\|\n {7}\(github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch\)\) &&\n {6}github\.event\.workflow_run\.head_repository\.full_name == github\.repository\n/m);
+ assert.match(workflowText,/^ {10}RUN_EVENT: \$\{\{ github\.event\.workflow_run\.event \}\}$/m);
+ assert.match(workflowText,/^ {10}HEAD_BRANCH: \$\{\{ github\.event\.workflow_run\.head_branch \}\}$/m);
+ assert.match(runBlock,/-f branch="\$HEAD_BRANCH" -f event="\$RUN_EVENT" /);
  // The run: block reads values only from env; no expression is expanded into the script.
  assert.doesNotMatch(runBlock,/\$\{\{/);
  // The job condition does not stop at the limit, so the script can report an exhausted budget; the limit is in the script.
@@ -155,11 +161,11 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
  // A stand-in for gh: logs its arguments and answers the two reads from files.
  fs.writeFileSync(path.join(bin,'gh'),'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in\n *"/attempts/"*"/jobs?"*) cat "$FIX_JOBS";;\n *"/workflows/"*"/runs"*) cat "$FIX_RUNS";;\n *rerun-failed-jobs*) ;;\n *"/issues/$FAIL_PR/comments"*) exit 1;;\n *"/issues/"*"/comments"*) ;;\n "api repos/"*"/actions/runs/"*) cat "$FIX_CURRENT";;\n *) exit 9;;\nesac\n',{mode:0o755});
  const script=path.join(dir,'run.sh');fs.writeFileSync(script,runBlock);
- const play=(name,run,jobs,runs,current=run,failPr='none')=>{
+ const play=(name,run,jobs,runs,current=run,failPr='none',{repository,headBranch='fix/1-branch;$(exit 7)'}={})=>{
   const log=path.join(dir,`${name}.log`),summary=path.join(dir,`${name}-summary.md`),event=path.join(dir,`${name}-event.json`),jobsFile=path.join(dir,`${name}-jobs.json`),runsFile=path.join(dir,`${name}-runs.json`),currentFile=path.join(dir,`${name}-current.json`);
-  fs.writeFileSync(event,JSON.stringify({workflow_run:run}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));fs.writeFileSync(currentFile,JSON.stringify(current));
+  fs.writeFileSync(event,JSON.stringify({workflow_run:run,...(repository?{repository}:{})}));fs.writeFileSync(jobsFile,JSON.stringify(jobs));fs.writeFileSync(runsFile,JSON.stringify(runs));fs.writeFileSync(currentFile,JSON.stringify(current));
   const r=spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,FAIL_PR:failPr,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,GH_LOG:log,FIX_JOBS:jobsFile,FIX_RUNS:runsFile,FIX_CURRENT:currentFile,
-   GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:'fix/1-branch;$(exit 7)',RUN_EVENT:run.event}});
+   GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:dir,REPOSITORY:'example/repo',RUN_ID:String(run.id),RUN_ATTEMPT:String(run.run_attempt),WORKFLOW_ID:String(run.workflow_id),HEAD_BRANCH:headBranch,RUN_EVENT:run.event}});
   return {status:r.status,stdout:r.stdout,stderr:r.stderr,calls:fs.readFileSync(log,'utf8').trim().split('\n'),summary:fs.existsSync(summary)?fs.readFileSync(summary,'utf8'):''};
  };
  const {run,jobs}=notAcquired;
@@ -170,6 +176,17 @@ test('the run: block calls the rerun API only when the decision is rerun, and re
   `api -X GET repos/example/repo/actions/workflows/${run.workflow_id}/runs -f branch=fix/1-branch;$(exit 7) -f event=pull_request -f per_page=20`,
   `api repos/example/repo/actions/runs/${run.id}`,
   `api -X POST repos/example/repo/actions/runs/${run.id}/rerun-failed-jobs`]);
+ // #2547: a push run on the default branch reads the push runs of that branch (so a newer merge is seen) and is rerun.
+ const push={...run,event:'push',head_branch:'main'};
+ const pushed=play('push',push,jobs,{workflow_runs:[{id:run.id,run_number:run.run_number}]},push,'none',{repository:{default_branch:'main'},headBranch:'main'});
+ assert.equal(pushed.status,0,pushed.stderr);
+ assert.deepEqual(pushed.calls,[
+  `api repos/example/repo/actions/runs/${run.id}/attempts/1/jobs?per_page=100`,
+  `api -X GET repos/example/repo/actions/workflows/${run.workflow_id}/runs -f branch=main -f event=push -f per_page=20`,
+  `api repos/example/repo/actions/runs/${run.id}`,
+  `api -X POST repos/example/repo/actions/runs/${run.id}/rerun-failed-jobs`]);
+ const newerPush=play('push-newer',push,jobs,{workflow_runs:[{id:run.id+1,run_number:run.run_number+1},{id:run.id,run_number:run.run_number}]},push,'none',{repository:{default_branch:'main'},headBranch:'main'});
+ assert.equal(newerPush.status,0,newerPush.stderr);assert.equal(newerPush.calls.length,3);assert.ok(!newerPush.calls.some(line=>line.includes('rerun-failed-jobs')));
  const cancelled=fixture('51179138062-run.json');
  const skipped=play('skip',cancelled,fixture('51179138062-jobs.json'),{workflow_runs:[]});
  assert.equal(skipped.status,0,skipped.stderr);assert.equal(skipped.calls.length,3);assert.ok(!skipped.calls.some(line=>line.includes('rerun-failed-jobs')));
