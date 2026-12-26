@@ -26,9 +26,9 @@ function repo(t){
  return root;
 }
 const decide=(cwd,command,{now=T0+1000,env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
-// The command merge-check prints in mergeQueue.next for a repository that does not allow auto-merge, copied byte for
-// byte from the change that adds it (#2534, not yet in this base; a contract test with merge-check's own output follows it).
-const MUTATION='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position}}}';
+// The command merge-check prints in mergeQueue.next for a repository that does not allow auto-merge (#2534). The
+// contract test in test/test_merge_check.mjs passes merge-check's own output through the hook.
+const MUTATION='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}';
 const guided=(id=ID,head=H)=>`gh api graphql -f query='${MUTATION}' -f id=${id} -f h=${head}`;
 
 test('the guided enqueuePullRequest needs a passed merge-check of the same HEAD and PR node id',t=>{
@@ -70,6 +70,8 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `gh -H 'X-A: b' api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh -f id=${ID} -f h=${H} api graphql -f query='${MUTATION}'`,
   // An escaped \$ in double quotes is literal (lex marks the word as an expansion all the same).
   `gh api graphql -f query="${MUTATION.replaceAll('$','\\$')}" -f id="${ID}" -f h="${H}"`,
+  // An ANSI-C quote without a backslash is a quote.
+  `gh api graphql -f $'query=mutation{enqueuePullRequest(input:{pullRequestId:"${ID}",expectedHeadOid:"${H}"}){clientMutationId}}'`,
  ]){
   assert.deepEqual(queueCalls(command),[{id:ID,sha:H}],command);
   assert.equal(decide(root,command),null,command);
@@ -99,6 +101,19 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   // Options of gh api written before it.
   'gh --hostname github.com api graphql --input q.json',`gh -f id=${ID} -f h=${H} api graphql -F query=@q.graphql`,
   `gh "$SUB" graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,`gh api graphql -f "$KEY"='${MUTATION}' -f id=${ID} -f h=${H}`,
+  // A glob as the subcommand or the endpoint may name a file api or graphql.
+  'gh ap? graphql --input q.json','gh api graph* --input q.json',`gh ap[i] graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
+  // An unquoted expansion taken as an option's value may bring more words (H='x --input=q.json').
+  'gh api graphql --header $HEADER','gh api graphql -H$HEADER','gh api graphql --method=$M',
+  `gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H} -H $HEADER`,
+  // An unquoted value splits even with a literal query (N='1 --input=q.json'); quoted ("$N") it is read.
+  `gh api graphql -F n=$N -f query='{viewer{login}}'`,
+  // "$@" and "${A[@]}" give a word each even quoted.
+  'gh api graphql -H "$@"',`gh api graphql -H "\${A[@]}" -f query='{viewer{login}}'`,`gh --hostname "$@" api graphql -f query='{viewer{login}}'`,
+  // A word after the endpoint with a glob may name a file --input=q.json.
+  'gh api graphql [-]-input=q.json',
+  // An ANSI-C quote with escapes (\x65, \145, \u0065 are e) may spell the name.
+  ...['\\x65','\\145','\\u0065','\\U00000065'].map(e=>`gh api graphql -f $'query=mutation{${e}nqueuePullRequest(input:{pullRequestId:"${ID}",expectedHeadOid:"${H}"}){clientMutationId}}'`),
  ]){
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);assert.match(d.reason,/命令の文字から読めない/,command);
@@ -116,9 +131,11 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);assert.match(d.reason,/形.*で読めない/,command);
  }
- // Deeper than the nesting read: refused.
+ // Deeper than the nesting read: refused, also where the subcommand is a variable (A='api graphql').
  const deep=`eval "eval \\"eval \\\\\\"sh -c 'gh api graphql --input q.json'\\\\\\"\\""`;
  assert.equal(decide(root,deep)?.decision,'deny');
+ const deepVariable=`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh \\$A --input q.json\\\\\\"'\\""`;
+ assert.deepEqual(queueCalls(deepVariable),[{problem:'deep'}]);assert.equal(decide(root,deepVariable)?.decision,'deny');
 });
 
 test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
@@ -137,6 +154,9 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
   // The stop command merge-check prints (dequeue) is not a merge.
   `gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${ID}`,
   'gh api --help','gh api graphql -h','echo enqueuePullRequest','gh pr view 12 --json id',
+  // An ANSI-C quote is a quote, and a quoted value stays one word.
+  `gh api graphql -f $'query={viewer{login}}'`,`gh --hostname "$HOST" api graphql -f query='{viewer{login}}'`,
+  `gh api graphql -H "$HEADER" -f query='{viewer{login}}'`,
  ]){
   assert.deepEqual(queueCalls(command),[],command);
   assert.equal(decide(root,command),null,command);

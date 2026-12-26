@@ -120,11 +120,16 @@ export const FAILURE_DIR='failures';
 const FAILURE_SCHEMA='asc-merge-failure/v1';
 const time=value=>typeof value==='string'?Date.parse(value):NaN;
 const contentDigest=content=>digest(JSON.stringify(content));
+// #2536: the content without prNodeId is what a merge-check before it read (readContent adds the field and keeps the
+// order of the others), so a failure and a pass written by the two versions in one worktree still compare as the same
+// content when they read the same PR. A version before this one compares only its own digest.
+const withoutNodeId=content=>{if(!content||!Object.hasOwn(content,'prNodeId'))return content;const rest={...content};delete rest.prNodeId;return rest;};
+const digestsOf=(sha,content)=>[sha,content&&typeof content==='object'?contentDigest(withoutNodeId(content)):null].filter(d=>typeof d==='string');
 /** The binding of a merge-check result's read, or null when it has none whole. */
 function bindingOf(read){
  const start=time(read?.startedAt),end=time(read?.finishedAt),content=read?.content;
  if(!Number.isFinite(start)||!Number.isFinite(end)||start>end||!content||typeof content!=='object'||Array.isArray(content))return null;
- return {readStartedAt:read.startedAt,readFinishedAt:read.finishedAt,content,contentSha256:contentDigest(content)};
+ return {readStartedAt:read.startedAt,readFinishedAt:read.finishedAt,content,contentSha256:contentDigest(content),contentSha256WithoutNodeId:contentDigest(withoutNodeId(content))};
 }
 /** Why an evidence record's binding is unusable, or null: missing, not matching its own fields, or read too long before it passed. */
 function bindingProblem(e){
@@ -156,7 +161,8 @@ function stoppingFailure(e,found){
  return found.find(({m})=>{
   if(!names(m,e))return false;
   const end=time(m.readFinishedAt),recorded=time(m.recordedAt);
-  return !Number.isFinite(end)||!Number.isFinite(recorded)||start<=end||(m.contentSha256!==null&&m.contentSha256===e.contentSha256&&start<=recorded);
+  const mine=digestsOf(e.contentSha256,e.content),theirs=[m.contentSha256,m.contentSha256WithoutNodeId].filter(d=>typeof d==='string');
+  return !Number.isFinite(end)||!Number.isFinite(recorded)||start<=end||(theirs.some(d=>mine.includes(d))&&start<=recorded);
  })?.m??null;
 }
 /** Records a failed (or erroring) merge-check of the PRs and HEADs among its raw arguments, then removes the passes it
@@ -167,7 +173,7 @@ export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={
  const binding=bindingOf(read),targets=targetsOf(args);let found;
  try{
   const at=path.join(dir,FAILURE_DIR);fs.mkdirSync(at,{recursive:true,mode:0o700});
-  const m={schema:FAILURE_SCHEMA,...targets,readFinishedAt:binding?.readFinishedAt??new Date(now).toISOString(),contentSha256:binding?.contentSha256??null,recordedAt:new Date(now).toISOString(),
+  const m={schema:FAILURE_SCHEMA,...targets,readFinishedAt:binding?.readFinishedAt??new Date(now).toISOString(),contentSha256:binding?.contentSha256??null,contentSha256WithoutNodeId:binding?.contentSha256WithoutNodeId??null,recordedAt:new Date(now).toISOString(),
    note:'Written by merge-check when it failed. A pass whose read began at or before readFinishedAt, or by recordedAt with the same content, is not used.'};
   const file=path.join(at,`${now}-${process.pid}-${randomBytes(6).toString('hex')}.json`),tmp=`${file}.tmp`;
   fs.writeFileSync(tmp,JSON.stringify(m,null,1)+'\n',{flag:'wx',mode:0o600});fs.renameSync(tmp,file);
@@ -248,9 +254,11 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now(),reviewSta
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const binding=bindingOf(result.read);
   if(!binding)return {written:false,reason:'the pass does not record what merge-check read of the PR'};
+  // The digest without the node id is a failure's: a pass's is derived from its content (stoppingFailure).
+  const pass={...binding};delete pass.contentSha256WithoutNodeId;
   const file=passFileOf(dir,result.repo,result.pr,binding.readStartedAt),tmp=`${file}.tmp`;
   const e={schema:EVIDENCE_SCHEMA,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha??null,
-   format:FORMAT,passedAt:new Date(now).toISOString(),expiresAt:OLD_HOOK_EXPIRY,validUntil:new Date(now+EVIDENCE_TTL_MS).toISOString(),...binding,
+   format:FORMAT,passedAt:new Date(now).toISOString(),expiresAt:OLD_HOOK_EXPIRY,validUntil:new Date(now+EVIDENCE_TTL_MS).toISOString(),...pass,
    note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
   if(bindingProblem(e))return {written:false,reason:'the read of the pass does not match its PR, HEAD and base, or began more than the expiry before it passed'};
   // The hook reads at most FILE_LIMIT bytes: a larger pass would be written and never used.

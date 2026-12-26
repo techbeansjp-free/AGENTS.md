@@ -1787,7 +1787,7 @@
   {
    "id": "pr.enqueue-graphql",
    "from": "pr.ready",
-   "to": "pr.queued",
+   "to": "mg.guard",
    "type": "row",
    "priority": 0,
    "table": null,
@@ -1800,12 +1800,14 @@
    ],
    "set": {},
    "bound": null,
-   "evaluators": [],
-   "refs": [
-    "code:src/merge-guard.mjs#mergeCalls",
-    "test:test/test_rule_graph.mjs#the merge actions the guard does not read pass both merge hooks"
+   "evaluators": [
+    "code:src/merge-guard.mjs#queueCalls"
    ],
-   "note": "#2536: the merge hooks do not read gh api graphql enqueuePullRequest"
+   "refs": [
+    "test:test/test_merge_queue_hook.mjs#the guided enqueuePullRequest needs a passed merge-check of the same HEAD and PR node id",
+    "test:test/test_merge_check.mjs#the enqueuePullRequest that merge-check prints passes the merge hook only with the pass of that check"
+   ],
+   "note": "#2536: the merge hooks read gh api graphql enqueuePullRequest (expectedHeadOid as the HEAD, pullRequestId against the pass's PR node id) and refuse the forms they cannot read; admin is never true for it"
   },
   {
    "id": "pr.gh-api-merge-route",
@@ -4433,8 +4435,8 @@
    "assign": {
     "prAction": "enqueue-graphql"
    },
-   "command": "gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){clientMutationId}}' -f id=PR_x",
-   "expect": "unchecked"
+   "command": "gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=PR_x -f h=0123456789abcdef0123456789abcdef01234567",
+   "expect": "checked"
   },
   {
    "node": "pr.ready",
