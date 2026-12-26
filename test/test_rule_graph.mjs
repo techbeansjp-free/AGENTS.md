@@ -231,7 +231,7 @@ test('each external-change form decides as its example does in externalChangeDec
    const d=externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
    const w=winner(rows,x.assign);
    assert.equal(w.length,1,json(x.assign));exercised.add(w[0].id);
-   assert.equal(d?.decision==='ask'?'ext.ask':'ext.allow',x.expect,`${json(x.assign)}: ${command.slice(0,60)}`);
+   assert.equal(d?.decision==='ask'?'ext.ask':d?.decision==='deny'?'ext.deny':'ext.allow',x.expect,`${json(x.assign)}: ${command.slice(0,60)}`);
    assert.equal(w[0].to,x.expect,`the row of ${json(x.assign)}`);
   }finally{fs.rmSync(cwd,{recursive:true,force:true});}
  }

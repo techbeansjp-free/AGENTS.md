@@ -23,6 +23,8 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
 - 記録した11042件のcwd（`/r/repo`等）は実在しないため、この比較ではdiskのscript fileを1つも読んでいない。そこで、このrepositoryのworktreeをcwdにして、`bin`・`src`・`test`・`scripts`の追跡fileのうち`.mjs`・`.js`・`.cjs`・`.sh`の366個（前の版の332個から、mainの取込み等で増えた。`.sh`は0個）を`node <file>`（`.sh`は`bash <file>`）で実行するcommandを判定した（2026-12-26、HEADは提出のcommit）。mainでは0件、この変更では0件が確認になる。前の版（判断の問い1の前、`ab5b0cbb2`にmainを取り込んだもの）では172件（help文・message・testの中のcommandの文字列の語で158件等。256KiBを超えて読み切れない`test/test_merge_check.mjs`・`test/test_host_session.mjs`の2件を含む）だった。processを起動する呼出しの字句の引数で一覧の操作を起動するscriptは、この366個には無い（`scripts/release.mjs`はGitHubのAPIを`fetch`で呼び、一覧のprogramを起動しない）。文字列・commentの中に書いた呼出し（`test/test_*.mjs`のcommandの例、`src/external-change-guard.mjs`のcomment）と、自前の関数（testの`run(…)`・`call(…)`）は呼出しとして読まない。
 - `test/test_started_command_gate.mjs`では、`$'\x'erraform apply`と`$'\z'ls -la`（どの読み方でも一覧のprogramにならない名前）を通すように変えた。
 
+- 利用者の要望（Issue #2560）と判断者の決定（2026-12-26「拒否して案内する」）により、兆候の無い読み切れないcommandは、通すのではなく拒否（`deny`）し、読み切れなかった箇所・外部を変えると判定したのではないこと・通る書き方をAgentへ返すようにした。下の一覧の341件を同じ方法（cwdは`/r/repo`）で判定し直すと、拒否306件・確認31件（H3で戻したもの。変わらない）・通す4件だった。通す4件のうち3件は、一覧の書き方でbackquoteを`ˋ`に置き換えたもの（`eval "ˋcat xˋ"`等）で、実際のbackquoteで書いた同じ3件は拒否になる（`$(cat x)`で書いた形と同じ）。残る1件の`perl -e 'system("git push origin x")'`は、codeを読み切れて一覧の操作が無い（`git push`は一覧に無い）ので通す。つまり、一覧の緩めたもののうち読み切れないものは、すべて確認か拒否になり、黙って通るものは無い。手元のfileの中身をそのまま渡すだけの形（`cat ok.sh | sh`等）は、そのfileを読み切れれば`bash ok.sh`と同じに判定して通す。このrepositoryのscript 366個を`bash`・`node`で実行するcommandは、変更後も確認・拒否とも0件だった。
+
 ## 緩めたものの一覧
 
 - sh -c・eval・$(…)・npm exec 等の4段以上の入れ子（13件）

@@ -73,13 +73,14 @@ const PASS_BASH=[
 ];
 // Nesting past the depth the guards read, without rm, find, xargs or a merge: the delete and merge guards do not refuse it
 // (#2186: only code that may delete or merge is refused there); the external change check passes it without a sign of the
-// list or of code from outside (#2548: the code below its depth is not read, and asks only with a sign).
+// list or of code from outside (#2548: the code below its depth is not read, and asks only with a sign). With no sign it is
+// refused with guidance to split it (#2560: a command not read is not asked about, and does not pass unread).
 const DEEP_BASH=['echo $(echo $(echo $(echo $(git rev-parse HEAD))))',"sh -c 'sh -c \"sh -c \\\"sh -c ls\\\"\"'",'eval eval eval eval echo ok'];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
  for(const e of EDITS){const input={session_id:'s',cwd:REPO,...e};assert.equal(toolDecision(input,decision),null,e.tool_name);assert.equal(permission(preToolUse(input,o)),null,e.tool_name);}
  for(const c of PASS_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
- for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
+ for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision)?.decision,'deny',c);assert.equal(permission(preToolUse(bash(c),o)),'deny',c);}
  // Subagents other than the independent reviewer, and the reviewer launched the documented way.
  const request=preparedRequest(o.dir);
  for(const input of [agent('general-purpose','調べて'),agent('Explore','find x',{run_in_background:true}),agent('Plan','plan',{},'Task'),

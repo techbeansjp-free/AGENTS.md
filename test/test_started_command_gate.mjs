@@ -42,9 +42,9 @@ test('a command named with ANSI-C quoting is judged as the same command written 
  // M2 of the review: a $'…' another shell or version may read otherwise (an escape left as written, a NUL) in a command's
  // name is not known, so it is asked about as a name made by an expansion is.
  // #2548: such a name is code that is not read; it asks with a sign of the list (terraform in it, or decoded from \x{74}),
- // and a name that no reading makes a listed program passes
+ // and a name that no reading makes a listed program is not read with no sign: refused with guidance (#2560)
  for(const c of ["$'\\x{74}erraform' apply","terraform$'\\0'x apply"])assert.equal(ext(c),'ask',c);
- for(const c of ["$'\\x'erraform apply","$'\\z'ls -la"])assert.equal(ext(c),null,c);
+ for(const c of ["$'\\x'erraform apply","$'\\z'ls -la"])assert.equal(ext(c),'deny',c);
  // The delete guard reads the same words: rm spelled $'\x72m' is rm.
  const del=c=>deleteDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:c}},{env:ENV})?.decision??null;
  assert.equal(del("$'\\x72m' -rf ~/x"),'ask');assert.equal(del("$'\\x72m' -rf /"),'deny');

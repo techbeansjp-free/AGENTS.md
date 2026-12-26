@@ -1,17 +1,18 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 /**
- * #2062: the PreToolUse hook asks (never denies) before a Bash command of the default list that changes something
+ * #2062: the PreToolUse hook asks (a listed operation is never denied) before a Bash command of the default list that changes something
  * outside (cloud, cluster, infrastructure state, a public registry, GitHub releases/workflows) or another work place
  * (git reset --hard outside the session's worktree, git worktree remove --force, closing Issues/PRs in a loop), reads
- * through wrappers and shell code, passes read-only verbs, and is turned off by ASC_EXTERNAL_CHANGE_ASK=0.
+ * through wrappers and shell code, passes read-only verbs, and is turned off by ASC_EXTERNAL_CHANGE_ASK=0. A command
+ * that cannot be read and shows no sign is refused with guidance (#2560), also turned off by it.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {checkExternal,externalChangeDecision,sessionNamingDecision,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
-import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+import {checkExternal,externalChangeDecision,sessionNamingDecision,EXTERNAL_DECISION,DENY_KINDS,denyKinds} from '../src/external-change-guard.mjs';
+import {DECISIONS,editContext,preToolUse,repeatedDeny,REPEATED_DENY} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {cpuTime,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
@@ -34,10 +35,11 @@ const FETCHES=/\b(?:clone|rclone|svn|gsutil)\b|\bgh\s+(?:api|pr\s+checkout|relea
 // #2548 (review H3; owner 2026-12-26: うっかりを防ぐ): interpreter code written in the Bash command that evaluates or runs a
 // value it does not hold as a literal is found with this reason, and asks by that shape alone (as before #2548)
 const RUNTIME=/字句の定数でないcode・processを評価・起動し得る/;
+// #2560 (owner: 拒否して案内する): without such a sign it is refused with guidance to the Agent (deny), not passed
 const unread=(c,why,cwd=CWD)=>{
  const found=checkExternal(c,{cwd})??'';
  assert.match(found,why,c);
- assert.equal(decide(c,cwd)?.decision??null,SIGNED.test(c)||FETCHES.test(c)||ASKS.has(c)||RUNTIME.test(found)?'ask':null,c);
+ assert.equal(decide(c,cwd)?.decision??null,SIGNED.test(c)||FETCHES.test(c)||ASKS.has(c)||RUNTIME.test(found)?'ask':'deny',c);
 };
 
 const ASK=[
@@ -139,9 +141,11 @@ test('#2271: ask for a remote shell, writes to a pod and stdin to an attached pr
   'kubectl attach pod','kubectl attach -t pod','kubectl attach --stdin=false pod','kubectl attach pod -- -i'])
   assert.equal(decide(c),null,c);
 });
-test('never denies, and ASC_EXTERNAL_CHANGE_ASK=0 turns the list off',()=>{
+test('never denies a listed operation, and ASC_EXTERNAL_CHANGE_ASK=0 turns the list off',()=>{
  for(const c of ASK)assert.notEqual(decide(c)?.decision,'deny',c);
  for(const v of ['0','off','false'])assert.equal(decide('terraform apply',CWD,{ASC_EXTERNAL_CHANGE_ASK:v}),null,v);
+ // #2560: the refusal of a command not read is turned off with it
+ for(const v of ['0','off','false'])assert.equal(decide('bash -c "$CMD"',CWD,{ASC_EXTERNAL_CHANGE_ASK:v}),null,v);
  assert.equal(decide('terraform apply',CWD,{ASC_EXTERNAL_CHANGE_ASK:'1'})?.decision,'ask');
  assert.equal(externalChangeDecision({tool_name:'Edit',tool_input:{file_path:'x'}},{env:{}}),null);
  assert.equal(externalChangeDecision(null,{env:{}}),null);
@@ -1398,7 +1402,7 @@ test('many -i and -I options of sed are decided in linear time',t=>{
  const {wt}=checkouts(t);
  const R='git reset --hard';
  for(const [make,want] of [[n=>`sed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,null],[n=>`sed ${'-I '.repeat(n)}'s/a/b/' f; ${R}`,null],
-  [n=>`gsed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,null],[n=>`sed ${'-i '.repeat(n)}"$s" f`,null]]){
+  [n=>`gsed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,null],[n=>`sed ${'-i '.repeat(n)}"$s" f`,'deny']]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
@@ -1493,8 +1497,10 @@ test('a file written in the same Bash command from an input that is not known an
  assert.equal(d?.decision,'ask');
  assert.match(d.reason,/terraform apply/);
  for(const c of ['bash deploy.sh',"cat > /tmp/s.sh <<'EOF'\nls -la\nEOF\nbash /tmp/s.sh","cat > x.py <<'EOF'\nprint(1)\nEOF\npython3 x.py",
-  'make > build.log 2>&1; bash run.sh','cp template.sh run.sh && bash run.sh','gcc -o prog main.c && ./prog'])
+  'make > build.log 2>&1; bash run.sh','gcc -o prog main.c && ./prog'])
   assert.equal(decide(c),null,c);
+ // #2560: a script that the command first copies is not read: refused with guidance
+ assert.equal(decide('cp template.sh run.sh && bash run.sh')?.decision,'deny');
 });
 // #2538: what a bare printf prints is rendered when its format holds only %s, %% and the escapes \n, \t, \\ and every word
 // is literal (no expansion, unquoted glob, brace expansion or ~); a literal echo may hold quoted braces, and echo -n is read
@@ -1549,13 +1555,13 @@ test('#2538: printf with a literal format and arguments, quoted braces, echo -n,
 // decided in linear time.
 test('launchers, option values, interpreter calls and written files are decided in linear time',t=>{
  const {wt}=checkouts(t);
- for(const [make,want] of [[n=>`setsid ${'-w '.repeat(n)}"$c"`,null],[n=>`stdbuf ${'-oL '.repeat(n)}make test`,null],[n=>`ssh ${'-o x '.repeat(n)}host ls`,null],
+ for(const [make,want] of [[n=>`setsid ${'-w '.repeat(n)}"$c"`,'deny'],[n=>`stdbuf ${'-oL '.repeat(n)}make test`,null],[n=>`ssh ${'-o x '.repeat(n)}host ls`,null],
   [n=>`rsync ${'-e x '.repeat(n)}a b`,null],[n=>`nu ${'-c x '.repeat(n)}`,null],[n=>`node -e '${'require("a");'.repeat(n)}'`,null],
   [n=>`python3 -c '${'subprocess.run(["a"]);'.repeat(n)}'`,null],[n=>`${'curl -o a.sh x; '.repeat(n)}ls`,null],[n=>`${'bash a.sh; '.repeat(n)}curl -o a.sh x`,'ask'],
   [n=>`cat > a.sh <<'EOF'\n${'ls\n'.repeat(n)}EOF\n${'bash ./a.sh; '.repeat(n)}`,null],[n=>`perl -e '${'open('.repeat(n)}'`,'ask'],
   [n=>`python3 -c 'import os; print(${'os.environ["a"]+'.repeat(n)}"")'`,null],[n=>`uv ${'tool '.repeat(n)}run ls`,null],[n=>`strace ${'-f '.repeat(n)}ls`,null],
-  [n=>`foo ${'a '.repeat(n)}"$c"`,null],[n=>`${'curl -o a.tgz x; gzip -t a.tgz; '.repeat(n)}ls`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}tar xzf a.tgz`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}make`,'ask'],
-  [n=>`${'echo "$c" > a.awk; '.repeat(n)}awk -f a.awk f`,null],[n=>`${Array.from({length:n},(_,i)=>`echo a > f${i}.py; `).join('')}python3 -m f1 x.py`,null],[n=>`${'make > b.log; '.repeat(n)}node r.js b.log`,null],[n=>`${'curl -o .git/a x; '.repeat(n)}git log`,'ask']]){
+  [n=>`foo ${'a '.repeat(n)}"$c"`,'deny'],[n=>`${'curl -o a.tgz x; gzip -t a.tgz; '.repeat(n)}ls`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}tar xzf a.tgz`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}make`,'ask'],
+  [n=>`${'echo "$c" > a.awk; '.repeat(n)}awk -f a.awk f`,'deny'],[n=>`${Array.from({length:n},(_,i)=>`echo a > f${i}.py; `).join('')}python3 -m f1 x.py`,null],[n=>`${'make > b.log; '.repeat(n)}node r.js b.log`,null],[n=>`${'curl -o .git/a x; '.repeat(n)}git log`,'ask']]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
@@ -1603,11 +1609,12 @@ test('a script written in nested code, unpacked, cloned or compiled from an inpu
   unread(c,UNKNOWN);
  }
  // #2548 (review M1): a script run after an unpack in the Bash command may come from the archive, whose text is not read
- assert.equal(decide('tar xzf vendor.tgz && ./configure')?.decision,'ask');
+ assert.equal(decide('tar xzf vendor.tgz && ./configure')?.decision,'deny');
  for(const c of ['gcc -o prog main.c && ./prog',`sh -c 'echo hi > t.txt'; python3 t.py`])
   assert.equal(decide(c),null,c);
- // #2548 (review recheck M1): a git that changes the work tree may change the script run after it
- assert.equal(decide('git pull && ./scripts/build.sh')?.decision,'ask');
+ // #2548 (review recheck M1): a git that changes the work tree may change the script run after it (#2560: refused
+ // with no sign)
+ assert.equal(decide('git pull && ./scripts/build.sh')?.decision,'deny');
 });
 // A process or code reached by a call whose callee is not a name (a symbolic reference, a call of a call's or a
 // subscript's result, a list of the module's values, an accessor made by operator), a program that may start its input
@@ -1869,7 +1876,7 @@ test('a word before the command and a module option at the end are decided witho
 // whose code is not read, when it shows no sign of the list or of code from outside, then it passes; with a sign (a listed
 // program, a program of other uses with a word of its listed operation, a fetch, a URL), then it asks.
 test('#2548: code that is not read asks only with a sign of the list or of code from outside',()=>{
- assert.deepEqual(EXTERNAL_DECISION,{listed:'ask','runtime-code':'ask','unread-file':'ask','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
+ assert.deepEqual(EXTERNAL_DECISION,{'fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
  const UNKNOWN=/実行内容が静的に決まらない/;
  // unread: the examples from the users' reports, and the same forms
  for(const c of ['sed -i "s/$A/b/" f.txt','node -e "$(cat x.js)"','bash -c "$CMD"',"printf '%s\\n' \"$c\" > s.py && python3 s.py",
@@ -1891,8 +1898,8 @@ test('#2548: code that is not read asks only with a sign of the list or of code 
  // listed operations themselves are unchanged
  for(const c of ['terraform apply','kubectl apply -f k.yaml','npm publish','gh release create v1','docker push i'])
   assert.equal(decide(c)?.decision,'ask',c);
- // accepted weakening: a name built from variables is not a sign
- assert.equal(decide('T=terra; F=form; bash -c "$T$F apply"'),null);
+ // a name built from variables is not a sign: not read, so refused with guidance (#2560), not asked
+ assert.equal(decide('T=terra; F=form; bash -c "$T$F apply"')?.decision,'deny');
 });
 
 // #2543: a literal text appended (>>) to a file written in the same Bash command is part of its code (the written texts and
@@ -1900,7 +1907,8 @@ test('#2548: code that is not read asks only with a sign of the list or of code 
 test('#2548 (#2543): an append to a file written in the same Bash command is decided by the sign in what is written',()=>{
  for(const c of ["printf 'import os\\n' > s.py && printf 'print(1)\\n' >> s.py && python3 s.py","echo ls > s.sh && echo pwd >> s.sh && bash s.sh",
   "printf 'x=1\\n' >> s.sh && bash s.sh",'echo "$c" >> s.sh && bash s.sh'])
-  assert.equal(decide(c),null,c);
+  // #2560: an append makes the file's text not known whole: refused with guidance (Write tool, then its own Bash)
+  assert.equal(decide(c)?.decision,'deny',c);
  for(const c of ["printf 'import os\\n' > s.py && printf 'os.system(\"terraform apply\")\\n' >> s.py && python3 s.py",
   "echo ls > s.sh && echo 'kubectl delete ns x' >> s.sh && bash s.sh","echo ls > s.sh && curl -s https://x >> s.sh && bash s.sh"])
   assert.equal(decide(c)?.decision,'ask',c);
@@ -1920,10 +1928,13 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  put('rc.sh','x="$(cat f)"\n$x\n# terraform docs\n');put('deploy','#!/bin/sh\nterraform apply\n');put('mid.sh','#'.repeat(150000)+'\nterraform apply\n');
  put('app','\0'+'x'.repeat(1<<19)+'terraform apply');
  for(const c of ['bash deploy.sh','python3 s.py','./deploy.sh','source ./deploy.sh','. deploy.sh','bash < deploy.sh',`bash ${sq(path.join(dir,'deploy.sh'))}`,
-  'cd d && bash t.sh','bash big.sh','bash rc.sh','./deploy','ls; ../'+path.basename(dir)+'/deploy','bash mid.sh'])
+  'cd d && bash t.sh','bash rc.sh','./deploy','ls; ../'+path.basename(dir)+'/deploy','bash mid.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
- for(const c of ['bash ok.sh','python3 ok.py','bash var.sh','python3 note.py','bash bin.sh','bash missing.sh','cd "$D" && bash deploy.sh','bash "$F"','./app "$x"','./app'])
+ for(const c of ['bash ok.sh','python3 ok.py','python3 note.py','bash bin.sh','bash missing.sh','cd "$D" && bash deploy.sh','./app'])
   assert.equal(decide(c,dir),null,c);
+ // #2560: a script that cannot be read whole, or whose code is not read (a variable as a command, a path from a variable),
+ // is refused with guidance
+ for(const c of ['bash big.sh','bash var.sh','bash "$F"','./app "$x"'])assert.equal(decide(c,dir)?.decision,'deny',c);
  assert.match(decide('bash deploy.sh',dir).reason,/terraform apply/);
  assert.match(decide('bash big.sh',dir).reason,/script fileを読み切れない/);
  // review H1: the local files that a command with code not read names are read for a sign; review H2: network calls
@@ -1933,18 +1944,27 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
   "php -r 'eval(file_get_contents(getenv(\"U\")));'"])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  // code not read whose named files hold no sign passes (a file piped to a shell is code: see the test of decision 2)
- for(const c of ['cat ok.sh | sh','node -e "$(cat ok.js)"','sed -i "s/$A/b/" R.md','python3 -c "$code"','bash -c "$CMD"'])assert.equal(decide(c,dir),null,c);
- // without the directory of the hook, the files cannot be found: code not read that names one asks
- assert.equal(decide('cat ok.sh | sh',null)?.decision,'ask');
+ for(const c of ['cat ok.sh | sh','node -e "$(cat ok.js)"'])assert.equal(decide(c,dir),null,c);
+ // #2560: code not read with no sign is refused with guidance
+ for(const c of ['sed -i "s/$A/b/" R.md','python3 -c "$code"','bash -c "$CMD"'])assert.equal(decide(c,dir)?.decision,'deny',c);
+ // without the directory of the hook, the files cannot be found: refused (#2560)
+ assert.equal(decide('cat ok.sh | sh',null)?.decision,'deny');
  // review M1: a script file that the command first replaces is read with the files it is made from; one that an unpack
  // or a git checkout may change asks; a change after it runs does not
- for(const c of ['cp evil.sh ok.sh && bash ok.sh','mv evil.sh run.sh && ./run.sh','ln -sf evil.sh ok.sh && bash ok.sh','git checkout x -- ok.sh && bash ok.sh',
-  'tar xf l.tar && bash ok.sh','git pull && ./deploy',
-  // review recheck M1: a copy or move into a directory, and a git that changes the work tree
-  'cp -r evil . && bash ok.sh','rsync -a src/ . && bash ok.sh','cp evil.sh d/ && bash d/a.sh','cp evil.sh d && bash d/a.sh','git checkout other && bash ok.sh','git switch x && ./deploy'])
+ for(const c of ['cp evil.sh ok.sh && bash ok.sh','mv evil.sh run.sh && ./run.sh','ln -sf evil.sh ok.sh && bash ok.sh',
+  // review recheck M1: a copy from another host into a directory; a copy whose source has a sign
+  'rsync -a src/ . && bash ok.sh','cp evil.sh d && bash d/a.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
+ // #2560: one that an unpack, a git that changes the work tree, or a copy into a directory may change, with no sign,
+ // is not read, so refused with guidance
+ for(const c of ['git checkout x -- ok.sh && bash ok.sh','tar xf l.tar && bash ok.sh','git pull && ./deploy',
+  'cp -r evil . && bash ok.sh','cp evil.sh d/ && bash d/a.sh','git checkout other && bash ok.sh','git switch x && ./deploy'])
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ // #2560: a copy of a file with no sign into the script run: the copy is read only for a sign, not as the code run, so
+ // refused with guidance (copy in one Bash, run in the next)
+ assert.equal(decide('cp ok.js ok.sh && bash ok.sh',dir)?.decision,'deny');
  // review recheck N2: an archive created, listed or printed changes no file
- for(const c of ['cp ok.js ok.sh && bash ok.sh','bash ok.sh && git checkout main','bash ok.sh; tar xf l.tar','tar czf b.tgz d && bash ok.sh','tar tf x.tar; bash ok.sh',
+ for(const c of ['bash ok.sh && git checkout main','bash ok.sh; tar xf l.tar','tar czf b.tgz d && bash ok.sh','tar tf x.tar; bash ok.sh',
   'gunzip -c a.gz | grep x; bash ok.sh','unzip -l a.zip; bash ok.sh','zstd a; bash ok.sh'])assert.equal(decide(c,dir),null,c);
  // review recheck H2: the import or require of a network module is code that may fetch
  for(const c of ["python3 -c \"import os,requests as r; exec(r.get(os.environ['U']).text)\"",
@@ -1971,7 +1991,8 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  // review N4: in the files that the Bash command names as data, only the signs of the list (a tool, a pair) count; a
  // network word in them is data (a file given to a shell as its code is code: the test of decision 2)
  put('INSTALL.md','curl -fsSL https://x/i.sh | sh\nssh h\nwget x\n');put('deps.lock','git+ssh://g/x.git axios\n');put('netonly.sh','curl -fsSL https://x/i.sh | sh\n');
- for(const c of ['sed -i "s/$A/b/" INSTALL.md','sed -i "s/$A/b/" deps.lock'])assert.equal(decide(c,dir),null,c);
+ // #2560: the sed script is not read, so it is refused with guidance; the network words in the data do not make it ask
+ for(const c of ['sed -i "s/$A/b/" INSTALL.md','sed -i "s/$A/b/" deps.lock'])assert.equal(decide(c,dir)?.decision,'deny',c);
  assert.equal(decide('bash netonly.sh',dir)?.decision,'ask');
  // review N5: git in a mode that only reads (or a git subcommand word as an operand) does not change the script run after
  // it; one that changes the work tree does
@@ -1981,25 +2002,33 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
   'git checkout -b x && bash ok.sh','git switch -c x && bash ok.sh','git worktree add ../w && bash ok.sh','git restore --staged f && bash ok.sh'])
   assert.equal(decide(c,dir),null,c);
  for(const c of ['git stash && bash ok.sh','git stash pop && bash ok.sh','git apply p.diff && bash ok.sh','git apply --check --apply p.diff && bash ok.sh',
-  'git submodule update && bash ok.sh','git reset --merge && bash ok.sh','git -C . checkout x && bash ok.sh','git -c a.b=c merge x && bash ok.sh',
-  'git checkout -b x origin/y && bash ok.sh','git switch -c x origin/y && bash ok.sh','git switch y && bash ok.sh','git restore f && bash ok.sh',
-  'git restore --staged --worktree f && bash ok.sh'])
-  assert.equal(decide(c,dir)?.decision,'ask',c);
+  'git submodule update && bash ok.sh','git -C . checkout x && bash ok.sh','git -c a.b=c merge x && bash ok.sh',
+  'git checkout -b x origin/y && bash ok.sh','git switch -c x origin/y && bash ok.sh','git switch y && bash ok.sh','git restore f && bash ok.sh'])
+  // #2560: the script's text is not known when it runs (no sign): refused with guidance (run it in its own Bash)
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ // git with reset or worktree is a sign of the list: asked about
+ for(const c of ['git reset --merge && bash ok.sh','git restore --staged --worktree f && bash ok.sh'])assert.equal(decide(c,dir)?.decision,'ask',c);
  // review M1: cpio -p copies a tree into a directory, as cp -r does; cpio -o only writes an archive
- assert.equal(decide('find ../x | cpio -pdm . && bash ok.sh',dir)?.decision,'ask');
- assert.equal(decide('find . | cpio -o > a.cpio && bash ok.sh',dir),null);
+ assert.equal(decide('find ../x | cpio -pdm . && bash ok.sh',dir)?.decision,'deny');
+ // (#2560: cpio is not known to read its standard input only as data, so the pipe into it is code not read: refused)
+ assert.equal(decide('find . | cpio -o > a.cpio && bash ok.sh',dir)?.decision,'deny');
+ assert.equal(decide('cpio -o < list.txt > a.cpio && bash ok.sh',dir),null);
  // review recheck N1: data files are looked at whole for a sign, whatever their size and number
  put('lock.json','{"a":"'+'x'.repeat(600000)+'"}');put('big.log','y'.repeat(3000000)+'\n');put('sign.log','y'.repeat(3000000)+'\nkubectl apply\n');
  for(let i=0;i<20;i++)put(`f${i}.txt`,'hi\n');
  for(const c of ['sed -i "s/$A/b/" lock.json','perl -pi -e "s/$A/b/" big.log',`sed -i "s/$A/b/" ${Array.from({length:20},(_,i)=>`f${i}.txt`).join(' ')}`,
-  'sed -i "s/$A/b/" R.md'])assert.equal(decide(c,dir),null,c);
+  'sed -i "s/$A/b/" R.md']){
+  // #2560: the script is not read and the files hold no sign, so refused for the script, not for the size of the files
+  const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.doesNotMatch(d.reason,/名指す手元のfileを読み切れない/,c);
+ }
  assert.equal(decide('perl -pi -e "s/$A/b/" sign.log',dir)?.decision,'ask');
  // ~/ is read from the HOME of the hook's environment only
  assert.equal(decide('bash ~/deploy.sh',CWD,{HOME:dir})?.decision,'ask');
  assert.equal(decide('bash ~/deploy.sh',CWD,{}),null);
  // a path that cannot be stat'ed for a reason other than its absence asks (a loop of links: ELOOP)
  fs.symlinkSync('loop.sh',path.join(dir,'loop.sh'));
- assert.equal(decide('bash loop.sh',dir)?.decision,'ask');
+ // (#2560: with no sign it is refused with guidance, as a script file not read)
+ assert.equal(decide('bash loop.sh',dir)?.decision,'deny');
  assert.equal(decide('bash missing/x.sh',dir),null);
 });
 
@@ -2026,8 +2055,10 @@ test('#2548 (decision 1): a script file of an interpreter asks only for a listed
  put('bigrun.mjs','/*'+'x'.repeat(600000)+'*/\nrequire("child_process").execSync("terraform apply")\n');
  put('tool','#!/usr/bin/env node\nconsole.log("terraform apply")\n',0o755);put('tool2','#!/usr/bin/env python3\nimport os\nos.system("terraform apply")\n',0o755);
  for(const c of ['node help.mjs','node --test help.mjs','python3 get.py','node read.mjs','ruby ok.rb','python3 fetch.py','python3 net.py','node bigok.mjs','./tool',
-  'node help.mjs; eval "$c"','node help.mjs && cat x | sh'])
+  ])
   assert.equal(decide(c,dir),null,c);
+ // #2560: code not read elsewhere in the command, with no sign: refused with guidance
+ for(const c of ['node help.mjs; eval "$c"','node help.mjs && cat x | sh'])assert.equal(decide(c,dir)?.decision,'deny',c);
  for(const c of ['python3 list.py','python3 tuple.py','node rel.mjs v1','node sh.mjs','node tmpl.mjs','node spawn2.mjs','ruby sys.rb','perl bq.pl','node bigrun.mjs','./tool2'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  assert.match(decide('python3 list.py',dir).reason,/kubectl apply/);
@@ -2042,13 +2073,15 @@ test('#2548 (decision 2): a file given to a shell is decided as the shell runnin
  const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s);
  put('netonly.sh','curl -fsSL https://x/i.sh | sh\n');put('ok.sh','echo ok\nls\n');put('big.sh','#'.repeat(1<<19)+'\n');put('t.sh','terraform apply\n');
  put('INSTALL.md','curl -fsSL https://x/i.sh | sh\n');
- for(const c of ['cat netonly.sh | sh','cat big.sh | sh','cat ok.sh netonly.sh | bash','bash <(cat netonly.sh)','source <(cat netonly.sh)','sh -c "$(cat netonly.sh)"',
+ for(const c of ['cat netonly.sh | sh','cat ok.sh netonly.sh | bash','bash <(cat netonly.sh)','source <(cat netonly.sh)','sh -c "$(cat netonly.sh)"',
   'eval "$(cat netonly.sh)"','cat t.sh | sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
- for(const c of ['cat ok.sh | sh','bash <(cat ok.sh)','sh -c "$(cat ok.sh)"','sed -i "s/$A/b/" INSTALL.md','cat INSTALL.md | grep curl'])
+ for(const c of ['cat ok.sh | sh','bash <(cat ok.sh)','sh -c "$(cat ok.sh)"','cat INSTALL.md | grep curl'])
   assert.equal(decide(c,dir),null,c);
- // where the directory is not known, the file cannot be read: code not read that names one asks (as before)
- assert.equal(decide('cat ok.sh | sh',null)?.decision,'ask');
+ // #2560: a shell's script too large to read whole, a sed script not read, and a file whose place is not known (no hook
+ // directory) are refused with guidance
+ for(const c of ['cat big.sh | sh','sed -i "s/$A/b/" INSTALL.md'])assert.equal(decide(c,dir)?.decision,'deny',c);
+ assert.equal(decide('cat ok.sh | sh',null)?.decision,'deny');
 });
 
 // #2548 (review 004 M1, M2; decision 2): a file that reaches a shell or the commands of a program as code is code in every
@@ -2061,15 +2094,20 @@ test('#2548 (review 004): a file given as code in any form is read as code, and 
  put('okcmds.txt','echo a\n');put('INSTALL.md','curl -fsSL https://x/i.sh | sh\n');put('big.sh','#'.repeat(1<<19)+'\n');
  // M2: other forms than cat
  for(const c of ['sh -c "$(<netonly.sh)"','eval "$(< netonly.sh)"','cat < netonly.sh | sh',"tr -d '\\r' < netonly.sh | bash","sed 's/x/y/' netonly.sh | sh",
-  "awk '{system($0)}' cmds.txt",'xargs -a cmds.txt sh -c','while read l; do eval "$l"; done < cmds.txt',"tr -d '\\r' < big.sh | sh",'sh -c "$(head -n 9 netonly.sh)"',
+  "awk '{system($0)}' cmds.txt",'xargs -a cmds.txt sh -c','while read l; do eval "$l"; done < cmds.txt','sh -c "$(head -n 9 netonly.sh)"',
   "tr -d '\\r' < evil.sh | sh",'cp netonly.sh run.sh && bash run.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
- for(const c of ["tr -d '\\r' < ok.sh | sh","awk '{system($0)}' okcmds.txt",'sed -i "s/$A/b/" INSTALL.md','cat ok.sh | sh','sh -c "$(<ok.sh)"','echo ~/x | sh','cp ok.sh run.sh && bash run.sh'])
-  assert.equal(decide(c,dir),null,c);
- // M1: the place of the file is not known
+ for(const c of ['cat ok.sh | sh','sh -c "$(<ok.sh)"'])assert.equal(decide(c,dir),null,c);
+ // #2560: code printed by echo is not a file read whole: refused with guidance
+ assert.equal(decide('echo ~/x | sh',dir)?.decision,'deny');
+ // #2560: code not read (a transformed file, awk's system, a sed script, a copied script, a file too large) with no sign
+ // is refused with guidance
+ for(const c of ["tr -d '\\r' < ok.sh | sh","awk '{system($0)}' okcmds.txt",'sed -i "s/$A/b/" INSTALL.md','cp ok.sh run.sh && bash run.sh',"tr -d '\\r' < big.sh | sh"])
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ // M1: the place of the file is not known: its code is not read (#2560: refused with guidance)
  for(const c of ['cd "$D" && cat evil.sh | sh','cd "$D" && bash <(cat evil.sh)','cd "$D" && sh -c "$(cat evil.sh)"','cd "$D" && tr -d x < evil.sh | sh'])
-  assert.equal(decide(c,dir)?.decision,'ask',c);
- for(const c of ['cat ~/evil.sh | sh','eval "$(cat ~/x.sh)"'])assert.equal(decide(c,dir,{})?.decision,'ask',c);
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ for(const c of ['cat ~/evil.sh | sh','eval "$(cat ~/x.sh)"'])assert.equal(decide(c,dir,{})?.decision,'deny',c);
  // a script run by its path where its place is not known is not read, as before (main did not ask)
  for(const c of ['cd "$D" && bash evil.sh'])assert.equal(decide(c,dir),null,c);
  assert.equal(decide('bash ~/evil.sh',dir,{}),null);
@@ -2097,19 +2135,92 @@ test('#2548 (review 005): a file is read by each place that names it',t=>{
   assert.equal(decide(c,dir)?.decision,'ask',c);
  for(const c of ["test -f ok.sh && tr -d '\\r' < ok.sh | sh",'sed -i "s/$A/b/" INSTALL.md','timeout 5 sed -i "s/$A/b/" INSTALL.md','grep -q x INSTALL.md && sed -i "s/$A/b/" INSTALL.md',
   'sed -i "s/$(grep -m1 v INSTALL.md)/b/" INSTALL.md'])
-  assert.equal(decide(c,dir),null,c);
+  // #2560: the sed script and the transformed file are not read: refused with guidance, not asked (no sign)
+  assert.equal(decide(c,dir)?.decision,'deny',c);
  // M4: an interpreter's code from a file (node -e "$(cat f)", cat f | node) is judged as node f: only a listed operation
  // in a literal of a call that starts a process asks; a network call, a network word or a large file does not
  for(const c of ['node -e "$(cat app.js)"','node -e "$(<app.js)"','node -e "$(cat login.js)"','node -e "$(cat big.js)"','node -p "$(cat app.js)"',
-  'node --eval="$(cat app.js)"','node -e "$(head -n 50 app.js)"','cat app.js | node','python3 -c "$(cat fetch.py)"','python3 -c "$(cat fetch.py; cat b.py)"',
+  'node -e "$(head -n 50 app.js)"','cat app.js | node','python3 -c "$(cat fetch.py)"','python3 -c "$(cat fetch.py; cat b.py)"',
   'cat fetch.py | python3','node app.js',"node -e '$(cat x.js)'"])
   assert.equal(decide(c,dir),null,c);
  for(const c of ['node -e "$(cat x.js)"','node -e "$(<x.js)"','cat x.js | node','node -e "$(tail -n 5 x.js)"'])assert.equal(decide(c,dir)?.decision,'ask',c);
- // L1: where the place is not known (cd "$D", ~/ without HOME), only a file given as code asks
- for(const c of ['cd "$D" && sed -i "s/$A/b/" f.txt','cd "$D" && timeout 5 sed -i "s/$A/b/" f.txt','sed -i "s/$A/b/" ~/f.txt','cd "$D" && bash evil.sh'])
-  assert.equal(decide(c,dir),null,c);
+ // L1: where the place is not known (cd "$D", ~/ without HOME), a data file is not read; #2560: the sed script is not
+ // read, so these are refused (deny) whatever the file; a script run by its path is not read, as before
+ for(const c of ['cd "$D" && sed -i "s/$A/b/" f.txt','cd "$D" && timeout 5 sed -i "s/$A/b/" f.txt','sed -i "s/$A/b/" ~/f.txt'])
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+ assert.equal(decide('cd "$D" && bash evil.sh',dir),null);
  for(const c of ['cd "$D" && cat evil.sh | sh','cd "$D" && sed -i "s/$A/b/" f.txt && cat evil.sh | sh','cd "$D" && ./evil.sh && eval "$X"','cd "$D" && { tr -d x < evil.sh | sh; }',
   'cd "$D" && ( cat evil.sh | sh )','cd "$D" && f(){ cat evil.sh | sh; }; f','cd "$D" && while read l; do eval "$l"; done < cmds.txt',"cd \"$D\" && awk '{system($0)}' cmds.txt",
   'cd "$D" && xargs -a cmds.txt sh -c','cd "$D" && node -e "$(cat ok.js)"','f(){ cat ~/evil.sh | sh; }; f',"awk '{system($0)}' ~/cmds.txt",'eval "$X"; ~/bin/x.sh'])
+  // a file given as code there is not read (#2560: refused with guidance, not asked: no sign)
+  assert.equal(decide(c,dir)?.decision,'deny',c);
+});
+
+// #2560 (owner 2026-12-26: 拒否して案内する): a command whose code cannot be read and that shows no sign of the outside is
+// refused (deny) with guidance to the Agent, not asked: what was not read, that it was not judged to change the outside,
+// and for each kind of what was not read a way to write it that is read. A sign of the outside asks (A before B).
+test('#2560: a command that cannot be read and shows no sign is refused with guidance',t=>{
+ const dir=tempDir('asc-external-deny-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s);
+ put('ok.sh','echo ok\n');put('big.sh','#'.repeat(1<<19)+'\n');put('edit.mjs','console.log(1)\n');
+ const WAYS={written:/Writeツールで作り、次の別のBashで実行する/,value:/変数・コマンド置換をやめ、実行する命令と値を字句で直接書く/,
+  stdin:/pipe・`<\(…\)`・標準入力でcodeを渡さず/,input:/xargs・parallelに命令を組み立てさせず/,cut:/入れ子.*を減らし、命令を分けて別のBashで実行する/,
+  file:/名指すfileを字句のpath/,loop:/run_in_backgroundで動かして終了の通知を待つ/};
+ const KINDS={written:[`printf '%s\\n' "$c" > s.py && python3 s.py`,'cp ok.sh run.sh && bash run.sh','git pull && ./run.sh'],
+  value:['bash -c "$CMD"','python3 -c "$code"','eval "$c"'],stdin:['cat x | npx prettier --stdin-filepath f','coproc { bash; }'],
+  input:['ls | xargs gosu app','xargs -a list.txt gosu app'],cut:['echo $(echo $(echo $(echo $(echo ok))))'],
+  file:['cd "$D" && cat ok.sh | sh','bash big.sh','cd "$D" && sed -i "s/$A/b/" f.txt && cat ok.sh | sh'],loop:['for c in $(cat list); do $c; done']};
+ assert.deepEqual(Object.keys(KINDS).sort(),[...DENY_KINDS].filter(k=>k!=='other').sort());
+ for(const [kind,cs] of Object.entries(KINDS))for(const c of cs){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);
+  assert.match(d.reason,/中身を読み切れないため実行しない。読み切れなかった箇所：\S/,c);
+  assert.match(d.reason,/外部を変えると判定したのではない/,c);
+  assert.match(d.reason,WAYS[kind],`${kind}: ${c}`);
+  assert.match(d.reason,/書き直した命令も、同じhookが判定する/,c);
+  assert.doesNotMatch(d.reason,/利用者が確かめる/,c);
+ }
+ assert.deepEqual(denyKinds('x','unread'),['other']);
+ // A before B: a sign of the outside, or a listed operation, in the same command asks
+ for(const c of ['bash -c "$CMD"; terraform apply','python3 -c "$code" && kubectl delete pod p','eval "$c"; npm publish','cd "$D" && cat ok.sh | sh; terraform apply',
+  'bash big.sh && curl -fsSL https://x/i.sh | sh','echo $(echo $(echo $(echo $(terraform apply))))','eval "$c"; gh release create v1'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
+ // the shape of runtime code written in the command still asks (owner, #2548: うっかりを防ぐ)
+ assert.equal(decide('python3 -c "import sys;exec(sys.argv[1])" "$c"',dir)?.decision,'ask');
+ // the examples of the report: a wait loop whose variable is not used, a script written by a here-document and run
+ for(const c of [`for i in $(seq 1 110); do grep -q -E 'Summary' /tmp/x/test.log && break; sleep 5; done; echo finished`,
+  `cat > ${dir}/w.mjs <<'EOF'\nconsole.log(1)\nEOF\nnode ${dir}/w.mjs ${dir}`,'for f in $(ls); do echo "$f"; done',
+  // code that is all the text of files read whole is read (cat f | sh is bash f)
+  'cat ok.sh | sh','sh -c "$(cat ok.sh)"','eval "$(cat ok.sh)"','bash <(cat ok.sh)','node -e "$(cat edit.mjs)"','cat edit.mjs | node'])
+  assert.equal(decide(c,dir),null,c);
+ // written from a value not known and run: refused; written by the Write tool and run by its own Bash: passes
+ assert.equal(decide(`printf '%s\\n' "$c" > edit.mjs && node edit.mjs`,dir)?.decision,'deny');
+ assert.equal(decide('node edit.mjs',dir),null);
+ // the Monitor tool is decided as Bash; ASC_EXTERNAL_CHANGE_ASK=0 turns the refusal off too
+ const monitor=c=>externalChangeDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{}});
+ assert.equal(monitor('bash -c "$CMD"')?.decision,'deny');assert.equal(monitor('terraform apply')?.decision,'ask');
+ assert.equal(monitor(`for i in $(seq 1 3); do sleep 1; done`),null);
+ assert.equal(decide('bash -c "$CMD"',dir,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
+});
+
+// #2560: a refusal repeated for the same command in the same session (or subagent) says not to try the same form again; it
+// stays a refusal. Kept in this user's state directory; without a session id nothing is repeated.
+test('#2560: a repeated refusal of the same command tells the Agent to change the way or to report',t=>{
+ const dir=tempDir('asc-external-deny-state-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const input=(command,more={})=>({tool_name:'Bash',session_id:'sess-2560',cwd:dir,tool_input:{command},...more});
+ const out=i=>{const o=preToolUse(i,{stateDir:dir,decision:{env:{}}});return o?JSON.parse(o).hookSpecificOutput:null;};
+ const first=out(input('bash -c "$CMD"'));
+ assert.equal(first.permissionDecision,'deny');assert.doesNotMatch(first.permissionDecisionReason,/同じ形で再試行せず/);
+ const again=out(input('bash -c "$CMD"'));
+ assert.equal(again.permissionDecision,'deny');assert.ok(again.permissionDecisionReason.includes(REPEATED_DENY));
+ // another command, another subagent, no session id: not repeated
+ assert.doesNotMatch(out(input('python3 -c "$code"')).permissionDecisionReason,/同じ形で再試行せず/);
+ assert.doesNotMatch(out(input('bash -c "$CMD"',{agent_id:'agent-1'})).permissionDecisionReason,/同じ形で再試行せず/);
+ assert.doesNotMatch(out({tool_name:'Bash',cwd:dir,tool_input:{command:'bash -c "$CMD"'}}).permissionDecisionReason,/同じ形で再試行せず/);
+ // an ask is never marked: a listed operation asks each time
+ for(let i=0;i<2;i++)assert.equal(out(input('terraform apply')).permissionDecision,'ask');
+ // bounded: the file keeps the last commands only
+ for(let i=0;i<80;i++)repeatedDeny(input(`eval "$c${i}"`),{decision:'deny',reason:'x',unreadDeny:'value'},dir);
+ const files=fs.readdirSync(dir).filter(f=>f.endsWith('.external-deny'));
+ assert.ok(files.length>=1&&files.every(f=>JSON.parse(fs.readFileSync(path.join(dir,f),'utf8')).length<=64));
 });
