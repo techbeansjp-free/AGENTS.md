@@ -1,17 +1,17 @@
 {
   "ruleId": "ASC-DOGFOOD-CI-TRIGGER-001",
-  "purpose": "品質CIをpull_requestだけで一度発火させ重複検証を防ぐ",
+  "purpose": "品質CIをpull_requestとmerge queueのmerge_groupだけで発火させ、同じcommitの重複検証を防ぐ（merge_groupは列が作る別のcommitを検証する。#2488）",
   "riskClass": "authority",
   "scope": [".github/workflows/ci.yml", "quality CI trigger"],
   "enforcement": "deny",
   "activation": "staged",
   "owner": "repository maintainer",
   "targetLayer": "project",
-  "evidence": "ci.ymlのtop-level triggerがpull_requestだけであること",
-  "remediation": "push、schedule、workflow_dispatch等の追加triggerを品質CIから除去する",
+  "evidence": "ci.ymlのtop-level triggerがpull_requestとmerge_group（types: [checks_requested]）だけであること",
+  "remediation": "push、schedule、workflow_dispatch等、pull_requestとmerge_group以外のtriggerを品質CIから除去する",
   "overridePolicy": "never",
-  "rollback": "triggerを信頼済みpull_request単独設定へ戻す",
+  "rollback": "triggerを信頼済みのpull_requestとmerge_groupの設定へ戻す（merge queueを無効にした後なら、pull_request単独へ戻してよい）",
   "packageDefault": "CI triggerは利用projectが選択する",
-  "projectOverride": "品質CIはpull_requestだけで発火する",
+  "projectOverride": "品質CIはpull_requestとmerge_groupだけで発火する",
   "changeAuthority": "既定branchのtrusted workflow変更authority"
 }
