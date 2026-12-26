@@ -1434,6 +1434,10 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
 // their options may start it (an option not known may take the next word or not; a -- also ends the options), so each is
 // read as the command.
 const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|project|directory|package|extra|group|env-file|index|index-url|extra-index-url|find-links|from|cache-dir|config-file|exclude-newer|python-preference))$/;
+// mise (and rtx, its former name) exec: the options that take a value (mise exec --help, mise --help: -C/--cd DIR, -E/--env
+// ENV, -j/--jobs N, -c/--command CODE, read as shell code by codeOptions, the sandbox options), before exec or after it;
+// its operands before -- are tools (node@24), and the command is after -- (tools: each operand is still read as one)
+const MISE={sub:/^(?:exec|x)$/,tools:true,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
@@ -1451,7 +1455,7 @@ const LAUNCHERS=new Map([
  ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
  ['uv',{sub:/^run$/,value:UV_VALUE}],...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/}]),
  ...'poetry pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
- ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',{sub:/^(?:exec|x)$/}],['rtx',{sub:/^(?:exec|x)$/}],['asdf',{sub:/^exec$/}],
+ ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
  ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],...'pnpm yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/}]),
 ]);
 const SUB_DEPTH=3;
@@ -1472,7 +1476,7 @@ function launchStarts(cw){
     if(spec.value.test(w)){i++;amb=false;continue;}
     if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');continue;}
     out.push(i);
-    if(!amb)break;
+    if(!amb&&!spec.tools)break;
     amb=false;
    }
    return out;
@@ -1530,7 +1534,7 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // --exec of a program not known to take another value there (a shell, an interpreter or a runner not in the tables above:
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
-const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
+const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/,mise:/^-c$/,rtx:/^-c$/};
 // The commands that may take the input that xargs or parallel append (no replacement string): those known to take no
 // code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
 // -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
@@ -2223,7 +2227,85 @@ function openArg(toks,x,k){
  const arg=toks.slice(start,y).filter(a=>!(a.k==='w'&&/^(?:my|our|local)$/.test(a.v)));
  return arg.length===1?arg[0]:null;
 }
+// perl's quote-like operators whose text is data to the code (perlop, "Quote and Quote-like Operators" and "Regexp
+// Quote-Like Operators"): q, qw, qq, the pattern of m, qr and s, a bare /…/ where a term is expected (print if /x/,
+// $s =~ /x/), the lists of tr and y, and the replacement of s without /e (s/a\(b\)/spawn(x)/ writes the text spawn(x)).
+// Each is read as '' in its place, and the parts that are code are read after the text: the replacement of s with /e (with
+// /ee its value is evaluated again, which asks: eval($&)), a code block of a pattern ((?{…}), (??{…}), (*{…})), and, where
+// the delimiter is not ', an interpolation that may run code as the text is built (@{[ … ]}, ${\ … }, a subscript:
+// $h{f()}, $a[f()]). qx and backquotes are left as they are (they run a command). A part that is not closed, or a word
+// that may be a name rather than the operator (a hash key, a method, a sub's name, -s, a variable), leaves the text as
+// it was (read as before).
+const PERL_QUOTE=/^(?:s|m|qr|tr|y|q|qq|qw)$/,PERL_PAIRS={'(':')','[':']','{':'}','<':'>'};
+const PERL_TERM_WORD=/^(?:if|unless|and|or|not|xor|split|grep|map|return|while|until|when|print|push|unshift|join)$/;
+const PERL_BLOCK=/\(\?\??\{|\(\*\{/,PERL_INTERP=/[@$]\{|[@$][\w:]+(?:->)?[[{]/;
+function perlCode(t){
+ // the index of the closing delimiter of a part that starts at p (nested pairs counted, \ escapes), or -1
+ const close=(p,d)=>{
+  const c=PERL_PAIRS[d];let depth=0;
+  for(let j=p;j<t.length;j++){
+   if(t[j]==='\\'){j++;continue;}
+   if(c&&t[j]===d)depth++;
+   else if(t[j]===(c??d)){if(!depth)return j;depth--;}
+  }
+  return -1;
+ };
+ // the operator w whose first delimiter is at k: {end, code}, or null when a part is not closed
+ const quoted=(w,k)=>{
+  const d=t[k],e1=close(k+1,d);
+  if(e1<0)return null;
+  const p1=t.slice(k+1,e1);
+  let p2=null,d2=d,end=e1+1;
+  if(w==='s'||w==='tr'||w==='y'){
+   let s=end;
+   if(PERL_PAIRS[d]){while(s<t.length&&/\s/.test(t[s]))s++;d2=t[s];if(d2===undefined||/[\w\s]/.test(d2))return null;s++;}
+   const e2=close(s,d2);
+   if(e2<0)return null;
+   p2=t.slice(s,e2);end=e2+1;
+  }
+  let f=end;while(f<t.length&&/[a-zA-Z]/.test(t[f]))f++;
+  const flags=t.slice(end,f),list=w==='tr'||w==='y'||w==='q'||w==='qw';
+  let code='';
+  if(!list&&(PERL_BLOCK.test(p1)&&w!=='qq'||d!=="'"&&PERL_INTERP.test(p1)))code+=`;${p1};`;
+  if(w==='s'){
+   const e=(flags.match(/e/g)??[]).length;
+   if(e)code+=`;${p2};${e>1?'eval($&);':''}`;
+   else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`;${p2};`;
+  }
+  return {end:f,code};
+ };
+ // whether a term (not an operator) is expected at j: a / there starts a pattern
+ const term=j=>{
+  let k=j-1;while(k>=0&&/\s/.test(t[k]))k--;
+  if(k<0)return true;
+  if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*]/.test(t[s-1]??'')&&PERL_TERM_WORD.test(t.slice(s,k+1));}
+  return /[(,;{!=~&|?:]/.test(t[k]);
+ };
+ let out='',tail='',last=0,i=0;
+ while(i<t.length){
+  const c=t[i];
+  if(c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
+  if(c==='"'||c==="'"||c==='`'){let j=i+1;for(;j<t.length&&t[j]!==c;j++)if(t[j]==='\\')j++;if(j>=t.length)return t;i=j+1;continue;}
+  let r,at=-1,w;
+  if(/[A-Za-z_]/.test(c)){
+   let j=i;while(j<t.length&&/\w/.test(t[j]))j++;
+   w=t.slice(i,j);
+   const pre=t[i-1]??'';
+   let k=j;while(k<t.length&&/\s/.test(t[k]))k++;
+   const d=t[k],before=t.slice(0,i).trimEnd();
+   if(PERL_QUOTE.test(w)&&/\w/.test(c)&&!/[\w$@%&*:>-]/.test(pre)&&!/\bsub$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
+   else{i=j;continue;}
+  }
+  else if(c==='/'&&term(i)){w='m';at=i;}
+  else{i++;continue;}
+  r=quoted(w,at);
+  if(!r)return t;
+  out+=`${t.slice(last,i)}''`;tail+=r.code;i=last=r.end;
+ }
+ return last?out+t.slice(last)+tail:t;
+}
 function runsCode(n,t){
+ if(interpKind(n)==='perl')t=perlCode(t);
  const kind=interpKind(n),toks=codeTokens(t,kind),proc=PROC_MODULE.test(t),js=JS_KINDS.has(kind),capable=CAPABLE.test(t);
  if(!toks)return API_TEXT.test(t);
  // a process function given another name (const {execSync:x}, from os import system as s)
@@ -2368,6 +2450,8 @@ function wrote(bound,key,texts,raw){
  const m=(bound.written??=new Map());
  let w=m.get(key);
  if(!w){w={unknown:false,texts:new Set()};m.set(key,w);}
+ // who wrote it: a fetch named only by the operands of a program named by a path (bound.by: selfWrite), else others
+ if(bound.by)(w.by??=[]).push(bound.by);else w.other=true;
  if(texts){
   for(const t of texts)w.texts.add(t);
   // #2538: the names written with a known text only, and by the name without a module extension (writtenUse)
@@ -2390,6 +2474,18 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
+// #2576: a file w (written) that only the program named by a path in the run r may write, as a fetch by the remote words
+// among that program's own operands (./gradlew app:build, mise exec --cd d -- ./x.sh host:p: clones): the program is read
+// when it starts, before it writes, so the write is not a script that it runs. A write by another command or reading, a
+// redirection, a name written, or a remote word before the program (a launcher's option) is not one.
+function selfWrite(w,r){
+ if(r.kind!=='exec'||!r.cw||w.other||!w.by?.length)return false;
+ const n=r.cw.length;
+ return w.by.every(b=>{
+  const off=b.cw.length-n;
+  return off>=0&&r.cw.every((x,i)=>b.cw[off+i]===x)&&b.remote.length>0&&b.remote.every(i=>i>off);
+ });
+}
 const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
@@ -2629,7 +2725,9 @@ function recordWrites(cmd,vs,bound,text,piped){
   if(!cw.length)continue;
   const n=base(cw[0]);
   if(clones(n,cw)){
-   bound.cloning=true;wrote(bound,'*');bound.cloning=false;
+   // the remote words (host:path) that may make it a fetch, for selfWrite
+   bound.by={cw,remote:cw.flatMap((x,i)=>i>0&&REMOTE.test(x)?[i]:[])};
+   bound.cloning=true;wrote(bound,'*');bound.cloning=false;bound.by=null;
    if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
    continue;
   }
@@ -2688,7 +2786,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
   if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
- else if(cw[0].includes('/'))add(cw[0],'exec',0);
+ else if(cw[0].includes('/')){add(cw[0],'exec',0);runs.at(-1).cw=cw;}
 }
 // #2548 (review 004 M2, owner: 読む場所ごとに分ける): what each place in a command reads a file named there as (out.data,
 // out.code; operandFiles reads a file as data only when no place reads it as code: noteWords). Data: the operands of a
@@ -2840,7 +2938,7 @@ function writtenRuns(bound,ctx){
   let any=false;
   for(const key of [r.key,'*']){
    const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
-   if(!w)continue;
+   if(!w||selfWrite(w,r))continue;
    any=true;
    if(read.has(id))continue;
    if(w.unknown){unsure(bound,WRITTEN);continue;}
