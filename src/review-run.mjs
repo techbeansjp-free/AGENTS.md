@@ -43,7 +43,7 @@ import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
@@ -1375,7 +1375,9 @@ export async function runReviewRun(args,deps={}){
  // to start it, and gets the route of its own (risk-check names the host-session launch of the current Host).
  const host=o.host??deps.host??(env.CLAUDECODE==='1'?'claude':null);
  // #2179 (astra A-H3): the base is the one worktree-create recorded (the default, so the printed command needs none).
- const origin0=readOrigin(stateDir),originBase=typeof origin0?.base==='string'&&origin0.base&&!origin0.base.startsWith('-')?origin0.base:null;
+ const origin0=readOrigin(stateDir),recordedBase=typeof origin0?.base==='string'&&origin0.base&&!origin0.base.startsWith('-')?origin0.base:null;
+ // The recorded branch merged into the default base: the PR's merge base is the default base's (reviewBase), as merge-check takes it.
+ const originBase=recordedBase&&reviewBase(recordedBase,REVIEW_RUN_DEFAULT_BASE,gitArgs=>git(worktree,gitArgs)),originMerged=Boolean(recordedBase)&&originBase!==recordedBase;
  if(host!=='claude'){
   // (CodeRabbit on #2313) The printed risk-check judges the same range: the given --base, the recorded one, the default.
   stdout.push(`ASC review-run: Claude Codeの中ではないので、Reviewer（Claude Code）を起動していない（利用者の明示の選択なしに別のHostを起動しない）。今のHostでは、commitの後に次を実行し、出力の経路（host-session <今のHost>）に従う: node ${shellArg(cli)} risk-check ${shellArg(worktree)} --base ${shellArg(o.base??originBase??REVIEW_RUN_DEFAULT_BASE)}`,
@@ -1411,7 +1413,7 @@ export async function runReviewRun(args,deps={}){
    return out;
   }catch{return null;}
  };
- const restart=(owed=owedRun(runs))=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(owed),base:owed?.status.review.base??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ const restart=(owed=owedRun(runs))=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(owed),base:(originMerged&&owed?.status.review.base===recordedBase?originBase:owed?.status.review.base)??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owed?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2502: the new first review of a chain with nothing open that a re-check stop sends to a full review: this call with
@@ -1488,6 +1490,9 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  const recheck=Boolean(last);
+ // A chain begun at the recorded base before that branch was merged: merge-check takes only a first review from the PR's merge base.
+ if(recheck&&originMerged&&lastBase===recordedBase&&git(worktree,['merge-base',recordedBase,'HEAD'])!==git(worktree,['merge-base',originBase,'HEAD']))
+  stdout.push(`ASC review-run: この鎖の初回は作った時のbase（${recordedBase}）から始まっている。そのbaseは${originBase}へmerge済みで、merge-checkはPRのmerge baseから始まる初回だけを受け付ける。High・Mediumを解決した後に--restartを付けて実行すると、${originBase}からの新しい初回になる。`);
  if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  if(o.unreachedQuestions?.length&&!recheck){stdout.push('ASC review-run: --unreached-question を確かめる前回のレビューが無い。');return done(2);}
@@ -1545,7 +1550,7 @@ export async function runReviewRun(args,deps={}){
  if(!recheck&&o.base!==undefined&&originBase&&o.base!==originBase){
   const start=ref=>git(worktree,['merge-base',ref,'HEAD']),mine=start(o.base),whole=start(originBase);
   if(whole&&mine!==whole&&!(mine&&isAncestor(worktree,mine,whole))){
-   stdout.push(`ASC review-run: --base ${o.base} は、この作業場所を作った時のbase（${originBase}）より後から始まる範囲で、作業の一部しか判定しない。Reviewerを起動していない。--baseを外して実行する（作った時のbaseを使う）: ${cmd('unbased')}`);
+   stdout.push(`ASC review-run: --base ${o.base} は、${originMerged?`この作業場所のbase（${originBase}。作った時のbase ${recordedBase} はそこへmerge済み）`:`この作業場所を作った時のbase（${originBase}）`}より後から始まる範囲で、作業の一部しか判定しない。Reviewerを起動していない。--baseを外して実行する（${originMerged?'この作業場所のbase':'作った時のbase'}を使う）: ${cmd('unbased')}`);
    return done(2);
   }
  }

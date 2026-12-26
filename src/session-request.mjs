@@ -135,6 +135,22 @@ export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text
  */
 export const ORIGIN_FILE='origin.json',ORIGIN_SCHEMA='asc-review-origin/v1',ORIGIN_LOG='origins.jsonl';
 export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_FILE));return o?.schema===ORIGIN_SCHEMA&&Number.isFinite(o.createdAt)?o:null;}
+/**
+ * The base a review of the worktree starts from: the branch worktree-create recorded, or the default base (the merge
+ * target) once that branch has been merged into it (its tip is in the default base). merge-check takes a first review
+ * that starts at the merge base of the PR's base and HEAD; a worktree made from another change's branch (a registration
+ * of a quality contract, then its application) is a PR to the default base once that branch is in it, so review-run and
+ * the Stop hook take the same start. The start is never later than that merge base and skips no commit of the work: the
+ * commits between the two starts are all in the default base, which the PR does not change. A recorded name of the
+ * default branch itself, a recorded ref that cannot be read and a default base that is not there keep the recorded one.
+ * `git(args)` gives the trimmed stdout, or null where git exits other than 0.
+ */
+export function reviewBase(recorded,defaultBase,git){
+ if(!recorded||!defaultBase||recorded===defaultBase||defaultBase.endsWith(`/${recorded}`))return recorded||defaultBase||null;
+ const tip=git(['rev-parse','--verify','--quiet',`${recorded}^{commit}`]);
+ if(!tip||!git(['rev-parse','--verify','--quiet',`${defaultBase}^{commit}`]))return recorded;
+ return git(['merge-base','--is-ancestor',tip,defaultBase])===null?recorded:defaultBase;
+}
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
