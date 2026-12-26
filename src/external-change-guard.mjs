@@ -1773,13 +1773,13 @@ const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
 // change a word with a glob, a brace or a ~: what such an echo prints is not known. prev: the command before the pipe (a scope or nothing: not known).
 // #2538: with the text of the Bash command (text: the one its words were lexed from), a word is literal when the shell
 // keeps it as its value: no expansion, no glob, and as written no brace expansion outside quotes and no leading ~ (quoted
-// braces, as in code, are kept; a ~ after an unquoted = or : may expand too: a=~/x); without the text, any brace, ~ or
-// backslash is taken as changed (as before).
+// braces, as in code, are kept; a ~ after an unquoted = or : may expand too: a=~/x; zsh puts the path of a command for
+// a leading unquoted =: =terraform); without the text, any brace, a leading ~ or =, or a backslash is taken as changed.
 const literalWord=(x,text)=>{
  if(x.expand||(x.globs??[]).some(k=>'*?['.includes(x.v[k])))return false;
- if(text===undefined||x.start===undefined)return !/[\\{}]|^~/.test(x.v);
+ if(text===undefined||x.start===undefined)return !/[\\{}]|^[~=]/.test(x.v);
  const raw=text.slice(x.start,x.adjacent);
- return !/(?:^|[=:])~/.test(raw.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_'))&&!unquotedBrace(raw);
+ return !/^=|(?:^|[=:])~/.test(raw.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_'))&&!unquotedBrace(raw);
 };
 // #2538: what a bare printf (printsOnly: not a path, no -v) prints, rendered as printf does (its words are not joined:
 // printf 'terra%sform' '' prints terraform), when every word is literal and its format holds only %s, %% and the escapes
@@ -2332,9 +2332,17 @@ function wrote(bound,key,texts,raw){
  const m=(bound.written??=new Map());
  let w=m.get(key);
  if(!w){w={unknown:false,texts:new Set()};m.set(key,w);}
- if(texts)for(const t of texts)w.texts.add(t);
+ if(texts){
+  for(const t of texts)w.texts.add(t);
+  // #2538: the names written with a known text only, and by the name without a module extension (writtenUse)
+  if(!w.unknown&&key!=='*'&&w.texts.size&&!bound.known?.has(key)){
+   (bound.known??=new Set()).add(key);
+   const d=key.lastIndexOf('.');
+   if(d>0&&MODULE_EXT.test(key.slice(d))){const st=(bound.knownStems??=new Map());if(!st.has(key.slice(0,d)))st.set(key.slice(0,d),new Set());st.get(key.slice(0,d)).add(key);}
+  }
+ }
  else{
-  w.unknown=true;bound.writtenUnknown=true;
+  w.unknown=true;bound.writtenUnknown=true;bound.known?.delete(key);
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
   if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
@@ -2414,9 +2422,10 @@ function writtenUse(cmd,v,bound,text){
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
  // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
- // load from them (both ways, as a program run: writtenRuns), not only those run as a script (recordRuns)
- const known=new Set();
- for(const [k,w] of bound.written??[])if(k!=='*'&&!w.unknown&&w.texts.size)known.add(k);
+ // load from them (writtenRuns: an interpreter's as its code, a shell's as shell code, another program's both ways), not
+ // only those run as a script (recordRuns). Only an option value (--x=…, -fx), the word after a short option or after a
+ // long option that loads a file (LOAD_LONG) names such a file (a bare operand, pandoc notes.md, is data, as before).
+ const known=bound.known??new Set();
  if(!names.size&&!known.size)return null;
  const own={fns:bound.fns},ran={};
  recordWrites(cmd,[v],own,text);
@@ -2424,13 +2433,17 @@ function writtenUse(cmd,v,bound,text){
  const loads=new Set(),runKeys=new Set((ran.runs??[]).map(r=>r.key));
  // a module name (mod) names a file by its name without the extension (python3 -m t loads t.py)
  const load=(k,mod)=>{
-  for(const x of mod?[...known].filter(x=>{const d=x.lastIndexOf('.');return d>0&&x.slice(0,d)===k&&MODULE_EXT.test(x.slice(d));}):[k])
+  for(const x of mod?bound.knownStems?.get(k)??[]:[k])
    if(known.has(x)&&!own.written?.has(x)&&!runKeys.has(x))loads.add(x);
  };
  const result=writtenName(cmd,v,bound,names,own,load);
- for(const k of loads)(bound.runs??=[]).push({key:k,kind:'exec',n});
+ const kind=fn?'exec':INTERP.test(n)?'interp':SHELL.test(n)||OTHER_SHELL.test(n)?'shell':'exec';
+ for(const k of loads)(bound.runs??=[]).push({key:k,kind,n});
  return result;
 }
+// #2538: the long options whose next word is a file of code or settings that a program loads (a flag, prettier --check
+// n.txt, takes no value: its next word is an operand)
+const LOAD_LONG=/^--(?:rcfile|init-file|require|import|loader|experimental-loader|config|config-file|file|makefile|script|load|include|preload|rc)$/;
 function writtenName(cmd,v,bound,names,own,load){
  const {cw}=v,n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  let ws=cw;
@@ -2448,7 +2461,8 @@ function writtenName(cmd,v,bound,names,own,load){
    if(mods?.size&&mn.some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_NAME;
   }
  }
- for(const w of ws)for(const k of useKeys(w))load(k);
+ const data=!fn&&DATA_CONSUMERS.has(n);
+ for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||/^-[A-Za-z]$/.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
