@@ -1526,7 +1526,9 @@ test('#2538: printf with a literal format and arguments, quoted braces, echo -n,
   "cat > t.py <<'EOF'\nimport json\nprint(json.dumps({\"a\": 1}))\nEOF\npython3 -m t","printf '%s\\n' 'import json' 'print(json.dumps({\"a\": 1}))' > t.py && python3 -m t",
   "cat > notes.md <<'EOF'\nWe will push the git tag later\nEOF\npandoc notes.md -o notes.html","echo 'push the git tag' > n.txt && prettier --check n.txt",
   "cat > notes.md <<'EOF'\nWe will push the git tag later\nEOF\npandoc -s notes.md -o notes.html","echo 'push the git tag' > n.md && prettier -w n.md",
-  "echo 'push the git tag' > n.md && markdownlint -f n.md"])
+  "echo 'push the git tag' > n.md && markdownlint -f n.md",
+  // a program named like a property of every object is not in the table of options
+  'echo a > f; constructor f','echo a > f; toString f','echo a > f; __proto__ -f f','toString(){ :; }; echo a > f; toString -x f'])
   assert.equal(decide(c),null,c);
  // a variable, a substitution, a directive or an escape not rendered, an option, a path, an append, a word the shell changes
  for(const c of [`printf '%s\\n' "$c" > ${P} && python3 ${P}`,`printf "$f" > ${P} && python3 ${P}`,`printf '%s\\n' $(cat a) > ${P} && python3 ${P}`,

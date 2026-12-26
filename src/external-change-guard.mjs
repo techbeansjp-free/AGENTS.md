@@ -1548,7 +1548,7 @@ function codeOptions(n,cw){
    continue;
   }
   const e=v.indexOf('='),name=e<0?v:v.slice(0,e),long=v.startsWith('--');
-  const shell=long&&CODE_LONG.test(name)||CODE_SHORT[n]?.test(v)===true;
+  const shell=long&&CODE_LONG.test(name)||Object.hasOwn(CODE_SHORT,n)&&CODE_SHORT[n].test(v);
   if(!shell&&!(generic&&GENERIC_CODE.test(name)))continue;
   if(long&&e>=0)out.push({i,v:v.slice(e+1),shell});
   else if(i+1<cw.length){out.push({i:i+1,v:cw[i+1],shell});i++;}
@@ -2445,7 +2445,7 @@ function writtenUse(cmd,v,bound,text){
 // n.txt, takes no value: its next word is an operand)
 // The short options whose next word is such a file, by program (any other one-letter option may be a flag: pandoc -s
 // notes.md, prettier -w n.md, markdownlint -f n.md take an operand)
-const SHORT_LOADS={make:/^-f$/,gmake:/^-f$/,bsdmake:/^-f$/,node:/^-r$/,ruby:/^-r$/,lua:/^-l$/,psql:/^-f$/,gdb:/^-x$/,vim:/^-[Su]$/,nvim:/^-[Su]$/,emacs:/^-l$/};
+const SHORT_LOADS=new Map(Object.entries({make:/^-f$/,gmake:/^-f$/,bsdmake:/^-f$/,node:/^-r$/,ruby:/^-r$/,lua:/^-l$/,psql:/^-f$/,gdb:/^-x$/,vim:/^-[Su]$/,nvim:/^-[Su]$/,emacs:/^-l$/}));
 const LOAD_LONG=/^--(?:rcfile|init-file|require|import|loader|experimental-loader|config|config-file|file|makefile|script|load|include|preload|rc)$/;
 function writtenName(cmd,v,bound,names,own,load){
  const {cw}=v,n=base(cw[0]),fn=bound.fns?.has(cw[0]);
@@ -2465,7 +2465,7 @@ function writtenName(cmd,v,bound,names,own,load){
   }
  }
  const data=!fn&&DATA_CONSUMERS.has(n);
- for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||SHORT_LOADS[n]?.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
+ for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||!fn&&SHORT_LOADS.get(n)?.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
