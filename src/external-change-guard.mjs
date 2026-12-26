@@ -926,22 +926,33 @@ function knownOperand(a,src,run,bound,depth){
  const quoted=raw.startsWith('"');
  if(!quoted&&/\bIFS\b/.test(top))return null;
  if(/^(?:"\$PWD"|"\$\{PWD\}"|\$PWD|\$\{PWD\})$/.test(raw)){
-  if(OUTSIDE_READS(top,'PWD')||!quoted&&SPLITS.test(run))return null;
+  if(!pwdKnown(top)||!quoted&&SPLITS.test(run))return null;
   return run;
  }
  if(raw==='"$(git rev-parse --show-toplevel)"'||raw==='$(git rev-parse --show-toplevel)'){
-  if(bound.gitEnv||/\bGIT_[A-Z_]+/.test(top))return null;
-  const p=physicalThere(run);
-  if(p.split('/').includes('.git'))return null;
-  const g=gitRoot(p);
-  if(!g||!quoted&&SPLITS.test(g.root))return null;
-  try{
-   if(!g.main){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(g.root,'.git'),'utf8'));if(!m||!fs.statSync(P.resolve(g.root,m[1])).isDirectory())return null;}
-   const uid=process.getuid?.();if(uid!==undefined&&fs.statSync(g.root).uid!==uid)return null;
-   return fs.realpathSync(g.root);
-  }catch{return null;}
+  if(!topKnown(bound,top))return null;
+  const root=checkoutTop(run);
+  return root===null||!quoted&&SPLITS.test(root)?null:root;
  }
  return null;
+}
+// The rules of the places known, shared by knownOperand (where the shell is) and operandFiles (where the files named are
+// looked for): a change to one form or to why it is not known is made here for both (review 010 L1).
+// $PWD: the Bash command does not set PWD. The top of the checkout: neither it nor the environment sets a GIT_ variable.
+const pwdKnown=top=>!OUTSIDE_READS(top,'PWD');
+const topKnown=(bound,top)=>!bound.gitEnv&&!/\bGIT_[A-Z_]+/.test(top);
+// What git rev-parse --show-toplevel prints in dir (null: not known): the checkout found by .git upwards, unless dir is in
+// .git, the gitdir of a .git file is not there, or another user owns the checkout (git's safe.directory refuses it)
+function checkoutTop(dir){
+ const p=physicalThere(dir);
+ if(p.split('/').includes('.git'))return null;
+ const g=gitRoot(p);
+ if(!g)return null;
+ try{
+  if(!g.main){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(g.root,'.git'),'utf8'));if(!m||!fs.statSync(P.resolve(g.root,m[1])).isDirectory())return null;}
+  const uid=process.getuid?.();if(uid!==undefined&&fs.statSync(g.root).uid!==uid)return null;
+  return fs.realpathSync(g.root);
+ }catch{return null;}
 }
 // #2565: whether source FILE or . FILE (one reading v, run where the shell is) leaves the shell where it is: a literal
 // path with a / (a bare name is looked up in PATH first), read whole, not written or copied over before it in the Bash
@@ -3008,15 +3019,16 @@ function operandFiles(command,bound,cwd,ctx){
  const over=()=>{bound.fileLimit=true;return UNREADABLE;};
  if(!readTexts(command,b,texts))return UNREADABLE;
  const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false,top=false;
- // #2565 (review 009 M2): the places that cdTarget knows (knownOperand) are known here too: cd "$PWD" stays among the
+ // #2565 (review 009 M2, 010 L1): the places that cdTarget knows (knownOperand, with the same rules: pwdKnown, topKnown,
+ // checkoutTop) are known here too: cd "$PWD" stays among the
  // directories looked in already, cd "$(git rev-parse --show-toplevel)" adds the tops of their checkouts. Where the
  // Bash command or the environment may change them (PWD, IFS, GIT_), they are not known, as before.
- const whole=bound.top??command,pwdKnown=!OUTSIDE_READS(whole,'PWD'),topKnown=!bound.gitEnv&&!/\bGIT_[A-Z_]+/.test(whole);
+ const whole=bound.top??command,pwdIs=pwdKnown(whole),topIs=topKnown(bound,whole);
  const quotedOnly=/\bIFS\b/.test(whole);
  const known=t=>t.replace(/((?:^|[\s;&|(])(?:cd|pushd)\s+)("?)(\$PWD|\$\{PWD\}|\$\(git rev-parse --show-toplevel\))\2(?=[\s;&|)]|$)/g,(m,pre,q,x)=>{
   if(!q&&quotedOnly)return m;
-  if(x.startsWith('$(')){if(!topKnown)return m;top=true;return `${pre}\u0000`;}
-  return pwdKnown?`${pre}\u0000`:m;
+  if(x.startsWith('$(')){if(!topIs)return m;top=true;return `${pre}\u0000`;}
+  return pwdIs?`${pre}\u0000`:m;
  });
  for(const t0 of texts){
   const t=known(t0),ws=t.split(OPERAND_SPLIT);
@@ -3043,7 +3055,8 @@ function operandFiles(command,bound,cwd,ctx){
  if(!cwd||lost){for(const w of words)if(bound.codeWords?.has(w))return UNREADABLE;}
  const bases=[...dirs].map(d=>d==='~'&&bound.home?bound.home:d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).filter(d=>!d.startsWith('~')).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
  if(top){
-  for(const b of [...bases]){const g=gitRoot(physicalThere(b));if(g&&!bases.includes(g.root))bases.push(g.root);}
+  // (the top of the checkout of each place looked in: the shell may be in any of them there)
+  for(const b of [...bases]){const root=checkoutTop(b);if(root!==null&&!bases.includes(root))bases.push(root);}
   if(bases.length>OPERAND_DIRS*2)return over();
  }
  // review 006 M1 (A before B): a file that cannot be read does not stop the others being read for a sign (cat big.sh
