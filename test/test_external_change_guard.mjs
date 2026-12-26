@@ -1394,7 +1394,7 @@ test('many -i and -I options of sed are decided in linear time',t=>{
 test('echo whose words the shell or echo itself may change gives a pipe a text that is not known',()=>{
  const UNKNOWN=/実行内容が静的に決まらない/;
  for(const c of ["echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",'echo "ls\\\\nx" | sh',
-  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform apply\\n' | sh",'echo terraform* | sh','echo {terraform,apply} | sh','echo ~/x | sh',
+  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh",'echo terraform* | sh','echo {terraform,apply} | sh','echo ~/x | sh',
   "echo 'ls\\nx' | python3"]){
   const d=decide(c);
   assert.equal(d?.decision,'ask',c);
@@ -1492,6 +1492,57 @@ test('a file written in the same Bash command from an input that is not known an
   'make > build.log 2>&1; bash run.sh','cp template.sh run.sh && bash run.sh','gcc -o prog main.c && ./prog'])
   assert.equal(decide(c),null,c);
 });
+// #2538: what a bare printf prints is rendered when its format holds only %s, %% and the escapes \n, \t, \\ and every word
+// is literal (no expansion, unquoted glob, brace expansion or ~); a literal echo may hold quoted braces, and echo -n is read
+// both ways; tee writes the text of its own here-document or of a known pipe; : writes nothing. Such a file run as a script
+// is read as the script (an operation in it is named); any other form is not known and asks as before.
+test('#2538: printf with a literal format and arguments, quoted braces, echo -n, tee and : write a known text that is read as the script',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/,P='/tmp/s/subs.py';
+ for(const c of [`printf '%s\\n' 'print(1)' > ${P} && python3 ${P}`,`printf '%s\\n' 'print(1)' > ${P} && python3 ${P} a`,
+  `printf '%s\\n' 'import json, sys' 'rows = [json.loads(l) for l in open(f"/tmp/v-{sys.argv[1]}/log.jsonl")]' 'print(rows[0])' > ${P} && python3 ${P} s1 && python3 ${P} s2`,
+  "printf 'print(1)\\n' > x.py && python3 x.py","printf -- '%s\\n' 'ls -la' > s.sh && bash s.sh","printf '%s %%\\t%s\\\\\\n' ls -la > s.sh && bash s.sh",
+  "printf '%s\\n' 'print(1)' | python3","printf 'ls\\n' | sh",`echo 'print({"a": 1})' > x.py && python3 x.py`,"echo -n 'print(1)' > x.py && python3 x.py",
+  "tee s.sh <<'EOF' >/dev/null\nls -la\nEOF\nbash s.sh","printf '%s\\n' ls | tee s.sh >/dev/null && bash s.sh",': > x.py && python3 x.py'])
+  assert.equal(decide(c),null,c);
+ // the rendered text (not the words joined) is read: an operation in a later argument or put together by the format is named
+ for(const c of ["printf '%s\\n' ls 'terraform apply' > s.sh && bash s.sh","printf 'terra%sform apply\\n' '' > s.sh && bash s.sh",
+  "printf '%s\\n' ls | tee s.sh >/dev/null; printf '%s\\n' 'terraform apply' > s.sh; bash s.sh","printf 'ls\\nterraform apply\\n' | sh",
+  "tee s.sh <<'EOF' >/dev/null\nterraform apply\nEOF\nbash s.sh","echo -n 'terraform apply' > s.sh && bash s.sh"]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/terraform apply/,c);
+ }
+ const py=decide(`printf '%s\\n' 'import subprocess' 'subprocess.run(["terraform", "apply"])' > ${P} && python3 ${P}`);
+ assert.equal(py?.decision,'ask');
+ // a known text loaded by an option or a module name (not run as the script) is read as code too, written by printf or a
+ // here-document alike (before #2538 the printf forms asked only because their text was not known, the here-document passed)
+ for(const c of ["printf '%s\\n' 'BEGIN{system(\"terraform apply\")}' > p.awk && awk -f p.awk f","cat > p.awk <<'EOF'\nBEGIN{system(\"terraform apply\")}\nEOF\nawk -f p.awk f",
+  "printf '%s\\n' 'require(\"child_process\").execSync(\"terraform apply\")' > w.js && node -r ./w.js app.js","cat > w.js <<'EOF'\nrequire(\"child_process\").execSync(\"terraform apply\")\nEOF\nnode -r ./w.js app.js",
+  "printf 'all:\\n\\tterraform apply\\n' > x.mk && make -f x.mk","printf '%s\\n' 'import os' 'os.system(\"terraform apply\")' > t.py && python3 -m t","cat > t.py <<'EOF'\nimport os\nos.system(\"terraform apply\")\nEOF\npython3 -m t"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // a module is read as the interpreter's code only (not as shell code), and a known text given to a program as a bare
+ // operand is data (as before #2538)
+ for(const c of ["printf '%s\\n' 'BEGIN{print 1}' > p.awk && awk -f p.awk f","printf '%s\\n' 'print(1)' > t.py && python3 -m t",
+  "cat > t.py <<'EOF'\nimport json\nprint(json.dumps({\"a\": 1}))\nEOF\npython3 -m t","printf '%s\\n' 'import json' 'print(json.dumps({\"a\": 1}))' > t.py && python3 -m t",
+  "cat > notes.md <<'EOF'\nWe will push the git tag later\nEOF\npandoc notes.md -o notes.html","echo 'push the git tag' > n.txt && prettier --check n.txt",
+  "cat > notes.md <<'EOF'\nWe will push the git tag later\nEOF\npandoc -s notes.md -o notes.html","echo 'push the git tag' > n.md && prettier -w n.md",
+  "echo 'push the git tag' > n.md && markdownlint -f n.md",
+  // a program named like a property of every object is not in the table of options
+  'echo a > f; constructor f','echo a > f; toString f','echo a > f; __proto__ -f f','toString(){ :; }; echo a > f; toString -x f'])
+  assert.equal(decide(c),null,c);
+ // a variable, a substitution, a directive or an escape not rendered, an option, a path, an append, a word the shell changes
+ for(const c of [`printf '%s\\n' "$c" > ${P} && python3 ${P}`,`printf "$f" > ${P} && python3 ${P}`,`printf '%s\\n' $(cat a) > ${P} && python3 ${P}`,
+  `printf '%b' 'print(1)' > ${P} && python3 ${P}`,"printf '\\164erraform apply' > s.sh && bash s.sh","printf '\\x41' > s.sh && bash s.sh",
+  "printf '%5s' ls > s.sh && bash s.sh","printf '%d' 1 > s.sh && bash s.sh","printf '%q' ls > s.sh && bash s.sh","printf 'ls%' > s.sh && bash s.sh",
+  "printf -v x %s ls > s.sh && bash s.sh","/usr/bin/printf ls > s.sh && bash s.sh","printf '%s' *.sh > s.sh && bash s.sh",
+  "printf '%s' {a,b} > s.sh && bash s.sh","printf '%s' ~/x > s.sh && bash s.sh","printf '%s' a=~/x > s.sh && bash s.sh","printf '%s %s\\n' =terraform apply > s.sh && bash s.sh","echo =terraform apply > s.sh && bash s.sh","echo a=~/x > s.sh && bash s.sh","echo 'ls\\nx' > s.sh && bash s.sh","printf ls >> s.sh && bash s.sh","printf '%s' \"$c\" | sh",
+  "echo -e 'ls' > s.sh && bash s.sh","echo {a,b} > s.sh && bash s.sh","tee -a s.sh <<'EOF' >/dev/null\nls\nEOF\nbash s.sh",
+  'tee s.sh <<EOF >/dev/null\n$c\nEOF\nbash s.sh','cat f | tee s.sh >/dev/null && bash s.sh',`printf '%s' "$MK" > x.mk && make -f x.mk`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+});
 // The new readings (a launcher's options, option values, interpreter code, written files and the scripts run) are
 // decided in linear time.
 test('launchers, option values, interpreter calls and written files are decided in linear time',t=>{
@@ -1502,7 +1553,7 @@ test('launchers, option values, interpreter calls and written files are decided 
   [n=>`cat > a.sh <<'EOF'\n${'ls\n'.repeat(n)}EOF\n${'bash ./a.sh; '.repeat(n)}`,null],[n=>`perl -e '${'open('.repeat(n)}'`,'ask'],
   [n=>`python3 -c 'import os; print(${'os.environ["a"]+'.repeat(n)}"")'`,null],[n=>`uv ${'tool '.repeat(n)}run ls`,null],[n=>`strace ${'-f '.repeat(n)}ls`,null],
   [n=>`foo ${'a '.repeat(n)}"$c"`,'ask'],[n=>`${'curl -o a.tgz x; gzip -t a.tgz; '.repeat(n)}ls`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}tar xzf a.tgz`,null],[n=>`${'curl -o a.tgz x; '.repeat(n)}make`,'ask'],
-  [n=>`${'echo "$c" > a.awk; '.repeat(n)}awk -f a.awk f`,'ask'],[n=>`${'make > b.log; '.repeat(n)}node r.js b.log`,null],[n=>`${'curl -o .git/a x; '.repeat(n)}git log`,'ask']]){
+  [n=>`${'echo "$c" > a.awk; '.repeat(n)}awk -f a.awk f`,'ask'],[n=>`${Array.from({length:n},(_,i)=>`echo a > f${i}.py; `).join('')}python3 -m f1 x.py`,null],[n=>`${'make > b.log; '.repeat(n)}node r.js b.log`,null],[n=>`${'curl -o .git/a x; '.repeat(n)}git log`,'ask']]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
