@@ -489,6 +489,20 @@ test('results are refused inside the repository; a bad node names its extractor;
  assert.equal(appendAll([0],many).length,1_000_001);
 });
 
+test('the repository and the output parent are compared by exact device and file ID, not by rounded numbers',async t=>{
+ const f=fixture(t,{plans:[{name:'first',json:example()}],git:false});
+ // File IDs that differ only below 2^53 precision: as Numbers they are equal, as BigInt they are not.
+ const real=fs.statSync,repo=fs.realpathSync(f.repo);
+ t.mock.method(fs,'statSync',(file,options)=>{
+  const s=real(file,options);
+  if(!options?.bigint)return s.isDirectory()?Object.assign(Object.create(Object.getPrototypeOf(s)),s,{dev:1,ino:2**60}):s;
+  if(!s.isDirectory())return s;
+  return Object.assign(Object.create(Object.getPrototypeOf(s)),s,{dev:1n,ino:file===repo?2n**60n+1n:2n**60n+3n});
+ });
+ const out=await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
+ assert.ok(fs.existsSync(path.join(out.outputDir,'code-graph.json')),'an output directory outside the repository is accepted');
+});
+
 test('the same node from two extractors is no duplicate; a tool whose exposed operation is undecided is unsure, not matched',()=>{
  const one={nodes:[N('table:things','table','db.sql',1)],edges:[],unread:[]};
  const twice=merge([one,structuredClone(one)]);

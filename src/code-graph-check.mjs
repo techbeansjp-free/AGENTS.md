@@ -202,11 +202,12 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  // The results never go into the repository: they would be changes for the next commit, and exceptions to read. The
  // directory that will hold them is compared with the root by device and inode, ancestor by ancestor, so another
  // spelling of the same directory (letter case on a case-insensitive file system, a link) cannot pass. It is checked
- // before anything is created.
- const {dev,ino}=fs.statSync(root);
+ // before anything is created. The numbers are read as BigInt: a file ID above 2^53 (Windows reports 64-bit ones) would
+ // lose its low bits as a Number, and two directories could compare equal.
+ const {dev,ino}=fs.statSync(root,{bigint:true});
  const inside=dir=>{
   for(let at=fs.realpathSync(dir);;at=path.dirname(at)){
-   const here=fs.statSync(at);
+   const here=fs.statSync(at,{bigint:true});
    if(here.dev===dev&&here.ino===ino)return true;
    if(path.dirname(at)===at)return false;
   }
