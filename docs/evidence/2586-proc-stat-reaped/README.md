@@ -22,4 +22,4 @@ run 51980222045 attempt 1（linux job、2026-12-27 02:23 JST）。試験は 215m
 
 ## 付録C：修正前の判定での失敗（before-fix.txt）
 
-`endedState` を Z だけに戻し、`test/test_test_process_group.mjs` の `running` も Z だけに戻して、`node --test test/test_proc_stat.mjs test/test_test_process_group.mjs` を実行した出力（失敗した試験と assertion の行だけ）。後半の3行は、`running` の X の fixture を直した後に `test/test_test_process_group.mjs` だけを同じく実行した出力。修正後はどちらの命令も失敗0で通る。`test/test_proc_stat.mjs` の「the check before #2586」の試験は、同じ列で旧判定が失敗することを常に確かめる。
+`endedState` を Z だけに戻し、`test/test_test_process_group.mjs` の `running` も Z だけに戻して、`node --test test/test_proc_stat.mjs test/test_test_process_group.mjs` を実行した出力のうち、失敗した試験（`✖`）・assertion・件数の行を抜き出し、`sort -u` で並べ替えたもの（出力の順ではないので、assertion と試験の対応は assertion の文で読む）。後半の3行は、`running` の X の fixture を直した後に `test/test_test_process_group.mjs` だけを同じく実行した出力。修正後はどちらの命令も失敗0で通る。`test/test_proc_stat.mjs` の「the check before #2586」の試験は、同じ列で旧判定が失敗することを常に確かめる。
