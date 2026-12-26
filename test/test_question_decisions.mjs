@@ -52,3 +52,12 @@ test('#2493: the gh reads always name github.com, and the read-only check is kep
  assert.deepEqual(seen.map(a=>a[4]),['repos/o/r/pulls?state=open','graphql']);
  assert.throws(()=>gh(['api','-X','POST','repos/o/r/issues']),/not read-only/);assert.equal(seen.length,2);
 });
+// A command without --hostname (not `gh api`) is pointed at github.com by GH_HOST in the child's environment, and the
+// caller's environment is otherwise passed on.
+test('the github.com runner gives GH_HOST=github.com to every gh it starts',()=>{
+ const seen=[];const spawn=(cmd,args,options)=>{seen.push({args,env:options.env});return {status:0,stdout:'{}',stderr:''};};
+ const run=githubComRunner(spawn,{GH_HOST:'ghe.example.com',KEEP:'1'});
+ run(['pr','view','7']);run(['api','repos/o/r']);
+ assert.deepEqual(seen.map(s=>s.args),[['pr','view','7'],['api','--hostname','github.com','repos/o/r']]);
+ assert.deepEqual(seen.map(s=>[s.env.GH_HOST,s.env.KEEP]),[['github.com','1'],['github.com','1']]);
+});

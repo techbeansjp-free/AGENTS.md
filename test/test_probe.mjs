@@ -14,7 +14,8 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost,probeNotApplicable} from '../src/probe.mjs';
+import {setTimeout,clearTimeout} from 'node:timers';
+import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost,probeNotApplicable,runOnce} from '../src/probe.mjs';
 import {recheckSection} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
@@ -134,6 +135,17 @@ lib.py:3: AssertionError</failure></testcase><testcase classname="test_a" name="
 E   ModuleNotFoundError: No module named 'nope'</error></testcase></testsuite></testsuites>`;
 
 const sel=(file,name)=>({file,name});
+// #2509: runOnce's bound is a function the caller can give (in-process tests): it fires at an event of the run instead of
+// a time. Fired, the run is killed as at the timer (timedOut, SIGKILL); a run that ends first cancels it.
+test('runOnce: a given bound kills the run when it fires, and a run that ends first cancels it',{skip:process.platform==='win32'},async t=>{
+ const dir=tempDir('asc-probe-bound-'),started=path.join(dir,'started');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const atStart=fire=>{let timer;const poll=()=>{if(fs.existsSync(started))fire();else timer=setTimeout(poll,20);};timer=setTimeout(poll,0);return ()=>clearTimeout(timer);};
+ const killed=await runOnce(dir,[process.execPath,'-e',`require('fs').writeFileSync(${JSON.stringify(started)},'');setTimeout(()=>{},${WAIT_BOUND_MS})`],{binPath:false,timeoutMs:300,bound:atStart});
+ assert.equal(killed.timedOut,true);assert.equal(killed.signal,'SIGKILL');
+ let cancelled=false;
+ const ended=await runOnce(dir,[process.execPath,'-e','process.exit(3)'],{binPath:false,timeoutMs:300,bound:()=>()=>{cancelled=true;}});
+ assert.deepEqual([ended.code,ended.timedOut,cancelled],[3,false,true]);
+});
 test('reports: assertion failure, error, pass, timeout and skip are told apart for each runner',()=>{
  const tap=parseTap(TAP),o=(k,c,f,n)=>selectOutcome(k,c,sel(f,n),W);
  assert.deepEqual(['assert fails','throws','passes','slow','suite > inner','missing','invariant'].map(n=>o('node:test',tap,'a.test.mjs',n)),['assertion-failure','error','pass','skipped','timeout','not-found','unclassifiable']);

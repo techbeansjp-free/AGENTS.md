@@ -206,8 +206,12 @@ export function selectOutcome(kind,cases,{file,name},worktree){
 }
 
 /** One run in its own process group, killed as a group at the bound. tail: keep the end of the output (the last 8192
- * characters) instead of its start (#2179: host-session's re-check gate names the end of a failed test run). */
-export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false}){
+ * characters) instead of its start (#2179: host-session's re-check gate names the end of a failed test run).
+ * bound(fire,timeoutMs): when the bound is reached; it calls fire then and returns a function that cancels it. The
+ * default is the timer; an in-process test passes its own to reach the bound at an event of the run instead of a
+ * time the load decides (#2509). Never set from the command line. */
+const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
+export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound}){
  return new Promise(resolve=>{
   const env={...process.env,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
   // A run started from inside node --test would otherwise report to that parent, not to the requested reporter.
@@ -227,11 +231,11 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false}){
   process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);process.once('exit',kill);
   let done=false,grace;
   const finish=result=>{
-   if(done)return;done=true;clearTimeout(timer);clearTimeout(grace);
+   if(done)return;done=true;cancelBound();clearTimeout(grace);
    process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);process.off('exit',kill);resolve(result);
   };
   // At the bound: kill, and do not wait for 'close' longer than a moment (a process that left the group can hold the pipes).
-  const timer=later(()=>{timedOut=true;kill();grace=later(()=>{child.stdout.destroy();child.stderr.destroy();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
+  const cancelBound=bound(()=>{if(done)return;timedOut=true;kill();grace=later(()=>{child.stdout.destroy();child.stderr.destroy();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
   child.on('error',error=>finish({error:error.message}));
   // A runner that ended normally can leave children behind in its group (no pipe held): take the group down too (POSIX).
   child.on('close',(code,signal)=>{if(timedOut||process.platform!=='win32')kill();finish({code,signal,timedOut,tail:out.slice(-2000)});});

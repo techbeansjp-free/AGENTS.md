@@ -1666,8 +1666,9 @@ export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
 // provisional: #2179（時間超過の扱いはownerの決定待ち）. Over the bound: warn and launch; 'stop' makes it stop.
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
-/** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. */
-export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide}){
+/** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
+ * (the in-process option recheckTestBound, for tests only). */
+export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide,bound}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
@@ -1680,7 +1681,7 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
- const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true});
+ const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,...bound?{bound}:{}});
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
@@ -1860,7 +1861,7 @@ export async function runHostSession(options){
  // The parts of a split re-check share the one run of runSplitReview, and its note (splitPart.gateNote).
  let gateNote=part?.gateNote??'';
  if(previous&&!part&&options.recheckTestDone!==targetHead){
-  const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform});
+  const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
   options.onRecheckTest?.(gate);
   if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
   if(gate.ran){
@@ -2118,7 +2119,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   // #2179: as in runHostSession, not when the caller ran the declared test at this HEAD (options.recheckTestDone), and
   // the gate's result goes to the caller (onRecheckTest) and an unconfirmed one into every part's request.
   if(options.recheckTestDone!==targetHead){
-   const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform});
+   const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
    options.onRecheckTest?.(gate);
    if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
   }

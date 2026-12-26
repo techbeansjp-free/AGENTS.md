@@ -385,6 +385,8 @@ test('repository root package installs only the v0.5 runtime through the canonic
  for(const [name,command] of Object.entries(pkg.scripts)){
   if(name.endsWith(':legacy'))continue;
   if(name==='prepack'){assert.equal(command,'node scripts/check-package-inventory.mjs');continue;}
+  // The rule graph checker is a development check, not the Step runtime; only this exact command is allowed (quality contract 48).
+  if(name==='rule-graph'){assert.equal(command,'node scripts/rule-graph-check.mjs');continue;}
   assert.doesNotMatch(command,/scripts\/|cucumber|compile|workflow:|audit:/,name);
  }
  for(const name of ['workflow:check','test:unit','test:integration','test:e2e','quality:legacy'])assert.equal(Object.hasOwn(pkg.scripts,name),false,name);

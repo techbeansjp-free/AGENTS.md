@@ -137,7 +137,7 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  fs.writeFileSync(cliTranscript,JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'cli3',content:actionRules('merge')}]}})+'\n');
  // Review (final HEAD) M1: a CLI path that does not resolve (here, relative to the hook's cwd /w) or cannot be checked
  // prints nothing: the hook gives the rule.
- for(const [k,c] of ['node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node ~/x/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node $D/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light'].entries())
+ for(const [k,c] of ['node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node ~/x/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node "$D/bin/asc-v05.mjs" merge-check o/r 1 --head x --base main --light'].entries())
   assert(context(preToolUse(bash(c,`s3-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
  assert(!context(preToolUse({...bash('gh pr view 1','s3'),tool_use_id:'read3',transcript_path:cliTranscript},{stateDir})).includes(blocks('merge-grant')[1]));
  // review M1: merge-check --after-merge prints only the post-merge rules, and a merge-check whose stderr is thrown away
@@ -148,8 +148,9 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  assert(context(preToolUse(bash('out=$(node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light)','s6'),{stateDir})).includes(blocks('merge-grant')[0]));
  // re-check L (r3): bash's |& pipes stderr too, where tail or grep may cut it.
  assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light |& tail -5','s8'),{stateDir})).includes(blocks('merge-grant')[0]));
- // review r4 M1: a merge-check that may not run (after &&, ||, ;, in if) gives the rule.
- for(const [k,c] of ['gh pr checks 1 --watch && node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','false || node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','cd w; node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','if true; then node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light; fi','node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light &'].entries())
+ // review r4 M1: a merge-check that may not run (after &&, ||, ;, in if) gives the rule (#2565: the cd goes to a directory
+ // that is there; after a cd to one that is not, the external-change guard refuses the script whose place is not known).
+ for(const [k,c] of ['gh pr checks 1 --watch && node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','false || node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','cd /; node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','if true; then node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light; fi','node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light &'].entries())
   assert(context(preToolUse(bash(c,`s9-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
  // review r5 L4: run in the background, its stderr may not come back with the result.
  { const b=bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s9-bg');b.tool_input.run_in_background=true;

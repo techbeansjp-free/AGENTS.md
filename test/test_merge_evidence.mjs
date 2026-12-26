@@ -257,6 +257,29 @@ test('#2437 counterexamples: a pass read before or while the failure read, or of
  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000}),{cwd:rerun,now:T0}).written,true);assert.equal(decide(rerun,MERGE),null);
 });
 
+// #2536: merge-check now also reads the PR node id (prNodeId). A failure and a pass of the same content, one written by
+// the merge-check before it and one by this one in the same worktree, still compare as the same content.
+test('a failure stops a pass of the same content across the merge-check that adds the PR node id',t=>{
+ const same={checks:[{context:'linux',state:'pass'}]},node={prNodeId:'PR_kwDOtest7'};
+ for(const [name,passNode,failNode] of [['an older failure, a pass with the node id',node,{}],['a failure with the node id, an older pass',{},node]]){
+  const {root}=repo(t);
+  assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000,content:passNode}),{cwd:root,now:T0}).written,true,name);
+  const file=evidenceFile(root),bytes=fs.readFileSync(file);
+  revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000,{...same,...failNode})});
+  // The older writer would leave the pass: put back, the hook does not use it.
+  fs.writeFileSync(file,bytes);
+  const at=path.join(root,'.git',EVIDENCE_DIR,FAILURE_DIR);
+  // The older merge-check writes no digest without the node id.
+  if(!failNode.prNodeId)for(const f of fs.readdirSync(at).filter(n=>n.endsWith('.json'))){const m=JSON.parse(fs.readFileSync(path.join(at,f),'utf8'));delete m.contentSha256WithoutNodeId;fs.writeFileSync(path.join(at,f),JSON.stringify(m));}
+  assert.match(decide(root,MERGE)?.reason??'',/失効した/,name);
+ }
+ // Other content still stays.
+ const {root}=repo(t);
+ assert.equal(writeEvidence(passed({},{start:T0-4000,end:T0-1000,content:node}),{cwd:root,now:T0}).written,true);
+ revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0-9000,T0-5000)});
+ assert.equal(decide(root,MERGE),null);
+});
+
 test('#2437: a pass record without the binding of its read, or whose content does not match it, is not used',t=>{
  const {root}=repo(t);
  writeEvidence(passed(),{cwd:root,now:T0});const file=evidenceFile(root),good=JSON.parse(fs.readFileSync(file,'utf8'));
@@ -317,7 +340,7 @@ test('#2437 review M1: a failed CLI merge-check records what it read, and a pass
  const {root}=repo(t),bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
  // A PR whose HEAD is not the expected one: the check reads the PR whole and fails (exit 2).
  const pr={number:12,state:'OPEN',isDraft:false,merged:false,headRefOid:OTHER,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:'c'.repeat(40),mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,body:'',comments:{totalCount:0},closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
- fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nif(process.argv[3]==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nconst asked=process.argv.slice(2);if((asked[1]==='--hostname'?asked[3]:asked[1])==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
  const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};delete env.NODE_OPTIONS;
  const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
  const run=spawnSync(process.execPath,[cli,'merge-check','o/r','12','--head',H,'--base','main','--reviewed',H],{encoding:'utf8',env,cwd:root});

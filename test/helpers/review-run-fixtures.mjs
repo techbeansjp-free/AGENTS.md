@@ -209,7 +209,8 @@ const host=args.at(-1);console.log('user git');console.log('hostname '+(host==='
  process.env.PATH=`${dir}${path.delimiter}${process.env.PATH}`;process.env.GH_REPO=ghRepo;
  if(ignoreRepo)process.env.MOCK_IGNORE_REPO='evil/other';else delete process.env.MOCK_IGNORE_REPO;
  const f=setup(t);if(origin)git(f.repo,'config','remote.origin.url',origin);
- return {f,calls:()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[]};
+ const lines=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[];
+ return {f,calls:()=>lines(calls),sshCalls:()=>lines(path.join(dir,'ssh.jsonl'))};
 }
 
 // The repository a reference in the start names is the worktree's, or the Issue is not read: a URL or owner/repo#N of
