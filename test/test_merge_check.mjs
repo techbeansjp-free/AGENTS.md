@@ -549,7 +549,7 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
 test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD, and on a queue base its checks are listed',()=>{
  const merged=()=>{const w=queued();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-24T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
   w.commitInfo[MERGE]={commit:{tree:{sha:'t-group'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t-head'}}};
-  w.runsAt={[MERGE]:[{id:5,name:'linux',status:'completed',conclusion:'success',check_suite:{id:50}},{id:6,name:'mac',status:'completed',conclusion:'success',check_suite:{id:60}}]};
+  w.runsAt={[MERGE]:[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:50}},{id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:60}}]};
   w.commitRuns=[{id:500,event:'merge_group',check_suite_id:50,head_sha:MERGE},{id:600,event:'merge_group',check_suite_id:60,head_sha:MERGE}];return w;};
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
  const r=after(merged());assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(r.pending,false);
@@ -568,9 +568,9 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  // #2558: a check the queue skipped (a job-level if: on merge_group) and a push run on main later passed is not a queue check: the
  // checks are split by the event of their workflow run (bound by the check suite), the push runs are listed as post-merge
  // verification, and a run bound to neither event is listed apart, never counted.
- const split=merged();split.runsAt[MERGE]=[{id:5,name:'linux',status:'completed',conclusion:'success',check_suite:{id:50}},
-  {id:6,name:'mac',status:'completed',conclusion:'skipped',check_suite:{id:60}},{id:9,name:'mac',status:'completed',conclusion:'success',check_suite:{id:90}},
-  {id:10,name:'linux',status:'in_progress',conclusion:null,check_suite:{id:91}}];
+ const split=merged();split.runsAt[MERGE]=[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:50}},
+  {id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'skipped',check_suite:{id:60}},{id:9,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:90}},
+  {id:10,name:'linux',app:{id:15368},status:'in_progress',conclusion:null,check_suite:{id:91}}];
  split.commitRuns.push({id:900,event:'push',check_suite_id:90,head_sha:MERGE},{id:910,event:'workflow_dispatch',check_suite_id:91,head_sha:MERGE});
  const s=after(split),sc=s.items.find(i=>i.name==='mergeCommitChecks');
  assert.equal(s.passed,true);assert.equal(sc.status,'info');
@@ -578,18 +578,24 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  assert.deepEqual(sc.postMerge,[{context:'mac',state:'success'}]);assert.deepEqual(sc.unattributed,[{context:'linux',state:'pending',event:'workflow_dispatch'}]);
  assert.match(sc.detail,/^1 of 2 required checks succeeded in the merge queue \(merge_group runs\) on the merge commit d{40}; not successful in the queue: mac skipped; after the merge, push runs on the same commit \(post-merge verification, not queue checks\): mac success; runs bound to neither event \(not counted\): linux pending \(workflow_dispatch\)$/);
  // A check run of another app (no Actions run for its suite) is not a queue check either; the runs list is read by page.
- const app=merged();app.runsAt[MERGE].push({id:11,name:'linux',status:'completed',conclusion:'success',check_suite:{id:77}});app.runsAt[MERGE][0].conclusion='failure';
+ const app=merged();app.runsAt[MERGE].push({id:11,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:77}});app.runsAt[MERGE][0].conclusion='failure';
  const alog=[],a=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(app,alog)}).items.find(i=>i.name==='mergeCommitChecks');
  assert.deepEqual(a.checks,[{context:'linux',state:'failure'},{context:'mac',state:'success'}]);assert.deepEqual(a.unattributed,[{context:'linux',state:'success',event:null}]);
  assert(alog.some(args=>args[1]===`repos/${REPO}/actions/runs?head_sha=${MERGE}&per_page=100&page=1`));
  // Fail-closed binding: a check run without a suite id is not bound to a workflow run without one (undefined to undefined), nor is
  // a run with an invalid id or no event: none of them is counted as a queue check.
- const loose=merged();loose.runsAt[MERGE]=[{id:5,name:'linux',status:'completed',conclusion:'success'},{id:6,name:'mac',status:'completed',conclusion:'success',check_suite:{id:Number.NaN}},
-  {id:7,name:'mac',status:'completed',conclusion:'success',check_suite:{id:70}}];
+ const loose=merged();loose.runsAt[MERGE]=[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success'},{id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:Number.NaN}},
+  {id:7,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:70}}];
  loose.commitRuns=[{id:1,event:'merge_group',head_sha:MERGE},{id:2,event:'merge_group',check_suite_id:Number.NaN,head_sha:MERGE},{id:3,check_suite_id:70,head_sha:MERGE}];
  const l=after(loose).items.find(i=>i.name==='mergeCommitChecks');
  assert.deepEqual(l.checks,[{context:'linux',state:'missing'},{context:'mac',state:'missing'}]);assert.match(l.detail,/^0 of 2 /);
  assert.deepEqual(l.unattributed,[{context:'linux',state:'success',event:null},{context:'mac',state:'success',event:null}]);
+ // A rule that names an app is matched by that app too (as checkRequired does): a same-named run of another app is not that check.
+ const other=merged();other.rules.find(r=>r.type==='required_status_checks').parameters.required_status_checks[1].integration_id=999;
+ const o=after(other).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(o.checks,[{context:'linux',state:'success'},{context:'mac',state:'missing'}]);assert.deepEqual(o.unattributed,[]);
+ other.runsAt[MERGE].push({id:8,name:'mac',app:{id:999},status:'completed',conclusion:'failure',check_suite:{id:80}});
+ assert.deepEqual(after(other).items.find(i=>i.name==='mergeCommitChecks').unattributed,[{context:'mac',state:'failure',event:null}]);
  // Without the runs the checks are not split, so none is counted: the item says it was not read.
  const unread=merged();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs?head_sha=`);
  const u=after(unread).items.find(i=>i.name==='mergeCommitChecks');assert.equal(u.status,'info');assert.match(u.detail,/^unreadable: /);assert.equal(u.checks,undefined);
