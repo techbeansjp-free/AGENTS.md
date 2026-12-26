@@ -4409,7 +4409,8 @@
    "aliases": [
     "in-scope question"
    ],
-   "basis": "declared"
+   "basis": "declared",
+   "literalSource": "#2550 issuecomment-8084217643 C2 (analysis, not an owner decision)"
   },
   {
    "term": "未確認",
@@ -4441,7 +4442,8 @@
    "effect": "merge-with-decision-open",
    "effectPhrase": "「保留」はmergeを通し、判断を開いたままPRに残す",
    "aliases": [],
-   "basis": "declared"
+   "basis": "declared",
+   "literalSource": "#2550 issuecomment-8084217643 C2 (analysis, not an owner decision)"
   },
   {
    "term": "質問",

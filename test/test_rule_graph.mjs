@@ -39,10 +39,11 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
  for(const label of ['A1','A2','A3','A4','B1','B2','B3','B4','C1','C2','C3','C4','X1','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
- // C2 alone compares a declared attribute (what a word says, which the decision owner decides; its effect is found in the
- // doc). Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
+ // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
+ // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
  assert.deepEqual([...new Set(known.filter(v=>v.basis==='declared').map(v=>v.label))].sort(),['C2']);
+ for(const v of known.filter(v=>v.label==='C2'))assert.match(v.message,/reading: #2550 issuecomment-8084217643 C2/);
 });
 
 test('the CLI exits 0 with the baseline, 1 without it, prints both forms and writes a queryable --db',async()=>{
@@ -100,10 +101,13 @@ test('a cycle needs a bound that holds and that its own component does not reset
  // Bounded: the row raises c and its condition caps c.
  assert.deepEqual(await found(make({when:[['c','le',2]],set:{c:'+1'}}),'unbounded-cycle'),[]);
  // (review M1) A declared bound that does not hold: no cap on c, or c is not raised.
- for(const loop of [{when:[],set:{c:'+1'}},{when:[['c','le',2]],set:{}}])assert.deepEqual((await found(make(loop),'unbounded-cycle')).map(v=>v.key),['back|loop'],json(loop));
+ for(const loop of [{when:[],set:{c:'+1'}},{when:[['c','le',2]],set:{}},{when:[['c','le',3]],set:{c:'+1'}}])assert.deepEqual((await found(make(loop),'unbounded-cycle')).map(v=>v.key),['back|loop'],json(loop));
  // A bound on a variable that is not a state variable is refused as malformed.
  const input=make({when:[['c','le',2]],set:{c:'+1'}});input.edges[1].bound={var:'b'};
  await assert.rejects(runChecks(input,{root}),/edge loop: b is not a state variable/);
+ // (review L1) A cap is read only from a row: the explorer follows a transition whatever its condition says.
+ const moved=make({when:[['c','le',2]],set:{c:'+1'}});moved.nodes[1].vars=[];moved.edges[1]={...moved.edges[1],type:'transition',when:[['c','le',2]]};moved.edges[3].type='flow';moved.edges.push({id:'out2',from:'a',to:'t',type:'flow'});
+ assert.deepEqual((await found(moved,'unbounded-cycle')).map(v=>v.key),['back|loop']);
  // An edge of the same component that resets c voids the bound.
  const g=make({when:[['c','le',2]],set:{c:'+1'}});
  g.edges.push({id:'reset',from:'z',to:'a',type:'transition',set:{c:0},resets:['c'],refs:['test:test/test_rule_graph.mjs#no such test']});

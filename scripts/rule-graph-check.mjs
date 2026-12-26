@@ -43,10 +43,12 @@ function parseRef(ref){
 
 /** A bound on a variable bounds its edge only when the edge raises the variable (+1) and its condition caps it (le, lt
  * or eq). A bound by something else (an owner's approval) is taken as declared. An edge without a bound bounds nothing. */
-function boundHolds(e){
+function boundHolds(e,variables,constants={}){
  if(!e.bound)return false;
  if(e.bound.var===undefined)return typeof e.bound.by==='string'&&e.bound.by.length>0;
- return e.set?.[e.bound.var]==='+1'&&(e.when??[]).some(([v,op])=>v===e.bound.var&&['le','lt','eq'].includes(op));
+ // (review L1) Only a row's condition is applied by the explorer, and a cap at or above the variable's maximum caps nothing.
+ const max=variables.find(v=>v.id===e.bound.var)?.max,cap=value=>typeof value==='string'&&constants[value]?constants[value].value:value;
+ return e.type==='row'&&e.set?.[e.bound.var]==='+1'&&(e.when??[]).some(([v,op,value])=>v===e.bound.var&&['le','lt','eq'].includes(op)&&Number.isInteger(cap(value))&&cap(value)<max);
 }
 
 /** Load the graph into a new node:sqlite database (':memory:' or a new file) as flat tables. */
@@ -67,7 +69,7 @@ export async function buildDb(graph,dbPath=':memory:'){
   CREATE TABLE invariants(id TEXT PRIMARY KEY,kind TEXT NOT NULL,params TEXT NOT NULL,about TEXT);
   CREATE TABLE refs(owner_kind TEXT NOT NULL,owner TEXT NOT NULL,kind TEXT NOT NULL,file TEXT NOT NULL,name TEXT NOT NULL);
   CREATE TABLE evaluators(edge TEXT NOT NULL,file TEXT NOT NULL,name TEXT NOT NULL);
-  CREATE TABLE vocabulary(term TEXT PRIMARY KEY,target TEXT NOT NULL,literal TEXT,effect TEXT,effect_phrase TEXT,basis TEXT);
+  CREATE TABLE vocabulary(term TEXT PRIMARY KEY,target TEXT NOT NULL,literal TEXT,effect TEXT,effect_phrase TEXT,basis TEXT,literal_source TEXT);
   CREATE TABLE aliases(term TEXT NOT NULL,alias TEXT NOT NULL);
   CREATE TABLE examples(ord INTEGER PRIMARY KEY,node TEXT NOT NULL,assign TEXT NOT NULL,command TEXT,gen TEXT,files TEXT,expect TEXT NOT NULL);
   CREATE TABLE flow_node_types(type TEXT PRIMARY KEY);
@@ -88,7 +90,7 @@ export async function buildDb(graph,dbPath=':memory:'){
  ins('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?)',graph.nodes.map(n=>[n.id,n.type,n.domain??null,n.label??null,n.start?1:0,n.terminal?1:0,n.gate?1:0,json(n.attrs??{})]));
  ins('INSERT INTO node_vars VALUES(?,?,?)',graph.nodes.flatMap(n=>(n.vars??[]).map((v,i)=>[n.id,i,v])));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.nodes.flatMap(n=>refRows('node',n.id,n.refs)));
- ins('INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?)',graph.edges.map(e=>[e.id,e.from,e.to,e.type,e.priority??0,e.table??null,e.bound?json(e.bound):null,boundHolds(e)?1:0,e.meaning??null,e.source??null,e.note??null]));
+ ins('INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?)',graph.edges.map(e=>[e.id,e.from,e.to,e.type,e.priority??0,e.table??null,e.bound?json(e.bound):null,boundHolds(e,graph.variables,graph.constants)?1:0,e.meaning??null,e.source??null,e.note??null]));
  ins('INSERT INTO conditions VALUES(?,?,?,?,?,?)',graph.edges.flatMap(e=>condRows('edge',e.id,e.when)));
  ins('INSERT INTO effects VALUES(?,?,?)',graph.edges.flatMap(e=>Object.entries(e.set??{}).map(([v,value])=>[e.id,v,json(value)])));
  ins('INSERT INTO resets VALUES(?,?)',graph.edges.flatMap(e=>(e.resets??[]).map(v=>[e.id,v])));
@@ -99,7 +101,7 @@ export async function buildDb(graph,dbPath=':memory:'){
  ins('INSERT INTO conditions VALUES(?,?,?,?,?,?)',graph.feasible.flatMap(f=>condRows('feasible',f.id,f.when)));
  ins('INSERT INTO invariants VALUES(?,?,?,?)',graph.invariants.map(i=>{const params={...i};for(const k of ['id','kind','about','refs'])delete params[k];return [i.id,i.kind,json(params),i.about??null];}));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.invariants.flatMap(i=>refRows('invariant',i.id,i.refs)));
- ins('INSERT INTO vocabulary VALUES(?,?,?,?,?,?)',graph.vocabulary.map(v=>[v.term,v.target,v.literal??null,v.effect??null,v.effectPhrase??null,v.basis??null]));
+ ins('INSERT INTO vocabulary VALUES(?,?,?,?,?,?,?)',graph.vocabulary.map(v=>[v.term,v.target,v.literal??null,v.effect??null,v.effectPhrase??null,v.basis??null,v.literalSource??null]));
  ins('INSERT INTO aliases VALUES(?,?)',graph.vocabulary.flatMap(v=>(v.aliases??[]).map(a=>[v.term,a])));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.vocabulary.flatMap(v=>refRows('vocabulary',v.term,[v.doc])));
  ins('INSERT INTO examples VALUES(?,?,?,?,?,?,?)',graph.examples.map((x,i)=>[i,x.node,json(x.assign),x.command??null,x.repeat?json(x.repeat):null,x.files?json(x.files):null,x.expect]));
@@ -337,7 +339,7 @@ function invariantChecks(model,db,root,add){
     const [variable,value]=v.target.split('=');
     const exists=value===undefined?model.nodes.has(v.target):model.variables.get(variable)?.values.includes(value);
     if(!exists)add({check:'vocabulary',key:`${inv.id}:${v.term}:target`,basis:'derived',elements:[v.term],message:`${v.term} names ${v.target}, which is not in the graph`});
-    if(v.literal!==v.effect)add({check:'vocabulary',key:`${inv.id}:${v.term}`,basis:v.basis??'declared',elements:[v.term,v.target],message:`${v.term} says ${v.literal} and does ${v.effect}`});
+    if(v.literal!==v.effect)add({check:'vocabulary',key:`${inv.id}:${v.term}`,basis:v.basis??'declared',elements:[v.term,v.target],message:`${v.term} says ${v.literal}${v.literal_source?` (reading: ${v.literal_source})`:''} and does ${v.effect}`});
    }
   }else if(inv.kind!=='all-paths-through')add({check:'invariant',key:`${inv.id}:kind`,basis:'derived',elements:[inv.id],message:`${inv.id}: unknown invariant kind ${inv.kind}`});
  }
