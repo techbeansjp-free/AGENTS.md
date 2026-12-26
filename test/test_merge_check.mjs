@@ -40,7 +40,7 @@ function world(){
    {id:2,name:'mac',status:'completed',conclusion:'success',app:{id:15368},details_url:'https://github.com/o/r/actions/runs/12/job/2'}],
   statuses:[],commits:[{sha:HEAD,commit:{message:'feat: x'}}],
   search:[],issues:{7:{body:'Relates to #1',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z',comments:0,pull_request:{}}},comments:{},
-  commitInfo:{},compare:{[`main...${HEAD}`]:'ahead'}
+  commitInfo:{},compare:{[`main...${HEAD}`]:'ahead'},autoMergeAllowed:true
  };
 }
 function runner(w,log=[]){
@@ -53,14 +53,16 @@ function runner(w,log=[]){
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
-   return ok({data:{repository:{pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
+   // Only a query that selects autoMergeAllowed is answered with it, as GitHub does.
+   return ok({data:{repository:{...(/\bautoMergeAllowed\b/.test(args[3])?{autoMergeAllowed:w.autoMergeAllowed}:{}),pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
   }
   const [route,query='']=args[1].split('?'),page=Number(/(?:^|&)page=(\d+)/.exec(query)?.[1]??1);
   const slice=list=>list.slice((page-1)*100,page*100);
   let m;
   // w.rulesError answers the rulesets route from page w.rulesErrorPage (default 1) on, as gh's stderr.
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
-  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
+  // w.branchLater answers the branch route from its second read on (a base tip that moved during the check).
+  if(route===`repos/${REPO}/branches/main`){w.branchReads=(w.branchReads??0)+1;return ok(w.branchReads>1&&w.branchLater?w.branchLater:w.branch??{protected:true,protection:w.protection});}
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
@@ -103,8 +105,11 @@ function runner(w,log=[]){
    return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
   }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
+  // The workflow runs on one commit of any event (no event= query), answered only when the world defines them: mergeCommitChecks
+  // binds each check run to its run's event by the check suite.
+  if(route===`repos/${REPO}/actions/runs`&&w.commitRuns&&!/(?:^|&)event=/.test(query)){const sha=/(?:^|&)head_sha=([0-9a-f]+)/.exec(query)?.[1],rows=w.commitRuns.filter(r=>r.head_sha===sha);return ok({total_count:rows.length,workflow_runs:slice(rows)});}
   // #2488: the workflow runs of merge groups (event=merge_group), answered only when the world defines them.
-  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns)return ok({total_count:w.groupRuns.length,workflow_runs:w.groupRuns});
+  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns){const sha=/(?:^|&)head_sha=([0-9a-f]+)/.exec(query)?.[1],rows=w.groupRuns.filter(r=>!sha||r.head_sha===sha);return ok({total_count:rows.length,workflow_runs:rows});}
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -444,6 +449,43 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  const unknown=world();delete unknown.pr.isMergeQueueEnabled;
  const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
 });
+test('#2534: on a merge-queue base of a repository that does not allow auto-merge, the HEAD is queued by enqueuePullRequest bound to it',()=>{
+ const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=PR_kwDOtest7 -f h=${HEAD}`;
+ const off=queued();off.autoMergeAllowed=false;
+ const result=run(off),q=result.items.find(i=>i.name==='mergeQueue');
+ assert.equal(result.passed,true,JSON.stringify(result.items));assert.equal(q.status,'info');assert.equal(q.queue,true);assert.equal(q.autoMergeAllowed,false);
+ assert.equal(q.next[0],enqueue);assert.match(q.next[1],/--after-merge \(again every minute or two while it reports pending, for at most 70 minutes/);
+ assert.match(q.detail,/does not allow auto-merge, so gh pr merge 7 --merge --match-head-commit a{40} --repo o\/r fails there[\s\S]*expectedHeadOid[\s\S]*not merged when the command returns/);
+ assert.doesNotMatch(q.detail,/#\d/,'no Issue number in what users read');
+ // Allowed: the guidance is the same as before (gh pr merge enables auto-merge, which queues it).
+ const on=run(queued()).items.find(i=>i.name==='mergeQueue');
+ assert.equal(on.next[0],`gh pr merge 7 --merge --match-head-commit ${HEAD} --repo o/r`);assert.equal(on.autoMergeAllowed,undefined);assert.match(on.detail,/gh enables auto-merge bound to it/);
+ // Unreadable: said so, no command chosen, and the check does not pass.
+ const unread=queued();delete unread.autoMergeAllowed;
+ const u=run(unread),uq=u.items.find(i=>i.name==='mergeQueue');
+ assert.equal(u.passed,false);assert.equal(uq.status,'unreadable');assert.equal(uq.next,undefined);assert.match(uq.detail,/whether o\/r allows auto-merge \(autoMergeAllowed\) could not be read/);
+ // A node id that is not one is never put in a command.
+ const odd=queued();odd.autoMergeAllowed=false;odd.pr.id="x' ; rm -rf /";
+ const o=run(odd).items.find(i=>i.name==='mergeQueue');assert.equal(o.status,'unreadable');assert.equal(o.next,undefined);
+ // Without a queue the setting is not needed: unreadable or off, the direct merge is as before.
+ for(const value of [undefined,false]){const w=world();if(value===undefined)delete w.autoMergeAllowed;else w.autoMergeAllowed=value;const r=run(w);assert.equal(r.passed,true);assert.equal(r.items.find(i=>i.name==='mergeQueue').queue,false);}
+ // After the enqueue, the stop of a queued PR has no auto-merge to disable.
+ const queuedOff=queued();queuedOff.autoMergeAllowed=false;Object.assign(queuedOff.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ const merged=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(queuedOff)}).items.find(i=>i.name==='merged');
+ assert.equal(merged.status,'pending');assert.deepEqual(merged.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`]);
+ // An auto-merge request enabled before the setting was turned off is still disabled by stop.
+ const kept=queued();kept.autoMergeAllowed=false;Object.assign(kept.pr,{isInMergeQueue:true,autoMergeRequest:{enabledAt:'2026-12-24T01:00:00Z'},mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z'}});
+ assert.deepEqual(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(kept)}).items.find(i=>i.name==='merged').stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');
+ // Not (yet) seen in the queue after an enqueue: a failure that says to read once more when the enqueue was just now.
+ const gone=queued();gone.autoMergeAllowed=false;gone.groupRuns=[];
+ const g=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(gone)}).items.find(i=>i.name==='merged');
+ assert.equal(g.status,'fail');assert.match(g.detail,/enqueuePullRequest, which has no grace time here: when its answer named a queue entry less than a minute ago, read this once more/);
+ // A permission revoked before GitHub shows the entry: stop (the dequeue) is given, bound to the enqueuedAt of the answer.
+ assert.deepEqual(g.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`]);
+ assert.match(g.detail,/run stop only while no other queueing of this PR was checked and permitted after that answer[\s\S]*enqueuedAt of that answer[\s\S]*cannot be stopped/);
+ const goneAllowed=queued();goneAllowed.groupRuns=[];const ga=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(goneAllowed)}).items.find(i=>i.name==='merged');
+ assert.doesNotMatch(ga.detail,/enqueuePullRequest/);assert.equal(ga.stop,undefined);
+});
 test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
  const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
  const r=run(w),state=r.items.find(i=>i.name==='state');
@@ -475,6 +517,31 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
  // A failed read of the runs is listed as unreadable, not as no runs.
  const unread=queued();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs`);
  assert.match(after(unread).items.find(i=>i.name==='merged').mergeGroupRuns[0].unreadable,/HTTP 502/);
+ // A merge group run that ended in startup_failure (an Actions policy excluding merge_group) never reports: in the queue it fails
+ // with the cause and stop instead of waiting. Only the runs of the current group (the entry's head commit) count; when removed,
+ // the cause is added only for the last merge group.
+ const G1='1'.repeat(40),G2='2'.repeat(40);
+ const startup=(sha=G1,branch=`gh-readonly-queue/main/pr-7-${MAIN}`)=>({name:'trusted-quality',status:'completed',conclusion:'startup_failure',html_url:'https://github.com/o/r/actions/runs/95',head_branch:branch,head_sha:sha});
+ const inGroup=(w,oid)=>Object.assign(w.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z',...(oid?{headCommit:{oid}}:{})}});
+ const stalled=queued();inGroup(stalled,G1);stalled.groupRuns=[startup()];
+ const qlog=[],sr=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(stalled,qlog)}),sm=sr.items.find(i=>i.name==='merged');
+ assert.equal(sr.pending,false,'a stalled entry is not waiting');assert.equal(sm.status,'fail');
+ assert.match(sm.detail,/startup_failure[\s\S]*Actions policy[\s\S]*merge_group[\s\S]*on: triggers[\s\S]*same enqueuedAt, 2026-12-24T01:00:00Z/);
+ assert.equal(sm.stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');assert.equal(sm.mergeGroupRuns[0].conclusion,'startup_failure');
+ // r0-Q1: every page of the group's runs is read, so newer runs of a busy repository do not hide them.
+ assert(qlog.some(args=>args[1]===`repos/${REPO}/actions/runs?event=merge_group&head_sha=${G1}&per_page=100&page=1`),'the runs are read by the group commit, by page');
+ // M1・r1-Q2: a group rebuilt when a PR ahead left the queue (or an earlier queueing) does not stop the current group, even before
+ // the current group has runs.
+ const replaced=queued();inGroup(replaced,G2);replaced.groupRuns=[startup(G1)];
+ assert.equal(status(after(replaced),'merged'),'pending','only the current merge group counts');
+ replaced.groupRuns=[{...startup(G2,'gh-readonly-queue/main/pr-7-'+'f'.repeat(40)),status:'in_progress',conclusion:null},startup(G1)];
+ assert.equal(status(after(replaced),'merged'),'pending');
+ const noGroup=queued();inGroup(noGroup,null);noGroup.groupRuns=[startup()];
+ assert.equal(status(after(noGroup),'merged'),'pending','without the group commit its runs are not known');
+ const gone=queued();gone.groupRuns=[startup()];
+ assert.match(after(gone).items.find(i=>i.name==='merged').detail,/removed[\s\S]*startup_failure[\s\S]*Actions policy/);
+ const fixed=queued();fixed.groupRuns=[{...removed.groupRuns[0],head_branch:'gh-readonly-queue/main/pr-7-'+'f'.repeat(40)},startup()];
+ assert.doesNotMatch(after(fixed).items.find(i=>i.name==='merged').detail,/startup_failure/,'a startup_failure of an earlier merge group is not given as the cause');
  // Without a queue a PR not merged fails as before, without queue reads.
  const log=[],plain=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(world(),log)});
  assert.equal(status(plain,'merged'),'fail');assert(!log.some(args=>args[1].includes('actions/runs')));
@@ -482,11 +549,12 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
 test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD, and on a queue base its checks are listed',()=>{
  const merged=()=>{const w=queued();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-24T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
   w.commitInfo[MERGE]={commit:{tree:{sha:'t-group'}},parents:[{sha:MAIN},{sha:HEAD}]};w.commitInfo[HEAD]={commit:{tree:{sha:'t-head'}}};
-  w.runsAt={[MERGE]:[{id:5,name:'linux',status:'completed',conclusion:'success'},{id:6,name:'mac',status:'completed',conclusion:'success'}]};return w;};
+  w.runsAt={[MERGE]:[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:50}},{id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:60}}]};
+  w.commitRuns=[{id:500,event:'merge_group',check_suite_id:50,head_sha:MERGE},{id:600,event:'merge_group',check_suite_id:60,head_sha:MERGE}];return w;};
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
  const r=after(merged());assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(r.pending,false);
  assert.equal(status(r,'mergeParent'),'pass');assert.equal(status(r,'mergeTree'),'info');assert.match(r.items.find(i=>i.name==='mergeTree').detail,/a merge queue tests the merge commit itself/);
- const c=r.items.find(i=>i.name==='mergeCommitChecks');assert.equal(c.status,'info');assert.match(c.detail,/^2 of 2 required checks succeeded on the merge commit/);
+ const c=r.items.find(i=>i.name==='mergeCommitChecks');assert.equal(c.status,'info');assert.match(c.detail,/^2 of 2 required checks succeeded in the merge queue \(merge_group runs\) on the merge commit d{40}$/);
  // Another HEAD merged (a push after it was queued): the second parent is not the checked HEAD.
  const pushed=merged();pushed.commitInfo[MERGE].parents=[{sha:MAIN},{sha:REVIEWED}];
  const f=after(pushed);assert.equal(f.passed,false);assert.match(f.items.find(i=>i.name==='mergeParent').detail,/merges b{40}, not the checked HEAD a{40}/);
@@ -497,6 +565,40 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  const missing=merged();missing.runsAt[MERGE]=[];const m=after(missing);assert.equal(m.passed,true);assert.match(m.items.find(i=>i.name==='mergeCommitChecks').detail,/^0 of 2/);
  // A direct merge (no queue) reads no checks on the merge commit.
  const direct=merged();direct.pr.isMergeQueueEnabled=false;assert(!after(direct).items.some(i=>i.name==='mergeCommitChecks'));
+ // #2558: a check the queue skipped (a job-level if: on merge_group) and a push run on main later passed is not a queue check: the
+ // checks are split by the event of their workflow run (bound by the check suite), the push runs are listed as post-merge
+ // verification, and a run bound to neither event is listed apart, never counted.
+ const split=merged();split.runsAt[MERGE]=[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:50}},
+  {id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'skipped',check_suite:{id:60}},{id:9,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:90}},
+  {id:10,name:'linux',app:{id:15368},status:'in_progress',conclusion:null,check_suite:{id:91}}];
+ split.commitRuns.push({id:900,event:'push',check_suite_id:90,head_sha:MERGE},{id:910,event:'workflow_dispatch',check_suite_id:91,head_sha:MERGE});
+ const s=after(split),sc=s.items.find(i=>i.name==='mergeCommitChecks');
+ assert.equal(s.passed,true);assert.equal(sc.status,'info');
+ assert.deepEqual(sc.checks,[{context:'linux',state:'success'},{context:'mac',state:'skipped'}],'the queue checks are the merge_group runs only');
+ assert.deepEqual(sc.postMerge,[{context:'mac',state:'success'}]);assert.deepEqual(sc.unattributed,[{context:'linux',state:'pending',event:'workflow_dispatch'}]);
+ assert.match(sc.detail,/^1 of 2 required checks succeeded in the merge queue \(merge_group runs\) on the merge commit d{40}; not successful in the queue: mac skipped; after the merge, push runs on the same commit \(post-merge verification, not queue checks\): mac success; runs bound to neither event \(not counted\): linux pending \(workflow_dispatch\)$/);
+ // A check run of another app (no Actions run for its suite) is not a queue check either; the runs list is read by page.
+ const app=merged();app.runsAt[MERGE].push({id:11,name:'linux',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:77}});app.runsAt[MERGE][0].conclusion='failure';
+ const alog=[],a=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(app,alog)}).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(a.checks,[{context:'linux',state:'failure'},{context:'mac',state:'success'}]);assert.deepEqual(a.unattributed,[{context:'linux',state:'success',event:null}]);
+ assert(alog.some(args=>args[1]===`repos/${REPO}/actions/runs?head_sha=${MERGE}&per_page=100&page=1`));
+ // Fail-closed binding: a check run without a suite id is not bound to a workflow run without one (undefined to undefined), nor is
+ // a run with an invalid id or no event: none of them is counted as a queue check.
+ const loose=merged();loose.runsAt[MERGE]=[{id:5,name:'linux',app:{id:15368},status:'completed',conclusion:'success'},{id:6,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:Number.NaN}},
+  {id:7,name:'mac',app:{id:15368},status:'completed',conclusion:'success',check_suite:{id:70}}];
+ loose.commitRuns=[{id:1,event:'merge_group',head_sha:MERGE},{id:2,event:'merge_group',check_suite_id:Number.NaN,head_sha:MERGE},{id:3,check_suite_id:70,head_sha:MERGE}];
+ const l=after(loose).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(l.checks,[{context:'linux',state:'missing'},{context:'mac',state:'missing'}]);assert.match(l.detail,/^0 of 2 /);
+ assert.deepEqual(l.unattributed,[{context:'linux',state:'success',event:null},{context:'mac',state:'success',event:null}]);
+ // A rule that names an app is matched by that app too (as checkRequired does): a same-named run of another app is not that check.
+ const other=merged();other.rules.find(r=>r.type==='required_status_checks').parameters.required_status_checks[1].integration_id=999;
+ const o=after(other).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(o.checks,[{context:'linux',state:'success'},{context:'mac',state:'missing'}]);assert.deepEqual(o.unattributed,[]);
+ other.runsAt[MERGE].push({id:8,name:'mac',app:{id:999},status:'completed',conclusion:'failure',check_suite:{id:80}});
+ assert.deepEqual(after(other).items.find(i=>i.name==='mergeCommitChecks').unattributed,[{context:'mac',state:'failure',event:null}]);
+ // Without the runs the checks are not split, so none is counted: the item says it was not read.
+ const unread=merged();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs?head_sha=`);
+ const u=after(unread).items.find(i=>i.name==='mergeCommitChecks');assert.equal(u.status,'info');assert.match(u.detail,/^unreadable: /);assert.equal(u.checks,undefined);
 });
 
 // #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
@@ -1046,6 +1148,8 @@ test('questions: list, indent and a note after 対象内 are read; a record in c
   const refused=check(`asc-question r0-Q1 ${rest}\n${src}`);assert.equal(refused.result.passed,false,rest);assert.match(refused.found.detail,why,rest);
  }
 });
+// #2540: the base tip advanced past the PR's baseRefOid; the compare answers at the new tip only.
+const ADVANCED='f'.repeat(40),advanceBase=w=>{w.branch.commit.sha=ADVANCED;w.compare[`${ADVANCED}...${HEAD}`]=w.compare[`${MAIN}...${HEAD}`];delete w.compare[`${MAIN}...${HEAD}`];};
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
  // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.
  const both=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]});
@@ -1088,8 +1192,13 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(questions(allIn,both).result.passed,true);
  const invalidTime=questions(allIn,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z'],inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}));
  assert.equal(invalidTime.result.passed,false);assert.match(invalidTime.found.detail,/no re-check that was asked about it/);
- const changedBase=questions(allIn,both,w=>{w.pr.baseRefOid='f'.repeat(40);});
- assert.equal(changedBase.result.passed,false);assert.match(changedBase.found.detail,/base SHA changed/);
+ // #2540: the PR's baseRefOid is the base at its last update; with the base tip advanced since (no merge of it, as on a
+ // merge queue base) the questions are judged against the tip this run read, not failed as a base that moved.
+ const staleBase=questions(allIn,both,advanceBase);
+ assert.equal(staleBase.found.status,'pass',staleBase.found.detail);assert.equal(staleBase.result.passed,true,JSON.stringify(staleBase.result.items.filter(i=>i.status!=='pass'&&i.status!=='info')));
+ // A stale baseRefOid does not hide a question that is not settled: it still fails for its own reason.
+ const staleOpen=questions(BOTH,both,advanceBase);
+ assert.equal(staleOpen.result.passed,false);assert.doesNotMatch(staleOpen.found.detail,/base SHA changed/);assert.match(staleOpen.found.detail,/r0-Q2/);
  const hiddenAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'例: `\n- r0-Q1: resolved\n- r0-Q2: resolved\n`\nASC-REVIEW high=0 medium=0 low=0'});
  assert.equal(questions(allIn,hiddenAnswer).result.passed,false);
  const hiddenListAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'Example\n2. item\n   ```text\n    ```\n- r0-Q1: resolved\n- r0-Q2: resolved\n```\nASC-REVIEW high=0 medium=0 low=0'});
@@ -1128,6 +1237,18 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
  // The setting is read on the base only: the runner answers 404 for any other ref, so a PR cannot allow itself.
  assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${MAIN}`));
+ // #2540: with the base tip advanced past the PR's stale baseRefOid, the setting and the diff are read at the tip this
+ // run read (the runner answers the setting at ref=main or the tip only, and the diff from the tip only).
+ const atTip=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);advanceBase(w);});
+ assert.equal(atTip.result.passed,true,JSON.stringify(atTip.found));assert.equal(atTip.found.allowed,true);
+ assert(atTip.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${ADVANCED}`));
+ assert(atTip.read(`repos/${REPO}/compare/${ADVANCED}...${HEAD}`)&&!atTip.read(`repos/${REPO}/compare/${MAIN}...${HEAD}`));
+ // The tip is read again after the reads at it; only a tip that moved during the check asks for a re-run.
+ const moved=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);advanceBase(w);w.branchLater={protected:false,commit:{sha:'9'.repeat(40)}};});
+ assert.equal(moved.found.status,'fail');assert.match(moved.found.detail,/the tip of main moved during the check \(f{40} to 9{40}\); run merge-check again/);assert.equal(moved.result.passed,false);
+ // A base tip this run could not read leaves a question that needs the base setting unreadable, not judged.
+ const unreadTip=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);w.branch.commit={};});
+ assert.equal(unreadTip.found.status,'unreadable',unreadTip.found.detail);assert.equal(unreadTip.result.passed,false);
  // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
  const on={required:false,allowUnconfirmedQuestions:true};
  for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/acl.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
@@ -2383,7 +2504,7 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
 });
 
 // #2398: findings left by a branch that was merged and deleted do not stop an unrelated PR when the PR's merge target
-// tip (baseRefOid) contains their reviewed HEAD; a tip that does not contain it, or that Git lacks, keeps the stop.
+// tip (the base branch this run reads, #2546) contains their reviewed HEAD; a tip that does not contain it, or that Git lacks, keeps the stop.
 test('CLI: a deleted branch\'s findings in the merge target tip do not stop an unrelated PR',{skip:process.platform==='win32'},t=>{
  const {root,w,result,head,baseSha}=localFixture(t);
  const git=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -2396,13 +2517,13 @@ test('CLI: a deleted branch\'s findings in the merge target tip do not stop an u
  const run=()=>JSON.parse(spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--light','--local-check',result.evidence],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root}).stdout);
  recordReview({commonDir:path.join(root,'.git'),branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
- shim({...w,pr:{...w.pr,baseRefOid:tip}});
+ shim({...w,pr:{...w.pr,baseRefOid:tip},branch:{...w.branch,commit:{sha:tip}}});
  assert.equal(status(run(),'openFindings'),'pass','the deleted branch\'s reviewed HEAD is in the merge target tip');
  // #2434: with the old base as the tip the reviewed HEAD is in neither the tip nor the PR, so it is not the PR's.
- shim({...w,pr:{...w.pr,baseRefOid:baseSha}});
+ shim({...w,pr:{...w.pr,baseRefOid:baseSha},branch:{...w.branch,commit:{sha:baseSha}}});
  assert.equal(status(run(),'openFindings'),'pass','the reviewed HEAD is in neither the merge target nor the PR');
  for(const baseRefOid of [MAIN]){
-  shim({...w,pr:{...w.pr,baseRefOid}});
+  shim({...w,pr:{...w.pr,baseRefOid},branch:{...w.branch,commit:{sha:baseRefOid}}});
   const r=run();assert.equal(status(r,'openFindings'),'fail');assert.match(detail(r,'openFindings'),/open findings and its mapping is unknown/);
  }
 });
@@ -2420,7 +2541,7 @@ test('CLI --review-status: a deleted branch\'s findings in the merge target tip 
  recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
   statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:true}});
  git('branch','-q','-D','merged-topic');
- const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.branch={protected:true,protection:w.protection,commit:{sha:baseRefOid}};w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  shim(tip);
@@ -2466,6 +2587,46 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
  }
 });
 
+// #2546: on a merge-queue base the PR takes no merge of the base, so its baseRefOid stays at the base of its last update.
+// The tip this run reads (the branch's commit) decides whether a record is merged work: a merged PR's record on
+// uncommitted content stops neither path once that tip contains it, although the stale baseRefOid does not. A tip local
+// Git lacks falls back to the baseRefOid (judged as before) and the failure names the fetch.
+test('CLI: records merged into the base tip this run reads count as merged with a stale baseRefOid',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-cli-stale-base-ref-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ const commit=message=>{git('commit','--allow-empty','-qm',message);return git('rev-parse','HEAD');};
+ const baseSha=commit('base');git('switch','-q','-c','merged-topic');const merged=commit('merged work');
+ git('switch','-q','main');git('merge','-q','--no-ff','-m','merge merged-topic','merged-topic');const tip=git('rev-parse','HEAD');
+ git('switch','-q','-c','feature',baseSha);const head=commit('this PR'),common=path.join(root,'.git');
+ const [review]=reviewChain([{head,mergeBase:baseSha,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
+ recordReview({commonDir:common,branch:'merged-topic',review:{dir:'/reviews/merged',targetHead:merged,files:['/reviews/merged/status.json'],
+  statusSha256:['b'.repeat(64)],high:0,medium:1,results:['ASC-REVIEW high=0 medium=1 low=0'],committedOnly:false}});
+ git('branch','-q','-D','merged-topic');
+ const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
+ const shim=readTip=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.branch={protected:true,protection:w.protection,commit:{sha:readTip}};
+  w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls={'o:merged-topic':[mergedPr]};
+  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
+  shim(tip);const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.equal(r.baseSha,baseSha);assert.equal(r.baseTip,tip);
+  // The settlement after the pass reads the same tip: its receipt carries it.
+  if(name==='reviewEvidence'){const dir=path.join(common,'asc-merge-check','review-settlements');const receipts=fs.readdirSync(dir).filter(file=>file.endsWith('.json')).map(file=>JSON.parse(fs.readFileSync(path.join(dir,file),'utf8')));
+   assert(receipts.length>0&&receipts.every(receipt=>receipt.baseSha===baseSha&&receipt.baseTip===tip),JSON.stringify(receipts));}
+  // A tip local Git lacks: judged at the stale baseRefOid, which does not contain the record, and the fetch is named.
+  shim('e'.repeat(40));const refused=run(args);assert.equal(refused.status,2,refused.stderr+refused.stdout);
+  const f=JSON.parse(refused.stdout);assert.equal(status(f,name),'fail');assert.equal(f.baseTip,baseSha);
+  assert.match(detail(f,name),/\(merged-topic\) has open findings and its mapping is unknown/);
+  assert.match(detail(f,name),new RegExp(`the current tip ${'e'.repeat(40)} of main is not in local Git.*git fetch <remote> main`));
+ }
+ // (review L1) A judgement left unreadable with the tip missing locally names the fetch too.
+ const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.branch={protected:true,protection:w.protection,commit:{sha:'e'.repeat(40)}};
+ w.fail=args=>args[1]===`repos/${REPO}/compare/main...${head}`;
+ const unread=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewed:head},{runner:runner(w),sleep:()=>{},localWorktree:root});
+ assert.equal(status(unread,'openFindings'),'unreadable');assert.match(detail(unread,'openFindings'),/HTTP 502; the current tip e{40} of main is not in local Git.*git fetch <remote> main/);
+});
+
 // #2434: an unpushed local branch (no upstream) with open findings outside this PR and its merge target stops neither
 // merge-check path nor the settlement; once its commits are in this PR, both stop and name the branch.
 test('CLI: an unpushed branch\'s open findings outside the PR stop neither path; in the PR both stop by name',{skip:process.platform==='win32'},t=>{
@@ -2509,7 +2670,7 @@ test('CLI --review-status: another branch\'s question on a merge target commit d
  const [review]=reviewChain([{head,mergeBase:chainBase,branch:'feature',target:root,gitDir:common,gitCommonDir:common}]);
  // The proof branch reviewed main's commit, left a question and was deleted (as 93b5adf on chore/2348-base-suffix-proof).
  rememberQuestionHead(common,tip,sha256('proof question'),'proof-topic',{count:1,result:'Q1 reach?',committedOnly:true});
- const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
+ const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.branch={protected:true,protection:w.protection,commit:{sha:baseRefOid}};w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${chainBase}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  shim(tip);
@@ -3336,9 +3497,10 @@ test('#2504: a branch mapping changed after the record was judged fails at the f
  git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
  git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
  const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
- // The change is made when the base rules are read: after the review record and the open findings were judged.
+ // The change is made when the PR HEAD's check runs are read: after the review record and the open findings were judged
+ // (#2546 reads the base rules before them).
  let change=null;
- w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/rules/branches/main`)){const c=change;change=null;c();}return false;};
+ w.fail=args=>{if(change&&String(args[1]).startsWith(`repos/${REPO}/commits/${head}/check-runs`)){const c=change;change=null;c();}return false;};
  const upstream=()=>{git('config','branch.feature.remote','origin');git('config','branch.feature.merge','refs/heads/feature');};
  const reset=()=>{spawnSync('git',['-C',repo,'config','--unset','branch.feature.remote']);spawnSync('git',['-C',repo,'config','--unset','branch.feature.merge']);};
  const withStatus=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common}])},{runner:runner(w),sleep:()=>{}});

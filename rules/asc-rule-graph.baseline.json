@@ -1,0 +1,120 @@
+{
+ "schema": "asc-rule-graph-baseline/v1",
+ "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX2。X1は判断者が局面ごとの上限を正としたので、#2554で外した（決定：#2550 issuecomment-8085204290「局面ごとでよい」。#2554の範囲への追加：#2554 issuecomment-8086440158））。checkとkeyで照合する。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
+ "known": [
+  {
+   "label": "A2",
+   "check": "expect",
+   "key": "INV-ext-policy:ext.inline-code-hint-word:{\"effect\":\"unlisted\",\"form\":\"inline-code-hint-word\"}",
+   "note": "code中の文字列の語の偶然の一致で確認になる"
+  },
+  {
+   "label": "A1",
+   "check": "expect",
+   "key": "INV-ext-policy:ext.local-script-file:{\"effect\":\"listed-external\",\"form\":\"local-script-file\"}",
+   "note": "中身に外部操作のある手元のscriptは許可になる（同じcommandで書いた無害なscriptが確認になる逆側は#2542で解消）"
+  },
+  {
+   "label": "A3",
+   "check": "expect",
+   "key": "INV-ext-policy:ext.opaque-data-expansion:{\"effect\":\"unlisted\",\"form\":\"opaque-data-expansion\"}",
+   "note": "外部の兆候が無くても読み切れない形は確認になる（#2548）"
+  },
+  {
+   "label": "A4",
+   "check": "expect",
+   "key": "INV-ext-policy:ext.over-cut:{\"effect\":\"unlisted\",\"form\":\"over-cut\"}",
+   "note": "読む量の上限に当たると、無害なcommandでも確認になる"
+  },
+  {
+   "label": "C1",
+   "check": "gap",
+   "key": "q.raised:{\"reach\":\"reached-no-change\"}",
+   "note": "「確かめたが変更は要らない」出口が無い（#2541）"
+  },
+  {
+   "label": "B3",
+   "check": "gate-bypass",
+   "key": "INV-gate:pr.enqueue-graphql",
+   "note": "merge-checkの合格を通らずにmergedへ着く経路（#2536 enqueuePullRequest、gh apiのmergeの経路）"
+  },
+  {
+   "label": "B3",
+   "check": "gate-bypass",
+   "key": "INV-gate:pr.gh-api-merge-route",
+   "note": "merge-checkの合格を通らずにmergedへ着く経路（#2536 enqueuePullRequest、gh apiのmergeの経路）"
+  },
+  {
+   "label": "B2",
+   "check": "has-exit",
+   "key": "INV-table-exit:{\"kind\":\"remediation\",\"open\":true,\"round\":2}",
+   "note": "limitからの出口（判断者への報告→承認された新しい初回）が表の外にある"
+  },
+  {
+   "label": "B2",
+   "check": "has-exit",
+   "key": "INV-table-exit:{\"kind\":\"remediation\",\"open\":true,\"round\":3}",
+   "note": "limitからの出口（判断者への報告→承認された新しい初回）が表の外にある"
+  },
+  {
+   "label": "B1",
+   "check": "independent-of",
+   "key": "INV-evaluator:rc.T.recheck-closed|rc.X.in-scope-question",
+   "note": "--in-scope-questionの例外が3か所（起動・鎖の検証・review-record）にあり、台帳の部分の鎖の検査は例外の無い表を使う"
+  },
+  {
+   "label": "C4",
+   "check": "message-domain",
+   "key": "INV-message-domain:msg.not-unconfirmed",
+   "note": "退ける理由の文が「未確認の質問ではない」と言うが、判断は全質問に対して受け付ける"
+  },
+  {
+   "label": "C3",
+   "check": "single-carrier",
+   "key": "INV-single-record:q.disposition-record",
+   "note": "1つの処置が4種類の行・2つの場所に分かれる"
+  },
+  {
+   "label": "B4",
+   "check": "uniform-meaning",
+   "key": "INV-outcome-meaning:meaning:read-failed",
+   "note": "項目の結果と集計の意味が1か所にまとまらない：infoは7つの意味を持ち合格に数えられ、読めない失敗がinfo（合格）にもunreadable（不合格）にもなる"
+  },
+  {
+   "label": "B4",
+   "check": "uniform-meaning",
+   "key": "INV-outcome-meaning:outcome:mc.outcome.info",
+   "note": "項目の結果と集計の意味が1か所にまとまらない：infoは7つの意味を持ち合格に数えられ、読めない失敗がinfo（合格）にもunreadable（不合格）にもなる"
+  },
+  {
+   "label": "C2",
+   "check": "vocabulary",
+   "key": "INV-vocabulary:保留",
+   "note": "聞くときの言葉と記録の意味が違う（判断者が語を決める。basis: declared）"
+  },
+  {
+   "label": "C2",
+   "check": "vocabulary",
+   "key": "INV-vocabulary:対象内",
+   "note": "聞くときの言葉と記録の意味が違う（判断者が語を決める。basis: declared）"
+  },
+  {
+   "label": "X3",
+   "check": "independent-of",
+   "key": "INV-evaluator:rc.T.recheck-limit|rc.X.design-escalation",
+   "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
+  },
+  {
+   "label": "X3",
+   "check": "independent-of",
+   "key": "INV-evaluator:rc.T.recheck-open|rc.X.design-escalation",
+   "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
+  },
+  {
+   "label": "X2",
+   "check": "unbounded-cycle",
+   "key": "rc.T.delta|rc.T.merge-resolution|rc.T.recheck-first-clean|rc.T.recheck-open|rc.X.in-scope-question|rc.result.delta|rc.result.merge-resolution|rc.result.remediation",
+   "note": "後のcommitの再確認・baseの取込みの確認はroundを0に戻すので、是正の上限は周回を止めない（止めるのは新しいcommit・取込みという外の進行で、回数の上限は無い）"
+  }
+ ]
+}

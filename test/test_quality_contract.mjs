@@ -104,6 +104,22 @@ test('maintenance requires a proposal registered in base before activating exact
  fs.writeFileSync(path.join(f.base,registryPath),JSON.stringify(registry));f.check(true);
  fs.appendFileSync(path.join(f.candidate,name),'// unapproved extra change\n');f.check(false);
 });
+// #2554: a package.json script (npm run rule-graph) is a protected change. It is rejected without a proposal registered in
+// base, and registering the proposal in the same PR that adds the script is rejected too, so it takes two PRs.
+test('a new package.json script needs a proposal registered in base by an earlier PR',t=>{
+ const f=fixture(t),hash=v=>createHash('sha256').update(v).digest('hex'),file=path.join(f.candidate,'package.json');
+ // The checker hashes package.json as stable JSON without version and qualityContractVersion (protectedFileContent).
+ const stable=v=>Array.isArray(v)?`[${v.map(stable).join(',')}]`:v&&typeof v==='object'?`{${Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>`${JSON.stringify(k)}:${stable(x)}`).join(',')}}`:JSON.stringify(v)??'null';
+ const manifest=bytes=>{const v=JSON.parse(bytes);delete v.version;delete v.qualityContractVersion;return stable(v);};
+ const old=manifest(fs.readFileSync(file)),version=JSON.parse(fs.readFileSync(file)).qualityContractVersion;
+ f.editPackage(p=>{p.scripts['rule-graph']='node scripts/rule-graph-check.mjs';p.qualityContractVersion=version+1;});const after=manifest(fs.readFileSync(file));
+ f.check(false,/事前登録済み/);
+ const registryPath='.github/trusted-quality-proposals.json',registry=JSON.parse(fs.readFileSync(path.join(f.base,registryPath)));
+ registry.proposals.push({proposalId:'TQP-RULE-GRAPH-SCRIPT-TEST',status:'staged',fromVersion:version,toVersion:version+1,owner:'synthetic owner',rationale:'Synthetic proposal for #2554',rollback:'Register reverse bytes',targets:[{kind:'file',name:'package.json',beforeSha256:hash(old),afterSha256:hash(after)},{kind:'packageField',name:'agentSkillChain.qualityContractVersion',beforeSha256:hash(String(version)),afterSha256:hash(String(version+1))}]});
+ fs.writeFileSync(path.join(f.candidate,registryPath),JSON.stringify(registry));f.check(false,/同時登録できません/);
+ fs.writeFileSync(path.join(f.base,registryPath),JSON.stringify(registry));f.check(true);
+});
+
 test('protected helpers, CI files and indirect or missing configuration cannot bypass the checker',t=>{
  const f=fixture(t);
  for(const name of ['scripts/quality-support/lib/security.ts','.github/workflows/ci.yml','.github/workflows/trusted-quality.yml']){

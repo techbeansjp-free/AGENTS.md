@@ -27,18 +27,19 @@ function installedDocs(t){
 
 // Given a docs-only project in which ASC installed its files (the spec templates under .agent-skill-chain/ match the test
 // file names), When testEvidence reads HEAD, Then they are not the project's tests and --no-test is taken; a distributed
-// file the project changed, and a test file of the project's own, still are.
+// test file the project changed, and a test file of the project's own, still are. A document is never a test, changed or not.
 test('the files ASC installed are not tests of the project: --no-test is taken in a docs-only project with ASC installed',t=>{
  const wt=installedDocs(t);
  const listed=git(wt,'ls-files','-z').split('\0');
  assert(listed.some(f=>/^\.agent-skill-chain\/templates\/specs\/[^/]+\.md$/.test(f)),'the templates that used to count as tests are installed');
  assert.equal(testEvidence(wt),null);
+ assert.equal(testEvidence(wt,'HEAD',{packageDigests:()=>new Map()}),null,'the templates are documents: not tests even without the digests');
  const verified=runVerification({worktree:wt,base:'HEAD',head:'HEAD',o:{noTest:'文書だけのproject'},config:null});
  assert.equal(verified.ok,true,verified.message);assert.equal(verified.unrun,true);
- // A distributed file the project changed is read as before (its bytes no longer match the record).
+ // A template the project changed is still a document, not a test.
  const template=listed.find(f=>/^\.agent-skill-chain\/templates\/specs\/[^/]+\.md$/.test(f));
  fs.appendFileSync(path.join(wt,template),'\nchanged\n');const changed=commitAll(wt,'edit a template');
- assert.match(testEvidence(wt,changed),/追跡されたtestのfile \.agent-skill-chain\/templates\/specs\//);
+ assert.equal(testEvidence(wt,changed),null);
  git(wt,'checkout','-q','HEAD~1','--',template);commitAll(wt,'restore');assert.equal(testEvidence(wt),null);
  // The project's own test file, and a test file under .agent-skill-chain/ that the record does not list, are tests.
  fs.mkdirSync(path.join(wt,'docs/tests'),{recursive:true});fs.writeFileSync(path.join(wt,'docs/tests/a.test.mjs'),'');
@@ -55,7 +56,10 @@ test('the files ASC installed are not tests of the project: --no-test is taken i
  // The base's record is trusted (an older install whose bytes differ from this package): with the base it is not a test.
  assert.equal(testEvidence(wt,listed2,{base:listed2}),null);
  assert.match(testEvidence(wt,listed2,{base:`${listed2}~1`}),/b\.test\.mjs/,'a base whose record does not list it');
- assert.match(testEvidence(wt,listed2,{packageDigests:()=>new Map()}),/templates\/specs/,'without the package digests nor a base record, the templates count as before');
+ assert.match(testEvidence(wt,listed2,{packageDigests:()=>new Map()}),/b\.test\.mjs/,'without the package digests nor a base record, it counts');
+ // A distributed test file the project changed is read as before (its bytes no longer match the base's record).
+ fs.appendFileSync(path.join(wt,'.agent-skill-chain/project/tests/b.test.mjs'),'// changed\n');
+ assert.match(testEvidence(wt,commitAll(wt,'edit the listed file'),{base:listed2}),/b\.test\.mjs/);
  git(wt,'rm','-q','.agent-skill-chain/project/tests/b.test.mjs');
  fs.writeFileSync(path.join(wt,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));
  assert.match(testEvidence(wt,commitAll(wt,'manifest')),/package\.jsonのscripts\.test/);

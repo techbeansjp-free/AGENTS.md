@@ -5,6 +5,7 @@ name: Rerun jobs not acquired by a runner
 # jobは落とさない（このworkflowのrunはdefault branchのcommitに付くので、落とすとそのcommitが失敗に見える）。
 # workflow_runはdefault branchにあるこのfileで動く。workflowsにはfile名でなく各workflowのname:を書く。
 # merge queueのrun（event merge_group）は再実行しない。必須checkが落ちた時点でPRは列から外れ、再実行しても列に戻らない。列へ入れ直す（#2488）。
+# default branchへのpushのrun（列で飛ばしたmacOSの検査。native-verification.yml）は再実行する。releaseがその成功を待つ（#2547）。
 on:
   workflow_run:
     workflows: ["v0.5 Linux品質検証", "Current Host worktree execution", "macOS verification"]
@@ -20,7 +21,8 @@ jobs:
     # runnerが割り当てられなかったrunはfailure、新しいpushのconcurrencyや手での取消しはcancelledになる（実測）。
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch)) &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -34,11 +36,12 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
         run: |
           set -euo pipefail
           gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
           # 新しいrunと今のattemptは、POSTの直前に読む（eventが遅れて届いても、古いrun・attemptを再実行しない。#2459）。
-          gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=20 > "$RUNNER_TEMP/runs.json"
+          gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" -f branch="$HEAD_BRANCH" -f event="$RUN_EVENT" -f per_page=20 > "$RUNNER_TEMP/runs.json"
           gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/current.json"
           out=$(node --input-type=module - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/current.json" <<'DECIDE'
           // Inputs: the workflow_run event, the jobs of its attempt, the recent runs of its workflow on its branch and the
@@ -49,12 +52,15 @@ jobs:
           const maxAttempt=8;
           const [eventPath,jobsPath,runsPath,currentPath]=process.argv.slice(2);
           const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
-          const run=read(eventPath).workflow_run,jobs=read(jobsPath),runs=read(runsPath),current=read(currentPath);
+          const event=read(eventPath),run=event.workflow_run,jobs=read(jobsPath),runs=read(runsPath),current=read(currentPath);
+          // A push run is rerun only on the default branch: the release of a merged change waits for it (#2547).
+          const defaultBranch=event.repository?.default_branch;
+          const pushToDefault=run?.event==='push'&&typeof defaultBranch==='string'&&defaultBranch!==''&&run.head_branch===defaultBranch;
           const passed=new Set(['success','skipped','neutral']);
           // A job never acquired by a runner is cancelled with no step.
           const notAcquired=job=>job.status==='completed'&&job.conclusion==='cancelled'&&Array.isArray(job.steps)&&job.steps.length===0;
           const reason=(()=>{
-           if(run?.event!=='pull_request')return `event ${run?.event}`;
+           if(run?.event!=='pull_request'&&!pushToDefault)return `event ${run?.event}`;
            if(!run.head_repository?.full_name||run.head_repository.full_name!==run.repository?.full_name)return 'a run of a fork';
            // A cancel by concurrency (a newer push) or by hand makes the run cancelled; a job not acquired makes it failure.
            if(run.conclusion!=='failure')return `run conclusion ${run.conclusion}`;
