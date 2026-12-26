@@ -25,6 +25,21 @@ Issue #2548の完了の基準「既存のtestの期待を、方針に合わせ�
 
 - 利用者の要望（Issue #2560）と判断者の決定（2026-12-26「拒否して案内する」）により、兆候の無い読み切れないcommandは、通すのではなく拒否（`deny`）し、読み切れなかった箇所・外部を変えると判定したのではないこと・通る書き方をAgentへ返すようにした。下の一覧の341件を同じ方法（cwdは`/r/repo`）で判定し直すと、拒否306件・確認31件（H3で戻したもの。変わらない）・通す4件だった。通す4件のうち3件は、一覧の書き方でbackquoteを`ˋ`に置き換えたもの（`eval "ˋcat xˋ"`等）で、実際のbackquoteで書いた同じ3件は拒否になる（`$(cat x)`で書いた形と同じ）。残る1件の`perl -e 'system("git push origin x")'`は、codeを読み切れて一覧の操作が無い（`git push`は一覧に無い）ので通す。つまり、一覧の緩めたもののうち読み切れないものは、すべて確認か拒否になり、黙って通るものは無い。手元のfileの中身をそのまま渡すだけの形（`cat ok.sh | sh`等）は、そのfileを読み切れれば`bash ok.sh`と同じに判定して通す。このrepositoryのscript 366個を`bash`・`node`で実行するcommandは、変更後も確認・拒否とも0件だった。
 
+## #2565 場所の決まらないscriptと、読む上限を超えたfile
+
+PR #2555に既知として残した2点を直した（依頼者の言葉「問題は全て直したほうがいいのでは？対象外としないほうがいいように思うが？」）。
+
+- 場所の決まらないscript（字句でない`cd "$D"`・`cd -`・無いdirectoryへの`cd`の後の相対path、hookの環境に`HOME`が無いときの`~/`）を実行する形は、PR #2555の後のmain（`ef25c6deb`）では読まずに通していた。`bash`・`sh ./`・`./x`・`source`・`.`・`python3`・`node`のどれで実行しても、読み切れないcodeとして扱う。兆候が無ければ拒否し（理由は「実行するscript fileの場所が決まらない」と、字句のpathで書く案内）、兆候があれば確認にする（`cd "$D" && bash ok.sh && gh release create v1`）。前に読める形（`bash d/bad.sh; cd "$D" && bash ok.sh`）の兆候は、今までどおり先に調べる。
+- 名指すfileの読む上限（file 256個・合計64MiB、codeとして読むfileはscriptと合わせて8個、語1024個、directory 8個）：mainでも、上限を超えた後のfileを読まずに通す形は見つからなかった。読み切れないcodeのあるcommandで上限を超えると、`名指す手元のfileを読み切れない`として拒否していた（6つの形で確かめた：`eval "$X"; cat f1 … f300`・`cat ok.sh | sh; wc -c huge.txt`（70MB）・`node -e "$(cat ok.js)" f1 … f300`・`cat s1.sh … s9.sh | sh`・9個の字句の`cd`の後の`eval "$X"`等）。読み切れるcode（`bash ok.sh f1 … f300`）は、名指すfileを引数として通す（mainと同じ）。直したのは理由の文で、上限を超えたときは「名指すfileが読む上限（256個・合わせて64MiB・codeとして読むfile 8個・語1024個・directory 8個）を超え、その後のfileを読まない」と書き、案内に「上限を超えるなら命令を分けて別のBashで実行する」を足した。上限の後のfileの兆候は読めないので、そのfileに一覧の操作があっても確認ではなく拒否になる（command自身に兆候があれば確認）。
+- `v05/USAGE.md`の「`npm --prefix publish install`は確認になる」は、実装（mainも）では通す（npmの`--prefix`は値を取ると分かっているoptionで、次の語を値として読む）。文書を実装に合わせ、確認になる例を`pnpm --filter publish build`・`yarn --cwd publish build`（どちらも実装で確認になることを確かめた）にした。
+
+測定（2026-12-26、HEADは提出のcommit。mise Node 24）：
+
+- `test/test_external_change_guard.mjs`を、mainの判定と変更後の判定を同じ呼出しで両方行う一時のwrapperで流し、全11855回（重複を除く前）の判定を比べた。違ったのは重複を除いて20件で、どれも場所の決まらないscriptの実行：通す→拒否19件（`cd "$D" && bash ok.sh`・`cd - && ./deploy`・`cd missing && ./install.sh`・`source ~/.zshrc`（`HOME`の無い環境）・`cd "$d" && echo x | node ./a.mjs`等）、通す→確認1件（`cd "$D" && bash ok.sh; terraform plan`。一覧のprogramの名前が兆候になる。`sed -i "s/$A/b/" f.txt; terraform plan`と同じ）。上限の試験のcommandは、mainでも変更後でも拒否か確認で、判定は変わらない（理由の文だけが変わる）。
+- 変えたtestの期待（通す→拒否）：`source ~/.zshrc`（`HOME`の無い環境。`HOME`があれば通す試験を足した）、`cd download && ./install.sh`（試験のcwdに`download`が無い）、`cd "$D" && bash deploy.sh`、`cd "$D" && bash evil.sh`（2か所）、`bash ~/evil.sh`・`bash ~/deploy.sh`（`HOME`の無い環境）、`cd "$d" && echo x | node ./a.mjs`。
+- このrepositoryの`bin`・`src`・`test`・`scripts`の追跡fileのうち`.mjs`・`.js`・`.cjs`・`.sh`の366個（`.sh`は0個）を、worktreeをcwdにして`node <file>`（`.sh`は`bash <file>`）で実行するcommandは、mainでも変更後でも確認0件・拒否0件。
+- 実際の作業で増える拒否：`cd "$(git rev-parse --show-toplevel)" && node scripts/x.mjs`・`cd "$WT" && bash ./run.sh`のように、変数・置換で決まるdirectoryの後に相対pathで実行する形。理由の案内どおり、絶対pathか字句の`cd`で書けば読んで判定する（`cd /abs/wt && node scripts/x.mjs`・`node /abs/wt/scripts/x.mjs`）。
+
 ## 緩めたものの一覧
 
 - sh -c・eval・$(…)・npm exec 等の4段以上の入れ子（13件）

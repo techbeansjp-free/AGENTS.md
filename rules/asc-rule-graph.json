@@ -4849,6 +4849,32 @@
   {
    "node": "ext.input",
    "assign": {
+    "form": "opaque-code",
+    "effect": "unknown",
+    "sign": "none"
+   },
+   "command": "cd \"$D\" && bash build.sh",
+   "files": {
+    "build.sh": "echo ok\n"
+   },
+   "expect": "ext.deny"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-code",
+    "effect": "unknown",
+    "sign": "listed"
+   },
+   "command": "cd \"$D\" && bash build.sh && gh release create v1",
+   "files": {
+    "build.sh": "echo ok\n"
+   },
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
     "form": "runtime-code",
     "effect": "unknown",
     "sign": "none"

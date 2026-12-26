@@ -14,7 +14,9 @@
  * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
  * `.git` upwards, and (#2548) reads the script files that it runs by a literal path: no process, no network. A shell, eval, source or interpreter whose code
  * is not written in the command (a pipe, a variable, a substitution, the input of xargs; unknownCode) asks too, #2548: only
- * with a sign of the list or of code from outside (EXTERNAL_DECISION), and a script file run by a literal path is read. A command
+ * with a sign of the list or of code from outside (EXTERNAL_DECISION), and a script file run by a literal path is read (#2565: one
+ * whose place is not known is code not read, and the files named past the bound of the reading are not read: refused, or
+ * asked with a sign). A command
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -2857,6 +2859,9 @@ function writtenRuns(bound,ctx){
    if(r.touched)unsure(bound,TOUCHED_COPY);
    const t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
    if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;continue;}
+   // #2565: a script file whose place is not known (cd "$D" && bash ok.sh) is code that is not read (unsure): refused,
+   // asked where a sign is (A before B: the runs after it are still read)
+   if(t===LOST_PLACE){unsure(bound,LOST_SCRIPT);continue;}
    if(t!==null){
     // #2548 (decision 1): a file run by a program (./x) is read as its #! line names: an interpreter's code or a shell's
     const run=r.kind==='exec'?shebangRun(r,t):r;
@@ -2893,7 +2898,10 @@ function runText(r,t,bound,ctx,what,written){
 const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,INTERP_BYTES=1<<22,UNREADABLE={};
 const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で先に、書庫の展開・作業treeを変えるgit・directoryへのcopy等が書き換え得る';
 const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscript fileへcopy・移動・linkし得る');
-const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・読む権限が無い・通常のfileでない・場所が分からない）';
+const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・数が読む上限（8個）を超える・読む権限が無い・通常のfileでない）';
+// #2565: a script file run by a relative path where the directory is not known (after cd "$D", cd -, a function that may
+// move), or by ~/ where HOME is not known: where it is, and so its code, is not known
+const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`等で決まるdirectoryや、無いdirectoryへの`cd`の後の相対path、HOMEの無い`~/`）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
 // those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
@@ -2902,7 +2910,10 @@ const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（�
 const OPERAND_FILES=256,OPERAND_WORDS=1024,OPERAND_DIRS=8,OPERAND_BYTES=1<<26,CHUNK=1<<20,OVERLAP=256;
 function operandFiles(command,bound,cwd,ctx){
  const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
- if(!readTexts(command,b,texts))return UNREADABLE;
+ // #2565: past a bound of the reading (bound.fileLimit) the files after it are not read: refused as not read, and the
+ // reason names the bound
+ const over=()=>{bound.fileLimit=true;return UNREADABLE;};
+ if(!readTexts(command,b,texts))return over();
  const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false;
  for(const t of texts){
   const ws=t.split(OPERAND_SPLIT);
@@ -2910,13 +2921,13 @@ function operandFiles(command,bound,cwd,ctx){
    let w=ws[i];
    // review 004 M1: a directory that is not a literal (cd "$D", cd, cd -): the files named may be there
    if(/^(?:cd|pushd)$/.test(w)&&(!ws[i+1]||ws[i+1]==='-'||/[$*?[{]/.test(ws[i+1])))lost=true;
-   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return UNREADABLE;}
+   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return over();}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
    // a ~/ path where HOME is not known cannot be found: it asks where a place reads it as code (review 004 M1, L1)
    if(w.startsWith('~/')&&!bound.home){if(bound.codeWords?.has(w))return UNREADABLE;continue;}
    words.add(w);
-   if(words.size>OPERAND_WORDS)return UNREADABLE;
+   if(words.size>OPERAND_WORDS)return over();
   }
  }
  // review 005 L1: where the directory is not known, only a file that a place reads as code asks (cd "$D" && sed -i … f
@@ -2939,6 +2950,7 @@ function operandFiles(command,bound,cwd,ctx){
     if(read.has(p))continue;
     const t=codeFile(p,bound,read);
     if(t===UNREADABLE){hits.unreadable=true;continue;}
+    if(t===OVER_BOUND){hits.unreadable=true;bound.fileLimit=true;continue;}
     if(t!==null){
      (bound.scriptTexts??=[]).push(t);
      const d=checkExternal(t,{cwd:ctx?.cwd??cwd,dir:P.dirname(p)},1,{left:READ_LIMIT});
@@ -2946,7 +2958,9 @@ function operandFiles(command,bound,cwd,ctx){
     }
     continue;
    }
-   if(scanFile(p,read,state,hits)===UNREADABLE)hits.unreadable=true;
+   const x=scanFile(p,read,state,hits);
+   if(x===UNREADABLE||x===OVER_BOUND)hits.unreadable=true;
+   if(x===OVER_BOUND)bound.fileLimit=true;
   }
  }
  return hits;
@@ -2961,11 +2975,11 @@ function scanFile(p,read,state,hits){
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  read.add(p);
  // past the bound, no more is read (the files after it are not looked at: they are not read)
- if(state.files>=OPERAND_FILES||state.bytes>=OPERAND_BYTES)return UNREADABLE;
+ if(state.files>=OPERAND_FILES||state.bytes>=OPERAND_BYTES)return OVER_BOUND;
  let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
  if(st.isDirectory())return null;
  if(!st.isFile())return UNREADABLE;
- if(++state.files>OPERAND_FILES)return UNREADABLE;
+ if(++state.files>OPERAND_FILES)return OVER_BOUND;
  let fd;try{fd=fs.openSync(p,'r');}catch{return UNREADABLE;}
  try{
   const buf=Buffer.alloc(Math.min(st.size,CHUNK));let at=0,tail='';
@@ -2973,7 +2987,7 @@ function scanFile(p,read,state,hits){
    const n=fs.readSync(fd,buf,0,buf.length,at);
    if(n<=0)break;
    // review N6: the bytes read count (a file that grows while it is read is not read past the bound)
-   if((state.bytes+=n)>OPERAND_BYTES)return UNREADABLE;
+   if((state.bytes+=n)>OPERAND_BYTES)return OVER_BOUND;
    const part=buf.subarray(0,n);
    if(at===0&&part.subarray(0,8192).includes(0))return null;
    const t=tail+part.toString('utf8');
@@ -3125,15 +3139,15 @@ function codeFile(p,bound,read){
  if(/^\/(?:dev|proc)\//.test(p))return null;
  let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
  if(st.isDirectory())return null;
- if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
+ if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return OVER_BOUND;
  return localText(p,bound,read);
 }
 function scriptFile(r,ctx,bound,read){
  let p=r.path;
- // review 004 M1: a file that cat gives to a shell is code whose text is not known where its place is not (main asked):
- // it is not read whole; a script run by its path is not read there, as before
- if(p.startsWith('~/')){const h=bound.home;if(!h)return r.fed?UNREADABLE:null;p=P.join(h,p.slice(2));}
- else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return r.fed?UNREADABLE:null;p=P.join(r.dir,p);}
+ // review 004 M1, #2565: a script file whose place is not known (a relative path where the directory is not, ~/ where HOME
+ // is not) is code whose text is not known: LOST, whether a shell or an interpreter runs it or cat gives it to one
+ if(p.startsWith('~/')){const h=bound.home;if(!h)return LOST_PLACE;p=P.join(h,p.slice(2));}
+ else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return LOST_PLACE;p=P.join(r.dir,p);}
  p=P.normalize(p);
  // the files run are code: operandFiles does not read them again as data (decision 2); an interpreter's file is read
  // again as a shell's where another place gives it to a shell (review 005 M3: operandFiles, placeOf)
@@ -3682,7 +3696,7 @@ export function externalChangeDecision(input,options={}){
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
  if(to==='allow')return null;
- if(to==='deny')return externalDeny(op,cls,command);
+ if(to==='deny')return externalDeny(op,cls,command,bound);
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
 
@@ -3702,7 +3716,7 @@ const DENY_WAYS={
  input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
  cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
  split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
- file:'名指すfileを字句のpath（絶対pathか、字句の`cd`の後の相対path）で書く。`cd "$D"`の後の相対path・`HOME`の無い`~/`・大きすぎるfileは読めない',
+ file:'名指すfileを字句のpath（絶対pathか、字句の`cd`の後の相対path）で書く（実行するscriptも同じ）。`cd "$D"`の後の相対path・`HOME`の無い`~/`・大きすぎるfileは読めない。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
  loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
  other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
 };
@@ -3710,7 +3724,7 @@ export const DENY_KINDS=Object.freeze(Object.keys(DENY_WAYS));
 // The kinds of what was not read (op: the first reason; cls: the class of decisionClass), each with its way: a reason
 // that names more than one (sed のscriptが標準入力・process substitution・変数で決まる) gives each.
 export function denyKinds(op,cls){
- if(cls==='unread-file')return ['file'];
+ if(cls==='unread-file'||op===LOST_SCRIPT)return ['file'];
  if(cls==='unread-script')return [op===TOUCHED_SCRIPT?'touched':'file'];
  if(cls==='cut'||op===CUT||/入れ子/.test(op))return ['cut'];
  // an unquoted expansion that may split into options (node $D/x.mjs): quoting it makes one word
@@ -3724,10 +3738,11 @@ export function denyKinds(op,cls){
  return kinds.length?kinds:['other'];
 }
 const LOOP=/(?:^|[\s;&|(])(?:for|while|until|select)\s[\s\S]*?(?:^|[\s;&|])do(?:[\s;]|$)/;
-function externalDeny(op,cls,command){
+function externalDeny(op,cls,command,bound={}){
  const kinds=denyKinds(op,cls);
  if(LOOP.test(command))kinds.push('loop');
- const what=cls==='unread-file'?`読み切れないcodeがあり、名指す手元のfileを読み切れない（${op}）`:op;
+ // #2565: past the bound of the files named, the reason names it (the files after it are not read)
+ const what=cls==='unread-file'?`読み切れないcodeがあり、名指す手元のfileを読み切れない${bound.fileLimit?`（名指すfileが読む上限（${OPERAND_FILES}個・合わせて${OPERAND_BYTES>>20}MiB・codeとして読むfile ${SCRIPT_FILES}個・語${OPERAND_WORDS}個・directory ${OPERAND_DIRS}個）を超え、その後のfileを読まない）`:''}（${op}）`:op;
  const reason=`ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：${what}。`+
   'これは外部を変えると判定したのではない（外部の兆候は見つかっていない）。利用者に確かめても中身を読めないので、確認は求めない。'+
   `通る書き方：${kinds.map(k=>DENY_WAYS[k]).join('。または、')}。書き直した命令も、同じhookが判定する。`;
