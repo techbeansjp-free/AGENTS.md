@@ -2498,18 +2498,23 @@ const COPIERS=/^(?:cp|mv|ln|install|rsync|ditto|scp|sftp)$/,EDITORS=/^(?:g?sed|p
 const UNPACKERS=/^(?:tar|bsdtar|gtar|unzip|7z|7za|cpio|pax|ar|bunzip2|gunzip|unxz|zstd)$/;
 const GIT_TREE=/^(?:checkout|restore|switch|reset|stash|pull|merge|rebase|am|apply|cherry-pick|revert|worktree|read-tree|checkout-index|sparse-checkout|submodule|clone)$/;
 // review N5: whether a git command may change the files of the work tree: its subcommand (after the options of git) is
-// one of GIT_TREE, and not in a mode that only reads (stash list or show, worktree list, lock, unlock or prune, submodule
-// status or summary, apply --check or a summary without --apply, checkout with no operand, reset without --hard, --merge
-// or --keep, which changes the index only)
+// one of GIT_TREE, and not in a mode that leaves the files as they are (stash list or show, any worktree subcommand (it
+// changes another directory), submodule status or summary, apply --check or a summary without --apply, checkout with no
+// operand or only a new branch at HEAD (-b x), switch -c x with no start point, restore --staged without --worktree,
+// reset without --hard, --merge or --keep: they change the index or refs only)
 function gitTreeChange(cw){
  const k=gitSettings(cw).sub,sub=cw[k];
  if(!GIT_TREE.test(sub??''))return false;
  const args=cw.slice(k+1),ps=positionals(args),first=ps[0];
  if(sub==='stash')return !/^(?:list|show)$/.test(first??'');
- if(sub==='worktree')return !/^(?:list|lock|unlock|prune)$/.test(first??'');
+ if(sub==='worktree')return false;
  if(sub==='submodule')return first!==undefined&&!/^(?:status|summary)$/.test(first);
  if(sub==='apply')return args.includes('--apply')||!args.some(w=>/^--(?:check|stat|numstat|summary)$/.test(w));
- if(sub==='checkout')return args.length>0;
+ // -b, -B, --orphan take the new branch; what is left (a start point, paths, --) changes the files
+ const rest=(new_)=>{const r=[];for(let i=0;i<args.length;i++){if(new_.test(args[i])){i++;continue;}r.push(args[i]);}return r;};
+ if(sub==='checkout'){const r=rest(/^-[bB]$|^--orphan$/);return r.length>0&&!(r.length<args.length&&r.every(w=>/^-(?:q|-quiet|-track|t|-no-track)$/.test(w)));}
+ if(sub==='switch'){const r=rest(/^-[cC]$|^--(?:create|force-create|orphan)$/);return r.length<args.length?r.some(w=>!w.startsWith('-')):true;}
+ if(sub==='restore')return !args.some(w=>/^--staged$|^-S$/.test(w))||args.some(w=>/^--worktree$|^-W$|^-[A-Za-z]*W/.test(w));
  if(sub==='reset')return args.some(w=>/^--(?:hard|merge|keep)$/.test(w));
  return true;
 }
@@ -3222,7 +3227,7 @@ const NET_MODULES='requests|socket|urllib\\d?|urllib3|http\\.client|httpx|aiohtt
 // #2548 (review recheck H2): the import, require or use of a network module (import os,requests as r; require("https");
 // from urllib.request import …; use LWP::Simple; -MLWP; require 'socket'; __import__('socket')) is code that may fetch
 const NET_IMPORT=new RegExp(`(?:\\bimport\\s+[\\w,. ]{0,80}?\\b|\\bfrom\\s+|\\bfrom\\s*['"](?:node:)?|\\b(?:require|import|__import__|load|use)\\s*\\(?\\s*['"]?(?:node:)?|\\buse\\s+|-M-?)(?:${NET_MODULES})(?![\\w-]|:\\/\\/)`);
-const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][\/.~\w])|\b(?:TCPSocket|UDPSocket|WebSocket|Socket\.new)\b|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
+const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][/.~\w])|\b(?:TCPSocket|UDPSocket|WebSocket|Socket\.new)\b|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
 const NETWORK=new RegExp(`${NETWORK_CALLS.source}|${NET_IMPORT.source}`);
 const FROM_OUTSIDE=new RegExp(`${NETWORK.source}|\\w:\\/\\/`);
 function externalSign(command,bound,cut){

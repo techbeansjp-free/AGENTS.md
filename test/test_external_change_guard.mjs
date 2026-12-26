@@ -1976,10 +1976,13 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  // it; one that changes the work tree does
  for(const c of ['git stash list && bash ok.sh','git stash show; bash ok.sh','git worktree list; bash ok.sh','git submodule status && bash ok.sh',
   'git submodule && bash ok.sh','git apply --check p.diff && bash ok.sh','git apply --stat p.diff && bash ok.sh','git log merge && bash ok.sh',
-  'git add apply && bash ok.sh','git diff stash; bash ok.sh','git reset && bash ok.sh','git reset -- f && bash ok.sh','git checkout && bash ok.sh'])
+  'git add apply && bash ok.sh','git diff stash; bash ok.sh','git reset && bash ok.sh','git reset -- f && bash ok.sh','git checkout && bash ok.sh',
+  'git checkout -b x && bash ok.sh','git switch -c x && bash ok.sh','git worktree add ../w && bash ok.sh','git restore --staged f && bash ok.sh'])
   assert.equal(decide(c,dir),null,c);
  for(const c of ['git stash && bash ok.sh','git stash pop && bash ok.sh','git apply p.diff && bash ok.sh','git apply --check --apply p.diff && bash ok.sh',
-  'git submodule update && bash ok.sh','git reset --merge && bash ok.sh','git -C . checkout x && bash ok.sh','git -c a.b=c merge x && bash ok.sh'])
+  'git submodule update && bash ok.sh','git reset --merge && bash ok.sh','git -C . checkout x && bash ok.sh','git -c a.b=c merge x && bash ok.sh',
+  'git checkout -b x origin/y && bash ok.sh','git switch -c x origin/y && bash ok.sh','git switch y && bash ok.sh','git restore f && bash ok.sh',
+  'git restore --staged --worktree f && bash ok.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  // review M1: cpio -p copies a tree into a directory, as cp -r does; cpio -o only writes an archive
  assert.equal(decide('find ../x | cpio -pdm . && bash ok.sh',dir)?.decision,'ask');
