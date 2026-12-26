@@ -957,13 +957,16 @@ export const CLASS_FIX='（列挙で入力を読み分ける判定の抜けは�
 export const DESIGN_ESCALATION_HEADING='## ASC design escalation';
 export const DESIGN_ESCALATION_REPORT='ASC: 是正済みの指摘と同じ種類の新しい反例が残った。設計の見直しに切り替え、未解決の指摘と設計の選択肢を判断者へ報告する。承認された設計で変更全体を新しい初回レビューにかけるまで、mergeしない。';
 const designId=value=>typeof value==='string'&&/^[HM]\d+$/.test(value);
+// #2575 (independent review M1): a note under the findings heading labelled in bold with an id and a colon inside the
+// bold ("- **M1:** the check holds", "- **M1 / M2:** ...") talks about a finding and is none: it is not read as one.
+const NOTE_LABEL=/^\*\*[^*\n]*:\*\*/;
 const findingItems=text=>{
  const lines=unfencedLines(text),at=lines.findIndex(line=>line.trim()===FINDINGS_HEADING);
  if(at<0)return [];
  const items=[];
  for(const line of lines.slice(at+1)){
   if(/^#{1,2}\s/.test(line))break;
-  const id=/^-\s+\**([HM]\d+)\b/.exec(line)?.[1];
+  const id=NOTE_LABEL.test(line.replace(/^-\s+/,''))?null:/^-\s+\**([HM]\d+)\b/.exec(line)?.[1];
   if(id)items.push({id,line,resolved:/:\s*resolved\s*$/i.test(line)});
  }
  return items;
@@ -1001,31 +1004,75 @@ export function recheckLines(text){
  * every review numbers its own from 1 again, so the id is bound to the SHA-256 of that review's status.json.
  */
 export const findingFullId=(statusSha256,id)=>`f-${statusSha256}-${id}`;
-export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4})$/;
+// The local id is H<n>/M<n>, or, for the unresolved answer of a reached question in a re-check (a Medium by the request,
+// recheckSection), the id of that question: the open Medium is the question's own, so its decision settles it.
+export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4}|r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4})$/;
+/** The question whose unresolved answer a full finding id names, or null (an H<n>/M<n> finding or another value). */
+export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fullId??''))?.[2];return local&&QUESTION_ID.test(local)?local:null;};
 /**
  * The High and Medium findings one review (one part of a split review) leaves open, as ids, or null when they cannot be
- * told exactly: the catalogue of a first review, a re-check of later commits or a check of base merge resolutions, or the leading id of each open line of a
- * re-check, must give as many distinct ids of each severity as its verdict line counts. A decision is bound to these ids
- * (question-decisions.mjs), so anything short of an exact match identifies nothing and the findings stay open.
+ * told exactly: the catalogue of a first review, a re-check of later commits or a check of base merge resolutions, or, in
+ * a remediation re-check, the leading id of each open line plus the reached questions it answers unresolved (each a
+ * Medium, recheckSection; its id is the question's), must give as many distinct ids of each severity as its verdict line
+ * counts. A decision is bound to these ids (question-decisions.mjs), so anything short of an exact match identifies
+ * nothing and the findings stay open. A resolved line, a Low and a note without an H/M id are not counted.
  */
-export function openFindingsOf({status,result}){
+export function openFindingsOf(item){return openFindingsDetail(item).ids;}
+const OPEN_LINE_SHOWN=160;
+const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (with a re-check left: the same re-check, host-session ... --previous-review <the review before it>; with ${MAX_RECHECKS} done: a new first review of the whole PR, host-session --diff-base <base> without --previous-review, which carries this one). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line (review.md「質問の処置」)`;
+/**
+ * openFindingsOf with the reason when nothing is identified: {ids, why}. why names what the verdict line counts, what the
+ * open lines name, the open lines that name High or Medium without an id, and the ways on (WAY_ON); null when ids is a list.
+ */
+export function openFindingsDetail({status,result}){
  const review=status?.review,verdict=review?.verdict;
- if(!verdict||!Number.isSafeInteger(verdict.high)||!Number.isSafeInteger(verdict.medium))return null;
- if(verdict.high+verdict.medium===0)return [];
- const exact=ids=>ids.length===verdict.high+verdict.medium&&ids.every(id=>/^[HM]\d{1,4}$/.test(id))&&new Set(ids).size===ids.length?ids:null;
+ const none=why=>({ids:null,why:`${why}; ${WAY_ON}`});
+ if(!verdict||!Number.isSafeInteger(verdict.high)||!Number.isSafeInteger(verdict.medium))return none('the record has no verdict counts');
+ if(verdict.high+verdict.medium===0)return {ids:[],why:null};
+ const counts=`the verdict line counts high=${verdict.high} medium=${verdict.medium}`;
+ const distinct=ids=>new Set(ids).size===ids.length;
  // A check of base merge resolutions and a re-check of later commits are written as a first review (verdictSection), so
  // their findings are read from the catalogue as well; only a remediation re-check lists open lines.
  if(review.kind!=='remediation'){
-  const list=findingsCatalogue(result);if(!list)return null;
-  const of=severity=>list.filter(f=>f.severity===severity);
-  if(of('High').length!==verdict.high||of('Medium').length!==verdict.medium)return null;
-  if(!of('High').every(f=>/^H\d/.test(f.id))||!of('Medium').every(f=>/^M\d/.test(f.id)))return null;
-  return exact([...of('High'),...of('Medium')].map(f=>f.id));
+  const list=findingsCatalogue(result);if(!list)return none(`${counts}, and the result has no readable ${FINDINGS_BLOCK} catalogue`);
+  const of=severity=>list.filter(f=>f.severity===severity),ids=[...of('High'),...of('Medium')].map(f=>f.id);
+  if(of('High').length!==verdict.high||of('Medium').length!==verdict.medium)return none(`${counts}, and the ${FINDINGS_BLOCK} catalogue lists high=${of('High').length} medium=${of('Medium').length}`);
+  if(!of('High').every(f=>/^H\d{1,4}$/.test(f.id))||!of('Medium').every(f=>/^M\d{1,4}$/.test(f.id))||!distinct(ids))return none(`${counts}, and the ids of the ${FINDINGS_BLOCK} catalogue are not distinct H<n> for High and M<n> for Medium (${ids.map(id=>JSON.stringify(String(id).slice(0,20))).join(', ')})`);
+  return {ids,why:null};
  }
- const lines=recheckLines(result);if(!lines)return null;
- const ids=lines.open.map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean);
- if(ids.filter(id=>id.startsWith('H')).length!==verdict.high)return null;
- return exact(ids);
+ const lines=recheckLines(result);if(!lines)return none(`${counts}, and the result has no ${FINDINGS_HEADING} heading`);
+ const named=[],unnamed=[];
+ // An id with its source mark ("M1 [source <hash>]": a split review numbers its findings itself, recheckSection). The mark
+ // is read wherever it sits in the line; a line with two different marks has none (which it means cannot be told).
+ const finding=line=>{
+  const m=/^\**\s*([HM]\d{1,4})\b\**(?:\s*source ([a-fA-F0-9]{64})\b)?/.exec(line);if(!m)return null;
+  const marks=new Set([...line.matchAll(/\[source ([a-fA-F0-9]{64})\]/g)].map(x=>x[1].toLowerCase()));if(m[2])marks.add(m[2].toLowerCase());
+  return {id:m[1],source:marks.size===1?[...marks][0]:null};
+ };
+ const opened=[];
+ for(const line of lines.open){if(NOTE_LABEL.test(line))continue;const f=finding(line);if(f){named.push(f.id);opened.push(f);}else unnamed.push(line);}
+ // (owner-approved design, the escalation of re-check M3) An open line and a resolved line of the same id are two findings
+ // only when both carry a source mark and the marks differ. A line without a mark matches on the id alone, so an id this
+ // result also gives as resolved is named both ways and which is meant cannot be told (fail closed).
+ const resolvedFindings=lines.resolved.map(finding).filter(Boolean);
+ const both=opened.filter(f=>resolvedFindings.some(r=>r.id===f.id&&(!r.source||!f.source||r.source===f.source))).map(f=>f.id);
+ if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved (two lines of one id are two findings only when both carry "[source <status SHA-256>]" of the review that raised each and the marks differ; a line without the mark, or with two different marks, is matched on the id alone)`);
+ // The reached questions this re-check was asked about, answered unresolved (the strict answer form: a note that only
+ // names a question is not an answer). A question answered more than once is not one (questionResponseProblem stops it).
+ const asked=Array.isArray(review.inScopeQuestions)?review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];
+ const read=asked.length?questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked}):null,replies=read?.replies??new Map();
+ // The answer lines as written (an alias or a source mark is recorded in the canonical form), by their line index.
+ const resultLines=String(result??'').split(/\r\n?|\n/g),answerLines=new Set([...(read?.written?.values()??[])].flat().map(index=>resultLines[index]?.trim().replace(/^- /,'')));
+ const answered=asked.map(entry=>entry.id).filter(id=>{const lines=replies.get(id)??[];return lines.length===1&&lines[0].startsWith(`- ${id}: unresolved`);});
+ const ids=[...named,...answered],highs=named.filter(id=>id.startsWith('H')).length;
+ // An open line that names High or Medium without an id is a finding that cannot be told: even when the ids happen to
+ // match the verdict count, a decision could be bound to another finding than the one left open (fail closed).
+ const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!answerLines.has(line.trim()));
+ if(!without.length&&highs===verdict.high&&ids.length===verdict.high+verdict.medium&&distinct(ids))return {ids,why:null};
+ const told=ids.length?` (${[...named.map(id=>`${id}${id.startsWith('H')?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
+ const shown=without.length?`; ${without.slice(0,3).map(line=>`the open line ${JSON.stringify(line.length>OPEN_LINE_SHOWN?`${line.slice(0,OPEN_LINE_SHOWN)}…`:line)} has no High or Medium id`).join('; ')}${without.length>3?` (and ${without.length-3} more)`:''}`:'; no other open line names High or Medium';
+ const why=!distinct(ids)?`the open lines name an id more than once (${ids.join(', ')})`:highs!==verdict.high?`the open lines name ${highs} High`:`the open lines name ${ids.length}${told}`;
+ return none(`${counts}, and ${why}${shown}`);
 }
 /** When a review was done (its finding can be decided only after it). */
 export const reviewEndedAt=status=>status?.finishedAt??status?.completedAt??null;

@@ -33,7 +33,7 @@ import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingFullId,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
+import {undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,findingFullId,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
@@ -1140,8 +1140,9 @@ export function openIds(status,resultText){
   const list=findingsCatalogue(resultText),ids=list?.filter(f=>f.severity!=='Low').map(f=>oneLine(f.id,12));
   return ids?.length===v.high+v.medium&&ids.every(Boolean)?ids.join(', '):counts;
  }
- const lines=recheckLines(resultText)?.open??[],ids=lines.map(l=>/^\**\s*([HM]\d+)\b/.exec(l)?.[1]).filter(Boolean);
- return ids.length===v.high+v.medium?ids.join(', '):counts;
+ // #2575: the open lines' ids and the reached questions answered unresolved, as merge-check identifies them.
+ const ids=openFindingsOf({status,result:resultText});
+ return ids?.length?ids.join(', '):counts;
 }
 /** The way to answer a finding the parent finds does not hold (review-and-remediation: return it with the basis): the
  * Reviewer of the re-check judges it; a High or Medium is never left as a record. The form is one review-run accepts. */
@@ -1319,7 +1320,10 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  // names the one command to run next.
  if(settled.size)out.push(`ASC review-run: 判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>`${f.id} → ${f.question} ${f.decision}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
  const unbound=(findingDecisions?.open??[]).filter(id=>!settled.has(id));
- if(unbound.length&&questions.length)out.push(`ASC review-run: 判断者が決めた質問と同じ中身の指摘を、判断者の発言でその質問に結び付けるときの指摘のid（review.md「質問の処置」の4）: ${unbound.join('、')}`);
+ // #2575: the unresolved answer of a reached question is settled by the decision on that question itself, not by a binding.
+ const answers=unbound.filter(id=>findingQuestion(id)),toBind=unbound.filter(id=>!findingQuestion(id));
+ if(toBind.length&&questions.length)out.push(`ASC review-run: 判断者が決めた質問と同じ中身の指摘を、判断者の発言でその質問に結び付けるときの指摘のid（review.md「質問の処置」の4）: ${toBind.join('、')}`);
+ if(answers.length)out.push(`ASC review-run: 未解決のMediumのうち、届いた質問への未解決の回答（その質問の判断者の決定（asc-question-decision <id> 対象外・保留）がこの再確認の後にあれば、merge-checkが決着とみなす。review.md「質問の処置」）: ${answers.map(id=>`${id} → ${findingQuestion(id)}`).join('、')}`);
  if(v.high+v.medium>0&&allSettled)out.push('ASC review-run: 未解決のHigh・Mediumは、すべて判断者の決定に結び付いている。是正も再確認もしない。次の1つ: 上の--review-statusでmerge-checkを実行する');
  else if(v.high+v.medium>0){
   // (CodeRabbit on 01513982e) With some findings settled, only those bound to no decision are open (their full ids).

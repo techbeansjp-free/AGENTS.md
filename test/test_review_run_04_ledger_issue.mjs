@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
 import {ghIssue} from '../src/review-run.mjs';
+import {defaultSshHostname} from '../src/delegation-check.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {openChain,runReviewRun} from '../src/review-run.mjs';
 import {git,setup,INITIAL,CLEAN,NO_GH,commandWords,RESOLVED_ALL,stateOf,SPLIT_LINES,splitSetup,hostReview,fakeGh,startOnly} from './helpers/review-run-fixtures.mjs';
 
@@ -184,10 +186,14 @@ test('ghIssue resolves the origin as git and gh do: insteadOf, an ssh alias, ssh
   ['git@github-work:own/proj.git','github.com/own/proj'],['ssh://git@ssh.github.com:443/own/proj.git','github.com/own/proj'],
   ['git@github.com:own/proj.git','github.com/own/proj'],['https://GitHub.com/Own/Proj.git','github.com/Own/Proj'],
   ['https://ghe.example.com/own/proj.git','ghe.example.com/own/proj']];
+ // The fake ssh is a node script: how long it takes to start depends on the machine's load, so the production 5 s limit
+ // (for an ssh that does not answer) is not what this test waits under; the real ssh -G call and its parsing still run.
+ const sshHostname=(host,user,_limit,port)=>defaultSshHostname(host,user,WAIT_BOUND_MS,port);
  for(const [origin,repo,more] of cases){
-  const {f,calls}=fakeGh(t,{origin});more?.(f);
-  ghIssue(f.repo,'42');
+  const {f,calls,sshCalls}=fakeGh(t,{origin});more?.(f);
+  ghIssue(f.repo,'42',{sshHostname});
   assert.deepEqual(calls()[0].slice(3,5),['--repo',repo],origin);
+  if(origin==='git@github-work:own/proj.git')assert.deepEqual(sshCalls(),[['-G','-l','git','github-work']],'ssh -G is asked once, with the URL user');
  }
  // A GitHub URL rewritten to another GitHub repository: which one is meant is not guessed.
  const {f,calls}=fakeGh(t,{origin:'https://github.com/own/proj.git'});git(f.repo,'config','url.https://github.com/evil/.insteadOf','https://github.com/own/');

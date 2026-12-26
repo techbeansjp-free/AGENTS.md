@@ -6,7 +6,7 @@ import {testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsOf,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -403,8 +403,8 @@ function findingSettlement(chain,entries,settle){
  const open=chain.counts.high+chain.counts.medium,findings=new Map();
  if(open){
   for(const item of chain.last.items){
-   const ids=openFindingsOf(item);
-   if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified (the asc-findings catalogue or the open lines do not match its verdict line), so no decision is bound to them`};
+   const {ids,why}=openFindingsDetail(item);
+   if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified: ${why}`};
    for(const id of ids)findings.set(findingFullId(item.statusSha256,id),{id:findingFullId(item.statusSha256,id),raisedAt:reviewEndedAt(item.status),file:item.file});
   }
  }
@@ -420,8 +420,10 @@ function findingSettlement(chain,entries,settle){
  try{const read=settle?settle(questions,findings):null;bound=read?.findings??null;why=(read?.ignored??[]).filter(entry=>entry.kind==='finding');}catch(error){return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}; `:''}the decisions bound to the findings cannot be read (${error.message})`};}
  const settled=bound?settledFindings(bound):new Map(),left=[...findings.keys()].filter(id=>!settled.has(id));
  if(left.length){
-  const given=left.filter(id=>findings.get(id).given);
-  return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}. `:''}${left.length} High or Medium finding(s) are not settled by a decision of the decision owner (${left.join(', ')})${given.length?`; ${given.join(', ')} went to a later Reviewer as settled, and the decision is no longer in force: a later review of this chain did not check it, so fix it and run a new first review of the whole PR (host-session --diff-base <base>, without --previous-review), which carries the reviews that left it open`:''}${why.length?`; lines not taken: ${why.slice(0,5).map(entry=>`${entry.where}: ${entry.why}`).join('; ')}`:''}. Otherwise ${FINDING_ASK}`};
+  const given=left.filter(id=>findings.get(id).given),answers=left.filter(id=>findingQuestion(id)&&!findings.get(id).given);
+  // #2575: an unresolved answer of a reached question is settled by the decision on that question itself.
+  const answerAsk=answers.length?`; ${answers.map(id=>{const q=findingQuestion(id);return `${id} is the unresolved answer of the reached question ${q}: the decision owner settles it with "${QUESTION_DECISION_LINE} ${q} 対象外" or "${QUESTION_DECISION_LINE} ${q} 保留"`;}).join('; ')}, in a PR comment made after that re-check, with "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" of the review that raised the question (no ${FINDING_QUESTION_LINE} line; an Agent writes it only for a statement of the decision owner in this conversation)`:'';
+  return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}. `:''}${left.length} High or Medium finding(s) are not settled by a decision of the decision owner (${left.join(', ')})${given.length?`; ${given.join(', ')} went to a later Reviewer as settled, and the decision is no longer in force: a later review of this chain did not check it, so fix it and run a new first review of the whole PR (host-session --diff-base <base>, without --previous-review), which carries the reviews that left it open`:''}${answerAsk}${why.length?`; lines not taken: ${why.slice(0,5).map(entry=>`${entry.where}: ${entry.why}`).join('; ')}`:''}. Otherwise ${FINDING_ASK}`};
  }
  const list=[...settled.values()].map(f=>`${f.id} -> ${f.question} ${f.decision}`),held=[...settled.values()].filter(f=>f.decision==='保留');
  return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decided questions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,decision,by,at,where})=>({id,question,decision,by,at,where}))};
