@@ -912,6 +912,7 @@ function cdTarget(cmd,words,k,run,cdpath,src,bound,depth){
 // as resetWhy finds it, by .git upwards). Not known (null): where the Bash command may set the variable it reads (HOME,
 // PWD, IFS for an unquoted one, GIT_*), where the environment sets GIT_DIR and the like, or where git would not give that
 // top (inside .git, a .git file whose gitdir is not there, a checkout owned by another user: safe.directory).
+const GIT_PLACE=/\bGIT_(?:DIR|WORK_TREE|COMMON_DIR)\b/;
 const OUTSIDE_READS=(top,name)=>new RegExp(`\\b${name}\\b`).test(top.replace(new RegExp(`\\$\\{?${name}\\}?`,'g'),''));
 const SPLITS=/[\s*?[\]]/;
 function knownOperand(a,src,run,bound,depth){
@@ -963,13 +964,22 @@ function sourceStays(v,run,bound,src,depth){
  if(bound.writtenUnknown||bound.touchedAll||bound.touched?.has('*')||p.split('/').some(k=>k&&bound.touched?.has(k)))return false;
  if((bound.top??src).split(P.basename(f)).length>2)return false;
  const t=localText(f,bound,new Set());
- return typeof t==='string'&&keepsPlace(t);
+ return typeof t==='string'&&keepsPlace(t,bound.top??src);
 }
-function keepsPlace(text){
+// review 009 M1: what the file sets is in force for the commands after it, as if written there: a GIT_ or npm_config_
+// variable (where git and npm work: GIT_DIR, GIT_WORK_TREE, npm_config_call), or a function named as a word of the
+// Bash command (git(){ command git -C /other "$@"; } before git reset --hard) leaves the place not known
+const FN_NAME=(list,k)=>list[k+1]?.scope==='('&&list[k+2]?.scope===')'&&list[k].words?.length?word(list[k].words.at(-1)):null;
+function keepsPlace(text,top){
  let list;try{list=commands(lex(text));}catch{return false;}
- for(const cmd of list){
+ const used=new Set(top.split(/[^\w.-]+/));
+ for(let k=0;k<list.length;k++){
+  const cmd=list[k];
   if(!cmd.words)continue;
-  const ws=cmd.words.map(word);
+  const ws=cmd.words.map(word),fn=FN_NAME(list,k);
+  if(fn!==null&&used.has(fn))return false;
+  for(let x=0;x<ws.length-1;x++)if(ws[x]==='function'&&used.has(ws[x+1].replace(/\(\)$/,'')))return false;
+  if(ws.some(w=>/\bGIT_[A-Z_]/.test(w)||/\bnpm_config_/i.test(w)))return false;
   if(ws.some(w=>SOURCE_MOVES.has(w)||/^(?:CDPATH|HOME|PWD|IFS)(?:\+?=|$)/.test(w)))return false;
   let j=0;while(j<ws.length&&(SOURCE_RESERVED.has(ws[j])||/^[A-Za-z_]\w*\+?=/.test(ws[j])))j++;
   if(j>=ws.length)continue;
@@ -2997,16 +3007,29 @@ function operandFiles(command,bound,cwd,ctx){
  // reason names the bound (the text bound of readTexts is not one of them: it is not named)
  const over=()=>{bound.fileLimit=true;return UNREADABLE;};
  if(!readTexts(command,b,texts))return UNREADABLE;
- const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false;
- for(const t of texts){
-  const ws=t.split(OPERAND_SPLIT);
+ const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false,top=false;
+ // #2565 (review 009 M2): the places that cdTarget knows (knownOperand) are known here too: cd "$PWD" stays among the
+ // directories looked in already, cd "$(git rev-parse --show-toplevel)" adds the tops of their checkouts. Where the
+ // Bash command or the environment may change them (PWD, IFS, GIT_), they are not known, as before.
+ const whole=bound.top??command,pwdKnown=!OUTSIDE_READS(whole,'PWD'),topKnown=!bound.gitEnv&&!/\bGIT_[A-Z_]+/.test(whole);
+ const quotedOnly=/\bIFS\b/.test(whole);
+ const known=t=>t.replace(/((?:^|[\s;&|(])(?:cd|pushd)\s+)("?)(\$PWD|\$\{PWD\}|\$\(git rev-parse --show-toplevel\))\2(?=[\s;&|)]|$)/g,(m,pre,q,x)=>{
+  if(!q&&quotedOnly)return m;
+  if(x.startsWith('$(')){if(!topKnown)return m;top=true;return `${pre}\u0000`;}
+  return pwdKnown?`${pre}\u0000`:m;
+ });
+ for(const t0 of texts){
+  const t=known(t0),ws=t.split(OPERAND_SPLIT);
   for(let i=0;i<ws.length;i++){
    let w=ws[i];
+   if(w==='\u0000')continue;
    // review 004 M1: a directory that is not a literal (cd "$D", cd, cd -): the files named may be there
-   if(/^(?:cd|pushd)$/.test(w)&&(!ws[i+1]||ws[i+1]==='-'||/[$*?[{]/.test(ws[i+1])))lost=true;
+   // (review 009 M2: a text of one word is a word of a text read already, as readTexts gives them: cd there is not a cd
+   // without an operand)
+   if(/^(?:cd|pushd)$/.test(w)&&ws.length>1&&ws[i+1]!=='\u0000'&&(!ws[i+1]||ws[i+1]==='-'||/[$*?[{]/.test(ws[i+1])))lost=true;
    // #2565: cd ~ and cd ~/… are in HOME (bases); without HOME, and for ~user, ~+ and ~-, the directory is not known
    if(/^(?:cd|pushd)$/.test(w)&&ws[i+1]?.startsWith('~')&&(!bound.home||!/^~(?:\/|$)/.test(ws[i+1])))lost=true;
-   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return over();}
+   if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&ws[i+1]!=='\u0000'&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return over();}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
    // a ~/ path where HOME is not known cannot be found: it asks where a place reads it as code (review 004 M1, L1)
@@ -3019,6 +3042,10 @@ function operandFiles(command,bound,cwd,ctx){
  // passes: a data file there is not read)
  if(!cwd||lost){for(const w of words)if(bound.codeWords?.has(w))return UNREADABLE;}
  const bases=[...dirs].map(d=>d==='~'&&bound.home?bound.home:d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).filter(d=>!d.startsWith('~')).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
+ if(top){
+  for(const b of [...bases]){const g=gitRoot(physicalThere(b));if(g&&!bases.includes(g.root))bases.push(g.root);}
+  if(bases.length>OPERAND_DIRS*2)return over();
+ }
  // review 006 M1 (A before B): a file that cannot be read does not stop the others being read for a sign (cat big.sh
  // deploy.sh | sh asks as cat deploy.sh big.sh | sh does); the hits say that one was not read (unreadable)
  const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
@@ -3620,7 +3647,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // #2311 (review M2): input in an option or in the subcommand (git % reset --hard; % may be --git-dir=…) may put
     // reset further on: read as a reset in a place not known
     const shifted=sub!=='reset'&&fedBy(reps??[],cw,[])&&cw.includes('reset')&&cw.includes('--hard');
-    if(sub==='reset'&&args.includes('--hard')||shifted){const why=resetWhy(shifted?null:d,ctx.cwd);if(why)return why;}
+    // #2565 (review 009 M1): GIT_DIR or GIT_WORK_TREE (named in the Bash command, set in the hook's environment) points
+    // git at another repository: the place of the reset is not known
+    if(sub==='reset'&&args.includes('--hard')||shifted){const why=resetWhy(shifted||bound.gitPlace||GIT_PLACE.test(bound.top??command)?null:d,ctx.cwd);if(why)return why;}
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
   }
@@ -3776,7 +3805,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k))},op=checkExternal(command,{cwd},0,bound);
+ const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k))},op=checkExternal(command,{cwd},0,bound);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];

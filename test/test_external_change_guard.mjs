@@ -2349,7 +2349,7 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
  for(const d of [home,repo,other,inner,path.join(repo,'scripts'),path.join(repo,'.venv','bin')])fs.mkdirSync(d,{recursive:true});
  for(const d of [repo,other])assert.equal(spawnSync('git',['init','-q',d]).status,0);
  const put=(f,s)=>fs.writeFileSync(f,s);
- for(const d of [repo,other,home]){put(path.join(d,'ok.sh'),'echo ok\n');put(path.join(d,'deploy.sh'),'terraform apply\n');}
+ for(const d of [repo,other,home]){put(path.join(d,'ok.sh'),'echo ok\n');put(path.join(d,'deploy.sh'),'terraform apply\n');put(path.join(d,'x.js'),'console.log(1)\n');}
  put(path.join(repo,'ok.py'),'print(1)\n');put(path.join(repo,'scripts','x.mjs'),'console.log(1)\n');
  // a python venv's activate (a function, $, a comment that names source): it does not move the shell
  put(path.join(repo,'.venv','bin','activate'),fs.readFileSync(new URL('./fixtures/venv-activate.txt',import.meta.url),'utf8'));
@@ -2366,7 +2366,8 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
  // in another checkout asks with the same reason, and in the session's own checkout passes
  const same=[['cd ~/x',`cd ${sq(other)}`],['cd ~',`cd ${sq(home)}`],['cd "$PWD"',`cd ${sq(repo)}`],['cd $PWD',`cd ${sq(repo)}`],
   ['cd "$(git rev-parse --show-toplevel)"',`cd ${sq(repo)}`],['source .venv/bin/activate',':']];
- for(const [form,abs] of same)for(const tail of ['git reset --hard','bash deploy.sh','bash ok.sh']){
+ // (review 009 M2: also the files given as code that the files named are read for: cat ok.sh | sh, node -e "$(cat x.js)")
+ for(const [form,abs] of same)for(const tail of ['git reset --hard','bash deploy.sh','bash ok.sh','cat ok.sh | sh','cat deploy.sh | sh','node -e "$(cat x.js)"']){
   assert.deepEqual(d(`${form} && ${tail}`),d(`${abs} && ${tail}`),`${form} && ${tail}`);
  }
  assert.match(d('cd ~/x && git reset --hard').reason,new RegExp(`別の作業場所（${other.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）`));
@@ -2389,6 +2390,19 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
  // a source whose place stays known still asks for a git reset --hard in another checkout and for its own listed operations
  assert.match(d(`cd ${sq(other)} && source ${sq(path.join(repo,'env.sh'))} && git reset --hard`).reason,/別の作業場所/);
  put(path.join(repo,'bad.sh'),'terraform apply\n');assert.equal(d('source ./bad.sh && bash ok.sh')?.decision,'ask');
+ assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && node -e "$(cat x.js)"',inner,env),null);
+ for(const c of ['PWD=/tmp; cd "$PWD" && cat ok.sh | sh','cd "$D" && cat ok.sh | sh','GIT_DIR=/x; cd "$(git rev-parse --show-toplevel)" && cat ok.sh | sh'])assert.equal(d(c)?.decision,'deny',c);
+ // review 009 M1: a sourced file that points git elsewhere (a GIT_ variable, a function named as a word of the command)
+ // leaves the place of git reset --hard not known (asked, as on main); so does GIT_DIR in the command or the environment
+ put(path.join(repo,'gitenv.sh'),'export GIT_DIR=/other/.git GIT_WORK_TREE=/other\n');put(path.join(repo,'gitfn.sh'),'git(){ command git -C /other "$@"; }\n');
+ put(path.join(repo,'npmenv.sh'),'export npm_config_call=ls\n');
+ for(const c of ['source ./gitenv.sh && git reset --hard','source ./gitfn.sh && git reset --hard','export GIT_DIR=/other/.git; git reset --hard','GIT_WORK_TREE=/o git reset --hard'])
+  assert.match(d(c)?.reason??'',/git reset --hard の作業場所が静的に決まらない/,c);
+ assert.match(decide('git reset --hard',repo,{...env,GIT_DIR:path.join(other,'.git')})?.reason??'',/作業場所が静的に決まらない/);
+ for(const c of ['source ./gitenv.sh && cd "$(git rev-parse --show-toplevel)" && bash ok.sh','source ./npmenv.sh && bash ok.sh'])assert.equal(d(c)?.decision,'deny',c);
+ // (the function's own git -C with "$@" is a sign: asked)
+ assert.equal(d('source ./gitfn.sh && bash ok.sh')?.decision,'ask');
+ assert.equal(d('source ./env.sh && git reset --hard'),null);
  // without HOME, outside a checkout and with GIT_DIR in the environment, the place is not known (refused)
  assert.equal(decide('cd ~/x && bash ok.sh',repo,{})?.decision,'deny');
  assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',home,env)?.decision,'deny');
