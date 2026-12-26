@@ -12,10 +12,11 @@
 // before each run only when the process allows it (node --expose-gc; npm test and CI do not pass it, so there the
 // measuring again is what keeps an outlier from failing). A quadratic form stays about 16 times in every round.
 import assert from 'node:assert/strict';
-// TIMES and FLOOR are exported for test/test_linear_time.mjs, which sizes its quadratic form past the floor (#2539).
+// TIMES, FLOOR and once are exported for test/test_linear_time.mjs, which sizes its quadratic form past the floor with
+// the same clock (#2539).
 export const TIMES=9,FLOOR=5;
 const RUNS=3,ATTEMPTS=3;
-const once=f=>{globalThis.gc?.();const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
+export const once=f=>{globalThis.gc?.();const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
 /** Asserts that run(make(4*n)) takes less than TIMES times the CPU time of run(make(n)) (plus the floor), the best of
  * the runs of up to ATTEMPTS rounds. make(n): the input of size n. */
 export function assertLinear(run,make,label,n=16000){

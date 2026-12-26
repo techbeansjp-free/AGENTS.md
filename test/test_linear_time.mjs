@@ -1,7 +1,7 @@
 // #2344: assertLinear keeps telling a quadratic form while it measures again (test/helpers/linear-time.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertLinear,FLOOR,TIMES} from './helpers/linear-time.mjs';
+import {assertLinear,FLOOR,once,TIMES} from './helpers/linear-time.mjs';
 
 // Each step scans the whole input from its end: n/16 scans of n characters.
 const quadratic=s=>{let x=0;for(let i=0;i<s.length;i+=16)x+=s.lastIndexOf('\0',s.length-1)+s.indexOf('\0',i);return x;};
@@ -19,11 +19,10 @@ const counted=f=>{const runs=new Map();return {runs,run:s=>{runs.set(s.length,(r
 // long input (about 35 ms) fell within it. A quadratic form takes about 16 times, so it fails only while
 // 16*a > TIMES*(a+FLOOR), that is a > 6.4 ms; the size grows (by the square root of 2) until the short input takes 4 times
 // FLOOR (20 ms) or more, where the long one is about 320 ms or more against a bound of about 225 ms on any machine.
-const CPU=f=>{const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
 const sized=(f,ms)=>{
  let n=2000;
- // best of 3 runs, so that a run slowed by the load does not stop the growth early
- while(Math.min(...[0,1,2].map(()=>CPU(()=>f(make(n))))) < ms&&n<256000)n=Math.ceil(n*Math.SQRT2);
+ // best of 3 runs, measured as assertLinear does (once), so that a run slowed by the load does not stop the growth early
+ while(Math.min(...[0,1,2].map(()=>once(()=>f(make(n))))) < ms&&n<256000)n=Math.ceil(n*Math.SQRT2);
  return n;
 };
 
