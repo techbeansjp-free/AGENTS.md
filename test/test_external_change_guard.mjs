@@ -2286,3 +2286,34 @@ test('#2576: mise exec reads its value options and -c, and a program is not the 
  for(const c of ['scp host:x ./d && ./d','./fetch.sh host:x && ./run.sh','./d a:b; ./d a:b','./d a:b > ./d','curl -o ./d https://x && ./d'])
   assert.notEqual(decide(c)?.decision??null,null,c);
 });
+// #2576 (review H1): the directory that a launcher's option moves the command to (mise exec -C/--cd, uv run --directory,
+// conda run --cwd) is where the command runs, as for env -C: a reset there and a script named relative to it are read there.
+test('#2576 (review H1): a launcher\'s directory option moves the command it starts',t=>{
+ const dir=tempDir('asc-external-launch-dir-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'b','work');
+ for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.mkdirSync(path.join(wt,'src'));
+ fs.writeFileSync(path.join(work,'deploy.sh'),'gh release create v1\n');
+ const W=sq(work),S=sq(path.join(wt,'src'));
+ for(const c of [`mise exec --cd ${W} -- git reset --hard`,`mise exec -C ${W} -- git reset --hard`,`mise -C ${W} exec -- git reset --hard`,
+  `mise exec --cd=${work} -- git reset --hard`,`mise exec -C${work} -- git reset --hard`,`uv run --directory ${W} git reset --hard`,
+  `conda run --cwd ${W} git reset --hard`,'mise exec --cd "$D" -- git reset --hard',`mise exec --cd ${W} -- ./deploy.sh`,`env -C ${W} ./deploy.sh`,
+  `env -C ${W} bash deploy.sh`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ for(const c of [`mise exec --cd ${S} -- git reset --hard`,'mise exec -- git reset --hard',`mise exec --cd ${W} -- npm run --silent format:check`])
+  assert.equal(decide(c,wt),null,c);
+});
+// #2576 (review M1, M2, M3, Q1): a quote-like value that interpolates is not a constant; code read after the text is not
+// hidden by a comment; mise's -c and the code options of tar, rsync and scp are read with the value in the same word; a
+// URL among a program's operands is still a fetch that a later run of it may run.
+test('#2576 (review M1-M3, Q1): perl interpolations stay values, moved code stays code, glued code options are read',()=>{
+ for(const c of ["perl -e 'eval qq{$code}'","perl -e 'system qq{rm $f}'","perl -e 'system(s/x/$c/r)'","perl -e 'open(F, qq{|$c})'","perl -e 'exec qq($cmd)'",
+  "perl -pi -e 's/x/system($1)/e # note' f","perl -pe 's/a/1 # x/e; s/b/system($c)/e' f"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["mise exec -c'gh release create v1'","mise exec -qc 'gh release create v1'","mise exec -qc'gh release create v1'","rtx exec -c'gh release create v1'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['tar -I"$c" -xf a.tar',"rsync -e\"$c\" a host:b","scp -S\"$c\" a host:b"])
+  assert.notEqual(decide(c)?.decision??null,null,c);
+ assert.equal(decide("mise exec -c'ls -la'"),null);
+ assert.equal(decide('./tool https://x/p.js')?.decision,'ask');
+});

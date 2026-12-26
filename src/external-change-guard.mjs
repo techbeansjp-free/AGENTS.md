@@ -1437,7 +1437,7 @@ const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|proje
 // mise (and rtx, its former name) exec: the options that take a value (mise exec --help, mise --help: -C/--cd DIR, -E/--env
 // ENV, -j/--jobs N, -c/--command CODE, read as shell code by codeOptions, the sandbox options), before exec or after it;
 // its operands before -- are tools (node@24), and the command is after -- (tools: each operand is still read as one)
-const MISE={sub:/^(?:exec|x)$/,tools:true,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
+const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd=|-C)(.+)$/s,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
@@ -1453,7 +1453,8 @@ const LAUNCHERS=new Map([
  ...'chrt taskset chroot'.split(' ').map(n=>[n,{skip:1}]),['sg',{skip:1,join:true}],
  // ssh: its options that take a value (OpenSSH ssh(1)); every other option takes none
  ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
- ['uv',{sub:/^run$/,value:UV_VALUE}],...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/}]),
+ ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
+ ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
  ...'poetry pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
  ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
  ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],...'pnpm yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/}]),
@@ -1506,6 +1507,21 @@ function launchStarts(cw){
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
 const CUT_STARTS=Object.freeze([-1]);
+// The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd) run the command
+// that starts at k in, in order ('$': a word with an expansion, or no word after the option)
+function launchDirs(cw,k){
+ const spec=LAUNCHERS.get(base(cw[0])),out=[];
+ if(!spec?.dir)return out;
+ for(let i=1;i<k;i++){
+  const w=cw[i];
+  if(w==='--')break;
+  if(spec.dir.test(w)){out.push(cw[i+1]??'$');i++;continue;}
+  const m=spec.dirGlued.exec(w);
+  if(m){out.push(m[1]);continue;}
+  if(spec.value?.test(w))i++;
+ }
+ return out.map(d=>/[$`]/.test(d)?'$':d);
+}
 function launchAt(cw){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw);
@@ -1534,7 +1550,10 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // --exec of a program not known to take another value there (a shell, an interpreter or a runner not in the tables above:
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
-const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/,mise:/^-c$/,rtx:/^-c$/};
+// #2576 (review M3): also with the value in the same word (tar -I"$c", rsync -e'ssh -x', mise exec -c'…'), and mise's -c
+// after its one-letter flags (-qc, -qc'…')
+const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/,mise:/^-[qvy]*c$/,rtx:/^-[qvy]*c$/};
+const CODE_GLUED={tar:/^-[IF](.+)$/s,rsync:/^-e(.+)$/s,scp:/^-S(.+)$/s,sftp:/^-S(.+)$/s,mise:/^-[qvy]*c(.+)$/s,rtx:/^-[qvy]*c(.+)$/s};
 // The commands that may take the input that xargs or parallel append (no replacement string): those known to take no
 // code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
 // -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
@@ -1574,6 +1593,8 @@ function codeOptions(n,cw){
    continue;
   }
   const e=v.indexOf('='),name=e<0?v:v.slice(0,e),long=v.startsWith('--');
+  const glued=!long&&Object.hasOwn(CODE_GLUED,n)?CODE_GLUED[n].exec(v):null;
+  if(glued&&!CODE_SHORT[n].test(v)){out.push({i,v:glued[1],shell:true});continue;}
   const shell=long&&CODE_LONG.test(name)||Object.hasOwn(CODE_SHORT,n)&&CODE_SHORT[n].test(v);
   if(!shell&&!(generic&&GENERIC_CODE.test(name)))continue;
   if(long&&e>=0)out.push({i,v:v.slice(e+1),shell});
@@ -2265,14 +2286,18 @@ function perlCode(t){
   }
   let f=end;while(f<t.length&&/[a-zA-Z]/.test(t[f]))f++;
   const flags=t.slice(end,f),list=w==='tr'||w==='y'||w==='q'||w==='qw';
+  // the code is read on lines of its own (a # in the text before it does not hide it); a value that interpolates (a
+  // variable in qq, a pattern or the replacement of s///r) is not a constant: "$x" in its place
   let code='';
-  if(!list&&(PERL_BLOCK.test(p1)&&w!=='qq'||d!=="'"&&PERL_INTERP.test(p1)))code+=`;${p1};`;
+  if(!list&&(PERL_BLOCK.test(p1)&&w!=='qq'||d!=="'"&&PERL_INTERP.test(p1)))code+=`\n;${p1};\n`;
+  let value=!list&&d!=="'"&&/[$@]/.test(p1);
   if(w==='s'){
    const e=(flags.match(/e/g)??[]).length;
-   if(e)code+=`;${p2};${e>1?'eval($&);':''}`;
-   else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`;${p2};`;
+   if(e)code+=`\n;${p2};${e>1?'eval($&);':''}\n`;
+   else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`\n;${p2};\n`;
+   if(e||d2!=="'"&&/[$@]/.test(p2))value=true;
   }
-  return {end:f,code};
+  return {end:f,code,value};
  };
  // whether a term (not an operator) is expected at j: a / there starts a pattern
  const term=j=>{
@@ -2300,9 +2325,9 @@ function perlCode(t){
   else{i++;continue;}
   r=quoted(w,at);
   if(!r)return t;
-  out+=`${t.slice(last,i)}''`;tail+=r.code;i=last=r.end;
+  out+=`${t.slice(last,i)}${r.value?'"$x"':"''"}`;tail+=r.code;i=last=r.end;
  }
- return last?out+t.slice(last)+tail:t;
+ return last?`${out+t.slice(last)}\n${tail}`:t;
 }
 function runsCode(n,t){
  if(interpKind(n)==='perl')t=perlCode(t);
@@ -2477,13 +2502,13 @@ const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
 // #2576: a file w (written) that only the program named by a path in the run r may write, as a fetch by the remote words
 // among that program's own operands (./gradlew app:build, mise exec --cd d -- ./x.sh host:p: clones): the program is read
 // when it starts, before it writes, so the write is not a script that it runs. A write by another command or reading, a
-// redirection, a name written, or a remote word before the program (a launcher's option) is not one.
+// redirection, a name written, a URL, or a remote word before the program (a launcher's option) is not one.
 function selfWrite(w,r){
  if(r.kind!=='exec'||!r.cw||w.other||!w.by?.length)return false;
  const n=r.cw.length;
  return w.by.every(b=>{
   const off=b.cw.length-n;
-  return off>=0&&r.cw.every((x,i)=>b.cw[off+i]===x)&&b.remote.length>0&&b.remote.every(i=>i>off);
+  return !b.url&&off>=0&&r.cw.every((x,i)=>b.cw[off+i]===x)&&b.remote.length>0&&b.remote.every(i=>i>off);
  });
 }
 const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
@@ -2726,7 +2751,8 @@ function recordWrites(cmd,vs,bound,text,piped){
   const n=base(cw[0]);
   if(clones(n,cw)){
    // the remote words (host:path) that may make it a fetch, for selfWrite
-   bound.by={cw,remote:cw.flatMap((x,i)=>i>0&&REMOTE.test(x)?[i]:[])};
+   // (a URL is not one: review Q1)
+   bound.by={cw,remote:cw.flatMap((x,i)=>i>0&&REMOTE.test(x)?[i]:[]),url:cw.some((x,i)=>i>0&&/^[a-z][\w+.-]*:\/\//i.test(x))};
    bound.cloning=true;wrote(bound,'*');bound.cloning=false;bound.by=null;
    if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
    continue;
@@ -3427,7 +3453,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     const sub=commandReadings(rd.cw.slice(k),true);
     if(sub.cut){bound.left=-1;return CUT;}
     rds.calls.push(...sub.calls);rds.runs.push(...sub.runs);
-    for(const x of sub)rds.push({...x,dirs:[...rd.dirs,...x.dirs],reps:[...rd.reps,...x.reps],npx:rd.npx||x.npx});
+    // #2576 (review H1): the directory that the launcher's option moves it to (mise exec --cd d -- git reset --hard)
+    const moved=launchDirs(rd.cw,k);
+    for(const x of sub)rds.push({...x,dirs:[...rd.dirs,...moved,...x.dirs],reps:[...rd.reps,...x.reps],npx:rd.npx||x.npx});
    }
   }
   // rev2186f: a startup variable among the words after quote removal (#2295: not in the arguments of echo or printf when
@@ -3577,7 +3605,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
   for(const v of [...views,...items]){
-   const fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
+   // #2576 (review H1): a script named relative to the directory that a wrapper or a launcher moves it to (env -C d
+   // ./x.sh, mise exec --cd d -- ./x.sh) is read there
+   const fed=recordRuns(cmd,v,bound,v.at,pipeIn),u=found.get(v);
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
   }
