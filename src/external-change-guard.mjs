@@ -1768,18 +1768,67 @@ function extraCode(cw,lead,cmd){
 }
 const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
 // What a pipe gives the command after it: {texts}, the text that the command before it prints when that is written in
-// the Bash command (cat with only a here-document or a here-string, echo with words that do not expand and no option),
-// else {unknown}. echo itself may read a backslash in its words (zsh, the sh of macOS: \n, \0NNN), and the shell may
+// the Bash command (printedTexts: cat with only a here-document or a here-string, a literal echo, printf with a literal
+// format and arguments), else {unknown}. echo itself may read a backslash in its words (zsh, the sh of macOS: \n, \0NNN), and the shell may
 // change a word with a glob, a brace or a ~: what such an echo prints is not known. prev: the command before the pipe (a scope or nothing: not known).
-function pipeText(prev){
- if(!prev||prev.scope||!prev.words.length)return {unknown:'pipeの内容をcodeとして読む'};
- const w=prev.words,n=base(w[0].v);
- if(n==='cat'&&w.length===1){
-  const s=stdinCode({redirs:prev.redirs},null);
-  if(s?.texts)return {texts:s.texts};
+// #2538: with the text of the Bash command (text: the one its words were lexed from), a word is literal when the shell
+// keeps it as its value: no expansion, no glob, and as written no brace expansion outside quotes and no leading ~ (quoted
+// braces, as in code, are kept; a ~ after an unquoted = or : may expand too: a=~/x); without the text, any brace, ~ or
+// backslash is taken as changed (as before).
+const literalWord=(x,text)=>{
+ if(x.expand||(x.globs??[]).some(k=>'*?['.includes(x.v[k])))return false;
+ if(text===undefined||x.start===undefined)return !/[\\{}]|^~/.test(x.v);
+ const raw=text.slice(x.start,x.adjacent);
+ return !/(?:^|[=:])~/.test(raw.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_'))&&!unquotedBrace(raw);
+};
+// #2538: what a bare printf (printsOnly: not a path, no -v) prints, rendered as printf does (its words are not joined:
+// printf 'terra%sform' '' prints terraform), when every word is literal and its format holds only %s, %% and the escapes
+// \n, \t and \\ (the other directives and escapes, an octal or \x one, %b, a width, differ by shell or may build a text
+// not written): the format is used again while arguments are left. Else null (not known); over PRINTF_LIMIT, not known.
+const PRINTF_LIMIT=1<<16,PRINTF_ESC={n:'\n',t:'\t','\\':'\\'};
+function printfText(w,text){
+ if(!printsOnly(w)||w[0].v!=='printf'||!w.slice(1).every(x=>literalWord(x,text)))return null;
+ const i=w[1]?.v==='--'?2:1,fmt=w[i]?.v;
+ if(fmt===undefined||fmt.startsWith('-'))return null;
+ const parts=[];let lit='',uses=0;
+ for(let k=0;k<fmt.length;k+=2){
+  const c=fmt[k];
+  if(c==='\\'){const e=PRINTF_ESC[fmt[k+1]];if(e===undefined)return null;lit+=e;continue;}
+  if(c!=='%'){lit+=c;k--;continue;}
+  if(fmt[k+1]==='%'){lit+='%';continue;}
+  if(fmt[k+1]!=='s')return null;
+  parts.push(lit,null);lit='';uses++;
  }
- if(n==='echo'&&w.slice(1).every(x=>!x.expand&&!/[\\{}]|^~/.test(x.v)&&!(x.globs??[]).some(k=>'*?['.includes(x.v[k])))&&!w[1]?.v.startsWith('-'))return {texts:[w.slice(1).map(word).join(' ')]};
- return {unknown:'pipeの内容をcodeとして読む'};
+ parts.push(lit);
+ const args=w.slice(i+1).map(word);
+ let out='',a=0;
+ do{
+  for(const p of parts)out+=p??args[a++]??'';
+  if(out.length>PRINTF_LIMIT)return null;
+ }while(uses&&a<args.length);
+ return out;
+}
+// The texts that a command prints when they are known from its words (null: not known): cat with only a here-document or
+// a here-string, echo with literal words and no option (#2538: also echo -n, read both ways: the sh of macOS prints -n),
+// printf (printfText) and : or true (nothing).
+function printedTexts(cmd,text){
+ const w=cmd.words,n=base(w[0].v);
+ if(n==='cat'&&w.length===1){
+  const s=stdinCode({redirs:cmd.redirs},null);
+  if(s?.texts)return s.texts;
+ }
+ if(n==='echo'){
+  const k=w[1]?.v==='-n'?2:1;
+  if(w.slice(k).every(x=>literalWord(x,text)&&!x.v.includes('\\'))&&!w[k]?.v.startsWith('-')){const s=w.slice(k).map(word).join(' ');return k===2?[s,`-n ${s}`]:[s];}
+ }
+ if(n==='printf'){const s=printfText(w,text);if(s!==null)return [s];}
+ if(w.length===1&&(w[0].v===':'||w[0].v==='true'))return [''];
+ return null;
+}
+function pipeText(prev,text){
+ if(!prev||prev.scope||!prev.words.length)return {unknown:'pipeの内容をcodeとして読む'};
+ const t=printedTexts(prev,text);
+ return t?{texts:t}:{unknown:'pipeの内容をcodeとして読む'};
 }
 // The code that a command reads from its standard input: {unknown: why}, {texts} or {file} (null: none). piped: what
 // reaches it from outside its own redirections (a pipe, a group, exec, the shell that runs its code), or null.
@@ -2362,10 +2411,28 @@ function writtenUse(cmd,v,bound,text){
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  if(n==='git'&&!fn&&bound.gitRead)return WRITTEN_USE;
  if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
- const names=bound.unknownNames;
- if(!names?.size)return null;
- const own={fns:bound.fns};
+ const names=bound.unknownNames??new Set();
+ // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
+ // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
+ // load from them (both ways, as a program run: writtenRuns), not only those run as a script (recordRuns)
+ const known=new Set();
+ for(const [k,w] of bound.written??[])if(k!=='*'&&!w.unknown&&w.texts.size)known.add(k);
+ if(!names.size&&!known.size)return null;
+ const own={fns:bound.fns},ran={};
  recordWrites(cmd,[v],own,text);
+ recordRuns(cmd,v,ran);
+ const loads=new Set(),runKeys=new Set((ran.runs??[]).map(r=>r.key));
+ // a module name (mod) names a file by its name without the extension (python3 -m t loads t.py)
+ const load=(k,mod)=>{
+  for(const x of mod?[...known].filter(x=>{const d=x.lastIndexOf('.');return d>0&&x.slice(0,d)===k&&MODULE_EXT.test(x.slice(d));}):[k])
+   if(known.has(x)&&!own.written?.has(x)&&!runKeys.has(x))loads.add(x);
+ };
+ const result=writtenName(cmd,v,bound,names,own,load);
+ for(const k of loads)(bound.runs??=[]).push({key:k,kind:'exec',n});
+ return result;
+}
+function writtenName(cmd,v,bound,names,own,load){
+ const {cw}=v,n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  let ws=cw;
  if(!fn&&DATA_CONSUMERS.has(n)){
   ws=cw.slice(1).filter(w=>/^--?[\w-]+=/.test(w));
@@ -2375,16 +2442,21 @@ function writtenUse(cmd,v,bound,text){
   const src=SHELL.test(n)||OTHER_SHELL.test(n)?shellSource(cw):interpSource(n,cw);
   if(src.at!==undefined)ws=cw.slice(0,src.at+1);
   const mods=bound.unknownModules;
-  if(mods?.size&&INTERP.test(n)&&moduleNames(n,ws).some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_NAME;
+  if(INTERP.test(n)){
+   const mn=moduleNames(n,ws);
+   for(const k of mn)load(k,true);
+   if(mods?.size&&mn.some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_NAME;
+  }
  }
+ for(const w of ws)for(const k of useKeys(w))load(k);
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
-function recordWrites(cmd,vs,bound,text){
+function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
  // what a clone writes (also its output) is not read by git as its settings
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
- const own=cmd.words.length?pipeText(cmd).texts:undefined;
+ const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
  for(const r of cmd.redirs){
   if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
@@ -2402,7 +2474,12 @@ function recordWrites(cmd,vs,bound,text){
   if(!WRITERS.test(n))continue;
   const f=filler(v,text),ops=[];
   for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')||cw[i]==='-')ops.push(i);
-  if(n==='tee')for(const i of ops)wroteAt(bound,cw[i]);
+  // #2538: tee writes its standard input: a known text (its own here-document or here-string, a known pipe) unless it
+  // appends (-a, --append) or a word of it is filled
+  if(n==='tee'){
+   const s=cw.slice(1).some(x=>/^-[^-]*a|^--append$/.test(x))||ops.some(i=>f.filled(i))?null:stdinCode(cmd,piped??null);
+   for(const i of ops)wroteAt(bound,cw[i],s?.texts);
+  }
   else if(n==='curl'||n==='wget'){
    const letter=n==='curl'?'o':'O';let named=false,remote=n==='wget';
    for(let i=1;i<cw.length;i++){
@@ -2684,7 +2761,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // opened in this command reaches the group)
   const fin=frames.at(-1)?.eff;
   // the frames opened in this command are the last ones (they are opened in the order of the commands)
-  const pipeIn=co??(PIPE(cmd.start)&&frames.at(-1)?.ci!==ci?pipeText(list[ci-1]):fin??shellIn??ctx.stdin??null);
+  const pipeIn=co??(PIPE(cmd.start)&&frames.at(-1)?.ci!==ci?pipeText(list[ci-1],command):fin??shellIn??ctx.stdin??null);
   for(const rd of rds){
    const cw=rd.cw;
    // a reading after the first costs its words (so many readings of a long command are cut)
@@ -2799,7 +2876,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)return u;}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
-  recordWrites(cmd,[...views,...items],bound,command);
+  recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   for(const v of [...views,...items])recordRuns(cmd,v,bound);
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
