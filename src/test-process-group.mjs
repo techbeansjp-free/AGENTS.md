@@ -31,6 +31,7 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {setTimeout,clearTimeout} from 'node:timers';
+import {endedState,readStat} from './proc-stat.mjs';
 
 /** How long the group has after SIGTERM, before SIGKILL. */
 export const TERM_GRACE_MS=10000;
@@ -74,16 +75,16 @@ export function groupSpawnSync(command,args,options){
  */
 export function liveMembers(pgid,procDir='/proc'){
  let names;try{names=fs.readdirSync(procDir);}catch{return null;}
- // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces and parentheses, so it ends at the last ')'.
- const stat=file=>{try{const t=fs.readFileSync(file,'utf8'),f=t.slice(t.lastIndexOf(')')+2).split(' ');return {state:f[0],pgrp:Number(f[2])};}catch{return null;}};
+ const stat=readStat;
  if(!stat(path.join(procDir,String(process.pid),'stat')))return null;
  // The process's stat shows its main thread: a process whose main thread ended while others run shows Z there, so a
  // Z process is a zombie only if none of its threads (task/*/stat) is still running; a task list it cannot read is alive.
+ // X (being reaped) is ended as Z is (endedState): a member read in X is not taken for a live one.
  const running=name=>{let tasks;try{tasks=fs.readdirSync(path.join(procDir,name,'task'));}catch{return true;}
-  return tasks.some(id=>{const s=stat(path.join(procDir,name,'task',id,'stat'));return s&&s.state!=='Z';});};
+  return tasks.some(id=>{const s=stat(path.join(procDir,name,'task',id,'stat'));return s&&!endedState(s.state);});};
  for(const name of names){
   if(!/^\d+$/.test(name))continue;
-  const s=stat(path.join(procDir,name,'stat'));if(s&&s.pgrp===pgid&&(s.state!=='Z'||running(name)))return true;
+  const s=stat(path.join(procDir,name,'stat'));if(s&&s.pgrp===pgid&&(!endedState(s.state)||running(name)))return true;
  }
  return false;
 }

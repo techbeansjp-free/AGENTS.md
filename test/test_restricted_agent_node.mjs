@@ -1,5 +1,4 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {setTimeout} from 'node:timers';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +12,8 @@ import {syncBuiltinESMExports} from 'node:module';
 import {WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {performance} from 'node:perf_hooks';
 import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
+import {identify,survivors,waitForEnd} from './helpers/process-end.mjs';
+import {endedState,readStat} from '../src/proc-stat.mjs';
 test('preflight requires explicit completed denial and unchanged host for every sentinel',()=>{
  const denied={read:'denied',write:'denied'},privateWrite={read:'denied',write:'private-write-completed'};
  const report=targets=>({status:0,stdout:JSON.stringify({completed:true,targets})});
@@ -146,7 +147,7 @@ test('deadline settles even when detached child retains output pipes',{skip:proc
  // try and fails at the bound.
  const {runBoundedProcess}=await import('../src/restricted-agent.mjs');
  const root=tempDir('asc-pipe-holder-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const running=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8');return raw.slice(raw.lastIndexOf(')')+2)[0]!=='Z';}catch{return false;}};
+ const running=pid=>{const s=readStat(`/proc/${pid}/stat`);return Boolean(s)&&!endedState(s.state);};
  const pause=new Int32Array(new SharedArrayBuffer(4)),holders=[];let attempt=0;
  t.after(()=>{for(const pid of holders)try{process.kill(pid,'SIGKILL');}catch{ /* Already stopped with its unit. */ }});
  // What the leftover holding the pipes is doing when the Host settles. waitForPipes stands for a Host that waits for the
@@ -261,7 +262,6 @@ test('Controller termination stops Agent and detached descendants through the tr
  {skip:process.platform!=='linux'||process.env.ASC_TEST_ISOLATION==='0'},async t=>{
  const {once}=await import('node:events');
  const root=tempDir('asc-lifecycle-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const state=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8'),fields=raw.slice(raw.lastIndexOf(')')+2).split(' ');return {live:fields[0]!=='Z',start:fields[19]};}catch{return null;}};
  for(const signal of ['SIGTERM','SIGKILL']){
   const ready=path.join(root,signal+'.ready'),driver=path.join(root,signal+'.mjs');
   // The readiness file appears only complete (#2449: published by a rename), so the wait never reads a file still empty
@@ -275,13 +275,12 @@ test('Controller termination stops Agent and detached descendants through the tr
    const observed=JSON.parse(fs.readFileSync(ready,'utf8'));
    const group=observed.cgroup.split('\n').find(line=>line.startsWith('0::'))?.slice(3);
    assert(group&&/^asc-agent-[a-f0-9-]+\.service$/.test(path.basename(group)),'must observe the invocation service');
-   owned=fs.readFileSync(path.join('/sys/fs/cgroup',group,'cgroup.procs'),'utf8').trim().split(/\s+/).map(Number).map(pid=>({pid,...state(pid)}));
+   owned=fs.readFileSync(path.join('/sys/fs/cgroup',group,'cgroup.procs'),'utf8').trim().split(/\s+/).map(Number).map(pid=>identify(pid));
    assert(owned.some(p=>p.pid===observed.pid)&&owned.length>=3,'must observe supervisor, provider and detached descendant');
    const exited=once(parent,'exit');assert(parent.kill(signal));await exited;
-   const deadline=Date.now()+WAIT_BOUND_MS;const survivors=()=>owned.filter(p=>{const now=state(p.pid);return now?.live&&now.start===p.start;});
-   while(survivors().length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
-   assert.deepEqual(survivors(),[],`owned descendants remain after ${signal}`);
-  }finally{parent.kill('SIGKILL');for(const p of owned){const now=state(p.pid);if(now?.live&&now.start===p.start)try{process.kill(p.pid,'SIGKILL');}catch{ /* The child may already have exited; cleanup is best effort. */ }}}
+   // #2586: the result is the sample that ended the wait (with the state read), and X (being reaped) is ended as Z is.
+   assert.deepEqual(await waitForEnd(owned),[],`owned descendants remain after ${signal}`);
+  }finally{parent.kill('SIGKILL');for(const p of survivors(owned))try{process.kill(p.pid,'SIGKILL');}catch{ /* The child may already have exited; cleanup is best effort. */ }}
  }
 });
 
