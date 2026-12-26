@@ -2423,8 +2423,8 @@ function writtenUse(cmd,v,bound,text){
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
  // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
  // load from them (writtenRuns: an interpreter's as its code, a shell's as shell code, another program's both ways), not
- // only those run as a script (recordRuns). Only an option value (--x=…, -fx), the word after a short option or after a
- // long option that loads a file (LOAD_LONG) names such a file (a bare operand, pandoc notes.md, is data, as before).
+ // only those run as a script (recordRuns). Only an option value (--x=…, -fx), the word after a short option that loads
+ // a file (SHORT_LOADS) or after such a long option (LOAD_LONG) names such a file (a bare operand, pandoc notes.md, is data, as before).
  const known=bound.known??new Set();
  if(!names.size&&!known.size)return null;
  const own={fns:bound.fns},ran={};
@@ -2443,6 +2443,9 @@ function writtenUse(cmd,v,bound,text){
 }
 // #2538: the long options whose next word is a file of code or settings that a program loads (a flag, prettier --check
 // n.txt, takes no value: its next word is an operand)
+// The short options whose next word is such a file, by program (any other one-letter option may be a flag: pandoc -s
+// notes.md, prettier -w n.md, markdownlint -f n.md take an operand)
+const SHORT_LOADS={make:/^-f$/,gmake:/^-f$/,bsdmake:/^-f$/,node:/^-r$/,ruby:/^-r$/,lua:/^-l$/,psql:/^-f$/,gdb:/^-x$/,vim:/^-[Su]$/,nvim:/^-[Su]$/,emacs:/^-l$/};
 const LOAD_LONG=/^--(?:rcfile|init-file|require|import|loader|experimental-loader|config|config-file|file|makefile|script|load|include|preload|rc)$/;
 function writtenName(cmd,v,bound,names,own,load){
  const {cw}=v,n=base(cw[0]),fn=bound.fns?.has(cw[0]);
@@ -2462,7 +2465,7 @@ function writtenName(cmd,v,bound,names,own,load){
   }
  }
  const data=!fn&&DATA_CONSUMERS.has(n);
- for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||/^-[A-Za-z]$/.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
+ for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||SHORT_LOADS[n]?.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
