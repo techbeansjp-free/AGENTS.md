@@ -1,3 +1,5 @@
+<!-- evidence-summary: Linux では回収中の process が /proc で Z の後に X と読める（500回中44回）。Z だけを終わったと見なす判定が CI の失敗の原因だった -->
+
 # #2586：回収中の process は /proc で Z の後に X と読める
 
 CI の cgroup の試験が「owned descendants remain after SIGTERM」で落ちた原因の記録。
