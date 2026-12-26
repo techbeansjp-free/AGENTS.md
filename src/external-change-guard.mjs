@@ -2910,7 +2910,7 @@ const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscrip
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・数が読む上限（8個）を超える・読む権限が無い・通常のfileでない）';
 // #2565: a script file run by a relative path where the directory is not known (after cd "$D", cd -, a function that may
 // move, a cd to a directory that is not there; also where the hook input has no cwd), or by ~/ where HOME is not known: where it is, and so its code, is not known
-const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`・`cd ~`で決まるdirectoryや、hookの時点で無いdirectory（同じcommandのmkdirで作るものを含む）への`cd`、`source`・`.`で読むfileの後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
+const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`・`cd ~`で決まるdirectoryや、hookの時点で無いdirectory（同じcommandのmkdirで作るものを含む）への`cd`、`source`・`.`で読むfile、`cd`し得る関数・`trap`の後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
 // those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be

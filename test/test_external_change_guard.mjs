@@ -1945,7 +1945,7 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  // without HOME) is not read: refused with guidance, asked where a sign is (A before B)
  for(const c of ['cd "$D" && bash deploy.sh','cd "$D" && bash ok.sh','cd "$D" && sh ./ok.sh','cd "$D" && ./ok.sh','cd "$D" && source ok.sh',
   'cd "$D" && . ok.sh','cd "$D" && python3 ok.py','cd "$D" && node ok.js','cd - && ./deploy','cd missing && ./install.sh','cd "$(git rev-parse --show-toplevel)" && bash ok.sh',
-  'for x in a b; do cd "$x" && bash ok.sh; done','cd "$D"; bash ok.sh; bash d/a.sh']){
+  'for x in a b; do cd "$x" && bash ok.sh; done','f(){ cd /tmp; }; bash ok.sh',"trap 'cd /x' DEBUG; bash ok.sh",'cd "$D"; bash ok.sh; bash d/a.sh']){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);
   assert.match(d.reason,/実行するscript fileの場所が決まらない/,c);
