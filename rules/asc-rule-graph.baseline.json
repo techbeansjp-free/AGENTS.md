@@ -75,24 +75,6 @@
    "note": "1つの処置が4種類の行・2つの場所に分かれる"
   },
   {
-   "label": "X1",
-   "check": "state-bound",
-   "key": "INV-cap-chain",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
-  },
-  {
-   "label": "X1",
-   "check": "state-overflow",
-   "key": "rc.X.in-scope-question:chainRechecks",
-   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
-  },
-  {
-   "label": "X2",
-   "check": "unbounded-cycle",
-   "key": "rc.next|rc.review.delta|rc.review.merge-resolution|rc.review.remediation",
-   "note": "後のcommitの再確認・baseの取込みの確認はroundを0に戻すので、是正の上限は周回を止めない（止めるのは新しいcommit・取込みという外の進行で、回数の上限は無い）"
-  },
-  {
    "label": "B4",
    "check": "uniform-meaning",
    "key": "INV-outcome-meaning:meaning:read-failed",
@@ -127,6 +109,36 @@
    "check": "independent-of",
    "key": "INV-evaluator:rc.T.recheck-open|rc.X.design-escalation",
    "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
+  },
+  {
+   "label": "X1",
+   "check": "state-bound",
+   "key": "INV-cap-chain:rc.T.recheck-open",
+   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
+  },
+  {
+   "label": "X1",
+   "check": "state-overflow",
+   "key": "rc.T.recheck-open:chainRechecks",
+   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
+  },
+  {
+   "label": "X1",
+   "check": "state-bound",
+   "key": "INV-cap-chain:rc.X.in-scope-question",
+   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
+  },
+  {
+   "label": "X1",
+   "check": "state-overflow",
+   "key": "rc.X.in-scope-question:chainRechecks",
+   "note": "上限は局面ごと（delta・merge-resolutionはround 0から。#2411の設計）で、鎖全体では2回を超える。#2551の「鎖全体で上限を超えない」という読みは成り立たない"
+  },
+  {
+   "label": "X2",
+   "check": "unbounded-cycle",
+   "key": "rc.T.delta|rc.T.merge-resolution|rc.T.recheck-first-clean|rc.T.recheck-open|rc.X.in-scope-question|rc.result.delta|rc.result.merge-resolution|rc.result.remediation",
+   "note": "後のcommitの再確認・baseの取込みの確認はroundを0に戻すので、是正の上限は周回を止めない（止めるのは新しいcommit・取込みという外の進行で、回数の上限は無い）"
   }
  ]
 }

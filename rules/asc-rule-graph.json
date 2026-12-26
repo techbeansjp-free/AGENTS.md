@@ -30,10 +30,6 @@
    "requiresTest": false,
    "about": "a record form that carries a disposition"
   },
-  "claims": {
-   "requiresTest": false,
-   "about": "the domain a message names"
-  },
   "guards": {
    "requiresTest": false,
    "about": "the domain the check behind the message guards"
@@ -1400,6 +1396,11 @@
      "kind",
      "eq",
      "initial"
+    ],
+    [
+     "round",
+     "le",
+     1
     ]
    ],
    "set": {
@@ -3765,17 +3766,6 @@
    "bound": null
   },
   {
-   "id": "msg.not-unconfirmed.claims",
-   "from": "msg.not-unconfirmed",
-   "to": "q.unconfirmed",
-   "type": "claims",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
-  },
-  {
    "id": "msg.not-unconfirmed.guards",
    "from": "msg.not-unconfirmed",
    "to": "q.raised",
@@ -4415,6 +4405,10 @@
    "doc": "doc:skills/asc/references/review.md#質問の処置",
    "literal": "relevant",
    "effect": "fix-as-medium",
+   "effectPhrase": "「対象内」はMediumとして是正し",
+   "aliases": [
+    "in-scope question"
+   ],
    "basis": "declared"
   },
   {
@@ -4423,6 +4417,10 @@
    "doc": "doc:skills/asc/references/review.md#質問の処置",
    "literal": "await-owner",
    "effect": "await-owner",
+   "effectPhrase": "未確認の質問が残るPRは、判断者がPRのcommentに",
+   "aliases": [
+    "unconfirmed question"
+   ],
    "basis": "declared"
   },
   {
@@ -4431,6 +4429,8 @@
    "doc": "doc:skills/asc/references/review.md#質問の処置",
    "literal": "no-fix",
    "effect": "no-fix",
+   "effectPhrase": "「対象外」は直さない",
+   "aliases": [],
    "basis": "declared"
   },
   {
@@ -4439,6 +4439,20 @@
    "doc": "doc:skills/asc/references/review.md#質問の処置",
    "literal": "defer-decision",
    "effect": "merge-with-decision-open",
+   "effectPhrase": "「保留」はmergeを通し、判断を開いたままPRに残す",
+   "aliases": [],
+   "basis": "declared"
+  },
+  {
+   "term": "質問",
+   "target": "q.raised",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "question",
+   "effect": "question",
+   "effectPhrase": "質問は、Reviewerが到達の根拠を示せなかった入力である",
+   "aliases": [
+    "question of these reviews"
+   ],
    "basis": "declared"
   }
  ],

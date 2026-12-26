@@ -41,6 +41,14 @@ function parseRef(ref){
  return {kind:m[1],file:m[2],name:m[3]};
 }
 
+/** A bound on a variable bounds its edge only when the edge raises the variable (+1) and its condition caps it (le, lt
+ * or eq). A bound by something else (an owner's approval) is taken as declared. An edge without a bound bounds nothing. */
+function boundHolds(e){
+ if(!e.bound)return false;
+ if(e.bound.var===undefined)return typeof e.bound.by==='string'&&e.bound.by.length>0;
+ return e.set?.[e.bound.var]==='+1'&&(e.when??[]).some(([v,op])=>v===e.bound.var&&['le','lt','eq'].includes(op));
+}
+
 /** Load the graph into a new node:sqlite database (':memory:' or a new file) as flat tables. */
 export async function buildDb(graph,dbPath=':memory:'){
  const {DatabaseSync}=await import('node:sqlite');
@@ -50,7 +58,7 @@ export async function buildDb(graph,dbPath=':memory:'){
   CREATE TABLE domain_values(var TEXT NOT NULL,ord INTEGER NOT NULL,value TEXT NOT NULL,PRIMARY KEY(var,ord));
   CREATE TABLE nodes(id TEXT PRIMARY KEY,type TEXT NOT NULL,domain TEXT,label TEXT,start INTEGER NOT NULL,terminal INTEGER NOT NULL,gate INTEGER NOT NULL,attrs TEXT);
   CREATE TABLE node_vars(node TEXT NOT NULL,ord INTEGER NOT NULL,var TEXT NOT NULL,PRIMARY KEY(node,var));
-  CREATE TABLE edges(id TEXT PRIMARY KEY,src TEXT NOT NULL,dst TEXT NOT NULL,type TEXT NOT NULL,priority INTEGER NOT NULL,tbl TEXT,bound TEXT,meaning TEXT,source TEXT,note TEXT);
+  CREATE TABLE edges(id TEXT PRIMARY KEY,src TEXT NOT NULL,dst TEXT NOT NULL,type TEXT NOT NULL,priority INTEGER NOT NULL,tbl TEXT,bound TEXT,bound_ok INTEGER NOT NULL,meaning TEXT,source TEXT,note TEXT);
   CREATE TABLE edge_types(type TEXT PRIMARY KEY,requires_test INTEGER NOT NULL,about TEXT);
   CREATE TABLE conditions(owner_kind TEXT NOT NULL,owner TEXT NOT NULL,ord INTEGER NOT NULL,var TEXT NOT NULL,op TEXT NOT NULL,value TEXT NOT NULL);
   CREATE TABLE effects(edge TEXT NOT NULL,var TEXT NOT NULL,value TEXT NOT NULL);
@@ -59,7 +67,8 @@ export async function buildDb(graph,dbPath=':memory:'){
   CREATE TABLE invariants(id TEXT PRIMARY KEY,kind TEXT NOT NULL,params TEXT NOT NULL,about TEXT);
   CREATE TABLE refs(owner_kind TEXT NOT NULL,owner TEXT NOT NULL,kind TEXT NOT NULL,file TEXT NOT NULL,name TEXT NOT NULL);
   CREATE TABLE evaluators(edge TEXT NOT NULL,file TEXT NOT NULL,name TEXT NOT NULL);
-  CREATE TABLE vocabulary(term TEXT PRIMARY KEY,target TEXT NOT NULL,literal TEXT,effect TEXT,basis TEXT);
+  CREATE TABLE vocabulary(term TEXT PRIMARY KEY,target TEXT NOT NULL,literal TEXT,effect TEXT,effect_phrase TEXT,basis TEXT);
+  CREATE TABLE aliases(term TEXT NOT NULL,alias TEXT NOT NULL);
   CREATE TABLE examples(ord INTEGER PRIMARY KEY,node TEXT NOT NULL,assign TEXT NOT NULL,command TEXT,gen TEXT,files TEXT,expect TEXT NOT NULL);
   CREATE TABLE flow_node_types(type TEXT PRIMARY KEY);
   CREATE TABLE constants(id TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -79,7 +88,7 @@ export async function buildDb(graph,dbPath=':memory:'){
  ins('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?)',graph.nodes.map(n=>[n.id,n.type,n.domain??null,n.label??null,n.start?1:0,n.terminal?1:0,n.gate?1:0,json(n.attrs??{})]));
  ins('INSERT INTO node_vars VALUES(?,?,?)',graph.nodes.flatMap(n=>(n.vars??[]).map((v,i)=>[n.id,i,v])));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.nodes.flatMap(n=>refRows('node',n.id,n.refs)));
- ins('INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?)',graph.edges.map(e=>[e.id,e.from,e.to,e.type,e.priority??0,e.table??null,e.bound?json(e.bound):null,e.meaning??null,e.source??null,e.note??null]));
+ ins('INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?)',graph.edges.map(e=>[e.id,e.from,e.to,e.type,e.priority??0,e.table??null,e.bound?json(e.bound):null,boundHolds(e)?1:0,e.meaning??null,e.source??null,e.note??null]));
  ins('INSERT INTO conditions VALUES(?,?,?,?,?,?)',graph.edges.flatMap(e=>condRows('edge',e.id,e.when)));
  ins('INSERT INTO effects VALUES(?,?,?)',graph.edges.flatMap(e=>Object.entries(e.set??{}).map(([v,value])=>[e.id,v,json(value)])));
  ins('INSERT INTO resets VALUES(?,?)',graph.edges.flatMap(e=>(e.resets??[]).map(v=>[e.id,v])));
@@ -90,7 +99,8 @@ export async function buildDb(graph,dbPath=':memory:'){
  ins('INSERT INTO conditions VALUES(?,?,?,?,?,?)',graph.feasible.flatMap(f=>condRows('feasible',f.id,f.when)));
  ins('INSERT INTO invariants VALUES(?,?,?,?)',graph.invariants.map(i=>{const params={...i};for(const k of ['id','kind','about','refs'])delete params[k];return [i.id,i.kind,json(params),i.about??null];}));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.invariants.flatMap(i=>refRows('invariant',i.id,i.refs)));
- ins('INSERT INTO vocabulary VALUES(?,?,?,?,?)',graph.vocabulary.map(v=>[v.term,v.target,v.literal??null,v.effect??null,v.basis??null]));
+ ins('INSERT INTO vocabulary VALUES(?,?,?,?,?,?)',graph.vocabulary.map(v=>[v.term,v.target,v.literal??null,v.effect??null,v.effectPhrase??null,v.basis??null]));
+ ins('INSERT INTO aliases VALUES(?,?)',graph.vocabulary.flatMap(v=>(v.aliases??[]).map(a=>[v.term,a])));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.vocabulary.flatMap(v=>refRows('vocabulary',v.term,[v.doc])));
  ins('INSERT INTO examples VALUES(?,?,?,?,?,?,?)',graph.examples.map((x,i)=>[i,x.node,json(x.assign),x.command??null,x.repeat?json(x.repeat):null,x.files?json(x.files):null,x.expect]));
  return db;
@@ -164,7 +174,7 @@ function decisionChecks(model,add){
 function explore(model,db,gates){
  const stateVars=[...model.variables.values()].filter(v=>v.role==='state');
  const initial=Object.fromEntries(stateVars.map(v=>[v.id,v.initial]));
- const ids=new Map(),queue=[],info=[];let overflow=null;
+ const ids=new Map(),queue=[],info=[],overflow=new Map();
  const insState=db.prepare('INSERT INTO states VALUES(?,?,?,?,?)'),insEdge=db.prepare('INSERT INTO state_edges VALUES(?,?,?)');
  const key=(node,sv,flags)=>json([node,sv,flags]);
  const visit=(node,sv,flags,start,from=null)=>{
@@ -181,7 +191,7 @@ function explore(model,db,gates){
   const next={...sv};
   for(const [v,value] of Object.entries(set)){
    const variable=model.variables.get(v);
-   if(value==='+1'){const n=next[v]+1;if(n>variable.max){next[v]=variable.max;overflow??={edge,var:v};}else next[v]=n;}
+   if(value==='+1'){const n=next[v]+1;if(n>variable.max){next[v]=variable.max;overflow.set(`${edge}:${v}`,{edge,var:v});}else next[v]=n;}
    else next[v]=value;
   }
   return next;
@@ -213,7 +223,7 @@ function graphChecks(db,add){
  for(const {id} of dead)add({check:'dead-end',key:id,basis:'derived',elements:[id],message:`${id} is not terminal and has no exit`});
  // Cycles: a bound on a variable is void when an edge in the same strongly connected component resets it.
  db.exec(`CREATE TEMP TABLE reach AS WITH RECURSIVE r(a,b) AS (SELECT src,dst FROM edges WHERE type IN ${trav} UNION SELECT r.a,e.dst FROM r JOIN edges e ON e.src=r.b WHERE e.type IN ${trav}) SELECT a,b FROM r;
-  CREATE TEMP TABLE unbounded AS SELECT e.id,e.src,e.dst FROM edges e WHERE e.type IN ${trav} AND (e.bound IS NULL OR (json_extract(e.bound,'$.var') IS NOT NULL AND EXISTS (
+  CREATE TEMP TABLE unbounded AS SELECT e.id,e.src,e.dst FROM edges e WHERE e.type IN ${trav} AND (e.bound_ok=0 OR (json_extract(e.bound,'$.var') IS NOT NULL AND EXISTS (
    SELECT 1 FROM resets z JOIN edges x ON x.id=z.edge WHERE z.var=json_extract(e.bound,'$.var')
     AND EXISTS (SELECT 1 FROM reach WHERE a=e.src AND b=x.src) AND EXISTS (SELECT 1 FROM reach WHERE a=x.src AND b=e.src))));
   CREATE TEMP TABLE ureach AS WITH RECURSIVE r(a,b) AS (SELECT src,dst FROM unbounded UNION SELECT r.a,u.dst FROM r JOIN unbounded u ON u.src=r.b) SELECT a,b FROM r;`);
@@ -223,7 +233,7 @@ function graphChecks(db,add){
   const comp=db.prepare('SELECT b FROM ureach WHERE a=? AND b IN (SELECT a FROM ureach WHERE b=?) ORDER BY b').all(a,a).map(r=>r.b);
   comp.forEach(n=>done.add(n));
   const inside=db.prepare(`SELECT id FROM unbounded WHERE src IN (SELECT value FROM json_each(?)) AND dst IN (SELECT value FROM json_each(?)) ORDER BY id`).all(json(comp),json(comp)).map(r=>r.id);
-  add({check:'unbounded-cycle',key:comp.join('|'),basis:'derived',elements:inside,message:`a cycle through ${comp.join(', ')} has no effective bound (edges without a bound, or a bound its own component resets: ${inside.join(', ')})`});
+  add({check:'unbounded-cycle',key:inside.join('|'),basis:'derived',elements:inside,message:`a cycle through ${comp.join(', ')} has no effective bound (edges without a bound, or a bound that does not hold or that its own component resets: ${inside.join(', ')})`});
  }
  const untested=db.prepare(`SELECT e.id FROM edges e JOIN edge_types t ON t.type=e.type WHERE t.requires_test=1 AND NOT EXISTS (SELECT 1 FROM refs r WHERE r.owner_kind='edge' AND r.owner=e.id AND r.kind='test') ORDER BY e.id`).all();
  for(const {id} of untested)add({check:'untested-edge',key:id,basis:'derived',elements:[id],message:`${id} has no test ref`});
@@ -248,9 +258,13 @@ function invariantChecks(model,db,root,add){
  }
  for(const inv of invariants){
   if(inv.kind==='state-bound'){
-   const [v,op,value]=inv.bound;
-   const hit=space.info.findIndex(s=>s&&matches(model,inv.when.map(([var_,o,x])=>({var:var_,op:o,value:x})),s.sv)&&!holds(model,{var:v,op,value},s.sv));
-   if(hit>=0)add({check:'state-bound',key:inv.id,basis:'derived',elements:space.witness(hit),message:`${inv.id}: ${v}=${space.info[hit].sv[v]} at ${space.info[hit].node} breaks ${v} ${op} ${value}(${constant(model,value)}): ${space.witness(hit).join(' → ')}`});
+   const [v,op,value]=inv.bound,scope=inv.when.map(([var_,o,x])=>({var:var_,op:o,value:x}));
+   const breaks=s=>Boolean(s)&&matches(model,scope,s.sv)&&!holds(model,{var:v,op,value},s.sv);
+   // Keyed by each edge that breaks the bound from a state that kept it, so a new way to break it is a new violation.
+   const crossing=new Map();
+   for(const e of db.prepare('SELECT src,dst,edge FROM state_edges ORDER BY src,dst').all())if(breaks(space.info[e.dst])&&!breaks(space.info[e.src])&&!crossing.has(e.edge))crossing.set(e.edge,{hit:e.dst,path:[...space.witness(e.src),e.edge]});
+   for(const n of space.info.keys())if(breaks(space.info[n])&&!space.info[n].from&&!crossing.has('start'))crossing.set('start',{hit:n,path:[]});
+   for(const [edge,{hit,path:trail}] of [...crossing].sort(([a],[b])=>a<b?-1:1))add({check:'state-bound',key:`${inv.id}:${edge}`,basis:'derived',elements:[edge],message:`${inv.id}: ${edge} takes ${v} to ${space.info[hit].sv[v]} at ${space.info[hit].node}, breaking ${v} ${op} ${value}(${constant(model,value)}): ${trail.join(' → ')}`});
   }else if(inv.kind==='independent-of'){
    const rows=rowsOf(model,inv.node),groups=new Map();
    for(const a of domainOfNode(model,inv.node)){const rest={...a};delete rest[inv.var];const k=json(rest),w=winners(model,rows,a);if(!groups.has(k))groups.set(k,{rest,by:new Map()});groups.get(k).by.set(a[inv.var],w);}
@@ -308,14 +322,18 @@ function invariantChecks(model,db,root,add){
     if(n.type!=='message')continue;
     const text=fs.readFileSync(path.join(root,n.attrs.file),'utf8');
     if(!text.includes(n.attrs.text))add({check:'message-domain',key:`${inv.id}:${n.id}:text`,basis:'derived',elements:[n.id],message:`${n.id}: "${n.attrs.text}" is not in ${n.attrs.file}`});
-    const claims=model.edges.filter(e=>e.src===n.id&&e.type==='claims').map(e=>e.dst),guards=model.edges.filter(e=>e.src===n.id&&e.type==='guards').map(e=>e.dst);
-    if(json(claims.sort())!==json(guards.sort()))add({check:'message-domain',key:`${inv.id}:${n.id}`,basis:'declared',elements:[n.id],message:`${n.id}: "${n.attrs.text}" names ${claims.join(', ')}, but the check behind it accepts ${guards.join(', ')}`});
+    // The domain the words name: the targets of the vocabulary entries whose aliases occur in the message.
+    const claims=[...new Set(db.prepare('SELECT v.target,a.alias FROM aliases a JOIN vocabulary v ON v.term=a.term').all().filter(r=>n.attrs.text.includes(r.alias)).map(r=>r.target))].sort();
+    const guards=model.edges.filter(e=>e.src===n.id&&e.type==='guards').map(e=>e.dst).sort();
+    if(!claims.length)add({check:'message-domain',key:`${inv.id}:${n.id}:words`,basis:'derived',elements:[n.id],message:`${n.id}: "${n.attrs.text}" uses no word of the vocabulary`});
+    else if(json(claims)!==json(guards))add({check:'message-domain',key:`${inv.id}:${n.id}`,basis:'derived',elements:[n.id],message:`${n.id}: "${n.attrs.text}" names ${claims.join(', ')}, but the check behind it accepts ${guards.join(', ')}`});
    }
   }else if(inv.kind==='vocabulary'){
    for(const v of db.prepare('SELECT * FROM vocabulary ORDER BY term').all()){
     const ref=db.prepare("SELECT file,name FROM refs WHERE owner_kind='vocabulary' AND owner=?").get(v.term);
     const section=docSection(root,ref.file,ref.name);
     if(section===null||!section.includes(v.term))add({check:'vocabulary',key:`${inv.id}:${v.term}:doc`,basis:'derived',elements:[v.term],message:`${v.term} is not in ${ref.file}「${ref.name}」`});
+    else if(v.effect_phrase&&!section.includes(v.effect_phrase))add({check:'vocabulary',key:`${inv.id}:${v.term}:effect`,basis:'derived',elements:[v.term],message:`the effect of ${v.term} (${JSON.stringify(v.effect_phrase)}) is not in ${ref.file}「${ref.name}」`});
     const [variable,value]=v.target.split('=');
     const exists=value===undefined?model.nodes.has(v.target):model.variables.get(variable)?.values.includes(value);
     if(!exists)add({check:'vocabulary',key:`${inv.id}:${v.term}:target`,basis:'derived',elements:[v.term],message:`${v.term} names ${v.target}, which is not in the graph`});
@@ -323,7 +341,7 @@ function invariantChecks(model,db,root,add){
    }
   }else if(inv.kind!=='all-paths-through')add({check:'invariant',key:`${inv.id}:kind`,basis:'derived',elements:[inv.id],message:`${inv.id}: unknown invariant kind ${inv.kind}`});
  }
- if(space.overflow)add({check:'state-overflow',key:`${space.overflow.edge}:${space.overflow.var}`,basis:'derived',elements:[space.overflow.edge],message:`${space.overflow.edge} raises ${space.overflow.var} past its domain (held at its max)`});
+ for(const [key,o] of [...space.overflow].sort(([a],[b])=>a<b?-1:1))add({check:'state-overflow',key,basis:'derived',elements:[o.edge],message:`${o.edge} raises ${o.var} past its domain (held at its max)`});
  return space;
 }
 
@@ -366,7 +384,7 @@ function integrity(graph){
   if(!ids.has(e.from)||!ids.has(e.to))problems.push(`edge ${e.id}: unknown node ${ids.has(e.from)?e.to:e.from}`);
   if(!graph.edgeTypes[e.type])problems.push(`edge ${e.id}: unknown type ${e.type}`);
   checkWhen(`edge ${e.id}`,e.when);
-  for(const v of [...Object.keys(e.set??{}),...(e.resets??[])])if(vars.get(v)?.role!=='state')problems.push(`edge ${e.id}: ${v} is not a state variable`);
+  for(const v of [...Object.keys(e.set??{}),...(e.resets??[]),...(e.bound?.var!==undefined?[e.bound.var]:[])])if(vars.get(v)?.role!=='state')problems.push(`edge ${e.id}: ${v} is not a state variable`);
   if(e.type==='row'&&!graph.nodes.find(n=>n.id===e.from)?.vars?.length)problems.push(`edge ${e.id}: a row leaves ${e.from}, which has no variables`);
   if(e.type==='row'){const own=new Set(graph.nodes.find(n=>n.id===e.from)?.vars??[]);for(const [v] of e.when??[])if(!own.has(v))problems.push(`edge ${e.id}: ${v} is not a variable of ${e.from}`);}
  }

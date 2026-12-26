@@ -39,9 +39,10 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
  for(const label of ['A1','A2','A3','A4','B1','B2','B3','B4','C1','C2','C3','C4','X1','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
- // C2 (the meaning of a word) and C4 (the domain a message names) compare declared attributes; every other label is
- // derived from the rows (whose conditions and meanings are themselves written by hand from the code).
- assert.deepEqual([...new Set(known.filter(v=>v.basis==='declared').map(v=>v.label))].sort(),['C2','C4']);
+ // C2 alone compares a declared attribute (what a word says, which the decision owner decides; its effect is found in the
+ // doc). Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
+ // and compared with it below.
+ assert.deepEqual([...new Set(known.filter(v=>v.basis==='declared').map(v=>v.label))].sort(),['C2']);
 });
 
 test('the CLI exits 0 with the baseline, 1 without it, prints both forms and writes a queryable --db',async()=>{
@@ -91,16 +92,43 @@ test('a gap, an unreachable row, a shadowed row, a dead end and an unreachable n
  assert.deepEqual(of('unreachable-node'),['island']);
 });
 
-test('a cycle needs a bound its own component does not reset; an untested row and a broken ref are found',async()=>{
- const g=base();
- g.nodes.push({id:'s',type:'start',start:true},{id:'a',type:'decision',vars:['b']},{id:'z',type:'state'},{id:'t',type:'terminal',terminal:true});
- g.edges.push({id:'in',from:'s',to:'a',type:'flow'},row('loop','a','z',[['b','eq',true]],{bound:{var:'c'},set:{c:'+1'}}),{id:'back',from:'z',to:'a',type:'flow'},row('out','a','t',[['b','eq',false]],{refs:[]}));
- assert.deepEqual(await found(g,'unbounded-cycle'),[]);
+test('a cycle needs a bound that holds and that its own component does not reset; an untested row and a broken ref are found',async()=>{
+ const make=loop=>{const g=base();
+  g.nodes.push({id:'s',type:'start',start:true},{id:'a',type:'decision',vars:['b','c']},{id:'z',type:'state'},{id:'t',type:'terminal',terminal:true});
+  g.edges.push({id:'in',from:'s',to:'a',type:'flow'},row('loop','a','z',[['b','eq',true],...loop.when],{bound:{var:'c'},set:loop.set}),{id:'back',from:'z',to:'a',type:'flow'},row('out','a','t',[['b','eq',false]],{refs:[]}));
+  return g;};
+ // Bounded: the row raises c and its condition caps c.
+ assert.deepEqual(await found(make({when:[['c','le',2]],set:{c:'+1'}}),'unbounded-cycle'),[]);
+ // (review M1) A declared bound that does not hold: no cap on c, or c is not raised.
+ for(const loop of [{when:[],set:{c:'+1'}},{when:[['c','le',2]],set:{}}])assert.deepEqual((await found(make(loop),'unbounded-cycle')).map(v=>v.key),['back|loop'],json(loop));
+ // A bound on a variable that is not a state variable is refused as malformed.
+ const input=make({when:[['c','le',2]],set:{c:'+1'}});input.edges[1].bound={var:'b'};
+ await assert.rejects(runChecks(input,{root}),/edge loop: b is not a state variable/);
+ // An edge of the same component that resets c voids the bound.
+ const g=make({when:[['c','le',2]],set:{c:'+1'}});
  g.edges.push({id:'reset',from:'z',to:'a',type:'transition',set:{c:0},resets:['c'],refs:['test:test/test_rule_graph.mjs#no such test']});
  const all=(await runChecks(g,{root})).violations,of=c=>all.filter(v=>v.check===c).map(v=>v.key);
- assert.deepEqual(of('unbounded-cycle'),['a|z']);
+ assert.deepEqual(of('unbounded-cycle'),['back|loop|reset']);
  assert.deepEqual(of('untested-edge'),['out']);
  assert.deepEqual(of('ref'),['test:test/test_rule_graph.mjs#no such test']);
+});
+
+test('(review M1) every edge that raises a variable past its domain is reported, not only the first',async()=>{
+ const g=base();
+ g.nodes.push({id:'s',type:'start',start:true},{id:'p',type:'state'},{id:'q',type:'state'},{id:'t',type:'terminal',terminal:true});
+ g.edges.push({id:'p1',from:'s',to:'p',type:'transition',set:{c:'+1'},refs:T},{id:'p2',from:'p',to:'p',type:'transition',set:{c:'+1'},bound:{by:'test'},refs:T},
+  {id:'q1',from:'s',to:'q',type:'transition',set:{c:'+1'},refs:T},{id:'q2',from:'q',to:'q',type:'transition',set:{c:'+1'},bound:{by:'test'},refs:T},{id:'pt',from:'p',to:'t',type:'flow'},{id:'qt',from:'q',to:'t',type:'flow'});
+ assert.deepEqual((await found(g,'state-overflow')).map(v=>v.key),['p2:c','q2:c']);
+});
+
+test('(review M2) a new unbounded edge or a new way past the cap in a baselined component is a new violation',async()=>{
+ const copy=JSON.parse(JSON.stringify(graph)),open=copy.edges.find(e=>e.id==='rc.T.recheck-open');
+ copy.edges.push({...open,id:'rc.T.recheck-open-again'});
+ const {violations}=await runChecks(copy,{root}),{new:fresh}=compareBaseline(violations,baseline);
+ const checks=new Set(fresh.map(v=>v.check));
+ assert.ok(checks.has('unbounded-cycle'),fresh.map(v=>v.key).join('\n'));
+ assert.ok(checks.has('state-bound'),fresh.map(v=>v.key).join('\n'));
+ assert.ok(checks.has('state-overflow'),fresh.map(v=>v.key).join('\n'));
 });
 
 test('a gate bypass, an evaluator-dependent answer, a table without an exit, an expectation and a state bound are found',async()=>{
@@ -116,7 +144,7 @@ test('a gate bypass, an evaluator-dependent answer, a table without an exit, an 
  // who=y: the only row of the table is refused, so that state has no exit inside the table.
  assert.deepEqual(of('has-exit'),['H:{"who":"y"}']);
  assert.deepEqual(of('expect'),['E:refuse:{"ev":"stop","who":"x"}','E:refuse:{"ev":"stop","who":"y"}']);
- assert.deepEqual(of('state-bound'),['S']);
+ assert.deepEqual(of('state-bound'),['S:checked']);
  g.edges[0].when=[['ev','eq','go'],['who','eq','x'],['c','ge',3]];
  assert.deepEqual((await found(g,'has-exit')).map(v=>v.key).sort(),[...[0,1,2].map(c=>`H:{"c":${c},"who":"x"}`),...[0,1,2,3].map(c=>`H:{"c":${c},"who":"y"}`)].sort());
 });
@@ -222,7 +250,8 @@ test('the merge actions the guard does not read pass both merge hooks',()=>{
 test('the question dispositions equal the code sets',()=>{
  assert.deepEqual(variable('ownerDecision').values.filter(v=>v!=='none'),[...DECISIONS]);
  const parent=JSON.parse(/const DISPOSITIONS=(\[[^\]]*\]);/.exec(read('src/merge-check.mjs'))[1].replace(/'/g,'"'));
- const recorded=graph.vocabulary.filter(v=>!v.target.includes('=')).map(v=>v.term);
+ // The parent's records: the words of the nodes a row of q.raised leads to.
+ const recorded=graph.vocabulary.filter(v=>graph.edges.some(e=>e.from==='q.raised'&&e.to===v.target)).map(v=>v.term);
  assert.deepEqual(recorded.sort(),[...parent].sort());
  for(const term of parent)assert.ok(graph.edges.some(e=>e.from==='q.raised'&&node(e.to).id===graph.vocabulary.find(v=>v.term===term).target),term);
  // C4: the guard receives every question of the reviews, not only the unconfirmed ones.
