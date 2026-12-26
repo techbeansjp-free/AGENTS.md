@@ -60,7 +60,8 @@ function runner(w,log=[]){
   let m;
   // w.rulesError answers the rulesets route from page w.rulesErrorPage (default 1) on, as gh's stderr.
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
-  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
+  // w.branchLater answers the branch route from its second read on (a base tip that moved during the check).
+  if(route===`repos/${REPO}/branches/main`){w.branchReads=(w.branchReads??0)+1;return ok(w.branchReads>1&&w.branchLater?w.branchLater:w.branch??{protected:true,protection:w.protection});}
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
@@ -1141,6 +1142,9 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  assert.equal(atTip.result.passed,true,JSON.stringify(atTip.found));assert.equal(atTip.found.allowed,true);
  assert(atTip.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${ADVANCED}`));
  assert(atTip.read(`repos/${REPO}/compare/${ADVANCED}...${HEAD}`)&&!atTip.read(`repos/${REPO}/compare/${MAIN}...${HEAD}`));
+ // The tip is read again after the reads at it; only a tip that moved during the check asks for a re-run.
+ const moved=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);advanceBase(w);w.branchLater={protected:false,commit:{sha:'9'.repeat(40)}};});
+ assert.equal(moved.found.status,'fail');assert.match(moved.found.detail,/the tip of main moved during the check \(f{40} to 9{40}\); run merge-check again/);assert.equal(moved.result.passed,false);
  // A base tip this run could not read leaves a question that needs the base setting unreadable, not judged.
  const unreadTip=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);w.branch.commit={};});
  assert.equal(unreadTip.found.status,'unreadable',unreadTip.found.detail);assert.equal(unreadTip.result.passed,false);
