@@ -23,14 +23,8 @@
   {
    "label": "B3",
    "check": "gate-bypass",
-   "key": "INV-gate:pr.enqueue-graphql",
-   "note": "merge-checkの合格を通らずにmergedへ着く経路（#2536 enqueuePullRequest、gh apiのmergeの経路）"
-  },
-  {
-   "label": "B3",
-   "check": "gate-bypass",
    "key": "INV-gate:pr.gh-api-merge-route",
-   "note": "merge-checkの合格を通らずにmergedへ着く経路（#2536 enqueuePullRequest、gh apiのmergeの経路）"
+   "note": "merge-checkの合格を通らずにmergedへ着く経路（gh apiのmergeの経路。#2536のenqueuePullRequestは、hookが照合するので外した）"
   },
   {
    "label": "B2",

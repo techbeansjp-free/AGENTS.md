@@ -884,7 +884,8 @@ function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
  const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
  const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
- return {repo,pr,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
+ // #2536: the PR's node id, which the enqueuePullRequest of a merge queue names instead of the number (src/merge-evidence.mjs).
+ return {repo,pr,prNodeId:typeof prData.id==='string'?prData.id:null,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
   mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
   threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
   checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
@@ -908,7 +909,7 @@ function queueItem(repo,pr,head,base,queue,settings,prData){
  if(allowed!==false)return item('mergeQueue','unreadable',`${base} requires a merge queue, and whether ${repo} allows auto-merge (autoMergeAllowed) could not be read: ${merge} queues only where auto-merge is allowed, so the command that queues this HEAD is not chosen`,{...extra,autoMergeAllowed:null});
  if(!NODE_ID.test(prData?.id??''))return item('mergeQueue','unreadable',`${base} requires a merge queue and ${repo} does not allow auto-merge, so this HEAD is queued by enqueuePullRequest, but the PR node id could not be read as one`,{...extra,autoMergeAllowed:false});
  const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=${prData.id} -f h=${head}`;
- return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''} and ${repo} does not allow auto-merge, so ${merge} fails there: ${enqueue} adds this HEAD to the queue only while the PR HEAD is still it (expectedHeadOid), and the queue merges it with its own merge method after its required checks pass on the merged result; it is not merged when the command returns. The merge hook does not read this command, so run it right after this check passes`,
+ return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''} and ${repo} does not allow auto-merge, so ${merge} fails there: ${enqueue} adds this HEAD to the queue only while the PR HEAD is still it (expectedHeadOid), and the queue merges it with its own merge method after its required checks pass on the merged result; it is not merged when the command returns. The merge hook checks this command against this check's pass (the same HEAD and PR node id, within its expiry) as it checks gh pr merge, so run it right after this check passes`,
   {...extra,autoMergeAllowed:false,next:[enqueue,wait]});
 }
 

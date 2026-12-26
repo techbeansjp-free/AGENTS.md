@@ -452,6 +452,28 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  const unknown=world();delete unknown.pr.isMergeQueueEnabled;
  const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
 });
+// #2536: the contract between merge-check's mergeQueue.next and the merge hook.
+test('the enqueuePullRequest that merge-check prints passes the merge hook only with the pass of that check',()=>{
+ const repo=tempDir('asc-merge-check-enqueue-');
+ try{
+  const git=(...args)=>{const p=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
+  const off=queued();off.autoMergeAllowed=false;
+  const result=run(off),q=result.items.find(i=>i.name==='mergeQueue'),command=q.next[0];
+  assert.equal(result.passed,true,JSON.stringify(result.items));assert.match(command,/enqueuePullRequest/);
+  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{}});
+  // Before the pass is written the hook refuses the printed command; after, it lets the same bytes through.
+  assert.equal(decide(command)?.decision,'deny');
+  assert.equal(writeEvidence(result,{cwd:repo}).written,true);
+  assert.equal(decide(command),null);
+  // The same command for another HEAD or another PR's node id is refused by that pass.
+  assert.equal(decide(command.replace(`h=${HEAD}`,`h=${'f'.repeat(40)}`))?.decision,'deny');
+  assert.equal(decide(command.replace('id=PR_kwDOtest7','id=PR_kwDOother'))?.decision,'deny');
+  // What the item tells the user agrees: the hook checks it.
+  assert.match(q.detail,/The merge hook checks this command against this check's pass/);
+ }finally{fs.rmSync(repo,{recursive:true,force:true});}
+});
+
 test('#2534: on a merge-queue base of a repository that does not allow auto-merge, the HEAD is queued by enqueuePullRequest bound to it',()=>{
  const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=PR_kwDOtest7 -f h=${HEAD}`;
  const off=queued();off.autoMergeAllowed=false;
