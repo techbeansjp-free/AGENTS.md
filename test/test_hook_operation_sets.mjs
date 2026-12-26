@@ -72,14 +72,14 @@ const PASS_BASH=[
  'npm config set registry https://release.example',"npm config set call 'echo ok'",'npm -w pub run build','npm --prefix dep ci',
 ];
 // Nesting past the depth the guards read, without rm, find, xargs or a merge: the delete and merge guards do not refuse it
-// (#2186: only code that may delete or merge is refused there); the external change check asks, since the code below its
-// depth is not read and so its words do not decide what runs.
+// (#2186: only code that may delete or merge is refused there); the external change check passes it without a sign of the
+// list or of code from outside (#2548: the code below its depth is not read, and asks only with a sign).
 const DEEP_BASH=['echo $(echo $(echo $(echo $(git rev-parse HEAD))))',"sh -c 'sh -c \"sh -c \\\"sh -c ls\\\"\"'",'eval eval eval eval echo ok'];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
  for(const e of EDITS){const input={session_id:'s',cwd:REPO,...e};assert.equal(toolDecision(input,decision),null,e.tool_name);assert.equal(permission(preToolUse(input,o)),null,e.tool_name);}
  for(const c of PASS_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
- for(const c of DEEP_BASH){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',c);assert.match(d.reason,/入れ子が深く読み切れない/,c);}
+ for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
  // Subagents other than the independent reviewer, and the reviewer launched the documented way.
  const request=preparedRequest(o.dir);
  for(const input of [agent('general-purpose','調べて'),agent('Explore','find x',{run_in_background:true}),agent('Plan','plan',{},'Task'),

@@ -924,7 +924,7 @@ commandが字句のpathで実行するscript file（`bash deploy.sh`・`python3 
 | 読み方が多すぎて読み切れないcommandで、兆候か一覧のprogram名がある | 確認 |
 | 読み方が多すぎて読み切れないcommandで、どちらも無い | 通す |
 
-この扱いは、確認が多すぎるという利用者の指摘を受けた判断者の判断（「外部の兆候がある時だけ確認」）による。受け入れた弱まりとして、名前を変数で組み立てて隠すもの（`T=terra; bash -c "${T}form apply"`）、兆候の語を含まない変数・環境変数・標準入力から来るcode（`bash -c "$CMD"`・`python3 -c "$code"`）は確認にしない。diskのinterpreterのscriptでは、自前の関数へ渡してから起動するもの（`run('gh',['release','create'])`の`run`が自前のwrapperのもの）、networkから取得したcodeを実行するもの（`exec(urlopen(…).read())`）、変数だけを引数にする起動（`execSync(process.argv[2])`）も確認にしない（mainと同じ。判断者の原則「うっかりを防ぐ」から実装者が決めた範囲。Issue #2548）。
+この扱いは、確認が多すぎるという利用者の指摘を受けた判断者の判断（「外部の兆候がある時だけ確認」）による。受け入れた弱まりとして、名前を変数で組み立てて隠すもの（`T=terra; bash -c "${T}form apply"`）、兆候の語を含まない変数・環境変数・標準入力から来るcode（`bash -c "$CMD"`・`python3 -c "$code"`）は確認にしない。diskのinterpreterのscriptでは、自前の関数へ渡してから起動するもの（`run('gh',['release','create'])`の`run`が自前のwrapperのもの）、networkから取得したcodeを実行するもの（`exec(urlopen(…).read())`）、変数だけを引数にする起動（`execSync(process.argv[2])`）も確認にしない（mainと同じ。判断者の原則「うっかりを防ぐ」から決めた範囲）。
 
 この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
 

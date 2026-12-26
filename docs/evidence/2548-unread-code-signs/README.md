@@ -1,3 +1,4 @@
+<!-- evidence-summary: 読み切れないcodeの確認を外部の兆候がある時だけにした変更で、期待を変えたcommandの一覧と、このrepositoryのscriptの判定の測定 -->
 # #2548 読み切れないcodeの確認を外部の兆候がある時だけにした変更：期待を変えたcommandの一覧
 
 ## 求め
