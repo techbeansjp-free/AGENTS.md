@@ -1556,7 +1556,8 @@ export async function runReviewRun(args,deps={}){
   }
  }
  // The PR may still target the merged branch (it is not deleted): the range then starts at that branch's merge base.
- if(!recheck&&originMerged&&o.base===undefined)stdout.push(`ASC review-run: 作った時のbase（${recordedBase}）は${originBase}へmerge済みなので、${originBase}から比べる。PRのbaseが${originBase}でなく${recordedBase}のままなら、--base ${recordedBase}を付けて実行する。`);
+ // Not for a recorded branch that is gone: a PR whose base branch was deleted no longer targets it.
+ if(!recheck&&originMerged&&o.base===undefined&&git(worktree,['rev-parse','--verify','--quiet',`${recordedBase}^{commit}`]))stdout.push(`ASC review-run: 作った時のbase（${recordedBase}）は${originBase}へmerge済みなので、${originBase}から比べる。PRのbaseが${originBase}でなく${recordedBase}のままなら、--base ${recordedBase}を付けて実行する。`);
  // #2179 (x2179i): --pre-commit: the test on the working tree before the Host's own commit (commitChain); every stop
  // above this line ends the chain before the commit too (exit 2). The call after the commit takes the recorded test
  // when HEAD holds the tested tree.

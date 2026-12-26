@@ -534,12 +534,15 @@ test('a worktree made from a branch since merged into the default base reviews f
  {const evidence=mergeCheckEvidence(f,start);assert.equal(evidence?.status,'pass',JSON.stringify(evidence));}
  // The recorded branch deleted after its merge: still the default base, and a later --base still refused.
  g('update-ref','-d','refs/remotes/origin/feature');
+ const goneWhole=await run(['--restart']);
+ assert.equal(goneWhole.exitCode,0,goneWhole.stdout);assert.equal(f.launches().length,4);assert.equal(latestDiff(f).base,'origin/main');
+ assert.doesNotMatch(goneWhole.stdout,/--base origin\/featureを付けて/,'no hint naming a branch that is gone');
  const gone=await run(['--restart','--base','HEAD~1']);
- assert.equal(gone.exitCode,2,gone.stdout);assert.equal(f.launches().length,3);assert.match(gone.stdout,/この作業場所のbase（origin\/main。作った時のbase origin\/feature はそこへmerge済み）より後から/);
+ assert.equal(gone.exitCode,2,gone.stdout);assert.equal(f.launches().length,4);assert.match(gone.stdout,/この作業場所のbase（origin\/main。作った時のbase origin\/feature はそこへmerge済み）より後から/);
  // Neither the recorded branch nor the default base can be read: the start of the work is unknown, so no --base is taken.
  g('update-ref','-d','refs/remotes/origin/main');
  const unknown=await run(['--restart','--base','HEAD~1']);
- assert.equal(unknown.exitCode,2,unknown.stdout);assert.equal(f.launches().length,3);assert.match(unknown.stdout,/この作業場所を作った時のbase（origin\/feature）より後から始まる範囲で/);
+ assert.equal(unknown.exitCode,2,unknown.stdout);assert.equal(f.launches().length,4);assert.match(unknown.stdout,/この作業場所を作った時のbase（origin\/feature）より後から始まる範囲で/);
 });
 test('a chain begun at the recorded base before that branch merged: the output names the restart, and --restart reviews from the PR merge base',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
