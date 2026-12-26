@@ -32,8 +32,9 @@ export async function nextVersion({api,repo,sha}){
 }
 // A merge can land while a required check is re-running (for example after ready_for_review); wait for it to settle.
 // After a queue, macos is the push run on main, which starts with the release and may wait for a macOS runner: a run not
-// acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it, up to 8 attempts (#2547). Its
-// unsuccessful result is held as pending for pushTimeoutMs, so that a rerun can still pass the release.
+// acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it (#2547). A cancelled or unfinished
+// result is held as pending for pushTimeoutMs, so that a rerun can still pass the release; a failure fails at once.
+// 120 minutes covers about 7 of the 8 automatic attempts; a later success needs the release workflow rerun by hand.
 export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
@@ -107,7 +108,7 @@ export async function verify({api,repo,sha,version,wait={}}){
   verifiedRuns=new Map();
   let pending=false,failed=false,pushPending=false;
   for(const [name,check] of selected){
-   if(pushed(name)&&!(check?.status==='completed'&&check.conclusion==='success')){pushPending=true;continue;}
+   if(pushed(name)&&(check?.status!=='completed'||check.conclusion==='cancelled')){pushPending=true;continue;}
    if(check?.status!=='completed'){pending=true;continue;}
    if(check.conclusion!=='success'){failed=true;continue;}
    const runId=/\/actions\/runs\/(\d+)\//.exec(check.details_url??'')?.[1];

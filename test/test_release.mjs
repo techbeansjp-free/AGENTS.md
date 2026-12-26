@@ -206,9 +206,13 @@ test('after a merge queue the release binds macos to the push run on the source 
  // rerun (a newer check run) can still pass the release; other pending checks still end at timeoutMs.
  const sequence=(...lists)=>{let n=0;const base=api([],{[`/repos/${repo}/actions/runs/${macos+200}`]:{path:'.github/workflows/native-verification.yml',head_sha:sha,event:'push',status:'completed',conclusion:'success'}});return async route=>route===onSource?{check_runs:lists[Math.min(n++,lists.length-1)]}:base(route);};
  const clocked=()=>{let clock=0;return {timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15*60_000,sleep:async ms=>{clock+=ms;},now:()=>clock};};
- const cancelled=run(macos,'macos','failure'),rerun=run(macos+200,'macos');
+ const cancelled=run(macos,'macos','cancelled'),rerun=run(macos+200,'macos');
  assert.equal((await verify({api:sequence([...others,cancelled,skipped],[...others,cancelled,skipped],[...others,rerun,cancelled,skipped]),repo,sha,version:'0.5.1',wait:clocked()})).mergeQueue,true);
- await assert.rejects(verify({api:sequence([...others,cancelled,skipped]),repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos \(completed\/failure\)/);
+ await assert.rejects(verify({api:sequence([...others,cancelled,skipped]),repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos \(completed\/cancelled\)/);
+ // A push run that failed in its steps is not rerun, so it fails the release at once.
+ let failedReads=0;const failing=sequence([...others,run(macos,'macos','failure'),skipped]);
+ await assert.rejects(verify({api:async route=>{if(route===onSource)failedReads++;return failing(route);},repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos \(completed\/failure\)/);
+ assert.equal(failedReads,1);
  const linuxPending=others.map(r=>r.name==='linux'?{...r,status:'in_progress',conclusion:null}:r);
  let reads=0;const counting=sequence([...linuxPending,cancelled,skipped]);
  await assert.rejects(verify({api:async route=>{if(route===onSource)reads++;return counting(route);},repo,sha,version:'0.5.1',wait:clocked()}),/Required check not successful: macos/);
