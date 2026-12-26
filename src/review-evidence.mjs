@@ -407,12 +407,12 @@ function coveredLines(markdown,types,startLine=token=>token.start.line){
  for(let i=0;i<covered.length;i++){depth+=delta[i];covered[i]=Number(depth>0);}
  return covered;
 }
-/** Revocations are deliberately conservative: only real fenced code blocks suppress a possible revocation. */
 // #2510 (CodeRabbit on 9feb4b5e6) The text each quoted line shows, read from the parser's tokens, not from the source:
 // HTML (a tag, a comment, a tag over several lines or with ">" in a quoted attribute), a link reference definition, a
-// link's destination and an image show nothing of their source; code (`<br>`), an escape (\<) and a character reference
+// link's destination, the reference of a full reference link (the "[x]" of "[][x]": only the text in the first brackets
+// is shown) and an image show nothing of their source; code (`<br>`), an escape (\<) and a character reference
 // (&#x5BFE;) show what they stand for. One string per source line in a quote, in order.
-const HIDDEN_IN_QUOTE=new Set(['htmlText','htmlFlow','definition','resource','image']);
+const HIDDEN_IN_QUOTE=new Set(['htmlText','htmlFlow','definition','resource','reference','image']);
 const SHOWN_IN_QUOTE=new Set(['data','codeTextData','codeFlowValue','characterEscapeValue','autolinkProtocol','autolinkEmail']);
 export function quotedShownLines(text){
  const source=String(text??'').replace(/^\uFEFF/,'').replace(/\r\n?|\n/g,'\n'),shown=new Map();
@@ -436,6 +436,7 @@ export function quotedShownLines(text){
  }
  return [...shown.keys()].sort((a,b)=>a-b).map(line=>shown.get(line));
 }
+/** Revocations are deliberately conservative: only real fenced code blocks suppress a possible revocation. */
 export function unfencedLines(text){
  const markdown=markdownSource(text),fenced=coveredLines(markdown,['codeFenced']),quoted=coveredLines(markdown,['blockQuote']);
  return markdown.lines.filter((_,index)=>!fenced[index]||quoted[index]);
