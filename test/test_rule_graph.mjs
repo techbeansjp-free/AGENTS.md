@@ -38,7 +38,8 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(fresh.map(v=>`${v.check} ${v.key}: ${v.message}`),[]);
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
- for(const label of ['A1','A2','A3','A4','B1','B2','B3','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
+ // A1 and A3 are resolved by #2548 (a script file's listed operation asks; code not read without a sign is not asked about: refused with guidance, #2560)
+ for(const label of ['A2','A4','B1','B2','B3','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
  // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
  // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
@@ -237,7 +238,7 @@ test('each external-change form decides as its example does in externalChangeDec
    const d=externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
    const w=winner(rows,x.assign);
    assert.equal(w.length,1,json(x.assign));exercised.add(w[0].id);
-   assert.equal(d?.decision==='ask'?'ext.ask':'ext.allow',x.expect,`${json(x.assign)}: ${command.slice(0,60)}`);
+   assert.equal(d?.decision==='ask'?'ext.ask':d?.decision==='deny'?'ext.deny':'ext.allow',x.expect,`${json(x.assign)}: ${command.slice(0,60)}`);
    assert.equal(w[0].to,x.expect,`the row of ${json(x.assign)}`);
   }finally{fs.rmSync(cwd,{recursive:true,force:true});}
  }

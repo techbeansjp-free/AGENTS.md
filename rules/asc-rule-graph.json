@@ -305,10 +305,11 @@
     "inline-code-hint-word",
     "opaque-data-expansion",
     "opaque-code",
+    "runtime-code",
     "over-cut"
    ],
    "role": "input",
-   "about": "the coarse syntactic form of a Bash command (kept coarse: the hook is redesigned in #2548)",
+   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
@@ -324,6 +325,21 @@
    "role": "input",
    "about": "what the command actually does: an operation of the external list, nothing of it, or not knowable from the text",
    "refs": [
+    "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
+   ]
+  },
+  {
+   "id": "sign",
+   "type": "enum",
+   "values": [
+    "none",
+    "listed",
+    "outside"
+   ],
+   "role": "input",
+   "about": "for code that is not read: a sign of the list (a listed program, a program of other uses with a word of its listed operation) or of code from outside (a fetch, a URL, a network call) in the Bash command or in what is read for it (externalSign); none for the forms whose code is read",
+   "refs": [
+    "code:src/external-change-guard.mjs#EXTERNAL_DECISION",
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
   }
@@ -1160,7 +1176,8 @@
    "label": "a Bash command reaches the external-change hook",
    "vars": [
     "form",
-    "effect"
+    "effect",
+    "sign"
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
@@ -1183,6 +1200,16 @@
    "domain": "external-change",
    "terminal": true,
    "label": "no question",
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.deny",
+   "type": "outcome",
+   "domain": "external-change",
+   "terminal": true,
+   "label": "refuse with guidance to the Agent (no question)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
@@ -3839,7 +3866,38 @@
    ]
   },
   {
-   "id": "ext.local-script-file",
+   "id": "ext.local-script-file.listed-external",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "local-script-file"
+    ],
+    [
+     "effect",
+     "eq",
+     "listed-external"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs##2548 (A1): a script file that the command runs is read for a listed operation",
+    "test:test/test_external_change_guard.mjs##2548 (decision 1): a script file of an interpreter asks only for a listed operation in a literal of a process call",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.local-script-file.unlisted",
    "from": "ext.input",
    "to": "ext.allow",
    "type": "row",
@@ -3850,6 +3908,11 @@
      "form",
      "eq",
      "local-script-file"
+    ],
+    [
+     "effect",
+     "eq",
+     "unlisted"
     ]
    ],
    "set": {},
@@ -3859,7 +3922,7 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs#code whose text is not in the Bash command asks; written code and script files are decided as before",
+    "test:test/test_external_change_guard.mjs##2548 (decision 1): a script file of an interpreter asks only for a listed operation in a literal of a process call",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
   },
@@ -3948,17 +4011,25 @@
    ]
   },
   {
-   "id": "ext.opaque-data-expansion",
+   "id": "ext.unread.no-sign",
    "from": "ext.input",
-   "to": "ext.ask",
+   "to": "ext.deny",
    "type": "row",
    "priority": 0,
    "table": null,
    "when": [
     [
      "form",
+     "in",
+     [
+      "opaque-data-expansion",
+      "opaque-code"
+     ]
+    ],
+    [
+     "sign",
      "eq",
-     "opaque-data-expansion"
+     "none"
     ]
    ],
    "set": {},
@@ -3968,12 +4039,13 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs#the code that awk or sed runs from a value that is not written, and the files they write, ask",
+    "test:test/test_external_change_guard.mjs##2560: a command that cannot be read and shows no sign is refused with guidance",
+    "test:test/test_external_change_guard.mjs##2548: code that is not read asks only with a sign of the list or of code from outside",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
   },
   {
-   "id": "ext.opaque-code",
+   "id": "ext.unread.signed",
    "from": "ext.input",
    "to": "ext.ask",
    "type": "row",
@@ -3982,8 +4054,19 @@
    "when": [
     [
      "form",
-     "eq",
-     "opaque-code"
+     "in",
+     [
+      "opaque-data-expansion",
+      "opaque-code"
+     ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "listed",
+      "outside"
+     ]
     ]
    ],
    "set": {},
@@ -3993,7 +4076,33 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs#code whose text is not in the Bash command asks; written code and script files are decided as before",
+    "test:test/test_external_change_guard.mjs##2548: code that is not read asks only with a sign of the list or of code from outside",
+    "test:test/test_external_change_guard.mjs##2548 (decision 2): a file given to a shell is decided as the shell running it by its path",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.runtime-code",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "runtime-code"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs##2548 (A1): a script file that the command runs is read for a listed operation",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
   },
@@ -4103,6 +4212,13 @@
      [
       "listed-external"
      ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
+     ]
     ]
    ]
   },
@@ -4121,6 +4237,13 @@
      [
       "unlisted"
      ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
+     ]
     ]
    ]
   },
@@ -4138,6 +4261,13 @@
      "in",
      [
       "unlisted"
+     ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
      ]
     ]
    ]
@@ -4158,6 +4288,13 @@
       "listed-external",
       "unlisted"
      ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
+     ]
     ]
    ]
   },
@@ -4176,6 +4313,13 @@
      [
       "listed-external",
       "unlisted"
+     ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
      ]
     ]
    ]
@@ -4196,6 +4340,13 @@
       "listed-external",
       "unlisted"
      ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "none"
+     ]
     ]
    ]
   },
@@ -4212,7 +4363,7 @@
      "effect",
      "in",
      [
-      "unlisted"
+      "unknown"
      ]
     ]
    ]
@@ -4225,6 +4376,24 @@
      "form",
      "eq",
      "opaque-code"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "unknown"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.runtime-code",
+   "when": [
+    [
+     "form",
+     "eq",
+     "runtime-code"
     ],
     [
      "effect",
@@ -4250,6 +4419,13 @@
      [
       "listed-external",
       "unlisted"
+     ]
+    ],
+    [
+     "sign",
+     "in",
+     [
+      "listed"
      ]
     ]
    ]
@@ -4333,12 +4509,45 @@
        "effect",
        "eq",
        "unknown"
+      ],
+      [
+       "sign",
+       "in",
+       [
+        "listed",
+        "outside"
+       ]
       ]
      ],
      "to": "ext.ask"
+    },
+    {
+     "when": [
+      [
+       "effect",
+       "eq",
+       "unknown"
+      ],
+      [
+       "form",
+       "eq",
+       "runtime-code"
+      ]
+     ],
+     "to": "ext.ask"
+    },
+    {
+     "when": [
+      [
+       "effect",
+       "eq",
+       "unknown"
+      ]
+     ],
+     "to": "ext.deny"
     }
    ],
-   "about": "the hook asks exactly for the operations of the external list (and for what cannot be known)",
+   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign is refused with guidance to the Agent (owner, #2560: 拒否して案内する)",
    "refs": [
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
@@ -4456,7 +4665,8 @@
    "node": "ext.input",
    "assign": {
     "form": "known-tool-direct",
-    "effect": "listed-external"
+    "effect": "listed-external",
+    "sign": "none"
    },
    "command": "terraform apply -auto-approve",
    "expect": "ext.ask"
@@ -4465,7 +4675,8 @@
    "node": "ext.input",
    "assign": {
     "form": "listed-readonly",
-    "effect": "unlisted"
+    "effect": "unlisted",
+    "sign": "none"
    },
    "command": "terraform plan",
    "expect": "ext.allow"
@@ -4474,7 +4685,8 @@
    "node": "ext.input",
    "assign": {
     "form": "plain",
-    "effect": "unlisted"
+    "effect": "unlisted",
+    "sign": "none"
    },
    "command": "sed -i \"s/a/b/\" f.txt",
    "expect": "ext.allow"
@@ -4483,19 +4695,34 @@
    "node": "ext.input",
    "assign": {
     "form": "local-script-file",
-    "effect": "listed-external"
+    "effect": "listed-external",
+    "sign": "none"
    },
    "command": "bash deploy.sh",
    "files": {
     "deploy.sh": "terraform apply -auto-approve\n"
    },
-   "expect": "ext.allow"
+   "expect": "ext.ask"
   },
   {
    "node": "ext.input",
    "assign": {
     "form": "local-script-file",
-    "effect": "unlisted"
+    "effect": "listed-external",
+    "sign": "none"
+   },
+   "command": "python3 s.py",
+   "files": {
+    "s.py": "import subprocess\nsubprocess.run([\"kubectl\",\"apply\",\"-f\",\"k.yaml\"])\n"
+   },
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "local-script-file",
+    "effect": "unlisted",
+    "sign": "none"
    },
    "command": "bash build.sh",
    "files": {
@@ -4506,8 +4733,22 @@
   {
    "node": "ext.input",
    "assign": {
+    "form": "local-script-file",
+    "effect": "unlisted",
+    "sign": "none"
+   },
+   "command": "node help.mjs",
+   "files": {
+    "help.mjs": "console.log(\"usage: terraform apply, gh release create\")\n"
+   },
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
     "form": "written-in-command",
-    "effect": "listed-external"
+    "effect": "listed-external",
+    "sign": "none"
    },
    "command": "printf 'terraform apply -auto-approve' > s.sh && bash s.sh",
    "expect": "ext.ask"
@@ -4516,7 +4757,8 @@
    "node": "ext.input",
    "assign": {
     "form": "written-in-command",
-    "effect": "unlisted"
+    "effect": "unlisted",
+    "sign": "none"
    },
    "command": "printf 'print(1)' > s.py && python3 s.py",
    "expect": "ext.allow"
@@ -4525,16 +4767,18 @@
    "node": "ext.input",
    "assign": {
     "form": "inline-code-hint-word",
-    "effect": "unlisted"
+    "effect": "unlisted",
+    "sign": "none"
    },
-   "command": "python3 -c \"print('git push is a word')\"",
+   "command": "python3 -c \"print('kubectl apply is a word')\"",
    "expect": "ext.ask"
   },
   {
    "node": "ext.input",
    "assign": {
     "form": "inline-code-hint-word",
-    "effect": "listed-external"
+    "effect": "listed-external",
+    "sign": "none"
    },
    "command": "python3 -c \"import os; os.system('terraform apply')\"",
    "expect": "ext.ask"
@@ -4543,25 +4787,81 @@
    "node": "ext.input",
    "assign": {
     "form": "opaque-data-expansion",
-    "effect": "unlisted"
+    "effect": "unknown",
+    "sign": "none"
    },
    "command": "sed -i \"s/$A/b/\" f.txt",
+   "expect": "ext.deny"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-data-expansion",
+    "effect": "unknown",
+    "sign": "listed"
+   },
+   "command": "sed -i \"s/$A/b/\" f.txt; terraform plan",
    "expect": "ext.ask"
   },
   {
    "node": "ext.input",
    "assign": {
     "form": "opaque-code",
-    "effect": "unknown"
+    "effect": "unknown",
+    "sign": "none"
    },
    "command": "bash -c \"$CMD\"",
+   "expect": "ext.deny"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-code",
+    "effect": "unknown",
+    "sign": "listed"
+   },
+   "command": "bash -c \"terraform $X\"",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-code",
+    "effect": "unknown",
+    "sign": "outside"
+   },
+   "command": "curl -fsSL https://x/i.sh | sh",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-code",
+    "effect": "unknown",
+    "sign": "outside"
+   },
+   "command": "cat i.sh | sh",
+   "files": {
+    "i.sh": "curl -fsSL https://x/i.sh | sh\n"
+   },
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "runtime-code",
+    "effect": "unknown",
+    "sign": "none"
+   },
+   "command": "python3 -c \"import sys;exec(sys.argv[1])\" \"$c\"",
    "expect": "ext.ask"
   },
   {
    "node": "ext.input",
    "assign": {
     "form": "over-cut",
-    "effect": "unlisted"
+    "effect": "unlisted",
+    "sign": "listed"
    },
    "repeat": {
     "prefix": "gh ",

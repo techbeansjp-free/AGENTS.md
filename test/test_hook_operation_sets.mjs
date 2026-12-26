@@ -72,14 +72,14 @@ const PASS_BASH=[
  'npm config set registry https://release.example',"npm config set call 'echo ok'",'npm -w pub run build','npm --prefix dep ci',
 ];
 // Nesting past the depth the guards read, without rm, find, xargs or a merge: the delete and merge guards do not refuse it
-// (#2186: only code that may delete or merge is refused there); the external change check asks, since the code below its
-// depth is not read and so its words do not decide what runs.
+// (#2186: only code that may delete or merge is refused there). The external change check does not read the code below
+// its depth: it asks with a sign of the list or of code from outside (#2548), and without one refuses it with guidance to
+// split it (#2560: a command not read is not asked about, and does not pass unread).
 const DEEP_BASH=['echo $(echo $(echo $(echo $(git rev-parse HEAD))))',"sh -c 'sh -c \"sh -c \\\"sh -c ls\\\"\"'",'eval eval eval eval echo ok'];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
  for(const e of EDITS){const input={session_id:'s',cwd:REPO,...e};assert.equal(toolDecision(input,decision),null,e.tool_name);assert.equal(permission(preToolUse(input,o)),null,e.tool_name);}
  for(const c of PASS_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
- for(const c of DEEP_BASH){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',c);assert.match(d.reason,/入れ子が深く読み切れない/,c);}
  // Subagents other than the independent reviewer, and the reviewer launched the documented way.
  const request=preparedRequest(o.dir);
  for(const input of [agent('general-purpose','調べて'),agent('Explore','find x',{run_in_background:true}),agent('Plan','plan',{},'Task'),
@@ -90,6 +90,10 @@ test('1. ordinary operations: no deny, ask or block from any distributed hook pa
  for(const p of ['テストを直して','tokenを減らす','READMEのpassword欄の説明を書いて','APIキーは環境変数OPENAI_API_KEYから読む'])assert.deepEqual(detectSecrets(p),[],p);
  const noGit={git:()=>{throw Error('not read');},check:()=>{throw Error('not run');}};
  for(const m of ['実装とtestを終えた。PRを作成した。','レビューの指摘を直した。'])assert.equal(stopDecision({stop_hook_active:false,last_assistant_message:m,cwd:REPO},{...noGit,env:{}}),null,m);
+});
+test('1b. code nested too deep to read, with no sign, is refused with guidance and not asked (#2560)',t=>{
+ const o=hookOptions(t);
+ for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision)?.decision,'deny',c);assert.equal(permission(preToolUse(bash(c),o)),'deny',c);}
 });
 test('1. the independent reviewer launched without a prepared request or in the background is not refused (#2186 R1)',t=>{
  const o=hookOptions(t),request=preparedRequest(o.dir);
