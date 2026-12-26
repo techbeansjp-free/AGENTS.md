@@ -317,7 +317,7 @@ test('#2437 review M1: a failed CLI merge-check records what it read, and a pass
  const {root}=repo(t),bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
  // A PR whose HEAD is not the expected one: the check reads the PR whole and fails (exit 2).
  const pr={number:12,state:'OPEN',isDraft:false,merged:false,headRefOid:OTHER,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:'c'.repeat(40),mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,body:'',comments:{totalCount:0},closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
- fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nif(process.argv[3]==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'gh'),`#!${process.execPath}\nconst asked=process.argv.slice(2);if((asked[1]==='--hostname'?asked[3]:asked[1])==='graphql')process.stdout.write(JSON.stringify({data:{repository:{pullRequest:${JSON.stringify(pr)}}}}));else{process.stderr.write('HTTP 502');process.exit(1);}\n`,{mode:0o755});
  const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};delete env.NODE_OPTIONS;
  const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
  const run=spawnSync(process.execPath,[cli,'merge-check','o/r','12','--head',H,'--base','main','--reviewed',H],{encoding:'utf8',env,cwd:root});
