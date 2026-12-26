@@ -21,8 +21,9 @@ const counted=f=>{const runs=new Map();return {runs,run:s=>{runs.set(s.length,(r
 // FLOOR (20 ms) or more, where the long one is about 320 ms or more against a bound of about 225 ms on any machine.
 const sized=(f,ms)=>{
  let n=2000;
- // best of 3 runs, measured as assertLinear does (once), so that a run slowed by the load does not stop the growth early
- while(Math.min(...[0,1,2].map(()=>once(()=>f(make(n))))) < ms&&n<256000)n=Math.ceil(n*Math.SQRT2);
+ // best of 3 runs, measured as assertLinear does (once, the input built before), so that a run slowed by the load does
+ // not stop the growth early
+ for(;n<256000;n=Math.ceil(n*Math.SQRT2)){const s=make(n);if(Math.min(...[0,1,2].map(()=>once(()=>f(s))))>=ms)break;}
  return n;
 };
 
