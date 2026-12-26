@@ -1618,8 +1618,10 @@ const CUT_STARTS=Object.freeze([-1]);
 // The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd, pnpm -C, yarn and
 // bun --cwd, poetry -C) run the command
 // that starts at k in, in order ('$': a word with an expansion, or no word after the option). A short option among
-// others (mise exec -qC d, pnpm -rC d): its value is the rest of the word or the next word, after letters that take no
-// value; after a letter that may take one, or a letter the hook does not know, the directory is not known ('$')
+// others (mise exec -qC d, pnpm -rC d): its value is the rest of the word or the next word; after a letter that the
+// launcher's table of options with a value (spec.value) names, the directory is not known ('$'). Other letters are read
+// as taking no value (a launcher without such a table: every letter): if one did take the C, the command would run in
+// the shell's own folder, where the hook reads it anyway
 const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
 function launchDirs(cw,k){
  const spec=LAUNCHERS.get(base(cw[0])),out=[];
