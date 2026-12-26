@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,quotedShownLines} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -145,7 +145,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    else if(!(who.created>reviewTimestamp(byId.get(match[1]).raisedAt)))ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
    else{
     const previous=decisions.get(match[1]);
-    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});conflicts.delete(match[1]);}
+    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,created:who.created,where});conflicts.delete(match[1]);}
     else if(who.updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
    }
   }
@@ -154,6 +154,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    if(who.why)ignored.push({where,kind:'finding',why:who.why});
    else if(!match||links.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,kind:'finding',why:`not "${FINDING_QUESTION_LINE} <finding id> <question id>", once per finding`});
    else if(!findings.has(match[1]))ignored.push({where,kind:'finding',why:`${match[1]} is not an open High or Medium finding of these reviews`});
+   else if(findingQuestion(match[1]))ignored.push({where,kind:'finding',why:`${match[1]} is the unresolved answer of ${findingQuestion(match[1])}: the decision on that question settles it, with no ${FINDING_QUESTION_LINE} line`});
    else if(!byId.has(match[2]))ignored.push({where,kind:'finding',why:`${match[2]} is not a question of these reviews`});
    else if(!quotesOwner(c.body))ignored.push({where,kind:'finding',why:'the comment quotes no words of the decision owner (a ">" line)'});
    else if(!(who.created>reviewTimestamp(findings.get(match[1]).raisedAt)))ignored.push({where,kind:'finding',why:'the comment could not be dated after the review that raised this finding'});
@@ -170,6 +171,15 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  // (CodeRabbit on 9feb4b5e6) The decider is matched after every comment is read (a later comment can change the decision)
  // and before the newest binding is chosen, so another user's later binding does not take the place of the decider's.
  const decisionOf=question=>conflicts.has(question)?null:decisions.get(question)??null;
+ // #2575: the unresolved answer of a reached question (a Medium of a re-check, openFindingsOf) is that question's: it is
+ // bound to the question's decision now, when the decision was made after the re-check that left it unresolved (an
+ // earlier one did not see it). No asc-question-finding line names it.
+ for(const [id,finding] of findings){
+  const question=findingQuestion(id);if(!question)continue;
+  const current=decisionOf(question);if(!current)continue;
+  if(!(current.created>reviewTimestamp(finding.raisedAt))){ignored.push({where:current.where,kind:'finding',why:`the decision on ${question} could not be dated after the re-check that left it unresolved (${id}); the decision owner records it again in a new comment`});continue;}
+  linked.set(id,{id,question,by:current.by,userId:current.userId,at:current.at,time:current.time,where:current.where,decision:current.decision});
+ }
  for(const [id,candidates] of bound){
   // The bindings of the users who decided a question this finding is bound to are taken (all of theirs: a decider's later
   // binding to another question, decided or not, replaces their earlier one); another user's bindings are not.

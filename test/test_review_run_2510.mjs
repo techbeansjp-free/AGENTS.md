@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {loadReviewStatus,openFindingsOf,findingFullId,verifyEvidenceChain} from '../src/review-evidence.mjs';
+import {loadReviewStatus,openFindingsOf,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,verifyEvidenceChain} from '../src/review-evidence.mjs';
 import {questionDecisions,settledQuestionDecisions,settledFindings} from '../src/question-decisions.mjs';
 import {reviewRuns,chainFindingDecisions} from '../src/review-run.mjs';
 import {setup,splitSetup,hostReview,git,catalogue,CLEAN,stateOf,recorded} from './helpers/review-run-fixtures.mjs';
@@ -40,6 +40,83 @@ test('#2510: openFindingsOf names the open High and Medium exactly, or nothing',
  const recheck='## ASC findings\n- M1 old: resolved\n- r0-Q1: resolved (decided: 対象外)\n- M2 (the earlier C2, still holds. Medium)\nASC-REVIEW high=0 medium=1 low=0\n';
  assert.deepEqual(openFindingsOf({status:status('remediation',0,1),result:recheck}),['M2']);
  assert.equal(openFindingsOf({status:status('remediation',0,2),result:recheck}),null);
+});
+
+// #2575 (the shape of a second re-check that stopped a PR): resolved lines, the unresolved answer to a reached question,
+// a new Low with nested bullets and a list of notes that name findings and a question. The one Medium is the answer.
+test('#2575: openFindingsOf names the unresolved answer of a reached question among resolved lines, a Low and notes',()=>{
+ const source='c'.repeat(64),asked=[{id:'r0-Q1',statusSha256:source,question:1},{id:'r0-Q2',statusSha256:source,question:2}];
+ const status=(medium,inScopeQuestions=asked,high=0)=>({review:{kind:'remediation',round:2,inScopeQuestions,verdict:{high,medium,low:1,question:0}}});
+ const result=(answer='- r0-Q1: unresolved (a:1, the Reviewer cannot read the PR body)',extra=[])=>['## ASC questions','None','','## ASC findings','- M1 (Medium, reviewer judgment): a large output stops the run: resolved',
+  `- M2 [source ${source}]: resolved`,'- N1 (Medium, same kind as M2): another spelling is accepted: resolved',answer,'- r0-Q2: resolved',...extra,'- L3 (Low, reviewer judgment): a comparison loses precision.','  - **Fix:** compare as bigint.',
+  '','Notes on what I checked:','- **N1 / M2:** the check no longer depends on spelling.','- **r0-Q2:** the condition follows the specification.','- **Tests:** not run.','','ASC-REVIEW high=0 medium=1 low=1 question=0',''].join('\n');
+ assert.deepEqual(openFindingsOf({status:status(1),result:result()}),['r0-Q1']);
+ // Before #2575 the same result named nothing (the Medium has no M id), so no decision could be bound.
+ const id=findingFullId('d'.repeat(64),'r0-Q1');assert.match(id,FINDING_FULL_ID);assert.equal(findingQuestion(id),'r0-Q1');assert.equal(findingQuestion(findingFullId('d'.repeat(64),'M1')),null);
+ // An answer written with the alias the request showed is the question's.
+ const hashed=`r0-${source}-Q1`,aliased=[{id:hashed,statusSha256:source,question:1,alias:'C1'}];
+ assert.deepEqual(openFindingsOf({status:status(1,aliased),result:result('- C1: unresolved (a:1, why)')}),[hashed]);
+ // Resolved, the Medium is not the question; a new Medium with its id is counted beside it.
+ assert.equal(openFindingsOf({status:status(1),result:result('- r0-Q1: resolved')}),null);
+ assert.deepEqual(openFindingsOf({status:status(2),result:result(undefined,['- M3: a new path is accepted'])}),['M3','r0-Q1']);
+ // A question the re-check was not asked about is no answer, and a note naming a question is none either.
+ assert.equal(openFindingsOf({status:status(1,[asked[1]]),result:result()}),null);
+ // A new Medium without its id cannot be told: the reason quotes it and gives the ways on.
+ const unknown=openFindingsDetail({status:status(2),result:result(undefined,['- N2 (Medium, same kind as M2): a link is accepted.'])});
+ assert.equal(unknown.ids,null);
+ assert.match(unknown.why,/^the verdict line counts high=0 medium=2, and the open lines name 1 \(r0-Q1, the unresolved answer of a reached question\); the open line "N2 \(Medium, same kind as M2\): a link is accepted\." has no High or Medium id; run that review again/);
+ assert.doesNotMatch(unknown.why,/N1 \/ M2|Tests:/,'the notes are not blamed');
+ assert.match(openFindingsDetail({status:status(1,asked,1),result:result()}).why,/the open lines name 0 High/);
+ // (independent review M1) A note labelled in bold with an id and a colon talks about a finding and is none, and an id the
+ // result also gives as resolved is not taken as the open one.
+ const notes=(...lines)=>['## ASC findings','- M1: resolved',...lines,'','Notes on what I checked:','- **M1:** the check holds','- **M1 / M2:** both hold','','ASC-REVIEW high=0 medium=1 low=0 question=0',''].join('\n');
+ assert.deepEqual(openFindingsOf({status:status(1),result:notes('- r0-Q1: unresolved (a:1, why)')}),['r0-Q1']);
+ assert.equal(openFindingsOf({status:status(1),result:notes('- N2 (Medium): x')}),null,'a resolved finding is not named as the open one');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:notes('- M3: a new path is accepted')}),['M3']);
+ assert.match(openFindingsDetail({status:status(1,[]),result:notes('- M1 (Medium): still holds')}).why,/name M1, which this result also gives as resolved/);
+ // (independent re-check M2) A split review numbers its findings itself: the same id of another source is another finding.
+ const [A,B]=['e'.repeat(64),'f'.repeat(64)],split=(...lines)=>['## ASC findings',...lines,'ASC-REVIEW high=0 medium=1 low=0 question=0',''].join('\n');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 [source ${A}]: resolved`,`- M1 [source ${B}]: unresolved (x.mjs:1, why)`)}),['M1']);
+ for(const lines of [[`- M1 [source ${A}]: resolved`,`- M1 [source ${A}]: unresolved (x.mjs:1, why)`],['- M1: resolved','- M1: unresolved (x.mjs:1, why)']]){
+  const r=openFindingsDetail({status:status(1,[]),result:split(...lines)});assert.equal(r.ids,null);assert.match(r.why,/also gives as resolved .*\[source <status SHA-256>\]/);
+ }
+ // (owner-approved design for re-check M3) Two lines of one id are two findings only when both carry a source mark and
+ // the marks differ; a line without a mark (or with two different marks) matches on the id alone and fails closed. The
+ // mark is read wherever it sits in the line.
+ const note=openFindingsDetail({status:status(1,[]),result:split(`- M2 [source ${source}]: resolved`,'- M2 (Medium): the earlier fix still holds','- N2 (Medium): a link is accepted')});
+ assert.equal(note.ids,null,'an unmarked note of a marked resolved id is not the open finding');assert.match(note.why,/name M2, which this result also gives as resolved/);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split('- M1: resolved',`- M1 [source ${A}]: unresolved (x.mjs:1, why)`)}),null,'an unmarked resolved line matches any source');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 (Medium) [source ${A}]: resolved`,`- M1 (Medium) [source ${B}]: unresolved (x.mjs:1, why)`)}),['M1'],'a mark after the title is read');
+ assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M2 (Medium) [source ${source}]: resolved`,'- M2 (Medium): the earlier fix still holds')}),null);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M1 [source ${A}]: resolved`,`- M1 [source ${B}]: unresolved (same as [source ${A}])`)}),null,'two different marks are none');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 source ${A}: resolved`,`- M1 source ${B}: unresolved (x.mjs:1, why)`)}),['M1'],'the bare mark after the id');
+ // (new first review M1) An open line naming High or Medium without an id fails closed even when the ids match the verdict
+ // count: a decision on the named one would settle the gate while the unnamed one stays open.
+ const miscount=openFindingsDetail({status:status(1),result:result(undefined,['- N2 (Medium): a link is accepted'])});
+ assert.equal(miscount.ids,null);assert.match(miscount.why,/name 1 \(r0-Q1, the unresolved answer of a reached question\); the open line "N2 \(Medium\): a link is accepted" has no High or Medium id/);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split('- M3: x','- N2 (Medium): y')}),null);
+ assert.equal(openFindingsOf({status:status(1,[],1),result:split('- M3 (Medium): x','- N2 (High): y').replace('high=0','high=1')}),null);
+ // (independent review L1) An answer written with an alias or a source mark is not quoted as a line without an id.
+ const aliasWhy=openFindingsDetail({status:status(2,aliased),result:result('- C1: unresolved (a:1, the Medium path)')}).why;
+ assert.doesNotMatch(aliasWhy,/C1: unresolved/);
+ const markedWhy=openFindingsDetail({status:status(2),result:result(`- r0-Q1 [source ${source}]: unresolved (a:1, the Medium path)`)}).why;
+ assert.match(markedWhy,/name 1 \(r0-Q1, the unresolved answer/);assert.doesNotMatch(markedWhy,/the open line "r0-Q1/);
+});
+
+test('#2575: the readers settle the unresolved answer of a question by the decision on that question, made after the re-check',()=>{
+ const source='a'.repeat(64),q='r0-Q1',id=findingFullId('b'.repeat(64),q);
+ const questions=[{id:q,source,raisedAt:'2026-12-01T00:00:00Z'}],findings=[{id,raisedAt:'2026-12-02T00:00:00Z'}];
+ const decide=(decision,extra='')=>comment(1,`asc-question-decision ${q} ${decision}\nasc-question-source ${q} ${source}${extra}`);
+ const read=list=>{const {gh}=github(()=>list);return [[...settledFindings(questionDecisions(gh,'o/r',7,{},new Map(questions.map(x=>[x.id,x])),new Map(findings.map(x=>[x.id,x]))).findings).keys()],[...settledQuestionDecisions(gh,'o/r','feature',questions,findings).findings.keys()]];};
+ for(const decision of ['対象外','保留'])assert.deepEqual(read([decide(decision)]),[[id],[id]],decision);
+ assert.deepEqual(read([decide('対象内')]),[[],[]]);
+ // A decision made before the re-check that left the answer unresolved does not settle it.
+ const early={...decide('対象外'),created_at:'2026-12-01T12:00:00Z',updated_at:'2026-12-01T12:00:00Z'};assert.deepEqual(read([early]),[[],[]]);
+ // A binding line does not move the answer to another question: only its own question's decision settles it.
+ const other={id:'r0-Q2',source,raisedAt:'2026-12-01T00:00:00Z'};questions.push(other);
+ const {gh}=github(()=>[comment(2,`asc-question-decision r0-Q2 対象外\nasc-question-source r0-Q2 ${source}\n\n> 対象外でよい\n\nasc-question-finding ${id} r0-Q2`)]);
+ const r=questionDecisions(gh,'o/r',7,{},new Map(questions.map(x=>[x.id,x])),new Map(findings.map(x=>[x.id,x])));
+ assert.equal(settledFindings(r.findings).size,0);assert(r.ignored.some(e=>/is the unresolved answer of r0-Q1/.test(e.why)),JSON.stringify(r.ignored));
 });
 
 test('#2510: host-session and review-run settle the findings merge-check settles, and the re-check is told so',async t=>{

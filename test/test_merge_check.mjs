@@ -3467,6 +3467,48 @@ test('#2510: a binding settles nothing when the question is 対象内, the owner
  // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
  const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
 });
+// #2575 (the shape of a second re-check that stopped a PR, in neutral words): the result mixes resolved lines, the
+// unresolved answer to a reached question (the one Medium of the verdict), a new Low with nested bullets and a list of
+// notes. The open Medium is that answer, so it is the question's: the decision owner's decision on the question settles it.
+const MIXED_FIRST=`## ASC questions\nQ1 whether the PR body keeps the parent Issue open\nQ2 whether the unsure rule needs the prepares edge\n\n## ASC findings\n- M1: a large output stops the run\n- M2: a path in another letter case is accepted\n\n\`\`\`asc-findings\n${JSON.stringify([{id:'M1',severity:'Medium',where:'a:1',counterexample:'x -> y'},{id:'M2',severity:'Medium',where:'a:2',counterexample:'x -> y'}])}\n\`\`\`\nASC-REVIEW high=0 medium=2 low=0 question=2\n`;
+const mixedRecheck=({question='- r0-Q1: unresolved (a:1, the Reviewer cannot read the PR body: unverified, not refuted; the decision owner can settle it)',extra=''}={})=>['## ASC questions','None','','## ASC findings',
+ '- M1 (Medium, reviewer judgment): a large but allowed output stops the run with an unclear error: resolved',`- M2 [source ${'b'.repeat(64)}]: resolved`,
+ '- L1 (Low, reviewer judgment): the error message can name the wrong part: resolved','- N1 (Medium, same kind as M2, existing contract): a path in another letter case still points inside: resolved',
+ '- L2 (Low, reviewer judgment): an empty directory is left behind: resolved',question,'- r0-Q2: resolved',
+ ...(extra?[extra]:[]),'- L3 (Low, reviewer judgment): the comparison at `a:2` loses precision above 2^53.','  - **Where it matters:** one platform only.','  - **Fix:** compare as bigint.',
+ '','Notes on what I checked:','- **N1 / M2:** the check no longer depends on how the path is spelled.','- **r0-Q2:** the condition still follows the specification.','- **Tests:** I did not run them.','',
+ `Target: base ${REVIEWED}, HEAD ${HEAD}.`,'',`ASC-REVIEW high=0 medium=${extra?2:1} low=1 question=0`,''].join('\n');
+function mixedCase({result=mixedRecheck(),decision='対象外',at='2026-12-11T00:00:00Z',body=null}={}){
+ const entries=reviewChain([{head:REVIEWED,result:MIXED_FIRST},{result,finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false}]),first=entries[0].statusSha256;
+ const sources=['r0-Q1','r0-Q2'].map(id=>`asc-question-source ${id} ${first}`);
+ const comments=decision?[comment(1,`asc-question-decision r0-Q1 ${decision}\n${sources[0]}\n\n> 片付けてよい`,'OWNER',at)]:[];
+ const result2=questions(body??`Relates to #1\n\nasc-question r0-Q1 未確認 探した場所: PR本文\n${sources[0]}\nasc-question r0-Q2 対象内\n${sources[1]}\n`,entries,w=>{withComments(...comments)(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result2,evidence:result2.result.items.find(i=>i.name==='reviewEvidence'),entries,recheck:entries[1].statusSha256};
+}
+test('#2575: a re-check mixing resolved lines, a new Low and notes leaves one Medium, the unresolved question, settled by its decision',()=>{
+ const settled=mixedCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);
+ assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.recheck}-r0-Q1`,'r0-Q1','対象外']]);
+ assert.equal(mixedCase({decision:'保留'}).evidence.status,'pass');
+ // Not settled: no decision, a decision 対象内, or one made before the re-check that left the answer unresolved.
+ for(const [why,spec] of [['no decision',{decision:null}],['対象内',{decision:'対象内'}],['before the re-check',{at:'2026-12-09T00:00:00Z'}]]){
+  const r=mixedCase(spec);assert.equal(r.evidence.status,'fail',why);
+  assert.match(r.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${r.recheck}-r0-Q1\\)`),why);
+  assert.match(r.evidence.detail,/"asc-question-decision r0-Q1 対象外" or "asc-question-decision r0-Q1 保留"/,why);
+ }
+});
+test('#2575: open findings that cannot be identified name the line that does not match and both ways on',()=>{
+ // A new Medium written without an M id (the shape of the first re-check): the line is quoted.
+ const r=mixedCase({result:mixedRecheck({extra:'- N2 (Medium, same kind as M2): a link into the repository is accepted.'})});
+ assert.equal(r.evidence.status,'fail');
+ assert.match(r.evidence.detail,/cannot be identified: the verdict line counts high=0 medium=2, and the open lines name 1 \(r0-Q1, the unresolved answer of a reached question\)/);
+ assert.match(r.evidence.detail,/"N2 \(Medium, same kind as M2\): a link into the repository is accepted\." has no High or Medium id/);
+ assert.match(r.evidence.detail,/run that review again so that each open High or Medium starts with its id \("- H<n>: \.\.\." or "- M<n>: \.\.\."/);
+ assert.match(r.evidence.detail,/to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question/);
+ assert.match(r.evidence.detail,/review\.md「質問の処置」/);
+});
+
 test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
  const chain=reviewChain([{head:REVIEWED,result:FINDING_RESULT(1)},{result:'ok\nASC-REVIEW high=0 medium=0 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]);
  const first=chain[0].statusSha256;
