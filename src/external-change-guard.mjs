@@ -2652,42 +2652,100 @@ function recordRuns(cmd,v,bound,dir,piped){
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
  const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed)=>runs.push({key:pathKey(p),kind,n,dir,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
- // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)") are run as
- // bash f runs them (they are code, not data: operandFiles does not read them again)
- const fed=t=>{for(const f of catFiles(t)??[])add(f,'shell',-1,true);};
+ // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
+ // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
+ // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
+ const fed=(t,kind='shell')=>{for(const f of printedFiles(t)??[])add(f,kind,-1,true);};
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
   if(shell&&src.file!==undefined&&PROC_SUB.test(src.file))fed(src.file.slice(2,-1));
   else if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp',src.at);
   if(shell&&src.code>0)fed(substituted(cw[src.code]));
+  // an interpreter runs a substitution of its code word, not the text $(…) in quotes (node -e '$(cat f)' is JS)
+  else if(!shell){const x=interpFed(cw,v.tok,src);for(const f of x?.files??[])add(f,'interp',-1,true);}
   const own=cmd.redirs.some(r=>r.op.startsWith('<')&&(r.fd==null||r.fd===0));
-  if(src.stdin&&shell&&!own)for(const f of piped?.files??[])add(f,'shell',-1,true);
+  if(src.stdin&&!own)for(const f of piped?.files??[])add(f,shell?'shell':'interp',-1,true);
   if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  else if(cw[0].includes('/'))add(cw[0],'exec',0);
 }
-// #2548 (review 004 M2): the operands that a command reads as data (operandFiles reads the other files named as code): a
+// #2548 (review 004 M2, owner: 読む場所ごとに分ける): what each place in a command reads a file named there as (out.data,
+// out.code; operandFiles reads a file as data only when no place reads it as code: noteWords). Data: the operands of a
 // command of DATA_CONSUMERS or STREAM_EDITORS whose code is read (unknownCode gives nothing) or is not read only because a
 // word of it expands (sed -i "s/$A/b/" f: review N4), whose output does not go by a pipe to a command that is not one of
-// DATA_CONSUMERS (cat f | sh, tr -d '\r' < f | bash: the file is code). Only the Bash command itself (depth 0): a
-// substitution's output may be code.
+// DATA_CONSUMERS; the words of NON_READERS. Code: the words (each word of a quoted text too, as operandFiles splits them),
+// the input redirections and here-documents of every other command (tr -d '\r' < f | bash, awk '{system($0)}' f,
+// xargs -a f sh -c, sh -c "…f…"), and a command named by a path (./x.sh). Only the Bash command itself (depth 0): the
+// code inside it is in these words, and a substitution's output may be code (noteWords).
 const STREAM_EDITORS=new Set(['sed','gsed','awk','gawk','mawk','nawk','perl','ruby']);
 const NON_READERS=new Set(('echo printf true false : test [ sleep wait cd pushd popd exit return break continue shift set unset export local declare '+
  'typeset readonly let ls rm mkdir rmdir touch chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
-function recordData(v,cmd,u,next,bound){
+function recordData(v,cmd,u,next,out){
  const {cw}=v;
  if(!cw.length)return;
- const n=base(cw[0]),data=(bound.dataWords??=new Set());
+ const n=base(cw[0]),data=out.data,skip=new Set();
+ if(cw[0].includes('/'))out.code.add(cw[0]);
  // the commands that read no file named by their words (echo ~/x | sh prints a word): their words are not files
  if(NON_READERS.has(n)){for(const w of cw.slice(1))data.add(w);return;}
+ // review 005 M4: the files that an interpreter runs as its code (node f, node -e "$(cat f)", node < f) are its code, read
+ // as node f is (decision 1: recordRuns, launchLiterals), not as a shell's
+ if(INTERP.test(n)){
+  const src=interpSource(n,cw);
+  if(src.file!==undefined&&!src.module&&src.at!==undefined&&!v.tok?.(src.at)?.expand){out.interp.add(cw[src.at]);skip.add(src.at);}
+  const fed=interpFed(cw,v.tok,src);
+  if(fed){for(const f of fed.files)out.interp.add(f);out.claimed.add(fed.body);skip.add(fed.at);}
+  if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!r.target.expand){out.interp.add(r.target.v);skip.add(r);}
+ }
+ const code=()=>{
+  for(const w of v.lead??[])for(const p of operandWords(w))out.code.add(p);
+  for(let i=1;i<cw.length;i++)if(!skip.has(i))for(const p of operandWords(cw[i]))out.code.add(p);
+  for(const r of cmd.redirs){if(skip.has(r))continue;const t=r.heredoc??(r.op.startsWith('<')?r.target?.v:undefined);if(t!==undefined)for(const p of operandWords(t))out.code.add(p);}
+ };
  // a copy, move or link may make a script that is run (cp f run.sh && bash run.sh): what it reads may be code
- if(!DATA_CONSUMERS.has(n)&&!STREAM_EDITORS.has(n)||COPIERS.test(n))return;
- if(u&&!cw.some((w,i)=>v.tok?.(i)?.expand))return;
- if(next&&PIPE(next.start)&&!(next.words?.length&&DATA_CONSUMERS.has(base(next.words[0].v))))return;
+ if(!DATA_CONSUMERS.has(n)&&!STREAM_EDITORS.has(n)||COPIERS.test(n))return code();
+ if(u&&!cw.some((w,i)=>v.tok?.(i)?.expand))return code();
+ // its output goes to a command that may run it (cat f | sh, tr -d '\r' < f | bash: the file is code); cat's literal
+ // files printed to an interpreter that reads its code there (cat f | node) are its code (recordRuns: piped.files)
+ if(next&&PIPE(next.start)&&!(next.words?.length&&DATA_CONSUMERS.has(base(next.words[0].v)))){
+  const to=next.words?.length?base(next.words[0].v):'',files=n==='cat'&&!cmd.redirs.length&&cw.every((w,i)=>!v.tok?.(i)?.expand)?catFiles(cw.join(' ')):null;
+  if(files&&INTERP.test(to)&&interpSource(to,next.words.map(w=>w.v)).stdin){for(const f of files)out.interp.add(f);return;}
+  return code();
+ }
  for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')&&!v.tok?.(i)?.expand)data.add(cw[i]);
  for(const r of cmd.redirs)if(r.op==='<'&&r.target&&!r.target.expand)data.add(r.target.v);
+ // review 005 (N4): a substitution in an operand of a data command (sed -i "s/$(grep -m1 v f)/b/" f) that only reads
+ // files as data gives its output to that command: those files are data there
+ for(let i=1;i<cw.length;i++)for(const b of v.tok?.(i)?.subs??[]){const fs_=dataBody(b);if(fs_){for(const f of fs_)data.add(f);out.claimed.add(b);}}
+}
+// The words of a text as operandFiles reads them (split at blanks, operators and quotes; the value after = of an option).
+const OPERAND_SPLIT=/[\s;&|()<>"'`]+/;
+function operandWords(t){
+ const out=[];
+ for(let w of t.split(OPERAND_SPLIT)){
+  if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
+  if(w)out.push(w);
+ }
+ return out;
+}
+// The places of one command (rec, from recordData over its readings: a word that one reading reads as data is data
+// there, as timeout 5 grep x f reads f) kept for operandFiles, with the words of its other substitutions as code (their
+// output may be code: sh -c "$(<f)", eval "$(tr -d x < f)", V=$(cat f) used later).
+function noteWords(cmd,rec,bound){
+ const data=(bound.dataWords??=new Set()),code=(bound.codeWords??=new Set()),interp=(bound.interpWords??=new Set());
+ for(const w of rec.data)data.add(w);
+ for(const w of rec.interp)interp.add(w);
+ for(const w of rec.code)if(!rec.data.has(w))code.add(w);
+ for(const c of substitutionCode(cmd))if(!rec.claimed.has(c))for(const w of operandWords(c))code.add(w);
+}
+// How operandFiles reads a file named (owner: 読む場所ごとに分ける): 'code' (a shell's script, bash f) where any place
+// may give it to a shell or a program as code, or where no place is known to read it; 'interp' where it is only an
+// interpreter's code (read by launchLiterals: decision 1) or data; 'data' where every place reads it as data.
+function placeOf(bound,w){
+ if(bound.codeWords?.has(w))return 'code';
+ if(bound.interpWords?.has(w))return 'interp';
+ return bound.dataWords?.has(w)?'data':'code';
 }
 // #2548 (decision 2): the literal files of a cat that only prints them (cat f g, cat -- f; no option, expansion or
 // pattern), or null.
@@ -2698,6 +2756,53 @@ function catFiles(t){
  const fs_=ws.slice(ws[1]==='--'?2:1);
  return fs_.length&&fs_.every(w=>CAT_FILE.test(w)&&(w==='--'||!w.startsWith('-')))?fs_:null;
 }
+// The literal files of a substitution's code (t) whose commands, split at ; && || | and new lines, only print what is
+// in them (cat, tac, head, tail with their options; < f): the text it gives is theirs (sh -c "$(head -n 9 f)",
+// node -e "$(cat a.js; cat b.js)", "$(<f)"), or null. A quote, a substitution or an expansion in it: null.
+const PRINTERS=new Set(['cat','tac','head','tail']),PRINTER_VALUE=/^-[nc]$|^--(?:lines|bytes)$/;
+function printedFiles(t){
+ if(typeof t!=='string'||/["'`$(){}\\]|>/.test(t))return null;
+ const files=[];
+ for(const seg of t.split(/;|&&|\|\||\||\n/)){
+  const ws=seg.trim().split(/\s+/).filter(Boolean);
+  if(!ws.length)continue;
+  const one=/^<\s*(\S+)$/.exec(seg.trim());
+  if(one){if(!CAT_FILE.test(one[1])||one[1].startsWith('-'))return null;files.push(one[1]);continue;}
+  if(!PRINTERS.has(ws[0])||ws.some(w=>w.includes('<')))return null;
+  for(let i=1;i<ws.length;i++){
+   const w=ws[i];
+   if(PRINTER_VALUE.test(w)){i++;continue;}
+   if(w==='--'||w.startsWith('-'))continue;
+   if(!CAT_FILE.test(w))return null;
+   files.push(w);
+  }
+ }
+ return files.length?files:null;
+}
+// The literal files of a substitution's code (t) whose commands only read files as data and print to the next command
+// of the same kind (grep -m1 v f, head -1 f | cut -d= -f2): those files, else null.
+function dataBody(t){
+ if(typeof t!=='string'||/["'`$(){}\\<>]/.test(t))return null;
+ const files=[];
+ for(const seg of t.split(/;|&&|\|\||\||\n/)){
+  const ws=seg.trim().split(/\s+/).filter(Boolean);
+  if(!ws.length)continue;
+  const n=base(ws[0]);
+  if(!DATA_CONSUMERS.has(n)||STREAM_EDITORS.has(n)||NON_READERS.has(n)||COPIERS.test(n)||n==='git'||n==='tee'||n==='mv'||n==='rm')return null;
+  for(const w of ws.slice(1))if(!w.startsWith('-')&&CAT_FILE.test(w))files.push(w);
+ }
+ return files;
+}
+// The code word of an interpreter (src: interpSource) that is a substitution of printedFiles (node -e "$(cat f)",
+// node --eval="$(<f)"): {files, body, at}, or null.
+function interpFed(cw,tok,src){
+ const at=src.code;
+ if(!(at>0)&&!(src.glued&&at>0))return null;
+ const w=src.glued?cw[at].slice(cw[at].indexOf('=')+1):cw[at];
+ if(!tok?.(at)?.subs?.length)return null;
+ const body=substituted(w),files=printedFiles(body);
+ return files?{files,body,at}:null;
+}
 // The code of a command substitution that is the whole word ($(…) or `…`), or null.
 const substituted=w=>{const m=/^\$\(([^()]*)\)$|^`([^`]*)`$/.exec(w??'');return m?m[1]??m[2]:null;};
 // The scripts run that the command wrote: WRITTEN for a file from an input that is not known, else the written text read
@@ -2705,7 +2810,8 @@ const substituted=w=>{const m=/^\$\(([^()]*)\)$|^`([^`]*)`$/.exec(w??'');return 
 function writtenRuns(bound,ctx){
  const m=bound.written;
  if(!bound.runs?.length)return null;
- const read=new Set();
+ // review 005 M3: a file that an interpreter reads is read again where a shell runs it (each reading by its own kind)
+ const read=new Set(),readInterp=new Set();
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);continue;}
@@ -2726,7 +2832,7 @@ function writtenRuns(bound,ctx){
    // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
    // read for a sign: operandFiles)
    if(r.touched)unsure(bound,TOUCHED_COPY);
-   const t=scriptFile(r,ctx,bound,read);
+   const t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
    if(t===UNREADABLE)return UNREADABLE_SCRIPT;
    if(t!==null){
     // #2548 (decision 1): a file run by a program (./x) is read as its #! line names: an interpreter's code or a shell's
@@ -2776,7 +2882,7 @@ function operandFiles(command,bound,cwd,ctx){
  if(!readTexts(command,b,texts))return UNREADABLE;
  const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false;
  for(const t of texts){
-  const ws=t.split(/[\s;&|()<>"'`]+/);
+  const ws=t.split(OPERAND_SPLIT);
   for(let i=0;i<ws.length;i++){
    let w=ws[i];
    // review 004 M1: a directory that is not a literal (cd "$D", cd, cd -): the files named may be there
@@ -2784,22 +2890,27 @@ function operandFiles(command,bound,cwd,ctx){
    if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return UNREADABLE;}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
-   // a ~/ path where HOME is not known cannot be found: it asks where it may be code (review 004 M1)
-   if(w.startsWith('~/')&&!bound.home){if(!bound.dataWords?.has(w))return UNREADABLE;continue;}
+   // a ~/ path where HOME is not known cannot be found: it asks where a place reads it as code (review 004 M1, L1)
+   if(w.startsWith('~/')&&!bound.home){if(bound.codeWords?.has(w))return UNREADABLE;continue;}
    words.add(w);
    if(words.size>OPERAND_WORDS)return UNREADABLE;
   }
  }
- if((!cwd||lost)&&words.size)return UNREADABLE;
+ // review 005 L1: where the directory is not known, only a file that a place reads as code asks (cd "$D" && sed -i … f
+ // passes: a data file there is not read)
+ if(!cwd||lost){for(const w of words)if(bound.codeWords?.has(w))return UNREADABLE;}
  const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
  const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
  for(const w of words){
   const ps=w.startsWith('~/')?[P.join(bound.home,w.slice(2))]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
   for(const p0 of ps){
    const p=P.normalize(p0);
-   // review 004 M2: a file that no command reads as data only (recordData) may be code (its lines run by awk's
-   // system($0), xargs sh -c, a shell fed by tr or sed): it is read as a shell's script is (bash f)
-   if(!bound.dataWords?.has(w)){
+   // review 004 M2, 005 M3: a file that a place reads as code, or that no place reads as data (recordData), may be code
+   // (its lines run by awk's system($0), xargs sh -c, a shell fed by tr or sed): it is read as a shell's script is (bash f)
+   const place=placeOf(bound,w);
+   // an interpreter's code only (and data): read by launchLiterals (decision 1), not as a shell's
+   if(place==='interp')continue;
+   if(place==='code'){
     if(read.has(p))continue;
     const t=codeFile(p,bound,read);
     if(t===UNREADABLE)return UNREADABLE;
@@ -2997,8 +3108,9 @@ function scriptFile(r,ctx,bound,read){
  if(p.startsWith('~/')){const h=bound.home;if(!h)return r.fed?UNREADABLE:null;p=P.join(h,p.slice(2));}
  else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return r.fed?UNREADABLE:null;p=P.join(r.dir,p);}
  p=P.normalize(p);
- // the files run are code: operandFiles does not read them again as data (decision 2)
- (bound.scriptPaths??=new Set()).add(p);
+ // the files run are code: operandFiles does not read them again as data (decision 2); an interpreter's file is read
+ // again as a shell's where another place gives it to a shell (review 005 M3: operandFiles, placeOf)
+ if(r.kind!=='interp')(bound.scriptPaths??=new Set()).add(p);
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
  // an interpreter's file is only searched for its process calls (decision 1): a larger file is read (a test file)
@@ -3320,7 +3432,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   }
   // A shell, eval or interpreter whose code is not in the Bash command (unknownCode) asks, after the code that is read
   // (a listed operation in it is named first).
-  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;unsure(bound,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],bound);}
+  const rec={data:new Set(),code:new Set(),interp:new Set(),claimed:new Set()};
+  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;unsure(bound,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
+  if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
@@ -3411,9 +3525,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // program or call, or a socket path (FROM_OUTSIDE; NETWORK in a script file read from disk). A command read only in part
 // (cut) asks also with any listed program in it or in a script file run. The shell script files run (scriptFile, also
 // those that cat gives to a shell: decision 2) are read for all of these; an interpreter's script file only for its
-// process calls (launchLiterals: decision 1); the local files named as data (operandFiles) for the signs of the list only
-// (review N4). A name built from
-// variables is not a sign.
+// process calls (launchLiterals: decision 1); the local files named (operandFiles) by the places that name them (owner:
+// 読む場所ごとに分ける): one that every place reads as data for the signs of the list only (review N4), one that a place
+// gives to an interpreter as its code as that interpreter's script file, any other as a shell's script file (review 005
+// M3, M4). A name built from variables is not a sign.
 // #2548: the decision on a Bash command by the class of what checkExternal found, in one table (input class -> decision):
 // listed: a listed operation, or code whose text holds a sign of the list, or a script file that cannot be read whole;
 // runtime-code: interpreter code written in the Bash command that evaluates or runs a value not held as a literal
