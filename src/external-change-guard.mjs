@@ -2651,10 +2651,10 @@ function recordRuns(cmd,v,bound,dir,piped){
  if(!cw.length)return;
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed)=>runs.push({key:pathKey(p),kind,n,dir,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)") are run as
  // bash f runs them (they are code, not data: operandFiles does not read them again)
- const fed=t=>{for(const f of catFiles(t)??[])add(f,'shell',-1);};
+ const fed=t=>{for(const f of catFiles(t)??[])add(f,'shell',-1,true);};
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
@@ -2662,11 +2662,32 @@ function recordRuns(cmd,v,bound,dir,piped){
   else if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp',src.at);
   if(shell&&src.code>0)fed(substituted(cw[src.code]));
   const own=cmd.redirs.some(r=>r.op.startsWith('<')&&(r.fd==null||r.fd===0));
-  if(src.stdin&&shell&&!own)for(const f of piped?.files??[])add(f,'shell',-1);
+  if(src.stdin&&shell&&!own)for(const f of piped?.files??[])add(f,'shell',-1,true);
   if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  else if(cw[0].includes('/'))add(cw[0],'exec',0);
+}
+// #2548 (review 004 M2): the operands that a command reads as data (operandFiles reads the other files named as code): a
+// command of DATA_CONSUMERS or STREAM_EDITORS whose code is read (unknownCode gives nothing) or is not read only because a
+// word of it expands (sed -i "s/$A/b/" f: review N4), whose output does not go by a pipe to a command that is not one of
+// DATA_CONSUMERS (cat f | sh, tr -d '\r' < f | bash: the file is code). Only the Bash command itself (depth 0): a
+// substitution's output may be code.
+const STREAM_EDITORS=new Set(['sed','gsed','awk','gawk','mawk','nawk','perl','ruby']);
+const NON_READERS=new Set(('echo printf true false : test [ sleep wait cd pushd popd exit return break continue shift set unset export local declare '+
+ 'typeset readonly let ls rm mkdir rmdir touch chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
+function recordData(v,cmd,u,next,bound){
+ const {cw}=v;
+ if(!cw.length)return;
+ const n=base(cw[0]),data=(bound.dataWords??=new Set());
+ // the commands that read no file named by their words (echo ~/x | sh prints a word): their words are not files
+ if(NON_READERS.has(n)){for(const w of cw.slice(1))data.add(w);return;}
+ // a copy, move or link may make a script that is run (cp f run.sh && bash run.sh): what it reads may be code
+ if(!DATA_CONSUMERS.has(n)&&!STREAM_EDITORS.has(n)||COPIERS.test(n))return;
+ if(u&&!cw.some((w,i)=>v.tok?.(i)?.expand))return;
+ if(next&&PIPE(next.start)&&!(next.words?.length&&DATA_CONSUMERS.has(base(next.words[0].v))))return;
+ for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')&&!v.tok?.(i)?.expand)data.add(cw[i]);
+ for(const r of cmd.redirs)if(r.op==='<'&&r.target&&!r.target.expand)data.add(r.target.v);
 }
 // #2548 (decision 2): the literal files of a cat that only prints them (cat f g, cat -- f; no option, expansion or
 // pattern), or null.
@@ -2750,27 +2771,47 @@ const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（�
 // read whole, when more than OPERAND_FILES files or OPERAND_WORDS words are named, or when the directory of the hook is
 // not known. A path that is not there, a directory and a binary are not read.
 const OPERAND_FILES=256,OPERAND_WORDS=1024,OPERAND_DIRS=8,OPERAND_BYTES=1<<26,CHUNK=1<<20,OVERLAP=256;
-function operandFiles(command,bound,cwd){
+function operandFiles(command,bound,cwd,ctx){
  const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
  if(!readTexts(command,b,texts))return UNREADABLE;
- const words=new Set(),dirs=new Set(cwd?[cwd]:[]);
+ const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false;
  for(const t of texts){
   const ws=t.split(/[\s;&|()<>"'`]+/);
   for(let i=0;i<ws.length;i++){
    let w=ws[i];
+   // review 004 M1: a directory that is not a literal (cd "$D", cd, cd -): the files named may be there
+   if(/^(?:cd|pushd)$/.test(w)&&(!ws[i+1]||ws[i+1]==='-'||/[$*?[{]/.test(ws[i+1])))lost=true;
    if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return UNREADABLE;}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
+   // a ~/ path where HOME is not known cannot be found: it asks where it may be code (review 004 M1)
+   if(w.startsWith('~/')&&!bound.home){if(!bound.dataWords?.has(w))return UNREADABLE;continue;}
    words.add(w);
    if(words.size>OPERAND_WORDS)return UNREADABLE;
   }
  }
- if(!cwd&&words.size)return UNREADABLE;
+ if((!cwd||lost)&&words.size)return UNREADABLE;
  const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
  const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
  for(const w of words){
-  const ps=w.startsWith('~/')?bound.home?[P.join(bound.home,w.slice(2))]:[]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
-  for(const p0 of ps)if(scanFile(P.normalize(p0),read,state,hits)===UNREADABLE)return UNREADABLE;
+  const ps=w.startsWith('~/')?[P.join(bound.home,w.slice(2))]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
+  for(const p0 of ps){
+   const p=P.normalize(p0);
+   // review 004 M2: a file that no command reads as data only (recordData) may be code (its lines run by awk's
+   // system($0), xargs sh -c, a shell fed by tr or sed): it is read as a shell's script is (bash f)
+   if(!bound.dataWords?.has(w)){
+    if(read.has(p))continue;
+    const t=codeFile(p,bound,read);
+    if(t===UNREADABLE)return UNREADABLE;
+    if(t!==null){
+     (bound.scriptTexts??=[]).push(t);
+     const d=checkExternal(t,{cwd:ctx?.cwd??cwd,dir:P.dirname(p)},1,{left:READ_LIMIT});
+     if(d)return {listed:d};
+    }
+    continue;
+   }
+   if(scanFile(p,read,state,hits)===UNREADABLE)return UNREADABLE;
+  }
  }
  return hits;
 }
@@ -2940,10 +2981,21 @@ function codeMask(t,kind){
  }
  return m;
 }
+// A file named that may be code (operandFiles): its text as a shell's script file (null: not there, a directory, a
+// binary; UNREADABLE: not read whole, or past SCRIPT_FILES files with those that are run).
+function codeFile(p,bound,read){
+ if(/^\/(?:dev|proc)\//.test(p))return null;
+ let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
+ if(st.isDirectory())return null;
+ if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
+ return localText(p,bound,read);
+}
 function scriptFile(r,ctx,bound,read){
  let p=r.path;
- if(p.startsWith('~/')){const h=bound.home;if(!h)return null;p=P.join(h,p.slice(2));}
- else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return null;p=P.join(r.dir,p);}
+ // review 004 M1: a file that cat gives to a shell is code whose text is not known where its place is not (main asked):
+ // it is not read whole; a script run by its path is not read there, as before
+ if(p.startsWith('~/')){const h=bound.home;if(!h)return r.fed?UNREADABLE:null;p=P.join(h,p.slice(2));}
+ else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return r.fed?UNREADABLE:null;p=P.join(r.dir,p);}
  p=P.normalize(p);
  // the files run are code: operandFiles does not read them again as data (decision 2)
  (bound.scriptPaths??=new Set()).add(p);
@@ -3268,7 +3320,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   }
   // A shell, eval or interpreter whose code is not in the Bash command (unknownCode) asks, after the code that is read
   // (a listed operation in it is named first).
-  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;unsure(bound,u);}}
+  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;unsure(bound,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],bound);}
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
@@ -3375,8 +3427,10 @@ function decisionClass(op,command,bound,cwd){
  const cut=op===CUT;
  if(!cut&&!bound.unsureOnly)return bound.evaluates!==undefined&&op===bound.evaluates?'runtime-code':'listed';
  // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
- const files=operandFiles(command,bound,cwd);
+ const files=operandFiles(command,bound,cwd,{cwd});
  if(files===UNREADABLE)return 'unread-file';
+ // a listed operation in a file named that is read as code
+ if(files.listed)return 'listed';
  bound.operandHits=files;
  const sign=externalSign(command,bound,cut);
  return cut?sign?'cut-signed':'cut':sign==='outside'?'unread-outside':sign?'unread-signed':'unread';
