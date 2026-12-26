@@ -53,7 +53,8 @@ function runner(w,log=[]){
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
-   return ok({data:{repository:{autoMergeAllowed:w.autoMergeAllowed,pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
+   // Only a query that selects autoMergeAllowed is answered with it, as GitHub does.
+   return ok({data:{repository:{...(/\bautoMergeAllowed\b/.test(args[3])?{autoMergeAllowed:w.autoMergeAllowed}:{}),pullRequest:w.pr===null?null:{...w.pr,reviewThreads:{totalCount:w.threadsTotal??w.threads.length,pageInfo:{hasNextPage:next,endCursor:next?String(start+nodes.length):null},nodes}}}}});
   }
   const [route,query='']=args[1].split('?'),page=Number(/(?:^|&)page=(\d+)/.exec(query)?.[1]??1);
   const slice=list=>list.slice((page-1)*100,page*100);
@@ -445,7 +446,7 @@ test('#2488 16: on a merge-queue base BLOCKED is not a failure by itself, BEHIND
  const x=run(unknown);assert.equal(x.passed,false);assert.equal(status(x,'mergeQueue'),'unreadable');
 });
 test('#2534: on a merge-queue base of a repository that does not allow auto-merge, the HEAD is queued by enqueuePullRequest bound to it',()=>{
- const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position}}}' -f id=PR_kwDOtest7 -f h=${HEAD}`;
+ const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=PR_kwDOtest7 -f h=${HEAD}`;
  const off=queued();off.autoMergeAllowed=false;
  const result=run(off),q=result.items.find(i=>i.name==='mergeQueue');
  assert.equal(result.passed,true,JSON.stringify(result.items));assert.equal(q.status,'info');assert.equal(q.queue,true);assert.equal(q.autoMergeAllowed,false);
@@ -475,7 +476,11 @@ test('#2534: on a merge-queue base of a repository that does not allow auto-merg
  const gone=queued();gone.autoMergeAllowed=false;gone.groupRuns=[];
  const g=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(gone)}).items.find(i=>i.name==='merged');
  assert.equal(g.status,'fail');assert.match(g.detail,/enqueuePullRequest, which has no grace time here: when its answer named a queue entry less than a minute ago, read this once more/);
- const goneAllowed=queued();goneAllowed.groupRuns=[];assert.doesNotMatch(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(goneAllowed)}).items.find(i=>i.name==='merged').detail,/enqueuePullRequest/);
+ // A permission revoked before GitHub shows the entry: stop (the dequeue) is given, bound to the enqueuedAt of the answer.
+ assert.deepEqual(g.stop,[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=PR_kwDOtest7`]);
+ assert.match(g.detail,/run stop only while no other queueing of this PR was checked and permitted after that answer[\s\S]*enqueuedAt of that answer[\s\S]*cannot be stopped/);
+ const goneAllowed=queued();goneAllowed.groupRuns=[];const ga=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(goneAllowed)}).items.find(i=>i.name==='merged');
+ assert.doesNotMatch(ga.detail,/enqueuePullRequest/);assert.equal(ga.stop,undefined);
 });
 test('#2488 15: a PR already in the merge queue fails before merge and points to --after-merge',()=>{
  const w=queued();w.pr.isInMergeQueue=true;w.pr.mergeQueueEntry={state:'AWAITING_CHECKS',position:1};
