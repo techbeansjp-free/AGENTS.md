@@ -104,7 +104,7 @@ function runner(w,log=[]){
   }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
   // #2488: the workflow runs of merge groups (event=merge_group), answered only when the world defines them.
-  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns)return ok({total_count:w.groupRuns.length,workflow_runs:w.groupRuns});
+  if(route===`repos/${REPO}/actions/runs`&&w.groupRuns){const sha=/(?:^|&)head_sha=([0-9a-f]+)/.exec(query)?.[1],rows=w.groupRuns.filter(r=>!sha||r.head_sha===sha);return ok({total_count:rows.length,workflow_runs:rows});}
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -475,6 +475,31 @@ test('#2488 3・5・12: after the merge command, a PR in the queue is pending, a
  // A failed read of the runs is listed as unreadable, not as no runs.
  const unread=queued();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs`);
  assert.match(after(unread).items.find(i=>i.name==='merged').mergeGroupRuns[0].unreadable,/HTTP 502/);
+ // A merge group run that ended in startup_failure (an Actions policy excluding merge_group) never reports: in the queue it fails
+ // with the cause and stop instead of waiting. Only the runs of the current group (the entry's head commit) count; when removed,
+ // the cause is added only for the last merge group.
+ const G1='1'.repeat(40),G2='2'.repeat(40);
+ const startup=(sha=G1,branch=`gh-readonly-queue/main/pr-7-${MAIN}`)=>({name:'trusted-quality',status:'completed',conclusion:'startup_failure',html_url:'https://github.com/o/r/actions/runs/95',head_branch:branch,head_sha:sha});
+ const inGroup=(w,oid)=>Object.assign(w.pr,{isInMergeQueue:true,mergeQueueEntry:{state:'AWAITING_CHECKS',position:1,enqueuedAt:'2026-12-24T01:00:00Z',...(oid?{headCommit:{oid}}:{})}});
+ const stalled=queued();inGroup(stalled,G1);stalled.groupRuns=[startup()];
+ const qlog=[],sr=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(stalled,qlog)}),sm=sr.items.find(i=>i.name==='merged');
+ assert.equal(sr.pending,false,'a stalled entry is not waiting');assert.equal(sm.status,'fail');
+ assert.match(sm.detail,/startup_failure[\s\S]*Actions policy[\s\S]*merge_group[\s\S]*on: triggers[\s\S]*same enqueuedAt, 2026-12-24T01:00:00Z/);
+ assert.equal(sm.stop.at(-1),'gh pr merge 7 --disable-auto --repo o/r');assert.equal(sm.mergeGroupRuns[0].conclusion,'startup_failure');
+ // r0-Q1: every page of the group's runs is read, so newer runs of a busy repository do not hide them.
+ assert(qlog.some(args=>args[1]===`repos/${REPO}/actions/runs?event=merge_group&head_sha=${G1}&per_page=100&page=1`),'the runs are read by the group commit, by page');
+ // M1・r1-Q2: a group rebuilt when a PR ahead left the queue (or an earlier queueing) does not stop the current group, even before
+ // the current group has runs.
+ const replaced=queued();inGroup(replaced,G2);replaced.groupRuns=[startup(G1)];
+ assert.equal(status(after(replaced),'merged'),'pending','only the current merge group counts');
+ replaced.groupRuns=[{...startup(G2,'gh-readonly-queue/main/pr-7-'+'f'.repeat(40)),status:'in_progress',conclusion:null},startup(G1)];
+ assert.equal(status(after(replaced),'merged'),'pending');
+ const noGroup=queued();inGroup(noGroup,null);noGroup.groupRuns=[startup()];
+ assert.equal(status(after(noGroup),'merged'),'pending','without the group commit its runs are not known');
+ const gone=queued();gone.groupRuns=[startup()];
+ assert.match(after(gone).items.find(i=>i.name==='merged').detail,/removed[\s\S]*startup_failure[\s\S]*Actions policy/);
+ const fixed=queued();fixed.groupRuns=[{...removed.groupRuns[0],head_branch:'gh-readonly-queue/main/pr-7-'+'f'.repeat(40)},startup()];
+ assert.doesNotMatch(after(fixed).items.find(i=>i.name==='merged').detail,/startup_failure/,'a startup_failure of an earlier merge group is not given as the cause');
  // Without a queue a PR not merged fails as before, without queue reads.
  const log=[],plain=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(world(),log)});
  assert.equal(status(plain,'merged'),'fail');assert(!log.some(args=>args[1].includes('actions/runs')));
