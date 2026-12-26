@@ -1848,7 +1848,10 @@ function printedTexts(cmd,text){
 function pipeText(prev,text){
  if(!prev||prev.scope||!prev.words.length)return {unknown:'pipeの内容をcodeとして読む'};
  const t=printedTexts(prev,text);
- return t?{texts:t}:{unknown:'pipeの内容をcodeとして読む'};
+ if(t)return {texts:t};
+ // #2548 (decision 2): the literal files that cat prints into the pipe (recordRuns reads them as the script run)
+ const files=base(prev.words[0].v)==='cat'&&prev.words.every(x=>literalWord(x,text))&&!prev.redirs?.length?catFiles(prev.words.map(word).join(' ')):null;
+ return files?{unknown:'pipeの内容をcodeとして読む',files}:{unknown:'pipeの内容をcodeとして読む'};
 }
 // The code that a command reads from its standard input: {unknown: why}, {texts} or {file} (null: none). piped: what
 // reaches it from outside its own redirections (a pipe, a group, exec, the shell that runs its code), or null.
@@ -2643,20 +2646,39 @@ const OUTBOUND_WRITES=/^(?:cp|mv|sync|rsync|download|checkout|pull|get-object)$/
 const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||OUTBOUND.test(n)&&!cw[0].includes('/')||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
 // The script files that the reading v runs: a shell's or an interpreter's file (or its < file), source, a command named
 // by a path.
-function recordRuns(cmd,v,bound,dir){
+function recordRuns(cmd,v,bound,dir,piped){
  const {cw}=v;
  if(!cw.length)return;
  // #2548 (A1): a literal path (path) and the directory where it runs (dir) are kept for scriptFile
  const lit=(i,p)=>i!==undefined&&(i<0||!v.tok?.(i)?.expand)&&!/[*?[{]/.test(p)&&p!=='-'&&!/^\/(?:dev|proc)\//.test(p);
  const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i)=>runs.push({key:pathKey(p),kind,n,dir,...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)") are run as
+ // bash f runs them (they are code, not data: operandFiles does not read them again)
+ const fed=t=>{for(const f of catFiles(t)??[])add(f,'shell',-1);};
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
  if(shell||INTERP.test(n)){
   const src=shell?shellSource(cw):interpSource(n,cw);
-  if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp',src.at);
+  if(shell&&src.file!==undefined&&PROC_SUB.test(src.file))fed(src.file.slice(2,-1));
+  else if(src.file!==undefined&&!src.module&&src.file)add(src.file,shell?'shell':'interp',src.at);
+  if(shell&&src.code>0)fed(substituted(cw[src.code]));
+  const own=cmd.redirs.some(r=>r.op.startsWith('<')&&(r.fd==null||r.fd===0));
+  if(src.stdin&&shell&&!own)for(const f of piped?.files??[])add(f,'shell',-1);
   if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1);
- }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined)add(cw[i],'shell',i);}
+ }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
+ else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  else if(cw[0].includes('/'))add(cw[0],'exec',0);
 }
+// #2548 (decision 2): the literal files of a cat that only prints them (cat f g, cat -- f; no option, expansion or
+// pattern), or null.
+const CAT_FILE=/^[\w@%+=:,./~-]+$/;
+function catFiles(t){
+ const ws=t?.trim().split(/\s+/);
+ if(!ws||ws[0]!=='cat'||ws.length<2)return null;
+ const fs_=ws.slice(ws[1]==='--'?2:1);
+ return fs_.length&&fs_.every(w=>CAT_FILE.test(w)&&(w==='--'||!w.startsWith('-')))?fs_:null;
+}
+// The code of a command substitution that is the whole word ($(…) or `…`), or null.
+const substituted=w=>{const m=/^\$\(([^()]*)\)$|^`([^`]*)`$/.exec(w??'');return m?m[1]??m[2]:null;};
 // The scripts run that the command wrote: WRITTEN for a file from an input that is not known, else the written text read
 // as the script (a shell's as shell code; an interpreter's as its code; a program's both ways), once per kind and name.
 function writtenRuns(bound,ctx){
@@ -2685,15 +2707,23 @@ function writtenRuns(bound,ctx){
    if(r.touched)unsure(bound,TOUCHED_COPY);
    const t=scriptFile(r,ctx,bound,read);
    if(t===UNREADABLE)return UNREADABLE_SCRIPT;
-   if(t!==null){(bound.scriptTexts??=[]).push(t);const d=runText(r,t,bound,ctx,`script file ${r.path}`);if(d)return d;}
+   if(t!==null){
+    // #2548 (decision 1): a file run by a program (./x) is read as its #! line names: an interpreter's code or a shell's
+    const run=r.kind==='exec'?shebangRun(r,t):r;
+    // a shell's code is read as the Bash command is (its signs count where code in it is not read); an interpreter's
+    // only for a listed operation in a literal of a call that starts a process (launchLiterals)
+    if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
+    const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
+    if(d)return d;
+   }
   }
  }
  return null;
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
 // an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
-// written asks when the text is written in the Bash command (written; review H3), and is only not read (unsure) in a
-// script file from disk); a program's both ways.
+// written asks when the text is written in the Bash command (written; review H3); a script file from disk is read by
+// launchLiterals instead, decision 1); a program's both ways.
 function runText(r,t,bound,ctx,what,written){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
@@ -2710,7 +2740,7 @@ function runText(r,t,bound,ctx,what,written){
 // at most SCRIPT_FILES files of at most SCRIPT_BYTES each, paid for from the text bound. null: not read (not there, a
 // directory, a binary with a NUL in its start, or a relative path where the directory is not known: as before, it is
 // not read); UNREADABLE: a file that is there and cannot be read whole (too large, no permission, not a regular file).
-const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,UNREADABLE={};
+const SCRIPT_FILES=8,SCRIPT_BYTES=1<<18,INTERP_BYTES=1<<22,UNREADABLE={};
 const TOUCHED_SCRIPT='実行するscript fileを、同じBash commandの中で先に、書庫の展開・作業treeを変えるgit・directoryへのcopy等が書き換え得る';
 const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscript fileへcopy・移動・linkし得る');
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・読む権限が無い・通常のfileでない）';
@@ -2737,7 +2767,7 @@ function operandFiles(command,bound,cwd){
  }
  if(!cwd&&words.size)return UNREADABLE;
  const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
- const hits=new Set(),read=new Set(),state={files:0,bytes:0};
+ const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
  for(const w of words){
   const ps=w.startsWith('~/')?bound.home?[P.join(bound.home,w.slice(2))]:[]:P.isAbsolute(w)?[w]:bases.map(d=>P.join(d,w));
   for(const p0 of ps)if(scanFile(P.normalize(p0),read,state,hits)===UNREADABLE)return UNREADABLE;
@@ -2782,18 +2812,149 @@ function hitSign(hits){
  for(let i=0;i<SIGN_PAIRS.length;i++)if(hits.has(1+2*i)&&hits.has(2+2*i))return true;
  return false;
 }
+// #2548 (decision 1): the run of a file by its path (./x) as its #! line names it: an interpreter's (node, python3 …),
+// else a shell's (no #! line: the shell runs it); a program that is neither is read both ways (exec).
+function shebangRun(r,t){
+ const m=/^#!\s*(\S+)(?:[ \t]+(\S+))?/.exec(t);
+ if(!m)return {...r,kind:'shell',n:'sh'};
+ let n=base(m[1]);
+ if(n==='env'&&m[2]&&!m[2].startsWith('-'))n=base(m[2]);
+ return INTERP.test(n)?{...r,kind:'interp',n}:SHELL.test(n)||OTHER_SHELL.test(n)?{...r,kind:'shell',n}:r;
+}
+// #2548 (decision 1): a call in an interpreter's script file that starts a process with a literal argument that holds a
+// listed operation: the call (a process function or method of PROCESS_CALL; the backquotes, %x and qx of perl, ruby and
+// php; zx's and Bun's $`…`), its first argument (a string: shell code; a literal list or tuple: the words), a list after
+// a string (execFile('gh', ['release', …])) and the strings that follow the first (system('kubectl', 'apply')). A
+// value that is not a literal in a list is a word x; a ${…} in a template is x. Each reading is decided as a Bash command
+// (checkExternal), so the listed operations have one definition (kubectl get passes). Text in other strings (a help
+// text, a message), a comment, and calls with no literal are not read: the file is local code (うっかりを防ぐ).
+const PROCESS_CALL=/\b(?:system|exec\w*|spawn\w*|popen\w*|Popen|check_call|check_output|getoutput|getstatusoutput|shell_exec|passthru|proc_open|pcntl_exec|posix_spawnp?|startfile|create_subprocess_(?:exec|shell)|readpipe|run|call|Command|capture2e?|capture3|pipeline\w*)\b/g;
+// the names of other uses too (run, call …): a call only as a method of a process module (subprocess.run, sp.call with
+// import subprocess as sp, Open3.capture2, new Deno.Command) or as a name imported from one (from subprocess import run)
+const PROCESS_GENERIC=/^(?:run|call|Command|capture2e?|capture3|pipeline\w*)$/;
+const BACKQUOTE_KINDS=new Set(['perl','ruby','irb','php']);
+function launchLiterals(r,t,ctx){
+ const kind=interpKind(r.n),readings=[];
+ const quote=w=>w===null?'x':`'${w.replace(/'/g,`'\\''`)}'`;
+ // a string literal at t[i] (its quote): [body, end] (null: not a string); a ${…} or #{…} in it is x
+ const str=i=>{
+  const q=t[i];if(q!=='"'&&q!=="'"&&q!=='`')return null;
+  let j=i+1,b='';
+  for(;j<t.length&&t[j]!==q;j++){
+   if(t[j]==='\\'){b+=t[j+1]??'';j++;continue;}
+   if((t[j]==='$'||t[j]==='#')&&t[j+1]==='{'&&q!=="'"){const e=t.indexOf('}',j);if(e<0)return null;b+='x';j=e;continue;}
+   b+=t[j];
+  }
+  return j<t.length?[b,j+1]:null;
+ };
+ const space=i=>{while(i<t.length&&/[ \t\r\n]/.test(t[i]))i++;return i;};
+ // one argument from i: {s} a string (literals joined by + or .), {l} a list of words, or {o} anything else; and its end
+ const arg=i=>{
+  i=space(i);
+  if(t[i]==='['||t[i]==='('&&kind!=='node'){
+   const close=t[i]==='['?']':')',ws=[];let j=space(i+1);
+   for(let n=0;j<t.length&&t[j]!==close&&n<LAUNCH_WORDS;n++){
+    const x=str(j);
+    if(x){ws.push(x[0]);j=space(x[1]);}
+    else{let d=0;for(;j<t.length&&j-i<LAUNCH_SPAN;j++){if('([{'.includes(t[j]))d++;else if(')]}'.includes(t[j])){if(!d)break;d--;}else if(t[j]===','&&!d)break;}ws.push(null);}
+    j=space(j);if(t[j]===',')j=space(j+1);
+   }
+   return t[j]===close?{l:ws,end:j+1}:{o:true,end:j};
+  }
+  let s=null,j=i;
+  // r'…', b"…" (python), a string; joined by + or .
+  for(;;){
+   if(/[rRbBuU]/.test(t[j]??'')&&/['"]/.test(t[j+1]??''))j++;
+   const x=str(j);if(!x)break;
+   s=(s??'')+x[0];j=space(x[1]);
+   if((t[j]==='+'||t[j]==='.')&&t[j+1]!=='.'){j=space(j+1);continue;}
+   break;
+  }
+  return s!==null&&/^[,)\n;]|^$/.test(t[j]??'')?{s,end:j}:{o:true,end:j};
+ };
+ const code=codeMask(t,kind);
+ const aliases=[...t.matchAll(/\bimport\s+subprocess\s+as\s+(\w+)/g)].map(m=>m[1]);
+ const procObject=new RegExp(`\\b(?:subprocess|Open3|Deno|${aliases.join('|')||'subprocess'})\\s*\\.\\s*$`);
+ const imported=new Set([...t.matchAll(/\bfrom\s+subprocess\s+import\s+([\w, ()]+)/g)].flatMap(m=>m[1].split(/[\s,()]+/)).filter(Boolean));
+ for(const m of t.matchAll(PROCESS_CALL)){
+  if(readings.length>LAUNCH_READINGS)break;
+  // a call written in a string or a comment (a command in a test, an example in a comment) is text, not a call
+  if(code[m.index]!==1)continue;
+  const before=t.slice(Math.max(0,m.index-24),m.index);
+  if(PROCESS_GENERIC.test(m[0])&&!(procObject.test(before)||imported.has(m[0])))continue;
+  // exec and spawn of JavaScript only where a process module is named (a RegExp's exec is not one)
+  if(JS_KINDS.has(kind)&&/^(?:exec|spawn)/.test(m[0])&&!PROC_MODULE.test(t))continue;
+  let i=space(m.index+m[0].length);
+  const paren=t[i]==='(';
+  // perl, ruby and php call system and exec without parentheses (system "ls")
+  if(!paren&&!(BACKQUOTE_KINDS.has(kind)&&/^(?:system|exec|spawn)$/.test(m[0])&&/['"]/.test(t[i]??'')))continue;
+  if(paren)i++;
+  const args=[];
+  for(let n=0;n<LAUNCH_WORDS;n++){
+   const a=arg(i);args.push(a);i=space(a.end);
+   if(t[i]!==',')break;
+   i++;
+  }
+  const [a0,a1]=args;
+  if(a0?.s!==undefined)readings.push(a0.s);
+  if(a0?.l)readings.push(a0.l.map(quote).join(' '));
+  if(a0?.s!==undefined&&a1?.l)readings.push([a0.s,...a1.l].map(quote).join(' '));
+  const strs=[];for(const a of args){if(a.s===undefined)break;strs.push(a.s);}
+  if(strs.length>1)readings.push(strs.map(quote).join(' '));
+ }
+ // backquotes and %x(…) of perl, ruby and php, qx; JavaScript's $`…` (zx, Bun)
+ if(BACKQUOTE_KINDS.has(kind))for(const m of t.matchAll(/`([^`\n]*)`|%x\(([^)\n]*)\)|\bqx[({]([^)}\n]*)[)}]/g))if(code[m.index]===(m[0][0]==='`'?2:1))readings.push(m[1]??m[2]??m[3]);
+ if(JS_KINDS.has(kind))for(const m of t.matchAll(/\$`([^`]*)`/g))if(code[m.index]===1)readings.push(m[1].replace(/\$\{[^}]*\}/g,'x'));
+ for(const c of readings.slice(0,LAUNCH_READINGS)){
+  const d=checkExternal(c,{cwd:ctx.cwd,dir:r.dir??null},1,{left:READ_LIMIT});
+  if(d)return UNKNOWN_CODE(`script file ${r.path}を ${r.n} が実行し、そのprocessを起動する呼出しの字句の引数が一覧の操作（${d}）を起動する`);
+ }
+ return null;
+}
+const LAUNCH_WORDS=64,LAUNCH_SPAN=4096,LAUNCH_READINGS=4096;
+// The places of t that are code (1), not in a string or a comment (0); 2 marks the opening backquote of perl, ruby and
+// php (a command, not a string). Strings: ' " ` (and the triple quotes of python), comments: // and /* */ (JavaScript,
+// php), # (python, ruby, perl, php, R; not $#), and the regular expressions of JavaScript (a / where a value cannot end).
+function codeMask(t,kind){
+ const m=new Uint8Array(t.length+1),js=JS_KINDS.has(kind),slash=js||kind==='php',hash=!js,bq=BACKQUOTE_KINDS.has(kind);
+ let last='';
+ for(let i=0;i<t.length;){
+  const c=t[i];
+  if(slash&&c==='/'&&t[i+1]==='/'||hash&&c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
+  if(slash&&c==='/'&&t[i+1]==='*'){const e=t.indexOf('*/',i+2);i=e<0?t.length:e+2;continue;}
+  if(js&&c==='/'&&(last===''||/[(,=:[!&|?{};+\-*%<>~^]/.test(last)||/\b(?:return|typeof|case|in|of|void|delete|throw|new)$/.test(t.slice(Math.max(0,i-8),i).trimEnd()))){
+   let j=i+1,cls=false;
+   for(;j<t.length&&t[j]!=='\n';j++){if(t[j]==='\\'){j++;continue;}if(t[j]==='[')cls=true;else if(t[j]===']')cls=false;else if(t[j]==='/'&&!cls)break;}
+   if(t[j]==='/'){i=j+1;last='x';continue;}
+  }
+  if(c==='"'||c==="'"||c==='`'){
+   const triple=kind==='python'&&t.startsWith(c.repeat(3),i),q=triple?c.repeat(3):c;
+   if(bq&&c==='`')m[i]=2;
+   let j=i+q.length;
+   for(;j<t.length&&!t.startsWith(q,j);j++)if(t[j]==='\\')j++;
+   i=j+q.length;last='x';continue;
+  }
+  m[i]=1;
+  if(!/\s/.test(c))last=c;
+  i++;
+ }
+ return m;
+}
 function scriptFile(r,ctx,bound,read){
  let p=r.path;
  if(p.startsWith('~/')){const h=bound.home;if(!h)return null;p=P.join(h,p.slice(2));}
  else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return null;p=P.join(r.dir,p);}
  p=P.normalize(p);
+ // the files run are code: operandFiles does not read them again as data (decision 2)
+ (bound.scriptPaths??=new Set()).add(p);
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
- return localText(p,bound,read);
+ // an interpreter's file is only searched for its process calls (decision 1): a larger file is read (a test file)
+ return localText(p,bound,read,r.kind==='shell'?SCRIPT_BYTES:INTERP_BYTES);
 }
 // The text of a local file (null: not there, a directory, a binary, a device, or read already; UNREADABLE: there and
 // not read whole), paid for from the text bound.
-function localText(p,bound,read){
+function localText(p,bound,read,limit=SCRIPT_BYTES){
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  read.add(p);
  // not there (ENOENT, ENOTDIR): nothing runs from it; any other error: not known, so it asks
@@ -2803,8 +2964,9 @@ function localText(p,bound,read){
  // a binary (a NUL in its first bytes) is not a script, whatever its size
  let head;try{const fd=fs.openSync(p,'r');try{head=Buffer.alloc(Math.min(st.size,8192));fs.readSync(fd,head,0,head.length,0);}finally{fs.closeSync(fd);}}catch{return UNREADABLE;}
  if(head.includes(0))return null;
- if(st.size>SCRIPT_BYTES)return UNREADABLE;
+ if(st.size>limit)return UNREADABLE;
  let t;try{t=fs.readFileSync(p,'utf8');}catch{return UNREADABLE;}
+ if(t.length>limit)return UNREADABLE;
  // the file pays for its reading as the Bash command does (TEXT_TIMES its length); past the bound it is not read whole
  bound.text=(bound.text??TEXT_BASE)+TEXT_TIMES*t.length;
  if(!spendText(bound,t.length))return UNREADABLE;
@@ -3111,7 +3273,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
-  for(const v of [...views,...items])recordRuns(cmd,v,bound,run);
+  for(const v of [...views,...items])recordRuns(cmd,v,bound,run,pipeIn);
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);
@@ -3195,8 +3357,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // that only changes something outside (TOOLS), a program of other uses with a word of its listed operations (SIGN_PAIRS),
 // or code from outside: a fetch from another host in the Bash command (bound.fetched: recordWrites), a URL, a network
 // program or call, or a socket path (FROM_OUTSIDE; NETWORK in a script file read from disk). A command read only in part
-// (cut) asks also with any listed program in it or in a script file run. The script files run (scriptFile) are read for
-// all of these; the local files named (operandFiles) for the signs of the list only (review N4). A name built from
+// (cut) asks also with any listed program in it or in a script file run. The shell script files run (scriptFile, also
+// those that cat gives to a shell: decision 2) are read for all of these; an interpreter's script file only for its
+// process calls (launchLiterals: decision 1); the local files named as data (operandFiles) for the signs of the list only
+// (review N4). A name built from
 // variables is not a sign.
 // #2548: the decision on a Bash command by the class of what checkExternal found, in one table (input class -> decision):
 // listed: a listed operation, or code whose text holds a sign of the list, or a script file that cannot be read whole;

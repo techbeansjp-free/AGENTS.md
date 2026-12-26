@@ -1,30 +1,18 @@
 {
  "schema": "asc-rule-graph-baseline/v1",
- "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX1・X2）。checkとkeyで照合する。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
+ "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX1・X2）。checkとkeyで照合する。A1・A3は#2548で解消した。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
  "known": [
   {
    "label": "A2",
    "check": "expect",
-   "key": "INV-ext-policy:ext.inline-code-hint-word:{\"effect\":\"unlisted\",\"form\":\"inline-code-hint-word\"}",
-   "note": "code中の文字列の語の偶然の一致で確認になる"
-  },
-  {
-   "label": "A1",
-   "check": "expect",
-   "key": "INV-ext-policy:ext.local-script-file:{\"effect\":\"listed-external\",\"form\":\"local-script-file\"}",
-   "note": "中身に外部操作のある手元のscriptは許可になる（同じcommandで書いた無害なscriptが確認になる逆側は#2542で解消）"
-  },
-  {
-   "label": "A3",
-   "check": "expect",
-   "key": "INV-ext-policy:ext.opaque-data-expansion:{\"effect\":\"unlisted\",\"form\":\"opaque-data-expansion\"}",
-   "note": "外部の兆候が無くても読み切れない形は確認になる（#2548）"
+   "key": "INV-ext-policy:ext.inline-code-hint-word:{\"effect\":\"unlisted\",\"form\":\"inline-code-hint-word\",\"sign\":\"none\"}",
+   "note": "-c等でBash commandに書いたinterpreterのcodeでは、文字列の中の一覧のprogram名（kubectl等）でも確認になる（diskのscript fileは#2548で、processを起動する呼出しの字句の引数だけを読む）"
   },
   {
    "label": "A4",
    "check": "expect",
-   "key": "INV-ext-policy:ext.over-cut:{\"effect\":\"unlisted\",\"form\":\"over-cut\"}",
-   "note": "読む量の上限に当たると、無害なcommandでも確認になる"
+   "key": "INV-ext-policy:ext.over-cut:{\"effect\":\"unlisted\",\"form\":\"over-cut\",\"sign\":\"listed\"}",
+   "note": "読む量の上限に当たると、一覧のprogram名があれば無害なcommandでも確認になる（#2548：一覧のprogram名が無ければ通す）"
   },
   {
    "label": "C1",
