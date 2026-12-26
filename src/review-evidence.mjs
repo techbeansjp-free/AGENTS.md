@@ -1042,15 +1042,21 @@ export function openFindingsDetail({status,result}){
  }
  const lines=recheckLines(result);if(!lines)return none(`${counts}, and the result has no ${FINDINGS_HEADING} heading`);
  const named=[],unnamed=[];
- // An id with its source mark ("M1 [source <hash>]": a split review numbers its findings itself, recheckSection), so the
- // same id of two sources is two findings.
- const finding=line=>{const m=/^\**\s*([HM]\d{1,4})\b\**(?:\s*(?:\[source ([a-fA-F0-9]{64})\]|source ([a-fA-F0-9]{64})))?/.exec(line);return m?{id:m[1],key:`${m[1]} ${(m[2]??m[3]??'').toLowerCase()}`}:null;};
+ // An id with its source mark ("M1 [source <hash>]": a split review numbers its findings itself, recheckSection). The mark
+ // is read wherever it sits in the line; a line with two different marks has none (which it means cannot be told).
+ const finding=line=>{
+  const m=/^\**\s*([HM]\d{1,4})\b\**(?:\s*source ([a-fA-F0-9]{64})\b)?/.exec(line);if(!m)return null;
+  const marks=new Set([...line.matchAll(/\[source ([a-fA-F0-9]{64})\]/g)].map(x=>x[1].toLowerCase()));if(m[2])marks.add(m[2].toLowerCase());
+  return {id:m[1],source:marks.size===1?[...marks][0]:null};
+ };
  const opened=[];
  for(const line of lines.open){if(NOTE_LABEL.test(line))continue;const f=finding(line);if(f){named.push(f.id);opened.push(f);}else unnamed.push(line);}
- // An id this result also gives as resolved, with the same source mark or none on both, is named both ways: which is
- // meant cannot be told (fail closed).
- const resolvedKeys=new Set(lines.resolved.map(line=>finding(line)?.key).filter(Boolean)),both=opened.filter(f=>resolvedKeys.has(f.key)).map(f=>f.id);
- if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved (with the same source mark, or none: write each with "[source <status SHA-256>]" of the review that raised it when two reviews each have it)`);
+ // (owner-approved design, the escalation of re-check M3) An open line and a resolved line of the same id are two findings
+ // only when both carry a source mark and the marks differ. A line without a mark matches on the id alone, so an id this
+ // result also gives as resolved is named both ways and which is meant cannot be told (fail closed).
+ const resolvedFindings=lines.resolved.map(finding).filter(Boolean);
+ const both=opened.filter(f=>resolvedFindings.some(r=>r.id===f.id&&(!r.source||!f.source||r.source===f.source))).map(f=>f.id);
+ if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved (two lines of one id are two findings only when both carry "[source <status SHA-256>]" of the review that raised each and the marks differ; a line without the mark, or with two different marks, is matched on the id alone)`);
  // The reached questions this re-check was asked about, answered unresolved (the strict answer form: a note that only
  // names a question is not an answer). A question answered more than once is not one (questionResponseProblem stops it).
  const asked=Array.isArray(review.inScopeQuestions)?review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];

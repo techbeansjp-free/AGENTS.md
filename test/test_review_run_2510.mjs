@@ -80,6 +80,16 @@ test('#2575: openFindingsOf names the unresolved answer of a reached question am
  for(const lines of [[`- M1 [source ${A}]: resolved`,`- M1 [source ${A}]: unresolved (x.mjs:1, why)`],['- M1: resolved','- M1: unresolved (x.mjs:1, why)']]){
   const r=openFindingsDetail({status:status(1,[]),result:split(...lines)});assert.equal(r.ids,null);assert.match(r.why,/also gives as resolved .*\[source <status SHA-256>\]/);
  }
+ // (owner-approved design for re-check M3) Two lines of one id are two findings only when both carry a source mark and
+ // the marks differ; a line without a mark (or with two different marks) matches on the id alone and fails closed. The
+ // mark is read wherever it sits in the line.
+ const note=openFindingsDetail({status:status(1,[]),result:split(`- M2 [source ${source}]: resolved`,'- M2 (Medium): the earlier fix still holds','- N2 (Medium): a link is accepted')});
+ assert.equal(note.ids,null,'an unmarked note of a marked resolved id is not the open finding');assert.match(note.why,/name M2, which this result also gives as resolved/);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split('- M1: resolved',`- M1 [source ${A}]: unresolved (x.mjs:1, why)`)}),null,'an unmarked resolved line matches any source');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 (Medium) [source ${A}]: resolved`,`- M1 (Medium) [source ${B}]: unresolved (x.mjs:1, why)`)}),['M1'],'a mark after the title is read');
+ assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M2 (Medium) [source ${source}]: resolved`,'- M2 (Medium): the earlier fix still holds')}),null);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M1 [source ${A}]: resolved`,`- M1 [source ${B}]: unresolved (same as [source ${A}])`)}),null,'two different marks are none');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 source ${A}: resolved`,`- M1 source ${B}: unresolved (x.mjs:1, why)`)}),['M1'],'the bare mark after the id');
  // (independent review L1) An answer written with an alias or a source mark is not quoted as a line without an id.
  const aliasWhy=openFindingsDetail({status:status(2,aliased),result:result('- C1: unresolved (a:1, the Medium path)')}).why;
  assert.doesNotMatch(aliasWhy,/C1: unresolved/);
