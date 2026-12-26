@@ -76,7 +76,11 @@ export async function verify({api,repo,sha,version,wait={}}){
  // The base validator stays bound to its pull_request_target run on the PR HEAD even then: that workflow is the base's,
  // while a merge_group run executes the workflow of the merged result, which the PR can change (#2488 M2).
  const trusted=name=>workflowFor(name)==='trusted-quality.yml';
- const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':queued?'merge_group':'pull_request';
+ // #2547: the queue skips the macos job (macOS runners are hard to get), and it runs again on the push to main. After a
+ // queue, macos is bound to that push run on the source; its skipped merge_group check is ignored, so until the push run
+ // reports, macos is pending, not failed.
+ const pushed=name=>queued&&name==='macos';
+ const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':pushed(name)?'push':queued?'merge_group':'pull_request';
  const tested=queued?sha:pr.head.sha;
  const head=await api(`${prefix}/commits/${pr.head.sha}`);
  if(!queued)demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
@@ -96,7 +100,7 @@ export async function verify({api,repo,sha,version,wait={}}){
  for(;;){
   const runsOf=new Map();
   for(const commit of new Set(checks.map(testedOf)))runsOf.set(commit,await checkRuns(api,prefix,commit));
-  selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)).sort((a,b)=>b.id-a.id)[0]]));
+  selected=new Map(checks.map(name=>[name,runsOf.get(testedOf(name)).filter(r=>r.name===name&&r.app?.slug==='github-actions'&&r.head_sha===testedOf(name)&&!(pushed(name)&&r.conclusion==='skipped')).sort((a,b)=>b.id-a.id)[0]]));
   verifiedRuns=new Map();
   let pending=false,failed=false;
   for(const check of selected.values()){

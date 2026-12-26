@@ -167,6 +167,47 @@ test('every required check is a job of the workflow release binds it to, and mac
  for(const file of ['ci.yml','worktree-execution.yml','native-verification.yml'])assert.equal((text(file).match(/macos-latest/g)??[]).length,file==='native-verification.yml'?1:0,file);
 });
 
+// #2547: the release above waits for the push run of macos after a queue; the workflow must skip it in the queue (by a
+// job-level if, so the required check reports skipped) and run it on the push to main.
+test('native-verification.yml skips macos in the merge queue and runs it on pull requests and the push to main',async()=>{
+ const fs=await import('node:fs');
+ const text=fs.readFileSync(new URL('../.github/workflows/native-verification.yml',import.meta.url),'utf8');
+ const on=/^on:\n((?: .*\n|\s*\n)+?)(?=\S)/m.exec(text)?.[1]??'';
+ assert.match(on,/^ {2}pull_request:$/m);assert.match(on,/^ {2}merge_group:\n {4}types: \[checks_requested\]$/m);
+ assert.match(on,/^ {2}push:\n {4}branches: \[main\]$/m);
+ assert.match(text,/^ {2}macos:\n {4}name: macos\n(?: {4}#.*\n)* {4}if: github\.event_name != 'merge_group'\n {4}runs-on: macos-latest$/m);
+ // A step-level skip would leave the job, and its runner, in the queue.
+ assert.equal((text.match(/merge_group'/g)??[]).length,1);
+});
+
+// #2547: the queue skips the macos job, so the source carries a skipped macos check from merge_group; macOS runs again
+// on the push to main, and after a queue the release waits for that push run instead.
+test('after a merge queue the release binds macos to the push run on the source and ignores the skipped queue check',async()=>{
+ const macos=checks.indexOf('macos'),skippedId=100,onSource=`/repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=1`;
+ const run=(id,name,conclusion='success',status='completed')=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:sha,status,conclusion});
+ const others=checks.map((name,id)=>run(id,name)).filter(r=>r.id!==macos),skipped=run(skippedId,'macos','skipped');
+ const groups=`/repos/${repo}/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`;
+ const api=(checkRuns,runs={})=>{const base=verification({[onSource]:{check_runs:checkRuns},[groups]:{workflow_runs:[{event:'merge_group',head_sha:sha}]},[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...runs});
+  return async route=>{const r=await base(route);if(!route.includes('/actions/runs/')||Object.hasOwn(runs,route)||r.path.endsWith('/trusted-quality.yml'))return r;return {...r,head_sha:sha,event:r.path.endsWith('/native-verification.yml')?'push':'merge_group'};};};
+ const noWait={timeoutMs:0,sleep:async()=>{}};
+ // The skipped queue check is newer than nothing else; the push run passes the release.
+ assert.equal((await verify({api:api([...others,run(macos,'macos'),skipped]),repo,sha,version:'0.5.1'})).mergeQueue,true);
+ // Only the skipped queue check: macos is pending (the push run has not reported), and fails only at the timeout.
+ await assert.rejects(verify({api:api([...others,skipped]),repo,sha,version:'0.5.1',wait:noWait}),/Required check not successful: macos \(missing\/none\)/);
+ // The wait goes on while the push run is missing, then accepts it once it reports.
+ let calls=0;const late=api([...others,skipped]);
+ const waiting=async route=>route===onSource&&++calls>1?{check_runs:[...others,run(macos,'macos'),skipped]}:late(route);
+ assert.equal((await verify({api:waiting,repo,sha,version:'0.5.1',wait:{timeoutMs:60_000,intervalMs:0,sleep:async()=>{},now:()=>0}})).mergeQueue,true);
+ assert.ok(calls>1);
+ // A failed push run fails the release; a macos run that is not the push (a merge_group run that ran it) does not bind.
+ await assert.rejects(verify({api:api([...others,run(macos,'macos','failure'),skipped]),repo,sha,version:'0.5.1',wait:noWait}),/Required check not successful: macos/);
+ await assert.rejects(verify({api:api([...others,run(macos,'macos')],{[`/repos/${repo}/actions/runs/${macos}`]:{path:'.github/workflows/native-verification.yml',head_sha:sha,event:'merge_group',status:'completed',conclusion:'success'}}),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
+ // Without a queue a skipped macos check on the PR HEAD is still not a success.
+ const onHead=`/repos/${repo}/commits/${head}/check-runs?filter=latest&per_page=100&page=1`;
+ const headRuns=checks.map((name,id)=>({...run(id,name,id===macos?'skipped':'success'),head_sha:head}));
+ await assert.rejects(verify({api:verification({[onHead]:{check_runs:headRuns}}),repo,sha,version:'0.5.1',wait:noWait}),/Required check not successful: macos \(completed\/skipped\)/);
+});
+
 // #2488: a merge queue moves main to the merge group commit it tested, whose tree may differ from the PR HEAD's. The
 // required checks then ran on the source itself as merge_group runs, and those are what the release reuses.
 // The base validator alone stays bound to its pull_request_target run on the PR HEAD (the base's workflow, M2).
@@ -175,7 +216,8 @@ test('after a merge queue the release reuses the merge_group checks on the sourc
  const runsOnSource={check_runs:checks.map((name,id)=>({id,name,details_url:`https://github.com/${repo}/actions/runs/${id}/job/1`,app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}))};
  const groups=`/repos/${repo}/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`,groupList={workflow_runs:[{event:'merge_group',head_sha:sha}]};
  const queue=(event='merge_group',overrides={})=>{const base=verification({[onSource]:runsOnSource,[groups]:groupList,[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}},...overrides});
-  return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)&&!r.path.endsWith('/trusted-quality.yml')?{...r,head_sha:sha,event}:r;};};
+  // The queue skips macos; its run on the source is the push to main (#2547).
+  return async route=>{const r=await base(route);return route.includes('/actions/runs/')&&!Object.hasOwn(overrides,route)&&!r.path.endsWith('/trusted-quality.yml')?{...r,head_sha:sha,event:event==='merge_group'&&r.path.endsWith('/native-verification.yml')?'push':event}:r;};};
  const validator=checks.findIndex(name=>name.startsWith('base validator')),validatorRun=`/repos/${repo}/actions/runs/${validator}`;
  const result=await verify({api:queue(),repo,sha,version:'0.5.1'});
  assert.equal(result.testedHead,sha);assert.equal(result.mergeQueue,true);assert.equal(result.prHead,head);assert.equal(result.pr,12);
@@ -188,8 +230,8 @@ test('after a merge queue the release reuses the merge_group checks on the sourc
  await assert.rejects(verify({api:queue('merge_group',{[onHead]:{check_runs:(await headRuns).check_runs.filter(r=>r.id!==validator)}}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: base validator/);
  await assert.rejects(verify({api:queue('merge_group',{[onHead]:{check_runs:(await headRuns).check_runs.map(r=>r.id===validator?{...r,conclusion:'failure'}:r)}}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: base validator/);
  // A failed merge_group check fails the release.
- const failed={check_runs:runsOnSource.check_runs.map(r=>r.name==='macos'?{...r,conclusion:'failure'}:r)};
- await assert.rejects(verify({api:queue('merge_group',{[onSource]:failed}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: macos/);
+ const failed={check_runs:runsOnSource.check_runs.map(r=>r.name==='linux'?{...r,conclusion:'failure'}:r)};
+ await assert.rejects(verify({api:queue('merge_group',{[onSource]:failed}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),/Required check not successful: linux/);
  // pull_request checks on the source without merge_group runs (a PR into another branch whose HEAD is this commit): the
  // direct path, which reuses the PR HEAD's checks when the tree is the same, and refuses when it differs.
  const prRunsOnSource={[onSource]:runsOnSource};
