@@ -7,7 +7,7 @@ Issue #2595 の完了の基準「ASC の repo で検査が通り、報告に上�
 
 ## 作り方
 
-PR #2598 の commit `e80936872`（main `6abd86887` から分岐）で、mise の Node 24 を使い、repo の直下で次を流した。終了値は 0（問題なし）だった。標準出力の全文は [report.md](2595-file-graph/report.md) にある。
+PR #2598 の commit `e80936872`（main `6abd86887` から分岐）で、mise の Node 24 を使い、repo の直下で次を流した。終了値は 0（問題なし）だった。標準出力の全文は [report.md](report.md) にある。
 
 ```sh
 node scripts/file-graph-check.mjs
