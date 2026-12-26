@@ -658,7 +658,31 @@ LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/li
 - 例外は、対象の点のすぐ上の行（間は空行・コメント・属性の行だけ）に `// code-graph-allow(検査): 理由`（直さなくてよい。excluded）か `// code-graph-gap(検査): 理由と #<Issue番号>`（直すつもりの抜け。known）と書く。`#` のコメントも使える。読むのは `annotated` に当たるfileだけ。例外は抽出の後に読むため、`annotated` に当たるfileが抽出器の起動から例外を読み終えるまでに増減・変更されたら、点と例外が同じソースを見たと言えないのでexit 1にする。理由や番号の無い例外、無い検査の名前、指摘がもう無い例外は `stale-allow` のproblemになる。
 - 毎回、problem・known・excluded・unsure（ソースからは決められない）・照合する対象が0件の検査（「対象なし」。合格とは分ける）・読めない所・まとめで採らなかった物と理由・未対応のfile（Gitが追跡し、どの `covers` にも `ignored` にも当たらないfile。Gitのrepoでなければ「分からない」）・コードグラフが扱わない問いを表示する。
 - 結果の `code-graph.json`（1行1件、並びを揃えたJSON。同じ入力からは同じbyte）と `code-graph.sqlite` は、`--output-dir` の新しいdirectory（既定はOSの一時directory）に書く。この命令はrepoの中に書かない（抽出器が書かないことは保証しない）。
-- problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
+- problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。problemがあるときは、結果の行と各problemの行の先頭に`✖`を付ける。試験の失敗の行だけを示す呼出し元（`review-run --pre-commit`が示す最初の数行）でも、1行目がproblemの件数を、続く行がproblemを示す。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
+
+### 導入の手順
+
+コードグラフの検査は、projectの通常の検証の入口（`light-path.json`の`testCommand`）から呼ぶ。そうすれば、commitの前の`review-run --pre-commit`、必須checkが無いrepoの`local-check`、CIが同じ検査で止まる。`start`・`worktree-create`・`merge-check`はコードグラフを作らず、呼ばない。
+
+1. 抽出器を用意し、`.agent-skill-chain/code-graph.json`を書く（上の形）。抽出器のbuildが要るなら、それも検証の入口に含める。`local-check`とCIは、依存もbuildの結果も無いまっさらなcheckoutで動く。
+2. `code-graph check`を手元で1回実行し、出たproblemを直すか、Issueを作って`code-graph-gap`を付ける（問題が1件でもあれば失敗する。増えた分だけでは止めない）。
+3. 検証の入口から呼ぶ。`testCommand`はmerge先のbranchのcommitから読むので、作業branchで足しても、その変更の最初のレビューと`local-check`には効かない。
+   - `testCommand`が`npm test`・`make verify`のような入口なら、`testCommand`は変えず、その中身（`package.json`のscript、Makefileのtarget等）に`node .agent-skill-chain/bin/asc.mjs code-graph check .`を足す。入口の中身は変更の側が動くので、足した変更から効き、projectの試験の件数の行も残る。
+   - 入口が無ければ、`testCommand`へ足す変更を先にmerge先へ入れる。merge先に`testCommand`が無ければ、その変更の最初の`review-run`に`--test-command`で渡す。`code-graph check`だけの`testCommand`には試験の件数の行が無いので、`review-run`は検証を「件数の行なし」と示す。試験の件数として数えさせない（「一致」は変更が正しい証拠ではない）。
+4. 抽出器・`code-graph.json`・例外を変える変更はコードの変更なので、独立レビューが要る。文書の形（`.md`等）で置く物があれば、`light-path.json`の`protectedPaths`に足す。検査を緩める変更そのものを止める仕組みは無いので、増えた例外と設定の変更をレビューの依頼に書いて見せる。
+
+検査が動かない・止めない経路は、次のとおり。どれも「問題なし」ではない。
+
+| 経路 | 起きること |
+|---|---|
+| 検証の入口から呼んでいない | 検査は動かない。`code-graph.json`があるだけでは、ASCのほかの命令は検査しない |
+| merge先に`testCommand`も入口も無い | 最初の`review-run`は`--test-command`か`--no-test`を求める。`--no-test`は、testのあるprojectでは受け付けない |
+| 作業branchで`testCommand`を変えた・消した | 最初のレビューと`local-check`はmerge先の宣言を使う。再確認はHEADの宣言を使うので、変更は差分としてReviewerが読む |
+| `code-graph.json`を消した | 直接呼ぶ`code-graph check`は設定が無いのでexit 1になり、検証は失敗する |
+| 文書だけの変更（軽い道） | testを走らせない。抽出器が読むfileを文書の拡張子で置くなら、`protectedPaths`に足す |
+| どの抽出器の`covers`にも当たらないfile | 「未対応のfile」として毎回の出力に出る。失敗にはしない |
+| 読めない所・`may_`の線だけの対象 | `unsure`と読めない所の一覧に出る。失敗にはしない |
+| 入口の中で終了値を隠す（`… \|\| true`等） | `review-run`が断るのは`--test-command`に渡した命令の形だけで、`testCommand`の入口のscript・Makefileの中は読まない。入口の中で失敗を隠さない |
 
 ## Mac・Windowsネイティブ対応の検証入口
 

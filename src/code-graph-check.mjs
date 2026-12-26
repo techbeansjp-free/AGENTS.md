@@ -137,13 +137,16 @@ function report({root,extractors,graph,inspected,unhandled,unreadable,outputDir}
  const {findings,tally}=inspected;
  const by=status=>findings.filter(f=>f.status===status);
  const problems=by('problem'),lines=[];
- const section=(title,rows,none='なし')=>{lines.push('',`## ${title}`);appendAll(lines,rows.length?rows.map(r=>`- ${r}`):[`- ${none}`]);};
+ const section=(title,rows,none='なし',mark='-')=>{lines.push('',`## ${title}`);appendAll(lines,rows.length?rows.map(r=>`${mark} ${r}`):[`- ${none}`]);};
  const finding=f=>`${f.check} ${f.node}（${place(f)}）: ${f.detail}${f.reason?`。理由: ${f.reason}`:''}`;
  lines.push(`コードグラフの検査: ${root}`);
  lines.push(`抽出器: ${extractors.map(x=>`${x.name}（点 ${x.nodes}、線 ${x.edges}、読めない所 ${x.unread}）`).join('、')}`);
- lines.push(`結果: problem ${problems.length}、known ${by('known').length}、excluded ${by('excluded').length}、unsure ${by('unsure').length}`+
+ // A failing run marks its result line and each problem with ✖, the mark test runners use for a failure: a caller that
+ // shows only a test log's failure lines (review-run before a commit shows the first few) names the problems, and the
+ // first marked line carries their count, so problems beyond the lines shown are not lost without a word.
+ lines.push(`${problems.length?'✖ ':''}結果: problem ${problems.length}、known ${by('known').length}、excluded ${by('excluded').length}、unsure ${by('unsure').length}`+
   (problems.length?'。problem があるので失敗（終了コード 2）':'。problem は無い（終了コード 0）'));
- section('problem（例外の無い問題。失敗させる）',problems.map(finding));
+ section('problem（例外の無い問題。失敗させる）',problems.map(finding),'なし','✖');
  section('known（code-graph-gap の付いた、分かっている抜け）',by('known').map(finding));
  section('excluded（code-graph-allow の付いた、直さなくてよい物）',by('excluded').map(finding));
  section(`unsure（ソースからは決められない。${by('unsure').length} 件）`,by('unsure').map(finding));
