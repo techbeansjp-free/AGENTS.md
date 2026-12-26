@@ -28,10 +28,10 @@ const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
 // these examples (the decision also reads them through quotes, nesting and escapes, tested below).
 const SIGNED=/:\/\/|\b(?:curl|wget|ssh|scp|rsync|terraform|kubectl|aws|gcloud|helm|wrangler)\b|\bgh\b[\s\S]*\b(?:release|workflow)\b|\b(?:npm|npx|pnpm|yarn)\b[\s\S]*\bpublish\b|\bdocker\b[\s\S]*\bpush\b|\bgit\b[\s\S]*\b(?:reset|worktree)\b/;
 // ASKS: the examples that ask without such a word: a listed program whose words a variable or the input fills, a sign
-// written with escapes, and a fetch by a service's program or a copier (gh, rclone, sftp, svn: recordWrites).
+// written with escapes, and a fetch by a service's program or a copier (gh, rclone, sftp, rcp, svn: recordWrites).
 const ASKS=new Set(['git "$sub" remove --force wt','npm --prefix "$a" --registry "$b" --tag "$c" --otp "$d" $verb','ls | xargs git',"echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh","printf '\\164erraform apply' > s.sh && bash s.sh"]);
-const FETCHES=/\b(?:clone|rclone|sftp|svn|gsutil)\b|\bgh\s+(?:api|pr\s+checkout|release\s+download)\b/;
+const FETCHES=/\b(?:clone|rclone|sftp|rcp|pscp|svn|gsutil)\b|\bgh\s+(?:api|pr\s+checkout|release\s+download)\b/;
 // #2548 (review H3; owner 2026-12-26: うっかりを防ぐ): interpreter code written in the Bash command that evaluates or runs a
 // value it does not hold as a literal is found with this reason, and asks by that shape alone (as before #2548)
 const RUNTIME=/字句の定数でないcode・processを評価・起動し得る/;
@@ -1646,7 +1646,8 @@ test('a call through a value, a command named after a path or as shell code, and
 });
 // A word host:path of a program that is not a known copier (a task name: ./gradlew app:build, rake db:migrate) does not fetch,
 // so the command after it does not ask for what was written from outside; a file that scp, rsync, sftp or rclone copy
-// from another host, or that an unknown program gets by a URL, still asks when a later command may run or load it.
+// from another host (also behind a wrapper not in the tables, sshpass -p pw scp, and rcp, pscp), or that an unknown program
+// gets by a URL or a user@host:path, still asks when a later command may run or load it.
 test('a task name host:path of a program that does not copy is not a fetch; a copy from another host still asks',()=>{
  const USE=/外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する/;
  for(const c of ['./gradlew app:build && ./gradlew app:test','./gradlew :app:build app:lint; ./gradlew app:test',
@@ -1654,8 +1655,11 @@ test('a task name host:path of a program that does not copy is not a fetch; a co
   assert.equal(decide(c),null,c);
  for(const c of ['scp h:x.sh . && bash x.sh','rsync h:x.sh . && sh x.sh'])assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['scp h:x.sh x.sh && bash x.sh','scp u@h:x.mk . && make','rsync -a h:dir/ . && make','sftp h:x.mk && make',
-  'rclone copy r:x.mk . && make','./fetch https://h/x.mk && make','foo https://h/x.sh && sh x.sh'])
+  'rclone copy r:x.mk . && make','./fetch https://h/x.mk && make','foo https://h/x.sh && sh x.sh',
+  'sshpass -p pw scp h:x.sh . && bash x.sh','rcp h:x.sh . && sh x.sh','pscp h:x.sh . && sh x.sh','mywrap rsync h:x.mk . && make'])
   unread(c,USE);
+ assert.match(checkExternal('./fetch u@h:x.mk && make',{cwd:CWD})??'',USE);
+ assert.notEqual(decide('./fetch u@h:x.mk && make')?.decision??null,null);
 });
 // An awk program whose system(), getline from a command or print to a command takes a value that is not a written
 // string (a -v value, ARGV, ENVIRON, a field), the e command or the e flag of sed on what it reads, and a file that sed or
