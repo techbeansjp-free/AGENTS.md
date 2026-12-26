@@ -74,11 +74,18 @@ export function githubRepository(url){
 const HOST_NAME=/^[A-Za-z0-9][A-Za-z0-9.-]*$/,USER_NAME=/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/,GITHUB_SSH_HOSTS=new Set(['github.com','ssh.github.com']);
 // A host name gh takes: not an IP address and not ending in a dot (an alias that resolves to one stays the alias, and gh then fails).
 const GH_HOST=/^(?=.*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
-/** The host an ssh host name stands for, as `ssh -G` resolves it from the ssh configuration (it connects nowhere), or null. */
+/** What sshHostname answers when ssh -G did not answer within its time limit: the host is then unknown, not the name itself. */
+export const SSH_NO_ANSWER=Object.freeze({timedOut:true});
+/**
+ * The host an ssh host name stands for, as `ssh -G` resolves it from the ssh configuration (it connects nowhere), or null
+ * (no answer to read: ssh missing or failing), or SSH_NO_ANSWER when ssh -G did not answer within timeout ms (a slow ssh
+ * configuration, e.g. a Match exec, could still have named another host, so the name is not taken as the host).
+ */
 export function defaultSshHostname(host,user=null,timeout=5000,port=null){
  if(!HOST_NAME.test(String(host))||(user!==null&&!USER_NAME.test(String(user)))||(port!==null&&!/^\d{1,5}$/.test(String(port))))return null;
  // The URL's user and port are given too: an ssh configuration can match on them (Match host … user …, exec "test %p = …").
  const p=spawnSync('ssh',['-G',...(user!==null?['-l',user]:[]),...(port!==null?['-p',String(port)]:[]),host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
+ if(p.error?.code==='ETIMEDOUT')return SSH_NO_ANSWER;
  const name=p.status===0?/^hostname[ \t]+(\S+)[ \t]*$/m.exec(p.stdout??'')?.[1]:undefined;
  return name&&HOST_NAME.test(name)?name.toLowerCase():null;
 }
@@ -87,21 +94,22 @@ export function defaultSshHostname(host,user=null,timeout=5000,port=null){
  * the URL git uses (`git remote get-url`, url.<base>.insteadOf applied) are read, so a shorthand that git rewrites to
  * GitHub and a GitHub URL that git rewrites to a local mirror both name their repository; when the two name different
  * GitHub repositories, which one is meant is not guessed (reason). The host of an ssh URL is the host its ssh alias
- * stands for (sshHostname, ssh -G), and ssh.github.com (GitHub's ssh over port 443) is github.com.
+ * stands for (sshHostname, ssh -G, asked once per host, user and port), and ssh.github.com (GitHub's ssh over port 443)
+ * is github.com; when ssh -G does not answer in time (SSH_NO_ANSWER), the repository is unknown (reason), not the alias.
  * read(args): git's trimmed stdout, or null when git fails.
  */
 export function originRepository(read,{remote='origin',sshHostname=defaultSshHostname,env=process.env}={}){
  const configured=read(['config','--get',`remote.${remote}.url`]),found=[];
  // git may reach an ssh alias through its own ssh command (core.sshCommand, GIT_SSH_COMMAND, GIT_SSH: e.g. ssh -F another.conf),
  // whose configuration ssh -G here does not read: such an alias is not resolved by guess (reason).
- let ownSsh;const gitSsh=()=>ownSsh??=(read(['config','--get','core.sshCommand'])||env.GIT_SSH_COMMAND||env.GIT_SSH||null);
+ let ownSsh;const asked=new Map(),gitSsh=()=>ownSsh??=(read(['config','--get','core.sshCommand'])||env.GIT_SSH_COMMAND||env.GIT_SSH||null);
  for(const url of [configured,read(['remote','get-url',remote])]){
   const target=githubRepository(url??'');if(!target)continue;
   let host=target.host;
   // An ssh alias's host is what the ssh configuration makes of it, with the URL's user (Match … user …); github.com and
   // ssh.github.com are GitHub as they are (a HostName pinning an address does not change which repository it is).
   const text=String(url).trim();
-  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){if(gitSsh())return {reason:`remote.${remote}.url names the ssh host ${host}, and git reaches it with its own ssh command (core.sshCommand, GIT_SSH_COMMAND or GIT_SSH), whose ssh configuration is not read here`};const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null,port=/^ssh:\/\/(?:[^@/]+@)?[^/:]+:(\d+)\//i.exec(text)?.[1]??null;const resolved=sshHostname(host,user,undefined,port);if(resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
+  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){if(gitSsh())return {reason:`remote.${remote}.url names the ssh host ${host}, and git reaches it with its own ssh command (core.sshCommand, GIT_SSH_COMMAND or GIT_SSH), whose ssh configuration is not read here`};const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null,port=/^ssh:\/\/(?:[^@/]+@)?[^/:]+:(\d+)\//i.exec(text)?.[1]??null;const key=JSON.stringify([host,user,port]);if(!asked.has(key))asked.set(key,sshHostname(host,user,undefined,port));const resolved=asked.get(key);if(resolved?.timedOut)return {reason:`remote.${remote}.url names the ssh host ${host}, and ssh -G ${host} did not answer in time, so the host it stands for is not known (it is not taken to be ${host} itself)`};if(typeof resolved==='string'&&resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
@@ -275,7 +283,7 @@ export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.
  if(top.error||top.status!==0)return stop('UNKNOWN','Gitのrepositoryを読めない');
  const root=top.stdout.trim();
  // ssh -G runs inside the same deadline as everything else here.
- const boundedSsh=(h,u,_t,p=null)=>{const left=end-Date.now();return left<=0?null:sshHostname(h,u,Math.min(5000,left),p);};
+ const boundedSsh=(h,u,_t,p=null)=>{const left=end-Date.now();return left<=0?SSH_NO_ANSWER:sshHostname(h,u,Math.min(5000,left),p);};
  const target=originRepository(args=>{const r=runGit(root,args);return r.error||r.status!==0?null:r.stdout.trim();},{remote:REMOTE,sshHostname:boundedSsh,env});
  if(!target.repo)return stop('UNKNOWN',`${REMOTE}のURLからGitHubのrepositoryを特定できない`);
  Object.assign(result,{host:target.host,repo:target.repo});

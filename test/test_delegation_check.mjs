@@ -6,7 +6,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 // Still running, not only present: kill(pid, 0) also succeeds for an ended process its parent has not reaped (a zombie,
 // state Z in ps on Linux and macOS), so a call that waited for the grandchild's end would pass with it (PR #2433 review).
 const alive=pid=>{const r=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return r.status===0&&/^[^Z\s]/.test(r.stdout.trim());};
-import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,defaultGit,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,defaultGit,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,defaultSshHostname,SSH_NO_ANSWER,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
@@ -368,9 +368,30 @@ test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh
  // The URL's port goes to the ssh resolution too (a configuration may match on it: Match … exec "test %p = 2222").
  const byPort=[];assert.deepEqual(originRepository(read('ssh://git@work:2222/o/r.git','ssh://git@work:2222/o/r.git'),{sshHostname:(h,u,t,p)=>{byPort.push([h,u,p]);return p==='2222'?'github.com':'ghe.example.com';},env:{}}),{host:'github.com',repo:'o/r'});
  assert.deepEqual(byPort[0],['work','git','2222']);
+ // ssh -G is asked once for the same host, user and port, so the configured URL and the URL git uses get one answer.
+ const once=[];assert.deepEqual(originRepository(read('git@github-work:o/r.git','git@github-work:o/r.git'),{sshHostname:h=>{once.push(h);return 'github.com';},env:{}}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(once,['github-work']);
  for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to,env:{}}),{host:'work',repo:'o/r'},to);}
  // User information (user:token@) never reaches the reason.
  for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason,at('https://u:pa/s3cr3t-token@example.com/x').reason,at('https://example.com/r.git?access_token=s3cr3t-token').reason,at('https://example.com/r.git#s3cr3t-token').reason,at('https://u:pa#s3cr3t-token@example.com/x').reason,at('https://u:pa?s3cr3t-token@example.com/x').reason,at('https://example.com/x?email=a@b&access_token=s3cr3t-token').reason]){
   assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);
  }
+});
+
+test('an ssh -G that does not answer in time leaves the repository unknown: the alias is not taken as the host',t=>{
+ // A fake ssh that never answers: the limit is always reached, and a loaded machine only reaches it later.
+ const dir=tempDir('asc-ssh-silent-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'ssh'),'#!/bin/sh\nexec sleep 60\n',{mode:0o755});
+ const saved=process.env.PATH;t.after(()=>{process.env.PATH=saved;});process.env.PATH=`${dir}${path.delimiter}${saved}`;
+ assert.equal(defaultSshHostname('github-work','git',100),SSH_NO_ANSWER);
+ const read=args=>args[0]==='config'&&args[2]==='core.sshCommand'?null:'git@github-work:o/r.git';
+ const asked=[];const found=originRepository(read,{sshHostname:h=>{asked.push(h);return SSH_NO_ANSWER;},env:{}});
+ assert.equal(found.repo,undefined);assert.match(found.reason,/ssh -G github-work did not answer in time/);
+ assert.deepEqual(asked,['github-work'],'asked once, not again for the URL git uses');
+ // An ssh that answers nothing to read (missing, failing) is still no mapping: the name is the host, as before.
+ assert.deepEqual(originRepository(read,{sshHostname:()=>null,env:{}}),{host:'github-work',repo:'o/r'});
+ // delegation-check stops on it as on any origin it cannot name.
+ const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args.includes('core.sshCommand')?{status:1,stdout:'',stderr:''}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
+ const r=delegationCheck('/w',{git:alias,gh:()=>{throw Error('gh is not asked');},env:{},sshHostname:()=>SSH_NO_ANSWER});
+ assert.equal(r.verdict,'UNKNOWN');assert.match(r.reasons.join('\n'),/GitHubのrepositoryを特定できない/);
 });
