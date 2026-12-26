@@ -1,0 +1,104 @@
+/** A Bash write into the Claude Code auto-memory is refused with the Write/Edit guidance (never asked, never allowed),
+ * and a Claude Code session is told the same before its first command (the SessionStart hook). */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {memoryWriteDecision,claudeProjectsDir,MEMORY_WRITE_GUIDANCE,MEMORY_WRITE_LINE} from '../src/memory-write.mjs';
+import {toolDecision,preToolUse} from '../src/edit-context.mjs';
+import {projectAssets,resumeHookEntry,previousResumeHookEntry,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+
+const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+function layout(t){
+ const home=fs.realpathSync(tempDir('asc-memory-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const projects=path.join(home,'.claude','projects'),repo=path.join(projects,'-r-repo'),wt=path.join(projects,'-r-repo--worktrees-x');
+ fs.mkdirSync(path.join(repo,'memory'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
+ return {home,projects,memory:path.join(repo,'memory'),transcript:path.join(wt,'s.jsonl'),cwd:path.join(home,'work')};
+}
+const bash=(l,command,extra={})=>({session_id:'s',cwd:l.cwd,transcript_path:l.transcript,tool_name:'Bash',tool_input:{command},...extra});
+
+test('Bash writes into a memory directory are refused with the Write/Edit guidance, never asked',t=>{
+ const l=layout(t),M=l.memory;
+ const forms=[
+  `cat > ${M}/note.md <<'EOF'\nx\nEOF`,
+  `echo '- [x](x.md) — y' >> ${M}/MEMORY.md`,
+  `printf x | tee -a ${M}/note.md`,
+  `sed -i '' 's/a/b/' ${M}/note.md`,
+  `cp /tmp/draft.md ${M}/note.md`,
+  `mv /tmp/draft.md ${M}/`,
+  `cd ${M} && echo x > note.md`,
+  `echo x > ~/.claude/projects/-r-repo/memory/note.md`,
+  `echo x > "$HOME/.claude/projects/-r-repo/memory/note.md"`,
+ ];
+ for(const command of forms){
+  const d=memoryWriteDecision(bash(l,command),{home:l.home});
+  assert.equal(d?.decision,'deny',command);
+  assert(d.reason.startsWith(MEMORY_WRITE_GUIDANCE),command);
+  // Through the hook's decision list too: a deny, not an ask.
+  assert.equal(toolDecision(bash(l,command),{home:l.home})?.decision,'deny',command);
+ }
+});
+
+test('reads, writes elsewhere, deletions, moves out and other layouts are unchanged',t=>{
+ const l=layout(t),M=l.memory;
+ for(const command of [`cat ${M}/MEMORY.md`,`grep -n x ${M}/*.md`,`echo x > /tmp/memory.md`,`echo x > ${l.cwd}/memory/a.md`,`rm ${M}/old.md`,`mv ${M}/a.md ${M}/b.md`,`mv ${M}/a.md /tmp/`,`ls ${M}`])
+  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home}),null,command);
+ const write=`echo x >> ${M}/MEMORY.md`;
+ for(const extra of [{transcript_path:undefined},{transcript_path:'rel/s.jsonl'},{transcript_path:path.join(l.home,'nowhere','projects','p','s.jsonl')},{transcript_path:path.join(l.home,'.codex','sessions','2026','12','r.jsonl')},{asc_host:'codex'},{cwd:'relative'}])
+  assert.equal(memoryWriteDecision(bash(l,write,extra),{home:l.home}),null,JSON.stringify(extra));
+ assert.equal(claudeProjectsDir(l.transcript),l.projects);
+ assert.equal(claudeProjectsDir(path.join(l.home,'x.jsonl')),null);
+});
+
+test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{
+ const l=layout(t);
+ const out=JSON.parse(preToolUse(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{stateDir:path.join(l.home,'state'),decision:{home:l.home}}));
+ assert.equal(out.hookSpecificOutput.permissionDecision,'deny');
+ assert.match(out.hookSpecificOutput.permissionDecisionReason,/Write・Edit/);
+ for(const tool of ['Write','Edit'])assert.equal(toolDecision({session_id:'s',cwd:l.cwd,transcript_path:l.transcript,tool_name:tool,tool_input:{file_path:`${l.memory}/a.md`,content:'x'}}),null,tool);
+});
+
+test('the SessionStart hook tells a Claude Code session how to write the memory, before its first command',t=>{
+ const l=layout(t);
+ const run=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:l.home,input:JSON.stringify(input)});
+ for(const source of ['startup','compact','clear']){
+  const r=run({session_id:'s',hook_event_name:'SessionStart',source,cwd:l.home,transcript_path:l.transcript});
+  assert.equal(r.status,0,r.stderr);
+  assert.equal(r.stdout.split('\n').filter(x=>x===MEMORY_WRITE_LINE).length,1,source);
+ }
+ // Not for another layout (Codex) or without a transcript: as before.
+ for(const transcript_path of [undefined,path.join(l.home,'.codex','sessions','r.jsonl')]){
+  const r=run({session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:l.home,transcript_path});
+  assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'');
+ }
+});
+
+test('the registered SessionStart command prints the memory line at startup without a record, without starting Node',{skip:process.platform==='win32'},t=>{
+ const dir=fs.realpathSync(tempDir('asc-memory-cmd-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}),encoding:'utf8',env:{PATH:'/usr/bin:/bin',CLAUDE_PROJECT_DIR:dir}});
+ assert.deepEqual([r.status,r.stdout,r.stderr],[0,`${MEMORY_WRITE_LINE}\n`,'']);
+ assert(!MEMORY_WRITE_LINE.includes("'"));
+});
+
+test('an adopted project holding the previous startup entry is offered the entry with the memory line in place',t=>{
+ const root=fs.realpathSync(tempDir('asc-memory-upgrade-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+ const git=(...a)=>spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,encoding:'utf8',env});
+ git('init','-q');fs.writeFileSync(path.join(repo,'a'),'x');git('add','.');git('commit','-qm','b');
+ const work=path.join(root,'work');git('worktree','add','-qb','task',work);
+ const pkg=path.join(root,'package');fs.mkdirSync(pkg);
+ for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(fileURLToPath(new URL(`../${name}`,import.meta.url)),path.join(pkg,name),{recursive:true});
+ const opts=extra=>({packageRoot:pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:false,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,noPromptHook:true,...extra});
+ projectAssets(work,opts({apply:true}));
+ const settings=path.join(work,EDIT_HOOK_PATH),json=JSON.parse(fs.readFileSync(settings,'utf8'));
+ const i=json.hooks.SessionStart.findIndex(e=>JSON.stringify(e)===JSON.stringify(resumeHookEntry()));assert(i>=0);
+ json.hooks.SessionStart[i]=previousResumeHookEntry();fs.writeFileSync(settings,JSON.stringify(json,null,2)+'\n');
+ const plan=projectAssets(work,opts());
+ assert.deepEqual([plan.resumeHook.options[0]?.action,plan.resumeHook.options[0]?.upgrade],['update',true]);
+ projectAssets(work,opts({apply:true}));
+ assert(JSON.parse(fs.readFileSync(settings,'utf8')).hooks.SessionStart.some(e=>JSON.stringify(e)===JSON.stringify(resumeHookEntry())));
+});
