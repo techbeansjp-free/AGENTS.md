@@ -2268,7 +2268,9 @@ function openArg(toks,x,k){
 // the delimiter is not ', an interpolation that may run code as the text is built (@{[ … ]}, ${\ … }, a subscript:
 // $h{f()}, $a[f()]). qx and backquotes are left as they are (they run a command). A part that is not closed, or a word
 // that may be a name rather than the operator (a hash key, a method, a sub's name, -s, a variable), leaves the text as
-// it was (read as before).
+// it was (read as before). A string that eval (or evalbytes) runs is code whatever quotes it (eval q{system($c)},
+// eval 'system($c)', eval("system(\\$c)")): its body is also read as code after the text (in qq and "…", \$ \@ \\ \" are the
+// characters that eval reads).
 const PERL_QUOTE=/^(?:s|m|qr|tr|y|q|qq|qw)$/,PERL_PAIRS={'(':')','[':']','{':'}','<':'>'};
 const PERL_TERM_WORD=/^(?:if|unless|and|or|not|xor|split|grep|map|return|while|until|when|print|push|unshift|join)$/;
 const PERL_BLOCK=/\(\?\??\{|\(\*\{/,PERL_INTERP=/[@$]\{|[@$][\w:]+(?:->)?[[{]/;
@@ -2310,7 +2312,7 @@ function perlCode(t){
    if(e)code+=`\n;${p2};\n${e>1?'eval($&);\n':''}`;
    else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`\n;${p2};\n`;
   }
-  return {end:f,code,value};
+  return {end:f,code,value,body:p1};
  };
  // whether a term (not an operator) is expected at j: a / there starts a pattern
  const term=j=>{
@@ -2319,13 +2321,22 @@ function perlCode(t){
   if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*]/.test(t[s-1]??'')&&PERL_TERM_WORD.test(t.slice(s,k+1));}
   return /[(,;{!=~&|?:]/.test(t[k]);
  };
+ // the body of a string at i that eval runs, as code on lines of its own, or ''
+ // (read back from i over spaces and one '(' only, so the text is not read again for each string)
+ const evalBefore=i=>{
+  let k=i-1;while(k>=0&&/\s/.test(t[k]))k--;
+  if(t[k]==='('){k--;while(k>=0&&/\s/.test(t[k]))k--;}
+  let s=k;while(s>=0&&/\w/.test(t[s]))s--;
+  return /^(?:eval|evalbytes)$/.test(t.slice(s+1,k+1))&&!/[$@%&*>:]/.test(t[s]??'');
+ };
+ const evalCode=(i,body,interp)=>evalBefore(i)?`\n;${interp?body.replace(/\\([$@\\"])/g,'$1'):body};\n`:'';
  // CodeRabbit: a here-document (<<END, <<'END', <<~"END") is not read for its bounds: the text is read as it was
  if(/<<~?\s*(?:["'`]?[A-Za-z_]|["'`])/.test(t))return t;
  let out='',tail='',last=0,i=0;
  while(i<t.length){
   const c=t[i];
   if(c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
-  if(c==='"'||c==="'"||c==='`'){let j=i+1;for(;j<t.length&&t[j]!==c;j++)if(t[j]==='\\')j++;if(j>=t.length)return t;i=j+1;continue;}
+  if(c==='"'||c==="'"||c==='`'){let j=i+1;for(;j<t.length&&t[j]!==c;j++)if(t[j]==='\\')j++;if(j>=t.length)return t;if(c!=='`')tail+=evalCode(i,t.slice(i+1,j),c==='"');i=j+1;continue;}
   let at,w;
   if(/[A-Za-z_]/.test(c)){
    let j=i;while(j<t.length&&/\w/.test(t[j]))j++;
@@ -2341,9 +2352,9 @@ function perlCode(t){
   else{i++;continue;}
   const r=quoted(w,at);
   if(!r)return t;
-  out+=`${t.slice(last,i)}${r.value?'"$x"':"''"}`;tail+=r.code;i=last=r.end;
+  out+=`${t.slice(last,i)}${r.value?'"$x"':"''"}`;tail+=r.code;if(w==='q'||w==='qq')tail+=evalCode(i,r.body,w==='qq');i=last=r.end;
  }
- return last?`${out+t.slice(last)}\n${tail}`:t;
+ return last||tail?`${out+t.slice(last)}\n${tail}`:t;
 }
 function runsCode(n,t){
  if(interpKind(n)==='perl')t=perlCode(t);

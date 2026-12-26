@@ -2342,6 +2342,15 @@ test('#2576 (review 2): /ee behind a comment, scripts of xargs and find, bundled
   assert.equal(decide(c,wt)?.decision,'ask',c);
  assert.equal(decide('pnpm exec git reset --hard',wt),null);
 });
+// #2576 (new first review M1): a string that perl's eval (or evalbytes) runs is code, whatever quotes it: q{…}, q(…),
+// qq{…} (its \$ is a $ when eval reads it), '…' and "…" are read as code after the text.
+test('#2576 (new first review M1): the string given to eval is read as code',()=>{
+ for(const c of [`perl -e 'eval q{system($ARGV[0])}' "$CMD"`,`perl -e 'eval q(system($c))'`,`perl -e 'eval qq{system(\\$c)}'`,
+  `perl -e "eval 'system(\\$ARGV[0])'" "$CMD"`,`perl -e 'eval("system(\\$c)")'`,`perl -e 'evalbytes q{system($c)}'`,`perl -e 'eval(q{exec($c)})'`])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of [`perl -e 'eval q{1}'`,`perl -e 'print q{spawn(x)}'`,`perl -e 'system(q{ls})'`,`perl -e 'eval "1"; print q{eval}'`])
+  assert.equal(decide(c),null,c);
+});
 // #2576 (CodeRabbit): a here-document in perl code leaves the text as it was (its bounds are not read); a method or a
 // name after spaces ($o-> s(…)) is not the operator; the value of a match, a substitution (s///r) or tr is not a constant
 // (it comes from the input), while q and qw are; a script under mise exec --cd is read in that folder.
