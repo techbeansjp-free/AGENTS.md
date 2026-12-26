@@ -1065,9 +1065,11 @@ export function openFindingsDetail({status,result}){
  const resultLines=String(result??'').split(/\r\n?|\n/g),answerLines=new Set([...(read?.written?.values()??[])].flat().map(index=>resultLines[index]?.trim().replace(/^- /,'')));
  const answered=asked.map(entry=>entry.id).filter(id=>{const lines=replies.get(id)??[];return lines.length===1&&lines[0].startsWith(`- ${id}: unresolved`);});
  const ids=[...named,...answered],highs=named.filter(id=>id.startsWith('H')).length;
- if(highs===verdict.high&&ids.length===verdict.high+verdict.medium&&distinct(ids))return {ids,why:null};
- const told=ids.length?` (${[...named.map(id=>`${id}${id.startsWith('H')?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
+ // An open line that names High or Medium without an id is a finding that cannot be told: even when the ids happen to
+ // match the verdict count, a decision could be bound to another finding than the one left open (fail closed).
  const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!answerLines.has(line.trim()));
+ if(!without.length&&highs===verdict.high&&ids.length===verdict.high+verdict.medium&&distinct(ids))return {ids,why:null};
+ const told=ids.length?` (${[...named.map(id=>`${id}${id.startsWith('H')?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
  const shown=without.length?`; ${without.slice(0,3).map(line=>`the open line ${JSON.stringify(line.length>OPEN_LINE_SHOWN?`${line.slice(0,OPEN_LINE_SHOWN)}…`:line)} has no High or Medium id`).join('; ')}${without.length>3?` (and ${without.length-3} more)`:''}`:'; no other open line names High or Medium';
  const why=!distinct(ids)?`the open lines name an id more than once (${ids.join(', ')})`:highs!==verdict.high?`the open lines name ${highs} High`:`the open lines name ${ids.length}${told}`;
  return none(`${counts}, and ${why}${shown}`);

@@ -90,6 +90,12 @@ test('#2575: openFindingsOf names the unresolved answer of a reached question am
  assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M2 (Medium) [source ${source}]: resolved`,'- M2 (Medium): the earlier fix still holds')}),null);
  assert.equal(openFindingsOf({status:status(1,[]),result:split(`- M1 [source ${A}]: resolved`,`- M1 [source ${B}]: unresolved (same as [source ${A}])`)}),null,'two different marks are none');
  assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 source ${A}: resolved`,`- M1 source ${B}: unresolved (x.mjs:1, why)`)}),['M1'],'the bare mark after the id');
+ // (new first review M1) An open line naming High or Medium without an id fails closed even when the ids match the verdict
+ // count: a decision on the named one would settle the gate while the unnamed one stays open.
+ const miscount=openFindingsDetail({status:status(1),result:result(undefined,['- N2 (Medium): a link is accepted'])});
+ assert.equal(miscount.ids,null);assert.match(miscount.why,/name 1 \(r0-Q1, the unresolved answer of a reached question\); the open line "N2 \(Medium\): a link is accepted" has no High or Medium id/);
+ assert.equal(openFindingsOf({status:status(1,[]),result:split('- M3: x','- N2 (Medium): y')}),null);
+ assert.equal(openFindingsOf({status:status(1,[],1),result:split('- M3 (Medium): x','- N2 (High): y').replace('high=0','high=1')}),null);
  // (independent review L1) An answer written with an alias or a source mark is not quoted as a line without an id.
  const aliasWhy=openFindingsDetail({status:status(2,aliased),result:result('- C1: unresolved (a:1, the Medium path)')}).why;
  assert.doesNotMatch(aliasWhy,/C1: unresolved/);
