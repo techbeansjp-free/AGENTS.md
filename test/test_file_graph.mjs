@@ -110,7 +110,7 @@ test('a source file that names the entry links it only in the widest count',()=>
  assert.deepEqual([row(report,'src/big.mjs').tests_import,row(report,'src/big.mjs').tests_run,row(report,'src/big.mjs').tests_all],[0,0,1]);
 });
 
-test('an import() whose argument is not a literal is unread, and every test reaching it is incomplete',()=>{
+test('an import() whose argument is not a literal is unread, and every test reaching it is incomplete and counted in the upper bound',()=>{
  const graph=graphOf({
   'src/load.mjs':"export const load=name=>import(name);\n",
   'src/plain.mjs':"export const plain=1;\n",
@@ -118,7 +118,12 @@ test('an import() whose argument is not a literal is unread, and every test reac
   'test/test_plain.mjs':"import {plain} from '../src/plain.mjs';\n",
  });
  assert.deepEqual(graph.unread,[{argument:'Identifier',file:'src/load.mjs',how:'import()',line:1}]);
- assert.deepEqual(reachReport(graph).incomplete,[{test:'test/test_load.mjs',unread:['src/load.mjs']}]);
+ const report=reachReport(graph,{seconds:{'test/test_load.mjs':60,'test/test_plain.mjs':30}});
+ assert.deepEqual(report.incomplete,[{test:'test/test_load.mjs',unread:['src/load.mjs']}]);
+ // test_load may reach src/plain.mjs through import(name): the read links miss it, the upper bound counts it.
+ const plain=row(report,'src/plain.mjs');
+ assert.deepEqual([plain.tests_run,plain.uncounted,plain.tests_all,plain.seconds,plain.seconds_all],[1,1,2,30,90]);
+ assert.deepEqual([row(report,'src/load.mjs').tests_run,row(report,'src/load.mjs').uncounted,row(report,'src/load.mjs').tests_all],[1,0,1]);
  assert.match(text({problems:{},counts:{},unusedGlobs:[],graph,report:reachReport(graph),cycles:[]}),/src\/load\.mjs:1 import\(\) の引数が Identifier/);
 });
 

@@ -260,9 +260,11 @@ export function importCycles(graph){
  * - import: through imports only;
  * - run: also through the may_run of test code (a test or a test helper names an entry, a script or a source file it
  *   may start), so a test that starts the CLI reaches what the entry imports;
- * - all: also through the may_run of any code (a source file that names the entry, as a hook command it writes).
- * The lines × run tests rank the candidates to split, and the recorded seconds are those of the run tests. A test whose
- * reach (all) holds an unread import may reach any file: it is incomplete. */
+ * - all (the upper bound): also through the may_run of any code (a source file that names the entry, as a hook command
+ *   it writes), and every incomplete test. A test whose reach (all) holds an unread import may reach any file, so it is
+ *   counted for every source file here, never left out.
+ * import and run count only the links that were read; `uncounted` is, per file, the incomplete tests run leaves out.
+ * The lines × run tests rank the candidates to split. The recorded seconds are given for run and for all. */
 export function reachReport(graph,{lines=()=>0,seconds={}}={}){
  const role=new Map(graph.nodes.map(n=>[n.id,n.props.role]));
  const tests=graph.nodes.filter(n=>n.props.role==='test').map(n=>n.id);
@@ -276,15 +278,19 @@ export function reachReport(graph,{lines=()=>0,seconds={}}={}){
   for(const f of closure(t,byImport))viaImport.get(f)?.push(t);
   for(const f of closure(t,byRun))viaRun.get(f)?.push(t);
   const all=closure(t,byAll);
-  for(const f of all)viaAll.get(f)?.push(t);
   const blind=[...all].filter(f=>unreadFiles.has(f)).map(f=>f.slice(5)).sort(compare);
   if(blind.length)incomplete.push({test:t.slice(5),unread:blind});
+  // An incomplete test may reach any file: the upper bound counts it for every source file.
+  for(const s of sources)if(blind.length||all.has(s))viaAll.get(s).push(t);
  }
  const measured=t=>Number.isFinite(seconds[t.slice(5)])&&seconds[t.slice(5)]>=0;
+ const sum=list=>list.filter(measured).reduce((total,t)=>total+seconds[t.slice(5)],0);
+ const incompleteIds=new Set(incomplete.map(i=>`file:${i.test}`));
  const rows=sources.map(s=>{
-  const reached=viaRun.get(s),file=s.slice(5),n=lines(file);
-  return {file,lines:n,tests_import:viaImport.get(s).length,tests_run:reached.length,tests_all:viaAll.get(s).length,score:n*reached.length,
-   seconds:reached.filter(measured).reduce((sum,t)=>sum+seconds[t.slice(5)],0),unmeasured:reached.filter(t=>!measured(t)).length};
+  const reached=viaRun.get(s),upper=viaAll.get(s),file=s.slice(5),n=lines(file),run=new Set(reached);
+  return {file,lines:n,tests_import:viaImport.get(s).length,tests_run:reached.length,tests_all:upper.length,
+   uncounted:[...incompleteIds].filter(t=>!run.has(t)).length,score:n*reached.length,
+   seconds:sum(reached),seconds_all:sum(upper),unmeasured:reached.filter(t=>!measured(t)).length,unmeasured_all:upper.filter(t=>!measured(t)).length};
  }).sort((a,b)=>b.tests_run-a.tests_run||b.tests_import-a.tests_import||compare(a.file,b.file));
  const stats=key=>{const v=rows.map(r=>r[key]).sort((a,b)=>a-b);return v.length?{median:v[Math.floor(v.length/2)],max:v[v.length-1],min:v[0]}:{median:0,max:0,min:0};};
  const hubs=[...rows].sort((a,b)=>b.score-a.score||compare(a.file,b.file)).slice(0,HUB_COUNT);
@@ -350,14 +356,14 @@ export function text(result){
  out.push('','## 試験のつながり',`- 試験 ${report.tests}、source のコード ${report.sources}、線 ${graph.edges.length}（imports ${graph.edges.filter(e=>e.kind==='imports').length}、may_run ${graph.edges.filter(e=>e.kind==='may_run').length}）`);
  out.push(`- source の 1 file にたどり着く試験の数（import だけ）: 中央値 ${report.stats.tests_import.median}、最大 ${report.stats.tests_import.max}、最小 ${report.stats.tests_import.min}`);
  out.push(`- source の 1 file にたどり着く試験の数（試験の起動を含む）: 中央値 ${report.stats.tests_run.median}、最大 ${report.stats.tests_run.max}、最小 ${report.stats.tests_run.min}`);
- out.push(`- source の 1 file にたどり着く試験の数（source が名前を出す起動も含む、上限）: 中央値 ${report.stats.tests_all.median}、最大 ${report.stats.tests_all.max}、最小 ${report.stats.tests_all.min}`);
+ out.push(`- source の 1 file にたどり着く試験の数（上限：source が名前を出す起動と、数え切れていない試験も含む）: 中央値 ${report.stats.tests_all.median}、最大 ${report.stats.tests_all.max}、最小 ${report.stats.tests_all.min}`);
  for(const e of report.entryReach)out.push(`- 入口 ${e.file}: 読み込む source ${e.sources}、起動し得る試験 ${e.tests}`);
  out.push(`- import の循環（2 file 以上）: ${cycles.length}`);
  for(const c of cycles.slice(0,5))out.push(`  - ${c.length} file: ${c.slice(0,6).join('、')}${c.length>6?'、……':''}`);
- out.push('',`## 分ける候補（行数 × たどり着く試験の数、上位 ${report.hubs.length}）`,'','試験の数は「試験の起動を含む」で数える。','','| file | 行 | 試験（import） | 試験（起動を含む） | 試験（上限） | 行×試験 | 試験の記録秒の合計（分） |','|---|---:|---:|---:|---:|---:|---:|');
- for(const r of report.hubs)out.push(`| ${r.file} | ${r.lines} | ${r.tests_import} | ${r.tests_run} | ${r.tests_all} | ${r.score} | ${minutes(r.seconds)} |`);
- out.push('','## source の file ごと','',`試験の記録秒は、「試験の起動を含む」でたどり着く試験の、scripts/test-shard-weights.json にある試験 file ごとの所要秒の合計で、壁時計の時間ではない（並べて流せば短くなる）。全試験の合計は ${minutes(report.totalSeconds)} 分。記録の無い試験 ${report.unmeasuredTests.length}: ${report.unmeasuredTests.join('、')||'無し'}`,'','| file | 行 | 試験（import） | 試験（起動を含む） | 試験（上限） | 試験の記録秒の合計（分） | 記録の無い試験 |','|---|---:|---:|---:|---:|---:|---:|');
- for(const r of report.rows)out.push(`| ${r.file} | ${r.lines} | ${r.tests_import} | ${r.tests_run} | ${r.tests_all} | ${minutes(r.seconds)} | ${r.unmeasured} |`);
+ out.push('',`## 分ける候補（行数 × たどり着く試験の数、上位 ${report.hubs.length}）`,'','行×試験は「試験の起動を含む」で数える。これは読めた線だけの数で、「数えていない」の試験は読み切れない読み込みを通してたどり着き得る。','','| file | 行 | 試験（import） | 試験（起動を含む） | 数えていない | 試験（上限） | 行×試験 | 記録秒の合計（分、起動を含む／上限） |','|---|---:|---:|---:|---:|---:|---:|---:|');
+ for(const r of report.hubs)out.push(`| ${r.file} | ${r.lines} | ${r.tests_import} | ${r.tests_run} | ${r.uncounted} | ${r.tests_all} | ${r.score} | ${minutes(r.seconds)}／${minutes(r.seconds_all)} |`);
+ out.push('','## source の file ごと','',`試験の記録秒は、たどり着く試験の、scripts/test-shard-weights.json にある試験 file ごとの所要秒の合計で、壁時計の時間ではない（並べて流せば短くなる）。全試験の合計は ${minutes(report.totalSeconds)} 分。記録の無い試験 ${report.unmeasuredTests.length}: ${report.unmeasuredTests.join('、')||'無し'}`,'','| file | 行 | 試験（import） | 試験（起動を含む） | 数えていない | 試験（上限） | 記録秒の合計（分、起動を含む／上限） | 記録の無い試験（起動を含む／上限） |','|---|---:|---:|---:|---:|---:|---:|---:|');
+ for(const r of report.rows)out.push(`| ${r.file} | ${r.lines} | ${r.tests_import} | ${r.tests_run} | ${r.uncounted} | ${r.tests_all} | ${minutes(r.seconds)}／${minutes(r.seconds_all)} | ${r.unmeasured}／${r.unmeasured_all} |`);
  out.push('','## このグラフが答えない問い',...OUTSIDE.map(o=>`- ${o}`));
  return out.join('\n')+'\n';
 }
