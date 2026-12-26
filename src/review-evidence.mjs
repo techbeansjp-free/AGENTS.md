@@ -1041,11 +1041,16 @@ export function openFindingsDetail({status,result}){
   return {ids,why:null};
  }
  const lines=recheckLines(result);if(!lines)return none(`${counts}, and the result has no ${FINDINGS_HEADING} heading`);
- const named=[],unnamed=[],notes=[];
- for(const line of lines.open){if(NOTE_LABEL.test(line)){notes.push(line);continue;}const id=/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1];if(id)named.push(id);else unnamed.push(line);}
- // An id this result also gives as resolved is named both ways: which is meant cannot be told (fail closed).
- const resolvedIds=new Set(lines.resolved.map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean)),both=named.filter(id=>resolvedIds.has(id));
- if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved`);
+ const named=[],unnamed=[];
+ // An id with its source mark ("M1 [source <hash>]": a split review numbers its findings itself, recheckSection), so the
+ // same id of two sources is two findings.
+ const finding=line=>{const m=/^\**\s*([HM]\d{1,4})\b\**(?:\s*(?:\[source ([a-fA-F0-9]{64})\]|source ([a-fA-F0-9]{64})))?/.exec(line);return m?{id:m[1],key:`${m[1]} ${(m[2]??m[3]??'').toLowerCase()}`}:null;};
+ const opened=[];
+ for(const line of lines.open){if(NOTE_LABEL.test(line))continue;const f=finding(line);if(f){named.push(f.id);opened.push(f);}else unnamed.push(line);}
+ // An id this result also gives as resolved, with the same source mark or none on both, is named both ways: which is
+ // meant cannot be told (fail closed).
+ const resolvedKeys=new Set(lines.resolved.map(line=>finding(line)?.key).filter(Boolean)),both=opened.filter(f=>resolvedKeys.has(f.key)).map(f=>f.id);
+ if(both.length)return none(`${counts}, and the open lines name ${[...new Set(both)].join(', ')}, which this result also gives as resolved (with the same source mark, or none: write each with "[source <status SHA-256>]" of the review that raised it when two reviews each have it)`);
  // The reached questions this re-check was asked about, answered unresolved (the strict answer form: a note that only
  // names a question is not an answer). A question answered more than once is not one (questionResponseProblem stops it).
  const asked=Array.isArray(review.inScopeQuestions)?review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];

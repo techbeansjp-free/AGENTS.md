@@ -74,6 +74,12 @@ test('#2575: openFindingsOf names the unresolved answer of a reached question am
  assert.equal(openFindingsOf({status:status(1),result:notes('- N2 (Medium): x')}),null,'a resolved finding is not named as the open one');
  assert.deepEqual(openFindingsOf({status:status(1,[]),result:notes('- M3: a new path is accepted')}),['M3']);
  assert.match(openFindingsDetail({status:status(1,[]),result:notes('- M1 (Medium): still holds')}).why,/name M1, which this result also gives as resolved/);
+ // (independent re-check M2) A split review numbers its findings itself: the same id of another source is another finding.
+ const [A,B]=['e'.repeat(64),'f'.repeat(64)],split=(...lines)=>['## ASC findings',...lines,'ASC-REVIEW high=0 medium=1 low=0 question=0',''].join('\n');
+ assert.deepEqual(openFindingsOf({status:status(1,[]),result:split(`- M1 [source ${A}]: resolved`,`- M1 [source ${B}]: unresolved (x.mjs:1, why)`)}),['M1']);
+ for(const lines of [[`- M1 [source ${A}]: resolved`,`- M1 [source ${A}]: unresolved (x.mjs:1, why)`],['- M1: resolved','- M1: unresolved (x.mjs:1, why)']]){
+  const r=openFindingsDetail({status:status(1,[]),result:split(...lines)});assert.equal(r.ids,null);assert.match(r.why,/also gives as resolved .*\[source <status SHA-256>\]/);
+ }
  // (independent review L1) An answer written with an alias or a source mark is not quoted as a line without an id.
  const aliasWhy=openFindingsDetail({status:status(2,aliased),result:result('- C1: unresolved (a:1, the Medium path)')}).why;
  assert.doesNotMatch(aliasWhy,/C1: unresolved/);
