@@ -3576,8 +3576,13 @@ export const EXTERNAL_DECISION=Object.freeze({'fed-read':'allow','unread-script'
 function decisionClass(op,command,bound,cwd){
  const cut=op===CUT;
  // #2560: a script file run that cannot be read whole (too large, no permission, not a regular file, its place not known)
- // or that the command may first unpack or check out: its code is not read; a sign elsewhere asks (A before B)
- if(op===UNREADABLE_SCRIPT||op===TOUCHED_SCRIPT){const sign=externalSign(command,bound,false);return sign==='outside'?'unread-outside':sign?'unread-signed':'unread-script';}
+ // or that the command may first unpack or check out: its code is not read; a sign elsewhere, also in the files it names
+ // (cp evil.sh d/ && bash d/a.sh), asks (A before B)
+ if(op===UNREADABLE_SCRIPT||op===TOUCHED_SCRIPT){
+  const files=operandFiles(command,bound,cwd,{cwd});
+  if(files!==UNREADABLE){if(files.listed)return 'listed';bound.operandHits=files;}
+  const sign=externalSign(command,bound,false);return sign==='outside'?'unread-outside':sign?'unread-signed':'unread-script';
+ }
  if(!cut&&!bound.unsureOnly)return bound.evaluates!==undefined&&op===bound.evaluates?'runtime-code':'listed';
  // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
  const files=operandFiles(command,bound,cwd,{cwd});
@@ -3678,6 +3683,7 @@ const DENY_WAYS={
  stdin:'shell・interpreterへpipe・`<(…)`・標準入力でcodeを渡さず、codeはWriteツールでfileに書き、そのfileを字句のpathで実行する',
  input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
  cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
+ split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
  file:'名指すfileを字句のpath（絶対pathか、字句の`cd`の後の相対path）で書く。`cd "$D"`の後の相対path・`HOME`の無い`~/`・大きすぎるfileは読めない',
  loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
  other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
@@ -3689,6 +3695,8 @@ export function denyKinds(op,cls){
  if(cls==='unread-file')return ['file'];
  if(cls==='unread-script')return [op===TOUCHED_SCRIPT?'written':'file'];
  if(cls==='cut'||op===CUT||/入れ子/.test(op))return ['cut'];
+ // an unquoted expansion that may split into options (node $D/x.mjs): quoting it makes one word
+ if(/分割される展開/.test(op))return ['split'];
  const kinds=[];
  if(/同じBash commandの中で/.test(op))kinds.push('written');
  if(/xargs|parallel|の入力がcommand|入力をcommandとして/.test(op))kinds.push('input');
