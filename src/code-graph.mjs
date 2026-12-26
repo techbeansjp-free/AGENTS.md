@@ -19,6 +19,8 @@ export const ordered=value=>{
  if(value===null||typeof value!=='object')return value;
  return Object.fromEntries(Object.entries(value).sort(([a],[b])=>compare(a,b)).map(([key,inner])=>[key,ordered(inner)]));
 };
+/** Appends items one by one: a spread push passes each item as an argument and fails past a few hundred thousand. */
+export const appendAll=(target,items)=>{for(const item of items)target.push(item);return target;};
 /** Rows sorted by their key-ordered JSON, each only once. */
 export const distinct=rows=>[...new Set(rows.map(row=>JSON.stringify(ordered(row))))].sort(compare).map(text=>JSON.parse(text));
 
@@ -228,7 +230,7 @@ export function inspect(graph,allowed,file=':memory:'){
     // While it is unsure, the exception cannot be said to be no longer needed.
     for(const item of allowed)if(item.check===check&&!mistake(item)&&covers(node,item))used.add(item);
    }
-   findings.push(...found);
+   appendAll(findings,found);
    const compared=new Set(db.prepare(subjects).all().map(({id})=>id)),other=new Set(found.map(({node})=>node));
    const count=wanted=>new Set(found.filter(({status})=>status===wanted).map(({node})=>node)).size;
    tally.push({check,subjects:compared.size,matched:[...compared].filter(id=>!other.has(id)).length,problem:count('problem'),known:count('known'),excluded:count('excluded'),unsure:count('unsure')});

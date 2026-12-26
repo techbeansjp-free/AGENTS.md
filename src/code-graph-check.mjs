@@ -9,7 +9,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {startedCommandDecision} from './edit-context.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
-import {allowances,inspect,merge,outputErrors,text} from './code-graph.mjs';
+import {allowances,appendAll,confirm,inspect,merge,outputErrors,text} from './code-graph.mjs';
 
 export const CONFIG_FILE='.agent-skill-chain/code-graph.json';
 export const CONFIG_SCHEMA='code-graph-config/v1';
@@ -155,7 +155,14 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  let root;
  try{root=fs.realpathSync(path.resolve(repo));}catch{fail(`対象の repo が無い: ${repo}`);}
  if(!fs.statSync(root).isDirectory())fail(`対象の repo が directory でない: ${repo}`);
- if(outputDir!==null&&fs.existsSync(outputDir))fail(`--output-dir には新しい directory を指定する: ${outputDir}`);
+ // The results never go into the repository: they would be changes for the next commit, and exceptions to read.
+ const inside=dir=>{const relative=path.relative(root,dir);return relative===''||(!relative.startsWith('..')&&!path.isAbsolute(relative));};
+ if(outputDir!==null){
+  if(fs.existsSync(outputDir))fail(`--output-dir には新しい directory を指定する: ${outputDir}`);
+  let parent;
+  try{parent=fs.realpathSync(path.dirname(path.resolve(outputDir)));}catch{fail(`--output-dir の親の directory が無い: ${outputDir}`);}
+  if(inside(path.join(parent,path.basename(outputDir))))fail(`--output-dir は対象の repo の外に指定する: ${outputDir}`);
+ }
  const config=readConfig(root);
  const parts=[],summary=[],chained={nodes:[],edges:[],unread:[],coverage:[]};
  for(const extractor of config.extractors){
@@ -168,12 +175,13 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
   try{output=JSON.parse(run.stdout);}catch{fail(`抽出器 ${extractor.name} の出力が JSON でない`);}
   const errors=outputErrors(output);
   if(errors.length)fail(`抽出器 ${extractor.name} の出力の形が違う: ${errors.slice(0,10).join('、')}${errors.length>10?` ほか ${errors.length-10} 件`:''}`);
+  try{output.nodes.forEach(confirm);}catch(error){fail(`抽出器 ${extractor.name} の出力の点が違う: ${error.message}`);}
   parts.push(output);
   summary.push({name:extractor.name,nodes:output.nodes.length,edges:output.edges.length,unread:output.unread.length});
-  for(const key of Object.keys(chained))chained[key].push(...(output[key]??[]));
+  for(const key of Object.keys(chained))appendAll(chained[key],output[key]??[]);
  }
  let graph;
- try{graph=merge(parts);}catch(error){fail(`抽出器 ${summary.at(-1)?.name??''} までの出力をまとめられない: ${error.message}`);}
+ try{graph=merge(parts);}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
  // Unhandled files are the tracked ones. Exceptions are also read from files not yet added (and not ignored): the
  // extractors read the working tree, and a test before the commit must see the same exceptions as one after it.
  const tracked=gitFiles(root);
@@ -184,6 +192,7 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  const unhandled=tracked===null?null:tracked.filter(file=>!covered(file)).sort();
  const allowed=allowances(root,annotated);
  const dir=outputDir===null?fs.mkdtempSync(path.join(os.tmpdir(),'asc-code-graph-')):(fs.mkdirSync(outputDir),fs.realpathSync(outputDir));
+ if(inside(fs.realpathSync(dir)))fail(`結果の directory が対象の repo の中にある: ${dir}`);
  const inspected=inspect(graph,allowed,path.join(dir,'code-graph.sqlite'));
  fs.writeFileSync(path.join(dir,'code-graph.json'),text(graph,inspected));
  const problems=inspected.findings.some(f=>f.status==='problem');

@@ -6,7 +6,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import {setTimeout} from 'node:timers';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {codeGraphCheck,runExtractor,globMatcher,CONFIG_FILE} from '../src/code-graph-check.mjs';
-import {merge,inspect,text,outputErrors,DEFAULT_QUESTION,UNREAD_NOTE} from '../src/code-graph.mjs';
+import {merge,inspect,text,outputErrors,appendAll,DEFAULT_QUESTION,UNREAD_NOTE} from '../src/code-graph.mjs';
 import {checks} from '../src/code-graph-checks.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -384,6 +384,9 @@ test('a may_ edge is never counted as a confirmed one: each kind leaves its subj
   [g=>{without(E('sets','process:ThingStore::create',OPEN))(g);g.edges.push(E('may_set','process:ThingStore::create',OPEN));},[['unreachable-state',CLOSED],['unreachable-state',OPEN]]],
   [g=>{without(E('stores','process:ThingStore::close','column:things.closed_at'))(g);without(E('removes','process:ThingStore::purge','table:things'))(g);g.edges.push(E('may_touch','process:ThingStore::purge','table:things'));},
    [['unchanged-column','column:things.closed_at'],['unremovable-row','table:things']]],
+  // No test deletes from the table: still unsure, since the unreadable SQL may be the only thing that removes rows.
+  [g=>{without(E('stores','process:ThingStore::close','column:things.closed_at'))(g);without(E('removes','process:ThingStore::purge','table:things'))(g);without(E('prepares','fixture:seed','table:things'))(g);g.edges.push(E('may_touch','process:ThingStore::purge','table:things'));},
+   [['unchanged-column','column:things.closed_at'],['unremovable-row','table:things']]],
  ];
  for(const [change,unsure] of cases){
   const {findings,tally}=run(change);
@@ -446,6 +449,17 @@ test('ending the command ends the extractor it started',{skip:process.platform==
  let alive=true;
  for(let i=0;i<100&&alive;i++){try{process.kill(pid,0);await new Promise(r=>setTimeout(r,50));}catch{alive=false;}}
  assert.equal(alive,false,'the extractor is gone');
+});
+
+test('results are refused inside the repository; a bad node names its extractor; large outputs are appended without spreading',async t=>{
+ const f=fixture(t,{plans:[{name:'first',json:(()=>{const o=example();o.nodes[2].id='role:can_manage';return o;})()},{name:'second',json:example()}],git:false});
+ await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(f.repo,'out'),decide:allow}),/repo の外に指定する/);
+ await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(f.repo,'..','repo','out2'),decide:allow}),/repo の外に指定する/);
+ assert.equal(fs.existsSync(path.join(f.repo,'out')),false);
+ await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow}),/抽出器 first の出力の点が違う: ID が種類で始まらない/);
+ const many=Array.from({length:1_000_000},(_,i)=>i);
+ assert.throws(()=>[].push(...many),RangeError,'a spread push of this size fails, so the helper is what makes it pass');
+ assert.equal(appendAll([0],many).length,1_000_001);
 });
 
 test('the help, the command list and the configuration globs',()=>{
