@@ -35,6 +35,9 @@ test('runningStart: the start while it runs, null in Z, in X or gone',()=>{
  assert.equal(runningStart(7,()=>line(7,'S','100')),'100');
  for(const state of ['Z','X'])assert.equal(runningStart(7,()=>line(7,state,'100')),null,state);
  assert.equal(runningStart(7,()=>gone('ENOENT')),null);
+ // The owner check of verification-resources compares this with a start string: a stat line without the start field,
+ // or no stat line, is null, never undefined, so it never matches a missing start.
+ for(const short of ['7 (a) S 1 7 7','',undefined])assert.equal(runningStart(7,()=>short),null,String(short));
 });
 
 // The failure on CI (#2586): the wait ended on a sample with the process in Z, the assertion read /proc again and saw
