@@ -61,13 +61,13 @@ function connection(gh,build,select){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){autoMergeAllowed,pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
  const [owner,name]=repo.split('/');
  let first=null;
- const threads=connection(gh,after=>prQuery(owner,name,number,after),data=>{const pr=data?.data?.repository?.pullRequest;if(pr&&!first)first=pr;return pr?.reviewThreads;});
+ const threads=connection(gh,after=>prQuery(owner,name,number,after),data=>{const repository=data?.data?.repository,pr=repository?.pullRequest;if(pr&&!first)first={...pr,autoMergeAllowed:repository.autoMergeAllowed};return pr?.reviewThreads;});
  return {...first,threads};
 }
 
@@ -882,14 +882,25 @@ function readContent(repo,pr,head,prData,items){
   reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
-/** #2488: how a HEAD that passed is merged: directly, or added to the base's merge queue, which merges it. */
-function queueItem(repo,pr,head,base,queue,settings){
+/** #2488: how a HEAD that passed is merged: directly, or added to the base's merge queue, which merges it. On a queue base
+ * `gh pr merge` queues by enabling auto-merge, which fails where the repository does not allow auto-merge (#2534): there the
+ * HEAD is queued by the GraphQL enqueuePullRequest bound to it (expectedHeadOid). Whether it allows it is read, never guessed. */
+const NODE_ID=/^[A-Za-z0-9_=-]+$/;
+function queueItem(repo,pr,head,base,queue,settings,prData){
  const merge=`gh pr merge ${pr} --merge --match-head-commit ${head} --repo ${repo}`,after=`merge-check ${repo} ${pr} --head ${head} --base ${base} --after-merge`;
  if(!queue)return item('mergeQueue','info',`${base} does not require a merge queue: ${merge} merges this HEAD directly`,{queue:false});
  const timeout=Number.isSafeInteger(settings?.check_response_timeout_minutes)?settings.check_response_timeout_minutes:null;
  const method=typeof settings?.merge_method==='string'?settings.merge_method:null;
- return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''}: ${merge} adds this HEAD to the queue (gh enables auto-merge bound to it, which queues it), and the queue merges it after its required checks pass on the merged result; it is not merged when the command returns`,
-  {queue:true,...(method?{mergeMethod:method}:{}),...(timeout!==null?{checkTimeoutMinutes:timeout}:{}),next:[merge,`${after} (again every minute or two while it reports pending, for at most ${timeout!==null?`${timeout+10} minutes (the queue's check timeout ${timeout} plus 10)`:'the queue\'s check timeout plus 10 minutes'}; then follow what it reports)`]});
+ const extra={queue:true,...(method?{mergeMethod:method}:{}),...(timeout!==null?{checkTimeoutMinutes:timeout}:{})};
+ const wait=`${after} (again every minute or two while it reports pending, for at most ${timeout!==null?`${timeout+10} minutes (the queue's check timeout ${timeout} plus 10)`:'the queue\'s check timeout plus 10 minutes'}; then follow what it reports)`;
+ const allowed=prData?.autoMergeAllowed;
+ if(allowed===true)return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''}: ${merge} adds this HEAD to the queue (gh enables auto-merge bound to it, which queues it), and the queue merges it after its required checks pass on the merged result; it is not merged when the command returns`,
+  {...extra,next:[merge,wait]});
+ if(allowed!==false)return item('mergeQueue','unreadable',`${base} requires a merge queue, and whether ${repo} allows auto-merge (autoMergeAllowed) could not be read: ${merge} queues only where auto-merge is allowed, so the command that queues this HEAD is not chosen`,{...extra,autoMergeAllowed:null});
+ if(!NODE_ID.test(prData?.id??''))return item('mergeQueue','unreadable',`${base} requires a merge queue and ${repo} does not allow auto-merge, so this HEAD is queued by enqueuePullRequest, but the PR node id could not be read as one`,{...extra,autoMergeAllowed:false});
+ const enqueue=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=${prData.id} -f h=${head}`;
+ return item('mergeQueue','info',`${base} requires a merge queue${method?` (merge method ${method})`:''} and ${repo} does not allow auto-merge, so ${merge} fails there: ${enqueue} adds this HEAD to the queue only while the PR HEAD is still it (expectedHeadOid), and the queue merges it with its own merge method after its required checks pass on the merged result; it is not merged when the command returns. The merge hook does not read this command, so run it right after this check passes`,
+  {...extra,autoMergeAllowed:false,next:[enqueue,wait]});
 }
 
 // #2488 M1: rule types whose requirements the items here read (pull_request: its parameters by PULL_REQUEST_READ) or that
@@ -933,7 +944,9 @@ function queueBlocked(prData,rules,attributed){
 }
 
 /** #2488 M3: stopping a queued merge (the grant was revoked, or it must not merge): leave the queue and disable auto-merge. */
-const stopQueued=(repo,pr,prData)=>[...(/^[A-Za-z0-9_=-]+$/.test(prData.id??'')?[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${prData.id}`]:[]),`gh pr merge ${pr} --disable-auto --repo ${repo}`];
+// Where the repository does not allow auto-merge (#2534) and the PR has no auto-merge request (one enabled before the
+// setting was turned off stays), there is none to disable, so only the dequeue is given.
+const stopQueued=(repo,pr,prData)=>[...(NODE_ID.test(prData.id??'')?[`gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id=${prData.id}`]:[]),...(prData.autoMergeAllowed===false&&!prData.autoMergeRequest?[]:[`gh pr merge ${pr} --disable-auto --repo ${repo}`])];
 // #2488 Q1: right after gh pr merge, GitHub may not show the PR in the queue yet; auto-merge enabled this recently waits.
 export const AUTO_MERGE_GRACE_MS=2*60_000;
 
@@ -976,11 +989,14 @@ function notMerged(gh,repo,pr,head,base,prData){
   return item('merged','pending',`${state}; auto-merge was enabled at ${prData.autoMergeRequest.enabledAt} and GitHub has not shown the PR in the merge queue of ${base} yet: run this again in a minute; after ${AUTO_MERGE_GRACE_MS/60_000} minutes without it this fails and asks to disable auto-merge. If the merge permission is revoked meanwhile, run stop`,{autoMerge:true,stop:stopQueued(repo,pr,prData)});
  if(prData.autoMergeRequest)return item('merged','fail',`${state}; auto-merge is enabled but the PR is not in a merge queue, so it waits for a requirement merge-check did not read and would merge later on its own: disable it and report the requirement`,{autoMerge:true,next:[`gh pr merge ${pr} --disable-auto --repo ${repo}`]});
  if(prData.isMergeQueueEnabled!==true)return item('merged','fail',state);
- const removed=`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`;
+ // #2534: an enqueuePullRequest has no auto-merge request to wait on, and GitHub may not show its entry yet; its answer's
+ // enqueuedAt is what a later read is matched against, and stop is given for a permission revoked in that time.
+ const enqueued=prData.autoMergeAllowed===false&&!prData.autoMergeRequest;
+ const removed=`; it is not in the merge queue of ${base}: it was removed (a required check failed or timed out on the merged result, a push, or a removal by hand) or never queued${enqueued?' (queued by enqueuePullRequest, which has no grace time here: when its answer named a queue entry less than a minute ago, read this once more before treating it as removed. If the merge permission is revoked in that time, run stop only while no other queueing of this PR was checked and permitted after that answer (a dequeue of a PR not in the queue only fails), then read this again (bounded) and, when it shows the PR in the queue with the enqueuedAt of that answer, run the stop it gives; a merge done before GitHub shows the entry cannot be stopped)':''}. Read the merge group runs below: when the merged result failed, take in ${base}, fix and re-check; when a runner was not acquired or a test is unstable, ${recheck}`;
  const runs=mergeGroupRuns(gh,repo,pr,head,base);
  const last=runs[0]?.branch;// newest first: only the last merge group of it, not one before a fix
  const cause=last&&startupFailures(runs.filter(r=>r.branch===last)).length?`. A merge group run of it ended in startup_failure: ${STARTUP_FAILURE_CAUSE}; fix it before queueing again`:'';
- return item('merged','fail',`${state}${removed}${cause}`,{mergeGroupRuns:runs});
+ return item('merged','fail',`${state}${removed}${cause}`,{mergeGroupRuns:runs,...(enqueued?{stop:stopQueued(repo,pr,prData)}:{})});
 }
 
 /** A merge group run that ended in startup_failure never reports its checks. Seen when an Actions policy limits the workflow to
@@ -1124,7 +1140,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
     const why=rules.strict===null?`; ${rules.planLimited?'the base can have no ruleset on this GitHub plan and no strict branch protection was read':'the branch protection\'s strict setting could not be read'}, so mergeStateStatus ${ms} decided this: ${required?'GitHub requires branches to be up to date':'GitHub does not report the branch as behind, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`
      :required?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)';
     return item('upToDate',required?'fail':'info',`${head} does not contain ${base} (${c.status})${required||queue!==true?why:'; the merge queue tests it merged with the latest base and the pull requests ahead of it'}`);}));
-   if(typeof queue==='boolean')items.push(queueItem(repo,pr,head,base,queue,rules.queue));
+   if(typeof queue==='boolean')items.push(queueItem(repo,pr,head,base,queue,rules.queue,prData));
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
