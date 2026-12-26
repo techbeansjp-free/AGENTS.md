@@ -591,6 +591,10 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  const files=comparison.files,mergeBase=comparison.merge_base_commit?.sha,actual=Array.isArray(files)&&files.length<100&&typeof mergeBase==='string'&&SHA.test(mergeBase)&&['ahead','identical','behind','diverged'].includes(comparison.status)&&files.every(file=>validPath(file?.filename)&&typeof file.status==='string'&&Object.hasOwn(GH_STATUS,file.status)&&(file.status!=='renamed'||validPath(file.previous_filename))&&(file.previous_filename===undefined||validPath(file.previous_filename)))?files.flatMap(file=>[file.filename,...(file.previous_filename?[file.previous_filename]:[])]):null;
  const listed=actual!==null&&paths.every(list=>Array.isArray(list)&&list.length&&list.every(validPath)),area=listed?[...new Set([...paths.flat(),...actual])].filter(stopArea):[];
  if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:actual===null?'the submitted path list is unavailable or incomplete, so the area is unknown':'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
+ // #2540: this pass rests on the base read at baseSha; the tip is read again after those reads, and a tip that moved
+ // during the check asks for a re-run (only then: a PR whose baseRefOid is behind the tip is judged at the tip).
+ const after=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]).commit?.sha;
+ if(after!==baseSha)return item('questions','fail',`${head}the tip of ${base} moved during the check (${baseSha} to ${SHA.test(after??'')?after:'unreadable'}); run merge-check again`,extra);
  return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and every covered path is outside the protected path patterns. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
 
 }
@@ -1122,10 +1126,11 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
   const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
   if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules,()=>commitsAttributed(gh,repo,pr));
-  if(questionCheck)items.push(attempt('questions',()=>{
-   if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
-   return questionCheck(prData.baseRefOid);
-  }));
+  // #2540: the questions are judged against the base tip this run read (rules.baseSha), not the PR's baseRefOid: that is
+  // the base at the PR's last update and stays behind while the base moves (a merge queue base takes no merge of it). Both
+  // reads of checkQuestions are pinned to that SHA, so a base moving during the run cannot mix two bases; an unread tip
+  // leaves the item unreadable.
+  if(questionCheck)items.push(attempt('questions',()=>questionCheck(rules?.baseSha)));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.

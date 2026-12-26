@@ -61,7 +61,8 @@ function runner(w,log=[]){
   let m;
   // w.rulesError answers the rulesets route from page w.rulesErrorPage (default 1) on, as gh's stderr.
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
-  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
+  // w.branchLater answers the branch route from its second read on (a base tip that moved during the check).
+  if(route===`repos/${REPO}/branches/main`){w.branchReads=(w.branchReads??0)+1;return ok(w.branchReads>1&&w.branchLater?w.branchLater:w.branch??{protected:true,protection:w.protection});}
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
@@ -1109,6 +1110,8 @@ test('questions: list, indent and a note after 対象内 are read; a record in c
   const refused=check(`asc-question r0-Q1 ${rest}\n${src}`);assert.equal(refused.result.passed,false,rest);assert.match(refused.found.detail,why,rest);
  }
 });
+// #2540: the base tip advanced past the PR's baseRefOid; the compare answers at the new tip only.
+const ADVANCED='f'.repeat(40),advanceBase=w=>{w.branch.commit.sha=ADVANCED;w.compare[`${ADVANCED}...${HEAD}`]=w.compare[`${MAIN}...${HEAD}`];delete w.compare[`${MAIN}...${HEAD}`];};
 test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
  // Both found reachable and the re-check was asked to confirm both: passes with no read beyond the usual ones.
  const both=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]});
@@ -1151,8 +1154,13 @@ test('questions: 対象内 needs a later review, and an unconfirmed one stops th
  assert.equal(questions(allIn,both).result.passed,true);
  const invalidTime=questions(allIn,asking(2,0,{finishedAt:['2026-12-10T00:00:00Z'],inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']]}));
  assert.equal(invalidTime.result.passed,false);assert.match(invalidTime.found.detail,/no re-check that was asked about it/);
- const changedBase=questions(allIn,both,w=>{w.pr.baseRefOid='f'.repeat(40);});
- assert.equal(changedBase.result.passed,false);assert.match(changedBase.found.detail,/base SHA changed/);
+ // #2540: the PR's baseRefOid is the base at its last update; with the base tip advanced since (no merge of it, as on a
+ // merge queue base) the questions are judged against the tip this run read, not failed as a base that moved.
+ const staleBase=questions(allIn,both,advanceBase);
+ assert.equal(staleBase.found.status,'pass',staleBase.found.detail);assert.equal(staleBase.result.passed,true,JSON.stringify(staleBase.result.items.filter(i=>i.status!=='pass'&&i.status!=='info')));
+ // A stale baseRefOid does not hide a question that is not settled: it still fails for its own reason.
+ const staleOpen=questions(BOTH,both,advanceBase);
+ assert.equal(staleOpen.result.passed,false);assert.doesNotMatch(staleOpen.found.detail,/base SHA changed/);assert.match(staleOpen.found.detail,/r0-Q2/);
  const hiddenAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'例: `\n- r0-Q1: resolved\n- r0-Q2: resolved\n`\nASC-REVIEW high=0 medium=0 low=0'});
  assert.equal(questions(allIn,hiddenAnswer).result.passed,false);
  const hiddenListAnswer=asking(2,0,{inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false,result:'Example\n2. item\n   ```text\n    ```\n- r0-Q1: resolved\n- r0-Q2: resolved\n```\nASC-REVIEW high=0 medium=0 low=0'});
@@ -1191,6 +1199,18 @@ test('questions: a project may choose to merge with unconfirmed ones on the base
  assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
  // The setting is read on the base only: the runner answers 404 for any other ref, so a PR cannot allow itself.
  assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${MAIN}`));
+ // #2540: with the base tip advanced past the PR's stale baseRefOid, the setting and the diff are read at the tip this
+ // run read (the runner answers the setting at ref=main or the tip only, and the diff from the tip only).
+ const atTip=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);advanceBase(w);});
+ assert.equal(atTip.result.passed,true,JSON.stringify(atTip.found));assert.equal(atTip.found.allowed,true);
+ assert(atTip.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=${ADVANCED}`));
+ assert(atTip.read(`repos/${REPO}/compare/${ADVANCED}...${HEAD}`)&&!atTip.read(`repos/${REPO}/compare/${MAIN}...${HEAD}`));
+ // The tip is read again after the reads at it; only a tip that moved during the check asks for a re-run.
+ const moved=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);advanceBase(w);w.branchLater={protected:false,commit:{sha:'9'.repeat(40)}};});
+ assert.equal(moved.found.status,'fail');assert.match(moved.found.detail,/the tip of main moved during the check \(f{40} to 9{40}\); run merge-check again/);assert.equal(moved.result.passed,false);
+ // A base tip this run could not read leaves a question that needs the base setting unreadable, not judged.
+ const unreadTip=questions(BOTH,asking(2),w=>{allow({required:false,allowUnconfirmedQuestions:true})(w);w.branch.commit={};});
+ assert.equal(unreadTip.found.status,'unreadable',unreadTip.found.detail);assert.equal(unreadTip.result.passed,false);
  // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
  const on={required:false,allowUnconfirmedQuestions:true};
  for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs','src/authz.mjs','src/acl.mjs','src/security/sanitize.mjs','src/trustBoundary.ts','src/dataDeletion.mjs']){
