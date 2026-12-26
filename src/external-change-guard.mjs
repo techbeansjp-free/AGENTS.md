@@ -2910,7 +2910,7 @@ const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscrip
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・数が読む上限（8個）を超える・読む権限が無い・通常のfileでない）';
 // #2565: a script file run by a relative path where the directory is not known (after cd "$D", cd -, a function that may
 // move, a cd to a directory that is not there; also where the hook input has no cwd), or by ~/ where HOME is not known: where it is, and so its code, is not known
-const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`等で決まるdirectoryや、無いdirectoryへの`cd`の後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
+const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`・`cd ~`で決まるdirectoryや、hookの時点で無いdirectory（同じcommandのmkdirで作るものを含む）への`cd`、`source`・`.`で読むfileの後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
 // those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
@@ -3725,7 +3725,7 @@ const DENY_WAYS={
  input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
  cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
  split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
- file:'名指すfileを字句のpath（絶対pathか、字句の`cd`の後の相対path）で書く（実行するscriptも同じ）。`cd "$D"`の後の相対path・`HOME`の無い`~/`・大きすぎるfileは読めない。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
+ file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd ~`・`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
  loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
  other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
 };
