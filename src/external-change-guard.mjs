@@ -887,7 +887,7 @@ function physicalThere(d){
 // --), not expanding, not a glob or braces, not ~, - or +N; relative only from a known directory (and not through CDPATH
 // set in the command); an existing directory (else cd fails and the shell stays). Logical, like cd -L (bash, zsh);
 // cd -P with .. is not followed.
-function cdTarget(cmd,words,k,run,cdpath){
+function cdTarget(cmd,words,k,run,cdpath,src,bound,depth){
  let i=k+1,phys=false;
  for(;i<words.length&&words[i].startsWith('-')&&words[i]!=='-';i++){
   if(words[i]==='--'){i++;break;}
@@ -895,8 +895,8 @@ function cdTarget(cmd,words,k,run,cdpath){
  }
  const ops=cmd.words.slice(i);
  if(ops.length!==1)return null;
- const a=ops[0],v=a.v;
- if(a.expand||a.globs?.length||!v||/^[~+-]|[*?[\]{}]/.test(v))return null;
+ const a=ops[0],known=knownOperand(a,src,run,bound,depth),v=known??a.v;
+ if(known===null&&(a.expand||a.globs?.length||!v||/^[~+-]|[*?[\]{}]/.test(v)))return null;
  const rel=!P.isAbsolute(v);
  if(rel&&(run===null||cdpath&&!/^\.\.?(?:\/|$)/.test(v)))return null;
  if(phys&&/(?:^|\/)\.\.(?:\/|$)/.test(v))return null;
@@ -905,10 +905,83 @@ function cdTarget(cmd,words,k,run,cdpath){
  // cd -P leaves the shell in the physical directory (a later cd .. goes up from there)
  return phys?physical(t):t;
 }
+// #2565: the operands of cd whose directory the hook knows without running anything (the forms an Agent writes every
+// day), read only in the Bash command itself (depth 0: a nested shell may run with another environment, env -i, sudo):
+// ~ and ~/… unquoted (bash and zsh expand them from HOME; "~/x" and \~ are literal) where HOME is absolute; $PWD and
+// "$PWD" (the shell's directory: run); "$(git rev-parse --show-toplevel)" (the top of the checkout that holds run, found
+// as resetWhy finds it, by .git upwards). Not known (null): where the Bash command may set the variable it reads (HOME,
+// PWD, IFS for an unquoted one, GIT_*), where the environment sets GIT_DIR and the like, or where git would not give that
+// top (inside .git, a .git file whose gitdir is not there, a checkout owned by another user: safe.directory).
+const OUTSIDE_READS=(top,name)=>new RegExp(`\\b${name}\\b`).test(top.replace(new RegExp(`\\$\\{?${name}\\}?`,'g'),''));
+const SPLITS=/[\s*?[\]]/;
+function knownOperand(a,src,run,bound,depth){
+ if(depth>0||typeof src!=='string'||typeof a.start!=='number'||typeof a.adjacent!=='number')return null;
+ const raw=src.slice(a.start,a.adjacent),top=bound.top??src;
+ if(/^~(?:\/|$)/.test(raw)){
+  if(a.expand||raw!==a.v||/[\\'"*?[\]{}]/.test(raw)||!bound.home||OUTSIDE_READS(top,'HOME'))return null;
+  return raw==='~'?bound.home:P.join(bound.home,raw.slice(2));
+ }
+ if(!a.expand||run===null)return null;
+ const quoted=raw.startsWith('"');
+ if(!quoted&&/\bIFS\b/.test(top))return null;
+ if(/^(?:"\$PWD"|"\$\{PWD\}"|\$PWD|\$\{PWD\})$/.test(raw)){
+  if(OUTSIDE_READS(top,'PWD')||!quoted&&SPLITS.test(run))return null;
+  return run;
+ }
+ if(raw==='"$(git rev-parse --show-toplevel)"'||raw==='$(git rev-parse --show-toplevel)'){
+  if(bound.gitEnv||/\bGIT_[A-Z_]+/.test(top))return null;
+  const p=physicalThere(run);
+  if(p.split('/').includes('.git'))return null;
+  const g=gitRoot(p);
+  if(!g||!quoted&&SPLITS.test(g.root))return null;
+  try{
+   if(!g.main){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(g.root,'.git'),'utf8'));if(!m||!fs.statSync(P.resolve(g.root,m[1])).isDirectory())return null;}
+   const uid=process.getuid?.();if(uid!==undefined&&fs.statSync(g.root).uid!==uid)return null;
+   return fs.realpathSync(g.root);
+  }catch{return null;}
+ }
+ return null;
+}
+// #2565: whether source FILE or . FILE (one reading v, run where the shell is) leaves the shell where it is: a literal
+// path with a / (a bare name is looked up in PATH first), read whole, not written or copied over before it in the Bash
+// command, and code with no word that may move the shell or change how a later cd resolves (a mover, trap, alias,
+// exec, a setting of changesCd, a command name that expands, CDPATH, HOME, PWD or IFS), also in its functions. A file
+// that cannot be read, or that may move, leaves the directory not known (hidden), as before.
+const SOURCE_MOVES=new Set(['cd','chdir','pushd','popd','source','eval','trap','alias','unalias','exec','enable','disable','setopt','unsetopt','shopt','emulate','ulimit']);
+const SOURCE_RESERVED=new Set(['if','then','else','elif','fi','do','done','while','until','for','select','case','esac','{','}','!','function','time','coproc','[[',']]']);
+function sourceStays(v,run,bound,src,depth){
+ const i=v.cw[1]==='--'?2:1,p=v.cw[i],a=v.tok(i);
+ if(depth>0||!p||!a||a.expand||a.globs?.length||!p.includes('/')||/[*?[\]{}]/.test(p))return false;
+ let f;
+ if(p.startsWith('~')){
+  const raw=typeof a.start==='number'&&typeof a.adjacent==='number'?src.slice(a.start,a.adjacent):null;
+  if(raw!==p||!p.startsWith('~/')||!bound.home||OUTSIDE_READS(bound.top??src,'HOME'))return false;
+  f=P.join(bound.home,p.slice(2));
+ }else if(P.isAbsolute(p))f=p;
+ else if(typeof run!=='string')return false;
+ else f=P.join(run,p);
+ if(bound.writtenUnknown||bound.touchedAll||bound.touched?.has('*')||p.split('/').some(k=>k&&bound.touched?.has(k)))return false;
+ if((bound.top??src).split(P.basename(f)).length>2)return false;
+ const t=localText(f,bound,new Set());
+ return typeof t==='string'&&keepsPlace(t);
+}
+function keepsPlace(text){
+ let list;try{list=commands(lex(text));}catch{return false;}
+ for(const cmd of list){
+  if(!cmd.words)continue;
+  const ws=cmd.words.map(word);
+  if(ws.some(w=>SOURCE_MOVES.has(w)||/^(?:CDPATH|HOME|PWD|IFS)(?:\+?=|$)/.test(w)))return false;
+  let j=0;while(j<ws.length&&(SOURCE_RESERVED.has(ws[j])||/^[A-Za-z_]\w*\+?=/.test(ws[j])))j++;
+  if(j>=ws.length)continue;
+  if(ws[j]==='.'||cmd.words[j].expand)return false;
+  if(changesCd(ws.slice(j),x=>cmd.words[j+x]))return false;
+ }
+ return true;
+}
 // How a command moves the shell: undefined (it does not), null (it may, to a place not known) or the directory it moves
 // to for sure when it runs (a known form). words: its words after the reserved words; evals: the code of eval read, to
 // {dir, moved}.
-function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
+function shellMove(cmd,words,off,views,evals,run,bound,cdpath,src,depth){
  // builtin cd is the shell's cd in bash and zsh; command cd is not in zsh (it runs a cd program)
  const k=words[0]==='builtin'?1:0,n=words[k];
  const tok=i=>cmd.words[off+i];
@@ -924,7 +997,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
   for(;i<words.length&&words[i].startsWith('-')&&words[i]!=='-';i++)if(words[i]==='--'){i++;break;}
   const operand=i===words.length-1?i:-1;
   if(words.some((v,x)=>x!==k&&x!==operand&&MOVERS.has(v)))return null;
-  return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
+  return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath,src,bound,depth);
  }
  if(n==='eval'&&words.length>k+1){
   // eval -- code (bash and zsh skip --) and eval -x (bash refuses it, zsh runs it as code): not followed
@@ -937,7 +1010,8 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  }
  // a trap or alias with code that may move runs it later: nothing after it is known
  if(views.some(v=>v.n==='trap'&&trapMoves(v.cw.slice(1),bound)||v.n==='alias'&&holds(MOVES,v.cw.slice(1).join(' '),bound)))return hidden();
- if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
+ // #2565: a sourced file read whole that cannot move the shell leaves it where it is (sourceStays)
+ if(views.some(v=>v.n==='.'||v.n==='source'))return views.every(v=>(v.n==='.'||v.n==='source')&&sourceStays(v,run,bound,src,depth))?undefined:hidden();
  // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data only when what
  // they print cannot be run (bound.plain: inert of printData; re-check H-new). With a pipe to another program or a file
  // it may be (echo cd X | xargs -I % sh -c '% && git reset --hard' moves in code that is read without the move), so
@@ -2910,7 +2984,7 @@ const TOUCHED_COPY=UNKNOWN_CODE('同じBash commandの中で、実行するscrip
 const UNREADABLE_SCRIPT='実行するscript fileを読み切れないcommand（大きすぎる・数が読む上限（8個）を超える・読む権限が無い・通常のfileでない）';
 // #2565: a script file run by a relative path where the directory is not known (after cd "$D", cd -, a function that may
 // move, a cd to a directory that is not there; also where the hook input has no cwd), or by ~/ where HOME is not known: where it is, and so its code, is not known
-const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換・`cd -`・`cd ~`で決まるdirectoryや、hookの時点で無いdirectory（同じcommandのmkdirで作るものを含む）への`cd`、`source`・`.`で読むfile、`cd`し得る関数・`trap`の後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`）';
+const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所が決まらないcommand（変数・コマンド置換（`$PWD`・`"$(git rev-parse --show-toplevel)"`を除く）・`cd -`で決まるdirectoryや、hookの時点で無いdirectory（同じcommandのmkdirで作るものを含む）への`cd`、読めないか`cd`し得るfileの`source`・`.`、`cd`し得る関数・`trap`の後の相対path、hookの実行場所が分からないときの相対path、HOMEの無い`~/`・`cd ~`）';
 // #2548 (review H1): the local files that the words of a Bash command with code not read name (its literal words, also
 // those of its quotes and nested code; the value after = of an option), resolved in the directory of the hook and in the
 // literal directories after cd, pushd and -C: their texts (null: none), or UNREADABLE when a file that is there cannot be
@@ -2930,6 +3004,8 @@ function operandFiles(command,bound,cwd,ctx){
    let w=ws[i];
    // review 004 M1: a directory that is not a literal (cd "$D", cd, cd -): the files named may be there
    if(/^(?:cd|pushd)$/.test(w)&&(!ws[i+1]||ws[i+1]==='-'||/[$*?[{]/.test(ws[i+1])))lost=true;
+   // #2565: cd ~ and cd ~/… are in HOME (bases); without HOME, and for ~user, ~+ and ~-, the directory is not known
+   if(/^(?:cd|pushd)$/.test(w)&&ws[i+1]?.startsWith('~')&&(!bound.home||!/^~(?:\/|$)/.test(ws[i+1])))lost=true;
    if(/^(?:cd|pushd|-C)$/.test(w)&&ws[i+1]&&!/[$*?[{]/.test(ws[i+1])){dirs.add(ws[i+1]);if(dirs.size>OPERAND_DIRS)return over();}
    if(w.startsWith('-')){const e=w.indexOf('=');if(e<0)continue;w=w.slice(e+1);}
    if(!w||w==='.'||w==='..'||/[$*?[{\\]|:\/\/|^\d+$/.test(w))continue;
@@ -2942,7 +3018,7 @@ function operandFiles(command,bound,cwd,ctx){
  // review 005 L1: where the directory is not known, only a file that a place reads as code asks (cd "$D" && sed -i … f
  // passes: a data file there is not read)
  if(!cwd||lost){for(const w of words)if(bound.codeWords?.has(w))return UNREADABLE;}
- const bases=[...dirs].map(d=>d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
+ const bases=[...dirs].map(d=>d==='~'&&bound.home?bound.home:d.startsWith('~/')&&bound.home?P.join(bound.home,d.slice(2)):d).filter(d=>!d.startsWith('~')).map(d=>P.isAbsolute(d)?d:cwd?P.join(cwd,d):null).filter(Boolean);
  // review 006 M1 (A before B): a file that cannot be read does not stop the others being read for a sign (cat big.sh
  // deploy.sh | sh asks as cat deploy.sh big.sh | sh does); the hits say that one was not read (unreadable)
  const hits=new Set(),read=new Set(bound.scriptPaths??[]),state={files:0,bytes:0};
@@ -3552,7 +3628,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=filledOperation(v,command);if(u)return u;}
   // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
   // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
-  let mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath):undefined;
+  let mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath,command,depth):undefined;
   // rev2186f M1: a redirection that may fail stops the move from running (the shell stays): not known
   if(mv&&!cmd.redirs.every(x=>SURE_REDIR(x,bound.closed)))mv=null;
   if(mv!==undefined){
@@ -3700,7 +3776,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined},op=checkExternal(command,{cwd},0,bound);
+ const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k))},op=checkExternal(command,{cwd},0,bound);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
@@ -3725,7 +3801,7 @@ const DENY_WAYS={
  input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
  cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
  split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
- file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd ~`・`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
+ file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd`し得るfileの`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない（`cd ~/x`・`cd "$PWD"`・`cd "$(git rev-parse --show-toplevel)"`の後は読める）。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
  loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
  other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
 };

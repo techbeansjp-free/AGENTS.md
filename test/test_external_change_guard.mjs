@@ -2337,3 +2337,60 @@ test('#2565: the files named past the read bound are not passed unread, and the 
  // code that is read whole: the files it names are its arguments, as before
  assert.equal(decide(`bash ok.sh ${names}`,dir),null);
 });
+
+// #2565 (owner: 利用者の確認・拒否を減らす): the places that an Agent writes every day are known: cd ~ and cd ~/… from HOME,
+// cd $PWD and cd "$PWD" (the shell's directory), cd "$(git rev-parse --show-toplevel)" (the checkout found by .git upwards),
+// and source of a file read whole that cannot move the shell. Each is judged as the same command with the absolute path:
+// a script there is read, and git reset --hard asks where that place is another checkout. A place that is not known
+// stays not known (mkdir -p out && cd out, cd -, a function or trap that may cd, a quoted ~, HOME set in the command).
+test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stays are known places',t=>{
+ const root=fs.realpathSync(tempDir('asc-external-place-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const home=path.join(root,'home'),repo=path.join(root,'repo'),other=path.join(home,'x'),inner=path.join(repo,'sub');
+ for(const d of [home,repo,other,inner,path.join(repo,'scripts'),path.join(repo,'.venv','bin')])fs.mkdirSync(d,{recursive:true});
+ for(const d of [repo,other])assert.equal(spawnSync('git',['init','-q',d]).status,0);
+ const put=(f,s)=>fs.writeFileSync(f,s);
+ for(const d of [repo,other,home]){put(path.join(d,'ok.sh'),'echo ok\n');put(path.join(d,'deploy.sh'),'terraform apply\n');}
+ put(path.join(repo,'ok.py'),'print(1)\n');put(path.join(repo,'scripts','x.mjs'),'console.log(1)\n');
+ // a python venv's activate (a function, $, a comment that names source): it does not move the shell
+ put(path.join(repo,'.venv','bin','activate'),fs.readFileSync(new URL('./fixtures/venv-activate.txt',import.meta.url),'utf8'));
+ put(path.join(repo,'env.sh'),'export A=1\nf(){ echo "$1"; }\n');
+ put(path.join(repo,'cdenv.sh'),'export A=1\ngo(){ cd /tmp; }\n');put(path.join(repo,'movenv.sh'),'cd /tmp\n');
+ put(path.join(repo,'homeenv.sh'),'export HOME=/tmp\n');put(path.join(repo,'nested.sh'),'. ./env.sh\n');
+ const env={HOME:home},d=(c,cwd=repo)=>decide(c,cwd,env);
+ // the everyday forms pass (they were refused before)
+ for(const c of ['cd ~/x && bash ok.sh','cd ~ && bash ok.sh','source .venv/bin/activate && python3 ok.py','. .venv/bin/activate && python3 ok.py',
+  'source ./env.sh && bash ok.sh','cd "$(git rev-parse --show-toplevel)" && node scripts/x.mjs','cd $PWD && bash ok.sh','cd "$PWD" && bash ok.sh','cd ${PWD} && bash ok.sh'])
+  assert.equal(d(c),null,c);
+ assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && node scripts/x.mjs',inner,env),null);
+ // each is judged as the command with the absolute place: a listed operation in the script there asks, git reset --hard
+ // in another checkout asks with the same reason, and in the session's own checkout passes
+ const same=[['cd ~/x',`cd ${sq(other)}`],['cd ~',`cd ${sq(home)}`],['cd "$PWD"',`cd ${sq(repo)}`],['cd $PWD',`cd ${sq(repo)}`],
+  ['cd "$(git rev-parse --show-toplevel)"',`cd ${sq(repo)}`],['source .venv/bin/activate',':']];
+ for(const [form,abs] of same)for(const tail of ['git reset --hard','bash deploy.sh','bash ok.sh']){
+  assert.deepEqual(d(`${form} && ${tail}`),d(`${abs} && ${tail}`),`${form} && ${tail}`);
+ }
+ assert.match(d('cd ~/x && git reset --hard').reason,new RegExp(`別の作業場所（${other.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）`));
+ assert.equal(d('cd ~/x && bash deploy.sh')?.decision,'ask');
+ assert.equal(d('cd "$(git rev-parse --show-toplevel)" && git reset --hard',inner),null);
+ assert.equal(d(`cd ${sq(other)} && cd "$PWD" && git reset --hard`)?.decision,'ask');
+ assert.match(d(`cd ${sq(other)} && cd "$(git rev-parse --show-toplevel)" && git reset --hard`).reason,/別の作業場所/);
+ // HOME below the session's checkout: cd ~/… there is the session's own place
+ const homeIn=path.join(repo,'h');fs.mkdirSync(path.join(homeIn,'x'),{recursive:true});put(path.join(homeIn,'x','ok.sh'),'echo ok\n');
+ assert.equal(decide('cd ~/x && git reset --hard',repo,{HOME:homeIn}),null);
+ assert.equal(decide('cd ~/x && bash ok.sh',repo,{HOME:homeIn}),null);
+ // a source that may move or cannot be read, and the places that are not known, are refused as before
+ for(const c of ['mkdir -p out && cd out && bash ../ok.sh','cd - && bash ok.sh','f(){ cd /tmp; }; bash ok.sh',"trap 'cd /x' DEBUG; bash ok.sh",
+  'cd "~/x" && bash ok.sh','cd \\~/x && bash ok.sh','cd ~nobody/x && bash ok.sh','HOME=/tmp; cd ~/x && bash ok.sh','PWD=/tmp; cd "$PWD" && bash ok.sh',
+  'source ./cdenv.sh && bash ok.sh','source ./movenv.sh && bash ok.sh','source ./homeenv.sh && bash ok.sh','source ./nested.sh && bash ok.sh',
+  'source ./missing.sh && bash ok.sh','source env.sh && bash ok.sh','echo "cd /x" > env.sh && source ./env.sh && bash ok.sh',
+  'cd "$D" && cd "$PWD" && bash ok.sh','GIT_DIR=/x; cd "$(git rev-parse --show-toplevel)" && bash ok.sh','cd "$(git rev-parse --show-toplevel) " && bash ok.sh']){
+  const r=d(c);assert.equal(r?.decision,'deny',c);assert.match(r.reason,/実行するscript fileの場所が決まらない|名指す手元のfileを読み切れない/,c);
+ }
+ // a source whose place stays known still asks for a git reset --hard in another checkout and for its own listed operations
+ assert.match(d(`cd ${sq(other)} && source ${sq(path.join(repo,'env.sh'))} && git reset --hard`).reason,/別の作業場所/);
+ put(path.join(repo,'bad.sh'),'terraform apply\n');assert.equal(d('source ./bad.sh && bash ok.sh')?.decision,'ask');
+ // without HOME, outside a checkout and with GIT_DIR in the environment, the place is not known (refused)
+ assert.equal(decide('cd ~/x && bash ok.sh',repo,{})?.decision,'deny');
+ assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',home,env)?.decision,'deny');
+ assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',repo,{...env,GIT_DIR:other})?.decision,'deny');
+});

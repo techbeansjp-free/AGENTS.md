@@ -4875,6 +4875,20 @@
   {
    "node": "ext.input",
    "assign": {
+    "form": "local-script-file",
+    "effect": "unlisted",
+    "sign": "none"
+   },
+   "command": "source ./env.sh && cd \"$PWD\" && bash build.sh",
+   "files": {
+    "env.sh": "export A=1\n",
+    "build.sh": "echo ok\n"
+   },
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
     "form": "runtime-code",
     "effect": "unknown",
     "sign": "none"
