@@ -14,6 +14,8 @@ import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessio
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
+import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
@@ -1823,6 +1825,17 @@ test('host-session options: --in-scope-question repeats, needs --previous-review
  assert.throws(()=>sessionOptions([...base,'--previous-review','/o','--in-scope-question','r0-Q1','--in-scope-question','r0-Q1']),/the same id more than once/);
  assert.throws(()=>sessionOptions([...base,'--previous-review','/o','--in-scope-question']),/option --in-scope-question needs a value/);
 });
+// #2509: the gate's bound reached at an event of the run, not at a time: `ready()` is polled and the bound fires once it
+// holds (the run then is killed as at the timer). A run that never gets there fires it at WAIT_BOUND_MS, so a stuck run
+// ends and its assertion fails; that bound only keeps a regression from hanging the test.
+function boundAt(ready){
+ return fire=>{
+  const started=Date.now();let timer;
+  const poll=()=>{if(ready()||Date.now()-started>=WAIT_BOUND_MS)fire();else timer=setTimeout(poll,20);};
+  timer=setTimeout(poll,0);
+  return ()=>clearTimeout(timer);
+ };
+}
 // #2179 (v0.5.408 bench): 2 of 20 parents launched a re-check on a commit whose tests failed. Before a re-check ASC runs
 // the declared testCommand once at HEAD; a failure stops before any output and uses no round.
 function gateFixture(t,host='claude'){
@@ -1832,16 +1845,17 @@ function gateFixture(t,host='claude'){
 fs.appendFileSync(process.argv[2],'run\\n');
 const mode=fs.readFileSync('mode.txt','utf8').trim();
 if(mode==='slow')setTimeout(()=>{},60000);
-else if(mode==='slow-untracked'){fs.writeFileSync('report.out','x');setTimeout(()=>{},60000);}
+else if(mode==='slow-untracked'){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000);fs.writeFileSync('report.out','x');fs.appendFileSync(process.argv[2],'wrote\\n');setTimeout(()=>{},60000);}
 else if(mode==='untracked')fs.writeFileSync('report.out','x');
 else if(mode==='tracked')fs.writeFileSync('marker.txt','CHANGED BY TEST\\n');
 else if(mode!=='pass'){console.log('first line');console.error('marker is '+mode);process.exit(1);}
 `);
  f.commit('mode.txt','pass\n');
  f.commit('.agent-skill-chain/light-path.json',JSON.stringify({enabled:false,testCommand:['node','check.mjs',log]}));
- const runs=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean).length:0;
+ const runLines=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
+ const runs=()=>runLines().filter(line=>line==='run').length;
  const launches=()=>fs.existsSync(path.join(f.root,'input'))?fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').length-1:0;
- return {...f,log,runs,launches};
+ return {...f,log,runs,runLines,launches};
 }
 test('re-check gate: a failing declared test stops the re-check before any output; fixed and committed, the same command runs it',async t=>{
  const f=gateFixture(t);
@@ -1890,7 +1904,11 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const s=gateFixture(t);
  const sFirst=await s.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:s.branch});
  s.commit('mode.txt','slow-untracked\n');
- const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300}));
+ // #2509: the bound is reached once the run has left the file (the child writes it after more than the 300 ms named in the
+ // messages, so a timer at 300 ms would kill it first); then the run is killed as at the timer.
+ const sGates=[];
+ const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300,recheckTestBound:boundAt(()=>s.runLines().includes('wrote')),onRecheckTest:gate=>sGates.push(gate)}));
+ assert.deepEqual(sGates,[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
  assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
  assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
  // #2179 review M1: a command that cannot start stops (linux, darwin) with no output and no round used; on Windows (npm's
