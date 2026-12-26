@@ -680,8 +680,8 @@ LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/li
 | 作業branchで`testCommand`を変えた・消した | 最初のレビューと`local-check`はmerge先の宣言を使う。再確認はHEADの宣言を使うので、変更は差分としてReviewerが読む |
 | `code-graph.json`を消した | 直接呼ぶ`code-graph check`は設定が無いのでexit 1になり、検証は失敗する |
 | 文書だけの変更（軽い道） | testを走らせない。抽出器が読むfileを文書の拡張子で置くなら、`protectedPaths`に足す |
-| どの抽出器の`covers`にも当たらないfile | 「未対応のfile」として毎回の出力に出る。失敗にはしない |
-| 読めない所・`may_`の線だけの対象 | `unsure`と読めない所の一覧に出る。失敗にはしない |
+| どの抽出器の`covers`にも`ignored`にも当たらないfile | Gitが追跡するfileは「未対応のfile」として毎回の出力に出る。失敗にはしない。まだ`git add`していないfileは一覧に出ないので、一覧に無いことを対応済みと読まない |
+| 検査ごとの「未確認になる条件」に当たる対象（`may_`の線だけで決まらない等） | `unsure`として件数と場所が出る。失敗にはしない。読めない所（`unread`）があるだけでは`problem`を`unsure`へ下げず、`problem`のまま「この点には、読めない所がある」を添えて失敗する。`may_`の線でも、検査の条件に当たらなければ`problem`のまま |
 | 入口の中で終了値を隠す（`… \|\| true`等） | `review-run`が断るのは`--test-command`に渡した命令の形だけで、`testCommand`の入口のscript・Makefileの中は読まない。入口の中で失敗を隠さない |
 
 ## Mac・Windowsネイティブ対応の検証入口

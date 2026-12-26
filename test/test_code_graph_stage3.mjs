@@ -81,9 +81,10 @@ test('stage 3: in a sample whose base declares the check, review-run --pre-commi
 });
 
 // An entry such as `npm test` or `make verify` keeps testCommand fixed: what it runs is read from the PR's tree, so a
-// check added inside it works in the PR that adds it, and the project's tests give the count line.
+// check added inside it works in the PR that adds it, and the project's tests give the count line. The reporter is named:
+// Node 22 uses TAP when the output is not a terminal (review-run writes it to a file), Node 23 and later spec.
 const ENTRY=checks=>`import {spawnSync} from 'node:child_process';
-const steps=[[process.execPath,['--test']]${checks?`,[process.execPath,[${JSON.stringify(cli)},'code-graph','check','.']]`:''}];
+const steps=[[process.execPath,['--test','--test-reporter=spec']]${checks?`,[process.execPath,[${JSON.stringify(cli)},'code-graph','check','.']]`:''}];
 let failed=0;for(const [cmd,args] of steps){const p=spawnSync(cmd,args,{stdio:'inherit'});if(p.status!==0)failed=p.status??1;}
 process.exitCode=failed;
 `;
