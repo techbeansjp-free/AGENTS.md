@@ -11,9 +11,9 @@ import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
-import {defaultGhRunner,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,sourceMatches,questionDecisions} from './question-decisions.mjs';
 
-export {defaultGhRunner,readOnlyGh};
+export {defaultGhRunner,githubComGh,readOnlyGh};
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -894,7 +894,7 @@ function mergeGroupRuns(gh,repo,pr,head,base){
  }catch(error){return [{unreadable:error.message}];}
 }
 
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===defaultGhRunner?process.cwd():null}={}){
+export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;

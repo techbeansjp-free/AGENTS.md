@@ -10,15 +10,18 @@ export const OWNER=/^[A-Za-z0-9-]+$/;
 export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
 export const DECISIONS=['対象内','対象外','保留'];
 
-export function defaultGhRunner(args,spawn=spawnSync){
- const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024});
+export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
+ const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,...(env?{env}:{})});
  return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
 }
-// host-session reads the decisions of a github.com origin's repository (it checks the origin first): its reads go to
-// github.com whatever GH_HOST in the environment names, where a same-named repository on another host would answer.
+// merge-check and host-session read a github.com repository: their reads go to github.com whatever GH_HOST in the
+// environment names, where a same-named repository on another host would answer. `gh api` takes the host as
+// --hostname; the other commands have no such flag and read GH_HOST, so the child is given GH_HOST=github.com too.
 // The flag is added after readOnlyGh has checked the call, so the read-only check is unchanged.
 export const GITHUB_HOST='github.com';
-export const githubComRunner=(spawn=spawnSync)=>args=>defaultGhRunner(args[0]==='api'?['api','--hostname',GITHUB_HOST,...args.slice(1)]:args,spawn);
+export const githubComRunner=(spawn=spawnSync,env=process.env)=>args=>defaultGhRunner(args[0]==='api'?['api','--hostname',GITHUB_HOST,...args.slice(1)]:args,spawn,{...env,GH_HOST:GITHUB_HOST});
+/** The runner merge-check uses when none is given: one value, so the check can tell it from a test's runner. */
+export const githubComGh=githubComRunner();
 
 /** Only GET routes (no -f/-F/-X, which would turn `gh api` into a write) and GraphQL queries reach the runner. */
 export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){

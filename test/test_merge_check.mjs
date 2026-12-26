@@ -42,8 +42,11 @@ function world(){
   commitInfo:{},compare:{[`main...${HEAD}`]:'ahead'}
  };
 }
+// The route is read without merge-check's `--hostname github.com` (the CLI adds it, an injected runner does not), so the
+// same fake answers both; the CLI tests that check the host read it from what was asked.
 function runner(w,log=[]){
- return args=>{
+ return asked=>{
+  const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
   log.push(args);
   const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
@@ -571,7 +574,7 @@ test('the CLI keeps exit 0 after merge when the Issue reads fail',{skip:process.
  const pr={state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE},isDraft:false,headRefOid:HEAD,baseRefName:'main',mergeStateStatus:'UNKNOWN',body:'Closes #3\nRelates to #4',
   closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
-const route=process.argv[3]??'';
+const asked=process.argv.slice(2),route=(asked[1]==='--hostname'?asked[3]:asked[1])??'';
 const out=d=>process.stdout.write(JSON.stringify(d));
 if(route==='graphql')out({data:{repository:{pullRequest:${JSON.stringify(pr)}}}});
 else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}},parents:[{sha:'${MAIN}'},{sha:'${HEAD}'}]});
@@ -598,6 +601,20 @@ test('invalid input is rejected before any gh call',()=>{
  assert.equal(log.length,0);
  assert.throws(()=>readOnlyGh(r)(['pr','merge','7']));assert.throws(()=>readOnlyGh(r)(['api','-X','PUT','repos/o/r/pulls/7/merge']));
  assert.throws(()=>readOnlyGh(r)(['api','graphql','-f','query=mutation{x}']));assert.equal(log.length,0);
+});
+
+// GH_HOST naming another host does not move merge-check's reads: every gh call it starts names github.com, as
+// --hostname for `gh api` and as GH_HOST in the child's environment.
+test('the CLI reads github.com whatever GH_HOST names',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const log=path.join(root,'gh.log');
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(log)},JSON.stringify({argv:process.argv.slice(2),host:process.env.GH_HOST})+'\\n');process.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
+ const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,GH_HOST:'ghe.example.com'};
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD],{encoding:'utf8',env,cwd:root});
+ assert.equal(exec.status,2,exec.stderr);assert.equal(JSON.parse(exec.stdout).items[0].name,'head');
+ const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+ assert.ok(calls.length>0);
+ for(const call of calls){assert.deepEqual(call.argv.slice(0,3),['api','--hostname','github.com']);assert.equal(call.host,'github.com');}
 });
 
 test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.platform==='win32'},t=>{
@@ -2309,7 +2326,7 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
  const log=path.join(root,'gh.log');
  const shim=pulls=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=tip;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.pulls=pulls;
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';require('node:fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(2).join(' ')+'\\n');const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
- const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const run=args=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,GH_HOST:'ghe.example.com'},cwd:root});
  const mergedPr={number:1,merged_at:'2999-01-01T00:00:00Z',head:{ref:'merged-topic',sha:merged,repo:{full_name:REPO}}};
  for(const [args,name] of [[['--review-status',path.dirname(review.file)],'reviewEvidence'],[['--light'],'openFindings']]){
   for(const pulls of [{},{'o:merged-topic':[{...mergedPr,merged_at:null}]}]){
@@ -2321,6 +2338,8 @@ test('CLI: uncommitted findings of a merged PR\'s deleted branch stop neither pa
   const passed=run(args);if(name==='reviewEvidence')assert.equal(passed.status,0,passed.stderr+passed.stdout);
   const r=JSON.parse(passed.stdout);assert.equal(status(r,name),'pass',passed.stdout);assert.deepEqual(r.mergedPrBranches,[{branch:'merged-topic',headSha:merged,mergedAt:'2999-01-01T00:00:00Z'}]);
   assert.match(fs.readFileSync(log,'utf8'),/repos\/o\/r\/pulls\?state=closed&per_page=100&head=o%3Amerged-topic/);
+  // GH_HOST names another host here: every read of a passing check, of each route, still names github.com.
+  for(const line of fs.readFileSync(log,'utf8').trim().split('\n'))assert.match(line,/^api --hostname github\.com /);
  }
 });
 
