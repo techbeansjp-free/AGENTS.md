@@ -76,7 +76,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // src/review-record.mjs, src/session-request.mjs and src/session-location.mjs: 367 (same reserve).
 // review-run's test in its own process group, src/test-process-group.mjs: 368 (same reserve).
 // The decision owner's question decisions, shared by merge-check and host-session, src/question-decisions.mjs: 369 (same reserve).
-const maxAssets=369;
+// The code graph's core and its check command (src/code-graph.mjs, src/code-graph-check.mjs, src/code-graph-checks.mjs,
+// src/code-graph-ontology.mjs): 373 (same reserve).
+const maxAssets=373;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
