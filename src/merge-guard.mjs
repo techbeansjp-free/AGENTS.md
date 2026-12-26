@@ -227,13 +227,35 @@ const API=/\bapi\b/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>GH_API(s)||QUO
 const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--hostname','--input','-q','--jq','-X','--method','-p','--preview','-f','--raw-field','-t','--template']);
 const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
 const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i,NODE_ID=/^[A-Za-z0-9_=-]+$/;
+// What the shell may still do to a word, from its text as written (code.slice(start, adjacent)): expand (a $ or `
+// outside single quotes and not escaped: lex marks a double-quoted escaped \$ as an expansion too, though its value is
+// literal), brace (an unquoted {: bash's brace expansion, which lex does not apply, may join a name such as
+// '{enqueue,enqueue}'PullRequest) and glob (an unquoted *, ? or [, which may name files). A word without its text keeps
+// lex's expand and counts as both.
+function shellOf(token,code){
+ const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
+ if(raw===null)return {expand:!!token?.expand,brace:true,glob:true};
+ let q=null,expand=false,brace=false,glob=false;
+ for(let i=0;i<raw.length;i++){
+  const c=raw[i];
+  if(q==="'"){if(c==="'")q=null;continue;}
+  if(c==='\\'){i++;continue;}
+  if(c==='$'||c==='`'){expand=true;continue;}
+  if(q==='"'){if(c==='"')q=null;continue;}
+  if(c==="'"||c==='"')q=c;else if(c==='{')brace=true;else if('*?['.includes(c))glob=true;
+ }
+ return {expand,brace,glob};
+}
 // The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
-// or help).
-function apiWords(cw,tokens){
+// or help). A subcommand written with a variable (gh "$S" …) is read as gh api. A word the shell may change (shellOf:
+// an expansion, a brace, and in a field or option value a glob) is not read.
+function apiWords(cw,tokens,code){
  if(!cw.length||base(cw[0])!=='gh')return null;
+ const shell=tokens.map(t=>shellOf(t,code));
+ const changed=(k,value=true)=>shell[k]?.expand||shell[k]?.brace||value&&shell[k]?.glob;
  let i=1;
- for(;i<cw.length&&cw[i].startsWith('-');i++){if(cw[i]==='-h'||cw[i]==='--help')return null;if(VALUE_OPTION.test(cw[i]))i++;}
- if(cw[i]!=='api')return null;
+ for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i,false);i++){if(cw[i]==='-h'||cw[i]==='--help')return null;if(VALUE_OPTION.test(cw[i]))i++;}
+ if(cw[i]!=='api'&&!changed(i,false))return null;
  const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
  const take=(name,text,expand)=>{
   if(name==='-X'||name==='--method')call.method.push({text,expand});
@@ -242,16 +264,18 @@ function apiWords(cw,tokens){
  };
  let rest=false;
  for(i++;i<cw.length;i++){
-  const w=cw[i],t=tokens[i];
-  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:!!t?.expand};continue;}
+  const w=cw[i];
+  // A word the shell may change may be any option, except as the endpoint (the first word that is not an option).
+  if(changed(i,false)){if(call.endpoint===null&&!w.startsWith('-'))call.endpoint={text:w,expand:true};else call.unknown=true;continue;}
+  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
   if(w==='--'){rest=true;continue;}
   if(w==='-h'||w==='--help')return null;
   if(w.startsWith('--')){
    const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
    if(API_FLAG.has(name))continue;
    if(!API_VALUE.has(name)){call.unknown=true;continue;}
-   if(eq>=0)take(name,w.slice(eq+1),!!t?.expand);
-   else if(i+1<cw.length){i++;take(name,cw[i],!!tokens[i]?.expand);}
+   if(eq>=0)take(name,w.slice(eq+1),changed(i));
+   else if(i+1<cw.length){i++;take(name,cw[i],changed(i));}
    continue;
   }
   // Short options, also joined (-ifquery=…, -f=query=…, as pflag reads them).
@@ -261,18 +285,19 @@ function apiWords(cw,tokens){
    if(API_FLAG.has(name))continue;
    if(!API_VALUE.has(name)){call.unknown=true;break;}
    const joined=w.slice(j+1).replace(/^=/,'');
-   if(joined)take(name,joined,!!t?.expand);
-   else if(i+1<cw.length){i++;take(name,cw[i],!!tokens[i]?.expand);}
+   if(joined)take(name,joined,changed(i));
+   else if(i+1<cw.length){i++;take(name,cw[i],changed(i));}
    break;
   }
  }
  return call;
 }
-// One field's key and value ({key, value}; value null when it cannot be read: an expansion, a typed value read from a
-// file or stdin), or null when its key cannot be read either (an expansion before its first =).
+// One field's key and value ({key, value}; value null when it cannot be read: the shell may change it, or a typed
+// value is read from a file or stdin), or null when its key cannot be read either.
 const fieldOf=f=>{
  const eq=f.text.indexOf('='),key=eq<0?f.text:f.text.slice(0,eq);
- if(f.expand&&/[$`\\]/.test(key))return null;
+ // A word the shell may change keeps its key only when the key is a plain name (no expansion, brace or glob in it).
+ if(f.expand&&!/^[A-Za-z_]\w*$/.test(key))return null;
  if(eq<0)return {key,value:null,missing:true};
  const value=f.text.slice(eq+1);
  return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value};
@@ -300,8 +325,8 @@ function enqueueBinding(doc,fields){
  return NODE_ID.test(id)&&FULL_ID.test(sha)?{id,sha:sha.toLowerCase()}:{problem:'unbound'};
 }
 // The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
-function queueCall(cw,tokens){
- const call=apiWords(cw,tokens);
+function queueCall(cw,tokens,code){
+ const call=apiWords(cw,tokens,code);
  if(!call||call.endpoint===null)return null;
  const literalGet=call.method.length>0&&call.method.every(x=>!x.expand&&x.text.toUpperCase()==='GET');
  const graphql=call.endpoint.expand?!literalGet&&(call.method.length>0||call.fields.length>0||call.input):GRAPHQL.test(call.endpoint.text);
@@ -340,7 +365,7 @@ export function queueCalls(command,depth=0){
     if(level<INNER_DEPTH)visit(inner,level+1);
     else if(!deep&&inner.trim()&&GH_API(unquoted(inner))){deep=true;out.push({problem:'deep'});}
    }
-   for(const {cw} of rds){const q=queueCall(cw,cmd.words.slice(words.length-cw.length));if(q)out.push(q);}
+   for(const {cw} of rds){const q=queueCall(cw,cmd.words.slice(words.length-cw.length),code);if(q)out.push(q);}
   }
  }
  visit(command,depth);
