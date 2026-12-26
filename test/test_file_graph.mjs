@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {CheckError,ROLES,buildGraph,extract,fileGraphCheck,importCycles,labelFiles,reachReport,readConfig,reverseDependencies,text} from '../scripts/file-graph-check.mjs';
+import {CheckError,ROLES,buildGraph,loadRoles,roleOfPath,extract,fileGraphCheck,importCycles,labelFiles,reachReport,readConfig,reverseDependencies,text} from '../scripts/file-graph-check.mjs';
 import {testFiles} from '../scripts/test-shard.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -39,6 +39,15 @@ test('a file no role matches is unlabeled, and a file two roles match is an over
  // The order of the roles never decides an overlap.
  assert.equal(labels.roleOf.has('src/readme.md'),false);
  assert.deepEqual(Object.fromEntries(labels.roleOf),{'docs/a.md':'doc','src/a.mjs':'source'});
+});
+
+test('a path has one role from its path alone, or null when it is unlabeled or an overlap',()=>{
+ const roles=config({source:['src/**'],doc:['src/*.md','docs/**']});
+ assert.deepEqual(['src/a.mjs','docs/x.md','notes/b.md','src/readme.md'].map(f=>roleOfPath(f,roles)),['source','doc',null,null]);
+ // The repository's own roles, as other checks read them.
+ const roleOf=loadRoles(root);
+ assert.deepEqual(['src/code-graph.mjs','bin/asc-v05.mjs','test/test_file_graph.mjs','test/helpers/temp-dir.mjs','scripts/file-graph-check.mjs','no/such/file'].map(roleOf),['source','entry','test','test-helper','script',null]);
+ for(const role of ['source','entry','test','test-helper'])assert.ok(Object.hasOwn(ROLES,role));
 });
 
 test('the configuration accepts only the known roles, keys and repository-relative globs',()=>{

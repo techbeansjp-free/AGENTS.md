@@ -89,14 +89,36 @@ export function readConfig(text){
  return roles;
 }
 
+/** The roles whose globs match one repository-relative path, in code point order. */
+export function matchingRoles(file,roles){
+ return [...roles].filter(([,globs])=>globs.some(g=>g.test(file))).map(([role])=>role).sort(compare);
+}
+
+/** The role of one repository-relative path ('/'-separated, from the root), or null when no role or more than one role
+ * matches (an unlabeled file or an overlap: the check reports both). This and ROLES are the entry other checks use to
+ * read a file's role (#2596 carries the role on to the functions of the file). */
+export function roleOfPath(file,roles){
+ const hits=matchingRoles(file,roles);
+ return hits.length===1?hits[0]:null;
+}
+
+/** The roles of a repository, read from its CONFIG_FILE: a function from a repository-relative path to its role or
+ * null (see roleOfPath). The configuration is read once; a missing or wrong one fails here (CheckError). */
+export function loadRoles(root){
+ let text;
+ try{text=fs.readFileSync(path.join(root,CONFIG_FILE),'utf8');}catch(error){fail(`${CONFIG_FILE} を読めない（${error.code??error.message}）`);}
+ const roles=readConfig(text);
+ return file=>roleOfPath(file,roles);
+}
+
 /** Each file's role. A file no glob matches is unlabeled and a file globs of two roles match is an overlap: both are
  * problems, and an overlapping file gets no role (the order of the roles never decides). */
 export function labelFiles(files,roles){
  const roleOf=new Map(),unlabeled=[],overlaps=[],used=new Map([...roles.keys()].map(r=>[r,0]));
  for(const file of files){
-  const hits=[...roles].filter(([,globs])=>globs.some(g=>g.test(file))).map(([role])=>role);
+  const hits=matchingRoles(file,roles);
   if(hits.length===0)unlabeled.push(file);
-  else if(hits.length>1)overlaps.push({file,roles:hits.sort(compare)});
+  else if(hits.length>1)overlaps.push({file,roles:hits});
   else{roleOf.set(file,hits[0]);used.set(hits[0],used.get(hits[0])+1);}
  }
  const unusedGlobs=[];
