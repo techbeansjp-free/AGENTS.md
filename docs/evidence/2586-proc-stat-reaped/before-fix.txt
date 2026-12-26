@@ -1,0 +1,12 @@
+  AssertionError [ERR_ASSERTION]: S,Z,X,gone: reported again after ended ([[],["X"],[]])
+  AssertionError [ERR_ASSERTION]: a member being reaped (X) is not a live one
+ℹ fail 4
+ℹ pass 12
+✖ a process read Z, then X, then gone is never reported again once read ended (2.755067ms)
+✖ endedState: Z and X are ended, every other state is not (0.973001ms)
+✖ failing tests:
+✖ liveMembers counts the members of the group that are not zombies, and says null when /proc cannot tell (16.420181ms)
+✖ runningStart: the start while it runs, null in Z, in X or gone (0.333339ms)
+  AssertionError [ERR_ASSERTION]: a process being reaped (X) is ended (#2586)
+✖ failing tests:
+✖ the tests liveness check: a zombie is ended, a Z main thread with a running thread is not (6.142247ms)

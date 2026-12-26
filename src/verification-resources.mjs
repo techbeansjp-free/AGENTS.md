@@ -3,6 +3,7 @@ import {performance} from 'node:perf_hooks';
 /** Optional owner-selected resource boundary; one transient service per verification. */
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';import {randomUUID} from 'node:crypto';import {fileURLToPath} from 'node:url';
+import {runningStart} from './proc-stat.mjs';
 const self=fileURLToPath(import.meta.url);
 function demand(ok,message,details){if(!ok)throw Object.assign(Error(message),details);}
 export function verificationMemoryLimit(value=1073741824){
@@ -41,7 +42,8 @@ function observe(cgroups,memoryBytes){
  const observerProcesses=fs.readFileSync(path.join('/sys/fs/cgroup',cgroups.observer,'cgroup.procs'),'utf8').split('\n').filter(Boolean).map(Number);
  return {observedAt:Date.now(),cgroup:cgroups.tree,limits:actual,counters,processes:read('cgroup.procs').split('\n').filter(Boolean).map(Number),observerProcesses};
 }
-function ownerIdentity(pid){try{const fields=fs.readFileSync(`/proc/${pid}/stat`,'utf8').split(') ').at(-1).split(' ');return fields[0]==='Z'?null:fields[19];}catch{return null;}}
+// The owner's start while it runs (null once it is Z or X, or gone): proc-stat.mjs reads it as every /proc check does.
+const ownerIdentity=pid=>runningStart(pid);
 async function verificationProcess(argv,timeout,owner,tree){
  demand(Number.isSafeInteger(owner?.pid)&&owner.pid>0&&typeof owner.start==='string','Invalid verification owner');
  // The service is killed as a group when its main worker exits. Checking the
