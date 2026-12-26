@@ -1,7 +1,7 @@
 // #2586: the liveness read from /proc/<pid>/stat. A process that is killed and reaped reads S or R, then Z, then X
-// (being reaped), then not at all (ENOENT, or ESRCH between the open and the read): the sequences seen on Linux (Docker,
-// a child killed and reaped by its parent while another process reads its stat) include Z then X. These replay them
-// through an injected reader, so they run on any platform.
+// (being reaped), then not at all (ENOENT, or ESRCH between the open and the read), with the same start throughout:
+// docs/evidence/2586-proc-stat-reaped records it on Linux (probe.cjs, observed.txt: Z then X in 45 of 500). These
+// replay such sequences through an injected reader, so they run on any platform.
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {endedState,parseStat,readStat,runningStart} from '../src/proc-stat.mjs';
 import {identify,survivors,waitForEnd} from './helpers/process-end.mjs';
@@ -51,6 +51,14 @@ test('a process read Z, then X, then gone is never reported again once read ende
   assert.ok(first>=0,`${seq}: never ended`);
   assert.deepEqual(samples.slice(first),samples.slice(first).map(()=>[]),`${seq}: reported again after ended (${JSON.stringify(samples)})`);
  }
+});
+
+// The check before #2586 (only Z ended), on the same sequence: the reading after the Z, in X, reports the process
+// again, as the assertion on CI did (docs/evidence/2586-proc-stat-reaped, appendix A).
+test('the check before #2586 (only Z ended) reports the process again on the reading in X after the Z',()=>{
+ const {read}=replay({500:['S','Z','X','gone']});const owned=[identify(500,read)];
+ const zOnly=()=>owned.filter(p=>{const s=readStat(`/proc/${p.pid}/stat`,read);return s&&s.state!=='Z'&&s.start===p.start;}).map(p=>p.pid);
+ assert.deepEqual([zOnly(),zOnly(),zOnly()],[[],[500],[]]);
 });
 
 test('waitForEnd returns the sample that ended the wait and reads /proc no more after it',async()=>{
