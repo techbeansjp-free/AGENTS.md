@@ -3,7 +3,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
  * code-graph check: the extractor's launch and the shape of its output (stage 1), and the merge, order, checks,
  * exceptions and report (stage 2). Extractors here are small Node scripts that print a prepared output.
  */
-import {test} from 'node:test';import assert from 'node:assert/strict';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {setTimeout} from 'node:timers';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {codeGraphCheck,runExtractor,globMatcher,CONFIG_FILE} from '../src/code-graph-check.mjs';
 import {merge,inspect,text,outputErrors,DEFAULT_QUESTION,UNREAD_NOTE} from '../src/code-graph.mjs';
@@ -15,7 +15,7 @@ const allow=()=>null;
 const EXTRACTOR=`import fs from 'node:fs';
 const plan=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const input=fs.readFileSync(0,'utf8');
-if(plan.record)fs.writeFileSync(plan.record,JSON.stringify({cwd:process.cwd(),argv:process.argv.slice(3),stdin:JSON.parse(input)}));
+if(plan.record)fs.writeFileSync(plan.record,JSON.stringify({pid:process.pid,cwd:process.cwd(),argv:process.argv.slice(3),stdin:JSON.parse(input)}));
 if(plan.sleep)await new Promise(r=>setTimeout(r,plan.sleep));
 if(plan.raw!==undefined)process.stdout.write(plan.raw);else process.stdout.write(JSON.stringify(plan.json));
 process.exitCode=plan.exit??0;`;
@@ -139,7 +139,7 @@ const BREAKS=[
  ['ungrantable-role',without(E('sets','process:MemberStore::grant',ADMIN)),[['ungrantable-role','role:project.admin']]],
  ['unreachable-state',without(E('sets','process:ThingStore::create',OPEN)),[['unreachable-state',CLOSED],['unreachable-state',OPEN]]],
  ['stuck-state',without(E('becomes',CLOSED,OPEN)),[['stuck-state',CLOSED]]],
- // Only a reset is left: putting the initial value back is not a change (round 1 of the scoring missed this kind).
+ // Only a reset is left: putting the initial value back is not a change.
  ['unchanged-column',without(E('stores','process:ThingStore::close','column:things.closed_at')),[['unchanged-column','column:things.closed_at']]],
  ['unremovable-row',without(E('removes','process:ThingStore::purge','table:things')),[['unremovable-row','table:things']]],
  ['uncalled-process',prop('process:ThingStore::purge','live',false),[['uncalled-process','process:ThingStore::purge']]],
@@ -160,7 +160,7 @@ const BREAKS=[
 
 // ================= Stage 1: the shape of the output and the launch of the extractor =================
 
-test('stage 1: the six broken outputs each stop the check with exit 1 and write no result',async t=>{
+test('stage 1: the six broken outputs each stop the check with exit 1 and write no result',t=>{
  const good=example();
  const noRouted=example();delete noRouted.nodes[0].props.routed;
  const wrongPrefix=example();wrongPrefix.nodes[2].id='role:can_manage';
@@ -176,13 +176,11 @@ test('stage 1: the six broken outputs each stop the check with exit 1 and write 
   'a required property is missing':/operation:listUsers の性質 routed が無いか/,'an id that does not start with its kind':/ID が種類で始まらない: role:can_manage（permission）/};
  for(const [name,plan] of Object.entries(samples)){
   const f=fixture(t,{plans:[plan],git:false});
-  await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow}),messages[name],name);
+  const p=runCli(f.repo,'--output-dir',f.out(1));
+  assert.equal(p.status,1,`${name}: ${p.stdout}${p.stderr}`);
+  assert.match(p.stderr,messages[name],name);assert.equal(p.stdout,'',name);
   assert.equal(fs.existsSync(f.out(1)),false,`${name}: no result is written when the check could not run`);
  }
- // The command maps a check that could not run to exit 1.
- const f=fixture(t,{plans:[samples['not JSON']],git:false});
- const p=runCli(f.repo,'--output-dir',f.out(1));
- assert.equal(p.status,1,p.stdout+p.stderr);assert.match(p.stderr,/JSON でない/);assert.equal(p.stdout,'');
 });
 
 test('stage 1: the output shape is closed: unknown keys, an origin from the extractor, bad lines and absolute paths fail',()=>{
@@ -373,7 +371,7 @@ test('stage 2 ⑤: an exception that is no longer needed, or written wrong, fail
  assert.equal(g.findings.some(x=>x.check==='stale-allow'),false);
 });
 
-// ================= What the scoring rounds of the original implementation found, where the core decides =================
+// ================= Uncertain edges, unread places and set-aside items: what the core itself decides =================
 
 test('a may_ edge is never counted as a confirmed one: each kind leaves its subject unsure, not matched',()=>{
  const run=change=>{const g=clean();change(g);const m=merge([g]);return inspect(m,[]);};
@@ -419,6 +417,35 @@ test('nothing an extractor gives is dropped silently: duplicates and a shared se
  ]);
  assert.deepEqual(graph.sources.filter(s=>s.node==='setting:DATABASE_URL').map(s=>s.file).sort(),['.env.example','compose.yaml','config.rs']);
  assert.deepEqual(graph.duplicates,[{node:'table:things',file:'db2.sql',line:9}]);
+});
+
+test('exceptions are read from files not added to Git yet, and unhandled files are only the tracked ones',async t=>{
+ const f=fixture(t,{plans:[{json:example()}],annotated:['**/*.rs']});
+ fs.writeFileSync(path.join(f.repo,'http.rs'),httpSource());
+ fs.mkdirSync(path.join(f.repo,'dangling'));fs.symlinkSync(path.join(f.repo,'no-such-file.rs'),path.join(f.repo,'dangling','x.rs'));
+ const result=await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
+ const graph=readGraph(f.out(1));
+ assert.equal(graph.findings.find(x=>x.check==='uncalled-operation').status,'known');
+ assert.deepEqual(problems(graph),[['unchanged-column','column:users.disabled_at']]);
+ assert.match(result.report,/## 未対応の file（Git が追跡し、どの抽出器の covers にも ignored にも当たらない。1 件）\n- \.agent-skill-chain\/code-graph\.json\n/);
+ const plain=fixture(t,{plans:[{json:example()}],annotated:['**/*.rs'],git:false});
+ fs.mkdirSync(path.join(plain.repo,'dangling'));fs.symlinkSync(path.join(plain.repo,'gone.rs'),path.join(plain.repo,'dangling','x.rs'));
+ assert.equal((await codeGraphCheck(plain.repo,{outputDir:plain.out(1),decide:allow})).exitCode,2,'a dangling link is not read as a file');
+});
+
+test('ending the command ends the extractor it started',{skip:process.platform==='win32'?'no process groups':false},async t=>{
+ const record=path.join(tempDir('asc-code-graph-signal-'),'r.json');t.after(()=>fs.rmSync(path.dirname(record),{recursive:true,force:true}));
+ const f=fixture(t,{plans:[{json:example(),record,sleep:60000}],git:false});
+ const {spawn}=await import('node:child_process');
+ const command=spawn(process.execPath,[cli,'code-graph','check',f.repo],{stdio:'ignore'});
+ const ended=new Promise(resolve=>command.on('exit',(code,signal)=>resolve({code,signal})));
+ for(let i=0;i<200&&!fs.existsSync(record);i++)await new Promise(r=>setTimeout(r,50));
+ const {pid}=JSON.parse(fs.readFileSync(record,'utf8'));
+ command.kill('SIGTERM');
+ assert.deepEqual(await ended,{code:143,signal:null});
+ let alive=true;
+ for(let i=0;i<100&&alive;i++){try{process.kill(pid,0);await new Promise(r=>setTimeout(r,50));}catch{alive=false;}}
+ assert.equal(alive,false,'the extractor is gone');
 });
 
 test('the help, the command list and the configuration globs',()=>{

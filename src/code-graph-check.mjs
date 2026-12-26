@@ -71,13 +71,24 @@ export function readConfig(root){
 const killGroup=child=>{
  try{if(process.platform==='win32')child.kill('SIGKILL');else process.kill(-child.pid,'SIGKILL');}catch{/* already gone */}
 };
+// The extractor's group is not this process's group, so a signal that ends this command (a caller's time limit, Ctrl-C)
+// would not reach it: while it runs, ending this process ends the group first.
+const ENDING_SIGNALS={SIGINT:130,SIGTERM:143,SIGHUP:129};
+function endWithThis(child){
+ const handlers=Object.entries(ENDING_SIGNALS).map(([signal,code])=>[signal,()=>{killGroup(child);process.exit(code);}]);
+ const onExit=()=>killGroup(child);
+ for(const [signal,handler] of handlers)process.once(signal,handler);
+ process.once('exit',onExit);
+ return ()=>{for(const [signal,handler] of handlers)process.removeListener(signal,handler);process.removeListener('exit',onExit);};
+}
 export function runExtractor(argv,root,input,{timeoutMs,limitBytes=OUTPUT_LIMIT_BYTES}){
  return new Promise(resolve=>{
-  let child,size=0,done=false,timer;
+  let child,size=0,done=false,timer,release=()=>{};
   const chunks=[];
-  const finish=result=>{if(done)return;done=true;clearTimeout(timer);resolve(result);};
+  const finish=result=>{if(done)return;done=true;clearTimeout(timer);release();resolve(result);};
   try{child=spawn(argv[0],argv.slice(1),{cwd:root,stdio:['pipe','pipe','inherit'],detached:process.platform!=='win32',windowsHide:true});}
   catch(error){finish({failure:`起動できない（${error.code??error.message}）`});return;}
+  release=endWithThis(child);
   const stop=failure=>{if(child.pid)killGroup(child);child.stdout.destroy();finish({failure});};
   timer=setTimeout(()=>stop(`時間切れ（${timeoutMs/1000} 秒）`),timeoutMs);
   child.on('error',error=>stop(`起動できない（${error.code??error.message}）`));
@@ -92,15 +103,16 @@ export function runExtractor(argv,root,input,{timeoutMs,limitBytes=OUTPUT_LIMIT_
  });
 }
 
-/** Git's tracked files (relative, /), or null when it is not a Git repository or Git cannot list them. */
-function trackedFiles(root){
- const p=spawnSync('git',[...ISOLATED_GIT_ARGS,'ls-files','-z'],{cwd:root,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:OUTPUT_LIMIT_BYTES,timeout:60000});
+/** Files Git lists (relative, /), or null when it is not a Git repository or Git cannot list them. */
+function gitFiles(root,...options){
+ const p=spawnSync('git',[...ISOLATED_GIT_ARGS,'ls-files','-z',...options],{cwd:root,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:OUTPUT_LIMIT_BYTES,timeout:60000});
  if(p.error||p.status!==0)return null;
  return p.stdout.split('\0').filter(Boolean);
 }
+const isFileAt=(root,name)=>{try{return fs.statSync(path.join(root,name)).isFile();}catch{return false;}};
 function allFiles(root){
  return fs.readdirSync(root,{recursive:true}).map(name=>String(name).split(path.sep).join('/'))
-  .filter(name=>!name.split('/').includes('.git')&&fs.statSync(path.join(root,name)).isFile());
+  .filter(name=>!name.split('/').includes('.git')&&isFileAt(root,name));
 }
 
 const place=({file,line})=>`${file}:${line}`;
@@ -162,9 +174,12 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  }
  let graph;
  try{graph=merge(parts);}catch(error){fail(`抽出器 ${summary.at(-1)?.name??''} までの出力をまとめられない: ${error.message}`);}
- const tracked=trackedFiles(root);
+ // Unhandled files are the tracked ones. Exceptions are also read from files not yet added (and not ignored): the
+ // extractors read the working tree, and a test before the commit must see the same exceptions as one after it.
+ const tracked=gitFiles(root);
+ const present=tracked===null?allFiles(root):[...tracked,...(gitFiles(root,'--others','--exclude-standard')??[])];
  const annotatedTest=anyOf(config.annotated);
- const annotated=(tracked??allFiles(root)).filter(file=>annotatedTest(file)&&fs.existsSync(path.join(root,file)));
+ const annotated=present.filter(file=>annotatedTest(file)&&isFileAt(root,file));
  const covered=anyOf([...config.extractors.flatMap(x=>x.covers),...config.ignored.map(x=>x.files)]);
  const unhandled=tracked===null?null:tracked.filter(file=>!covered(file)).sort();
  const allowed=allowances(root,annotated);
