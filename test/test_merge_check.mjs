@@ -582,6 +582,14 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  const alog=[],a=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(app,alog)}).items.find(i=>i.name==='mergeCommitChecks');
  assert.deepEqual(a.checks,[{context:'linux',state:'failure'},{context:'mac',state:'success'}]);assert.deepEqual(a.unattributed,[{context:'linux',state:'success',event:null}]);
  assert(alog.some(args=>args[1]===`repos/${REPO}/actions/runs?head_sha=${MERGE}&per_page=100&page=1`));
+ // Fail-closed binding: a check run without a suite id is not bound to a workflow run without one (undefined to undefined), nor is
+ // a run with an invalid id or no event: none of them is counted as a queue check.
+ const loose=merged();loose.runsAt[MERGE]=[{id:5,name:'linux',status:'completed',conclusion:'success'},{id:6,name:'mac',status:'completed',conclusion:'success',check_suite:{id:Number.NaN}},
+  {id:7,name:'mac',status:'completed',conclusion:'success',check_suite:{id:70}}];
+ loose.commitRuns=[{id:1,event:'merge_group',head_sha:MERGE},{id:2,event:'merge_group',check_suite_id:Number.NaN,head_sha:MERGE},{id:3,check_suite_id:70,head_sha:MERGE}];
+ const l=after(loose).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(l.checks,[{context:'linux',state:'missing'},{context:'mac',state:'missing'}]);assert.match(l.detail,/^0 of 2 /);
+ assert.deepEqual(l.unattributed,[{context:'linux',state:'success',event:null},{context:'mac',state:'success',event:null}]);
  // Without the runs the checks are not split, so none is counted: the item says it was not read.
  const unread=merged();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs?head_sha=`);
  const u=after(unread).items.find(i=>i.name==='mergeCommitChecks');assert.equal(u.status,'info');assert.match(u.detail,/^unreadable: /);assert.equal(u.checks,undefined);

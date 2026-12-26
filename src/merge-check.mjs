@@ -971,10 +971,12 @@ function mergeCommitChecks(gh,repo,oid,base){
  try{
   const required=baseRules(gh,repo,base,[]).contexts.map(c=>c.context);
   const runs=pages(gh,`repos/${repo}/commits/${oid}/check-runs`,d=>d.check_runs,d=>d.total_count);
-  const eventOf=new Map(pages(gh,`repos/${repo}/actions/runs?head_sha=${oid}`,d=>d?.workflow_runs,d=>d?.total_count).map(r=>[r?.check_suite_id,r?.event]));
-  const event=run=>eventOf.get(run.check_suite?.id)??null;
+  // Only a valid suite id binds: a run or a check run without one is bound to no event (never undefined to undefined).
+  const suite=id=>Number.isSafeInteger(id)&&id>0,eventOf=new Map(pages(gh,`repos/${repo}/actions/runs?head_sha=${oid}`,d=>d?.workflow_runs,d=>d?.total_count)
+   .filter(r=>suite(r?.check_suite_id)&&typeof r.event==='string'&&r.event).map(r=>[r.check_suite_id,r.event]));
+  const event=run=>suite(run.check_suite?.id)?eventOf.get(run.check_suite.id)??null:null;
   const stateOf=run=>!run?'missing':run.status!=='completed'?'pending':run.conclusion;
-  const latest=(context,pick)=>runs.filter(r=>r.name===context&&pick(event(r))).sort((a,b)=>b.id-a.id)[0];
+  const latest=(context,pick)=>typeof context!=='string'||!context?undefined:runs.filter(r=>r?.name===context&&pick(event(r))).sort((a,b)=>b.id-a.id)[0];
   const results=required.map(context=>({context,state:stateOf(latest(context,e=>e==='merge_group'))}));
   const postMerge=required.flatMap(context=>{const run=latest(context,e=>e==='push');return run?[{context,state:stateOf(run)}]:[];});
   const unattributed=required.flatMap(context=>{const run=latest(context,e=>e!=='merge_group'&&e!=='push');return run?[{context,state:stateOf(run),event:event(run)}]:[];});
