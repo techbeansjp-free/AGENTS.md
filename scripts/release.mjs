@@ -110,6 +110,14 @@ export async function verify({api,repo,sha,version,wait={}}){
   verifiedRuns=new Map();
   let pending=false,failed=false,pushPending=false;
   for(const [name,check] of selected){
+   // Only a job no runner acquired (cancelled with no step, as rerun-not-acquired.yml judges it) is rerun automatically;
+   // a job cancelled after its steps started (by hand, or at its timeout) is not, so it fails at once instead of holding
+   // the release for pushTimeoutMs.
+   if(pushed(name)&&check?.status==='completed'&&check.conclusion==='cancelled'){
+    const jobId=/\/job\/(\d+)/.exec(check.details_url??'')?.[1];
+    const job=jobId?await api(`${prefix}/actions/jobs/${jobId}`):null;
+    if(!(Array.isArray(job?.steps)&&job.steps.length===0)){failed=true;continue;}
+   }
    if(pushed(name)&&(check?.status!=='completed'||check.conclusion==='cancelled')){pushPending=true;continue;}
    if(check?.status!=='completed'){pending=true;continue;}
    if(check.conclusion!=='success'){failed=true;continue;}
