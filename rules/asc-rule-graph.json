@@ -77,18 +77,6 @@
    ]
   },
   {
-   "id": "chainRechecks",
-   "type": "int",
-   "min": 0,
-   "max": 3,
-   "role": "state",
-   "initial": 0,
-   "about": "re-checks spent since the last first review, over every phase (for the per-chain reading of the cap)",
-   "refs": [
-    "code:src/review-evidence.mjs#startsPhase"
-   ]
-  },
-  {
    "id": "evidence",
    "type": "enum",
    "values": [
@@ -1211,8 +1199,7 @@
    "when": [],
    "set": {
     "kind": "initial",
-    "round": 0,
-    "chainRechecks": 0
+    "round": 0
    },
    "bound": null
   },
@@ -1358,8 +1345,7 @@
    ],
    "set": {
     "kind": "remediation",
-    "round": "+1",
-    "chainRechecks": "+1"
+    "round": "+1"
    },
    "bound": {
     "var": "round"
@@ -1405,8 +1391,7 @@
    ],
    "set": {
     "kind": "remediation",
-    "round": "+1",
-    "chainRechecks": "+1"
+    "round": "+1"
    },
    "bound": {
     "var": "round"
@@ -1626,8 +1611,7 @@
    ],
    "set": {
     "kind": "remediation",
-    "round": "+1",
-    "chainRechecks": "+1"
+    "round": "+1"
    },
    "bound": {
     "var": "round"
@@ -1740,8 +1724,7 @@
    "when": [],
    "set": {
     "kind": "initial",
-    "round": 0,
-    "chainRechecks": 0
+    "round": 0
    },
    "bound": {
     "by": "owner-approval"
@@ -4298,24 +4281,10 @@
     "le",
     "MAX_RECHECKS"
    ],
-   "about": "within one phase (from a first review, a check of base merge resolutions or a re-check of later commits) at most MAX_RECHECKS re-checks run",
+   "about": "within one phase (from a first review, a check of base merge resolutions or a re-check of later commits) at most MAX_RECHECKS re-checks run. The cap is per phase by the owner decision of 2026-12-26 (https://github.com/techbeansjp-free/AGENTS.md/issues/2550#issuecomment-8085204290: 「局面ごとでよい」), so the whole-chain reading (X1 of #2551) is not a rule",
    "refs": [
     "code:src/review-evidence.mjs#MAX_RECHECKS",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
-   ]
-  },
-  {
-   "id": "INV-cap-chain",
-   "kind": "state-bound",
-   "when": [],
-   "bound": [
-    "chainRechecks",
-    "le",
-    "MAX_RECHECKS"
-   ],
-   "about": "a review chain never exceeds MAX_RECHECKS re-checks without a new first review (the reading asked for in #2551; delta and merge-resolution start a phase at round 0 by design, #2411)",
-   "refs": [
-    "code:src/review-evidence.mjs#startsPhase"
    ]
   },
   {
