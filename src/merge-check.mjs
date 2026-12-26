@@ -1087,10 +1087,11 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
   const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
   if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules,()=>commitsAttributed(gh,repo,pr));
-  if(questionCheck)items.push(attempt('questions',()=>{
-   if(!SHA.test(prData.baseRefOid??'')||rules?.baseSha!==prData.baseRefOid)return item('questions','fail','The PR base SHA changed during the check; run merge-check again');
-   return questionCheck(prData.baseRefOid);
-  }));
+  // #2540: the questions are judged against the base tip this run read (rules.baseSha), not the PR's baseRefOid: that is
+  // the base at the PR's last update and stays behind while the base moves (a merge queue base takes no merge of it). Both
+  // reads of checkQuestions are pinned to that SHA, so a base moving during the run cannot mix two bases; an unread tip
+  // leaves the item unreadable.
+  if(questionCheck)items.push(attempt('questions',()=>questionCheck(rules?.baseSha)));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.
