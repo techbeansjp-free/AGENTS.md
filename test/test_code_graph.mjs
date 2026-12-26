@@ -17,6 +17,7 @@ const plan=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const input=fs.readFileSync(0,'utf8');
 if(plan.record)fs.writeFileSync(plan.record,JSON.stringify({pid:process.pid,cwd:process.cwd(),argv:process.argv.slice(3),stdin:JSON.parse(input)}));
 if(plan.sleep)await new Promise(r=>setTimeout(r,plan.sleep));
+if(plan.write)fs.writeFileSync(plan.write.file,plan.write.body);
 if(plan.raw!==undefined)process.stdout.write(plan.raw);else process.stdout.write(JSON.stringify(plan.json));
 process.exitCode=plan.exit??0;`;
 
@@ -193,6 +194,9 @@ test('stage 1: the output shape is closed: unknown keys, an origin from the extr
   [o=>{o.nodes[0].line=0;},/nodes\[0\]\.line の形が違う/],
   [o=>{o.nodes[0].file='/abs/http.rs';},/nodes\[0\]\.file の形が違う/],
   [o=>{o.nodes[0].file='src\\http.rs';},/nodes\[0\]\.file の形が違う/],
+  [o=>{o.nodes[0].file='./http.rs';},/nodes\[0\]\.file の形が違う/],
+  [o=>{o.edges[0].file='src//http.rs';},/edges\[0\]\.file の形が違う/],
+  [o=>{o.unread[0].file='src/../http.rs';},/unread\[0\]\.file の形が違う/],
   [o=>{o.nodes[0].id='listUsers';},/nodes\[0\]\.id の形が違う/],
   [o=>{o.nodes[0].props=[];},/nodes\[0\]\.props の形が違う/],
   [o=>{o.unread[0].read_next=['a',1];},/unread\[0\]\.read_next の形が違う/],
@@ -252,6 +256,8 @@ test('stage 1: a missing or wrong configuration is exit 1, never a pass',async t
   {schema:'code-graph-config/v1',extractors:[{name:'a',command:['node'],covers:['../**']}]},
   {schema:'code-graph-config/v1',extractors:[{name:'a',command:['node'],covers:['**']}],ignored:[{files:'docs/**'}]},
   {schema:'code-graph-config/v1',extractors:[{name:'a',command:['node'],covers:['**'],shell:true}]},
+  // A timer over 2^31-1 ms would fire at once.
+  {schema:'code-graph-config/v1',extractors:[{name:'a',command:['node'],covers:['**'],timeout_seconds:2147484}]},
  ];
  for(const config of wrong){
   fs.writeFileSync(path.join(f.repo,CONFIG_FILE),JSON.stringify(config));
@@ -384,7 +390,9 @@ test('a may_ edge is never counted as a confirmed one: each kind leaves its subj
   [g=>{without(E('sets','process:ThingStore::create',OPEN))(g);g.edges.push(E('may_set','process:ThingStore::create',OPEN));},[['unreachable-state',CLOSED],['unreachable-state',OPEN]]],
   [g=>{without(E('stores','process:ThingStore::close','column:things.closed_at'))(g);without(E('removes','process:ThingStore::purge','table:things'))(g);g.edges.push(E('may_touch','process:ThingStore::purge','table:things'));},
    [['unchanged-column','column:things.closed_at'],['unremovable-row','table:things']]],
-  // No test deletes from the table: still unsure, since the unreadable SQL may be the only thing that removes rows.
+  // No test deletes from the table: still unsure, not matched. The specification's unsure condition for this check is
+  // "no removes, and a may_touch to the table", with no condition on tests; a table unreadable SQL touches is not
+  // counted as a match.
   [g=>{without(E('stores','process:ThingStore::close','column:things.closed_at'))(g);without(E('removes','process:ThingStore::purge','table:things'))(g);without(E('prepares','fixture:seed','table:things'))(g);g.edges.push(E('may_touch','process:ThingStore::purge','table:things'));},
    [['unchanged-column','column:things.closed_at'],['unremovable-row','table:things']]],
  ];
@@ -436,6 +444,19 @@ test('exceptions are read from files not added to Git yet, and unhandled files a
  assert.equal((await codeGraphCheck(plain.repo,{outputDir:plain.out(1),decide:allow})).exitCode,2,'a dangling link is not read as a file');
 });
 
+test('a file that may hold exceptions and changes while the extractors run stops the check',async t=>{
+ // The point an exception is bound to was taken from the source before the change; the exception is read after it.
+ for(const [label,body] of [['changed','// code-graph-allow(unchanged-column): moved here\n'],['added',null]]){
+  const f=fixture(t,{plans:[{json:example()}],files:{'http.rs':httpSource()},annotated:['**/*.rs']});
+  const target=path.join(f.repo,label==='added'?'late.rs':'http.rs');
+  fs.writeFileSync(path.join(f.tools,'plan-0.json'),JSON.stringify({json:example(),write:{file:target,body:body??'// new\n'}}));
+  await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow}),/検査の間に、例外を読む file が変わった（(http|late)\.rs）/,label);
+  assert.equal(fs.existsSync(f.out(1)),false,label);
+ }
+ const same=fixture(t,{plans:[{json:example()}],files:{'http.rs':httpSource()},annotated:['**/*.rs']});
+ assert.equal((await codeGraphCheck(same.repo,{outputDir:same.out(1),decide:allow})).exitCode,2,'an unchanged source is checked');
+});
+
 test('ending the command ends the extractor it started',{skip:process.platform==='win32'?'no process groups':false},async t=>{
  const record=path.join(tempDir('asc-code-graph-signal-'),'r.json');t.after(()=>fs.rmSync(path.dirname(record),{recursive:true,force:true}));
  const f=fixture(t,{plans:[{json:example(),record,sleep:60000}],git:false});
@@ -456,10 +477,42 @@ test('results are refused inside the repository; a bad node names its extractor;
  await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(f.repo,'out'),decide:allow}),/repo の外に指定する/);
  await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(f.repo,'..','repo','out2'),decide:allow}),/repo の外に指定する/);
  assert.equal(fs.existsSync(path.join(f.repo,'out')),false);
+ // Another spelling of the repository: letter case on a case-insensitive file system, and a link to it.
+ const upper=path.join(f.root,'REPO');
+ if(fs.existsSync(upper))await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(upper,'out3'),decide:allow}),/repo の外に指定する/);
+ fs.symlinkSync(f.repo,path.join(f.root,'link'));
+ await assert.rejects(codeGraphCheck(f.repo,{outputDir:path.join(f.root,'link','out4'),decide:allow}),/repo の外に指定する/);
+ assert.deepEqual(fs.readdirSync(f.repo).sort(),['.agent-skill-chain'],'nothing was created in the repository');
  await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow}),/抽出器 first の出力の点が違う: ID が種類で始まらない/);
  const many=Array.from({length:1_000_000},(_,i)=>i);
  assert.throws(()=>[].push(...many),RangeError,'a spread push of this size fails, so the helper is what makes it pass');
  assert.equal(appendAll([0],many).length,1_000_001);
+});
+
+test('the same node from two extractors is no duplicate; a tool whose exposed operation is undecided is unsure, not matched',()=>{
+ const one={nodes:[N('table:things','table','db.sql',1)],edges:[],unread:[]};
+ const twice=merge([one,structuredClone(one)]);
+ assert.deepEqual([twice.duplicates,twice.set_aside],[[],[]]);
+ const g=clean();without(E('requires',L,READ))(g);g.edges.push(E('may_reach',L,READ));
+ const {findings,tally}=inspect(merge([g]),[]);
+ assert.deepEqual(findings.filter(f=>f.status==='problem'),[]);
+ assert.deepEqual(findings.filter(f=>f.check==='conflicting-rule').map(f=>[f.node,f.status]).sort(),[[L,'unsure'],['tool:list_things','unsure']]);
+ const row=tally.find(x=>x.check==='conflicting-rule');assert.equal(row.matched,row.subjects-2);
+});
+
+test('a report of many rows is built, and an unreadable directory outside Git is reported instead of stopping the check',async t=>{
+ // 150 000 rows: past the size where a spread push of the report's lines fails (about 130 000 on Node 24).
+ const big=example();big.unread=Array.from({length:150_000},(_,i)=>({file:'http.rs',line:i+1,what:'読めない',node:null}));
+ const f=fixture(t,{plans:[{json:big}],git:false});
+ const result=await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
+ assert.match(result.report,/## 読めない所（150000 件/);
+ if(process.platform==='win32'||process.getuid?.()===0)return;
+ const g=fixture(t,{plans:[{json:example()}],files:{'http.rs':httpSource(),'locked/a.rs':''},annotated:['**/*.rs'],git:false});
+ fs.chmodSync(path.join(g.repo,'locked'),0o000);
+ let locked;
+ try{locked=await codeGraphCheck(g.repo,{outputDir:g.out(1),decide:allow});}finally{fs.chmodSync(path.join(g.repo,'locked'),0o755);}
+ assert.match(locked.report,/## 例外を探せなかった directory（1 件。読めない）\n- locked（EACCES）/);
+ assert.equal(readGraph(g.out(1)).findings.find(x=>x.check==='uncalled-operation').status,'known');
 });
 
 test('the help, the command list and the configuration globs',()=>{

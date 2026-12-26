@@ -30,7 +30,8 @@ const isLine=v=>Number.isInteger(v)&&v>=1;
 const isCount=v=>Number.isInteger(v)&&v>=0;
 // A path from the root of the repository with / between the parts. An absolute one or a backslash would make the graph
 // depend on where it was made.
-const isFile=v=>typeof v==='string'&&v!==''&&!v.startsWith('/')&&!/^[A-Za-z]:/.test(v)&&!v.includes('\\');
+// One spelling per file: no empty, `.` or `..` part, so a node and the exception above it name the file the same way.
+const isFile=v=>typeof v==='string'&&!/^[A-Za-z]:/.test(v)&&!v.includes('\\')&&v.split('/').every(part=>part!==''&&part!=='.'&&part!=='..');
 const SHAPES={
  node:{required:['id','kind','file','line'],props:{id:v=>typeof v==='string'&&/^[a-z_]+:./s.test(v),kind:v=>typeof v==='string',file:isFile,line:isLine,props:isObject}},
  edge:{required:['kind','from','to','file','line'],props:{kind:v=>typeof v==='string',from:v=>typeof v==='string',to:v=>typeof v==='string',file:isFile,line:isLine}},
@@ -95,7 +96,9 @@ export function merge(parts){
  const aside=(node,reason)=>setAside.push({item:'node',id:node.id,kind:node.kind,file:node.file,line:node.line,props:ordered(node.props??{}),reason});
  for(const part of parts)for(const node of distinct(part.nodes)){
   const {id,kind,file,line,props={}}=node,known=nodes.get(id);
+  const same=known&&known.kind===kind&&known.file===file&&known.line===line&&JSON.stringify(ordered(props))===JSON.stringify(known.props);
   if(!known)nodes.set(id,{id,kind,file,line,props:ordered(props)});
+  else if(same){/* the same node, given by two extractors: nothing differs, nothing is set aside */}
   else if(known.kind!==kind||!shared.has(kind)){
    duplicates.push({node:id,file,line});
    aside(node,`同じ ID の点が ${known.file}:${known.line} にある。先に読んだ点を採った`);

@@ -230,8 +230,14 @@ export const checks={
    UNION ALL
    SELECT x."from", x."to" || ' は、道具に出さないと宣言した操作' FROM edges x
    WHERE x.kind = 'exposes' AND ${has(['excludes'],'to','x."to"')}`,
+  // Comparing a tool with the operation it exposes is undecided when either side has such a call, so neither is matched.
   unsure:`SELECT id AS node, '呼び先を決められない所の先で、ほかの規則も確かめるかもしれない' AS detail FROM nodes
-   WHERE kind IN ('operation', 'tool') AND ${mayCheck('nodes.id')}`,
+   WHERE kind IN ('operation', 'tool') AND ${mayCheck('nodes.id')}
+   UNION ALL
+   SELECT n.id, '道具と操作の一方に、呼び先を決められない所があり、規則を比べられない' FROM nodes n
+   WHERE n.kind IN ('operation', 'tool') AND NOT ${mayCheck('n.id')} AND (
+     EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'exposes' AND x."from" = n.id AND ${mayCheck('x."to"')})
+     OR EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'exposes' AND x."to" = n.id AND ${mayCheck('x."from"')}))`,
  },
  'uncalled-operation':{
   // A match here only says that some screen's code names the operation, not that a screen calls it.

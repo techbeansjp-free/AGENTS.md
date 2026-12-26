@@ -14,6 +14,8 @@ import {allowances,appendAll,confirm,inspect,merge,outputErrors,text} from './co
 export const CONFIG_FILE='.agent-skill-chain/code-graph.json';
 export const CONFIG_SCHEMA='code-graph-config/v1';
 export const DEFAULT_TIMEOUT_SECONDS=120;
+// A timer longer than 2^31-1 ms fires at once, so a longer limit would end every extractor immediately.
+export const MAX_TIMEOUT_SECONDS=Math.floor((2**31-1)/1000);
 // An extractor prints the whole repository's graph; Node's default 1 MB buffer is far too small.
 export const OUTPUT_LIMIT_BYTES=256*1024*1024;
 
@@ -55,7 +57,7 @@ export function readConfig(root){
   names.add(x.name);
   if(!Array.isArray(x.command)||x.command.length===0||!x.command.every(nonEmpty))wrong(`${where}.command が空でない文字列の配列でない（shell を通さず、引数の配列で起動する）`);
   if(!Array.isArray(x.covers)||x.covers.length===0||!x.covers.every(validGlob))wrong(`${where}.covers が repo の根からの path の配列でない`);
-  if(x.timeout_seconds!==undefined&&!(Number.isInteger(x.timeout_seconds)&&x.timeout_seconds>0))wrong(`${where}.timeout_seconds が正の整数でない`);
+  if(x.timeout_seconds!==undefined&&!(Number.isInteger(x.timeout_seconds)&&x.timeout_seconds>0&&x.timeout_seconds<=MAX_TIMEOUT_SECONDS))wrong(`${where}.timeout_seconds が ${MAX_TIMEOUT_SECONDS} 以下の正の整数でない`);
   return {name:x.name,command:x.command,covers:x.covers,timeoutSeconds:x.timeout_seconds??DEFAULT_TIMEOUT_SECONDS};
  });
  const ignored=config.ignored??[];
@@ -68,8 +70,12 @@ export function readConfig(root){
 // ---- Starting one extractor: argv (no shell), the repository root as the working directory and the last argument,
 // the earlier outputs on stdin, stderr shown as it is. Its process group is killed at the limit and once it has exited,
 // so a child it left behind cannot hold the output open.
+// Windows has no process groups here: the extractor's whole process tree is ended with taskkill.
 const killGroup=child=>{
- try{if(process.platform==='win32')child.kill('SIGKILL');else process.kill(-child.pid,'SIGKILL');}catch{/* already gone */}
+ try{
+  if(process.platform==='win32')spawnSync('taskkill',['/pid',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true,timeout:10000});
+  else process.kill(-child.pid,'SIGKILL');
+ }catch{/* already gone */}
 };
 // The extractor's group is not this process's group, so a signal that ends this command (a caller's time limit, Ctrl-C)
 // would not reach it: while it runs, ending this process ends the group first.
@@ -110,17 +116,28 @@ function gitFiles(root,...options){
  return p.stdout.split('\0').filter(Boolean);
 }
 const isFileAt=(root,name)=>{try{return fs.statSync(path.join(root,name)).isFile();}catch{return false;}};
+/** Outside Git: the files under root (relative, /), and the directories that could not be read, which are reported. */
 function allFiles(root){
- return fs.readdirSync(root,{recursive:true}).map(name=>String(name).split(path.sep).join('/'))
-  .filter(name=>!name.split('/').includes('.git')&&isFileAt(root,name));
+ const files=[],unreadable=[],pending=[''];
+ while(pending.length){
+  const dir=pending.pop();
+  let entries;
+  try{entries=fs.readdirSync(path.join(root,dir),{withFileTypes:true});}catch(error){unreadable.push(`${dir||'.'}（${error.code??error.message}）`);continue;}
+  for(const entry of entries){
+   const name=dir?`${dir}/${entry.name}`:entry.name;
+   if(entry.isDirectory()){if(entry.name!=='.git')pending.push(name);}
+   else if(isFileAt(root,name))files.push(name);
+  }
+ }
+ return {files,unreadable:unreadable.sort()};
 }
 
 const place=({file,line})=>`${file}:${line}`;
-function report({root,extractors,graph,inspected,unhandled,outputDir}){
+function report({root,extractors,graph,inspected,unhandled,unreadable,outputDir}){
  const {findings,tally}=inspected;
  const by=status=>findings.filter(f=>f.status===status);
  const problems=by('problem'),lines=[];
- const section=(title,rows,none='なし')=>{lines.push('',`## ${title}`,...(rows.length?rows.map(r=>`- ${r}`):[`- ${none}`]));};
+ const section=(title,rows,none='なし')=>{lines.push('',`## ${title}`);appendAll(lines,rows.length?rows.map(r=>`- ${r}`):[`- ${none}`]);};
  const finding=f=>`${f.check} ${f.node}（${place(f)}）: ${f.detail}${f.reason?`。理由: ${f.reason}`:''}`;
  lines.push(`コードグラフの検査: ${root}`);
  lines.push(`抽出器: ${extractors.map(x=>`${x.name}（点 ${x.nodes}、線 ${x.edges}、読めない所 ${x.unread}）`).join('、')}`);
@@ -135,6 +152,7 @@ function report({root,extractors,graph,inspected,unhandled,outputDir}){
  section(`対象なし（照合する対象が 0 件。合格ではない。${empty.length} 件）`,empty.map(t=>t.check));
  section(`読めない所（${graph.unread.length} 件。線が無いことを、つながりが無いことと読まない）`,graph.unread.map(u=>`${place(u)} ${u.node??'(点が決まらない)'}: ${u.what}`));
  section(`まとめで採らなかった物（${graph.set_aside.length} 件。理由つき）`,graph.set_aside.map(a=>`${a.id}（${place(a)}）: ${a.reason}`));
+ if(unreadable.length)section(`例外を探せなかった directory（${unreadable.length} 件。読めない）`,unreadable);
  if(unhandled===null)section('未対応の file',[],'未対応は分からない（Git の repo でないか、Git で追跡する file を読めない）');
  else section(`未対応の file（Git が追跡し、どの抽出器の covers にも ignored にも当たらない。${unhandled.length} 件）`,unhandled);
  section('扱わない問い（コードグラフが答えを持たない）',graph.outside.map(o=>`${o.topic}: ${o.reason}`));
@@ -150,20 +168,58 @@ function report({root,extractors,graph,inspected,unhandled,outputDir}){
  * decide: the guards' judgement of each extractor's argv; any decision (deny or ask) stops before that extractor starts,
  * since nobody can confirm inside the CLI.
  */
+// Unhandled files are the tracked ones. Exceptions are also read from files not yet added (and not ignored): the
+// extractors read the working tree, and a test before the commit must see the same exceptions as one after it.
+// Outside Git the tree is listed only when some file is to be searched for exceptions.
+function sourceFiles(root,config){
+ const tracked=gitFiles(root);
+ const listed=tracked===null?(config.annotated.length?allFiles(root):{files:[],unreadable:[]}):{files:[...tracked,...(gitFiles(root,'--others','--exclude-standard')??[])],unreadable:[]};
+ const annotatedTest=anyOf(config.annotated);
+ return {tracked,listed,annotated:listed.files.filter(file=>annotatedTest(file)&&isFileAt(root,file)).sort()};
+}
+// Size, modification and change times and inode of each file that may hold exceptions. The change time is set by the
+// system on every write, so a write that restores the modification time is still seen.
+function sourceState(root,config){
+ const {annotated}=sourceFiles(root,config);
+ const files=new Map();
+ for(const file of annotated){
+  let at;
+  try{const s=fs.statSync(path.join(root,file),{bigint:true});at=`${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`;}catch{at='gone';}
+  files.set(file,at);
+ }
+ return {files,key:JSON.stringify([...files])};
+}
+function changedFile(before,after){
+ for(const [file,at] of before.files)if(after.files.get(file)!==at)return file;
+ for(const file of after.files.keys())if(!before.files.has(file))return file;
+ return '一覧';
+}
 export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  if(!nonEmpty(repo))fail('対象の repo の path が要る');
  let root;
  try{root=fs.realpathSync(path.resolve(repo));}catch{fail(`対象の repo が無い: ${repo}`);}
  if(!fs.statSync(root).isDirectory())fail(`対象の repo が directory でない: ${repo}`);
- // The results never go into the repository: they would be changes for the next commit, and exceptions to read.
- const inside=dir=>{const relative=path.relative(root,dir);return relative===''||(!relative.startsWith('..')&&!path.isAbsolute(relative));};
- if(outputDir!==null){
-  if(fs.existsSync(outputDir))fail(`--output-dir には新しい directory を指定する: ${outputDir}`);
-  let parent;
-  try{parent=fs.realpathSync(path.dirname(path.resolve(outputDir)));}catch{fail(`--output-dir の親の directory が無い: ${outputDir}`);}
-  if(inside(path.join(parent,path.basename(outputDir))))fail(`--output-dir は対象の repo の外に指定する: ${outputDir}`);
- }
+ // The results never go into the repository: they would be changes for the next commit, and exceptions to read. The
+ // directory that will hold them is compared with the root by device and inode, ancestor by ancestor, so another
+ // spelling of the same directory (letter case on a case-insensitive file system, a link) cannot pass. It is checked
+ // before anything is created.
+ const {dev,ino}=fs.statSync(root);
+ const inside=dir=>{
+  for(let at=fs.realpathSync(dir);;at=path.dirname(at)){
+   const here=fs.statSync(at);
+   if(here.dev===dev&&here.ino===ino)return true;
+   if(path.dirname(at)===at)return false;
+  }
+ };
+ const parent=outputDir===null?os.tmpdir():path.dirname(path.resolve(outputDir));
+ if(outputDir!==null&&fs.existsSync(outputDir))fail(`--output-dir には新しい directory を指定する: ${outputDir}`);
+ if(!fs.existsSync(parent))fail(`--output-dir の親の directory が無い: ${outputDir}`);
+ if(inside(parent))fail(outputDir===null?`一時 directory が対象の repo の中にある: ${parent}。--output-dir で repo の外を指定する`:`--output-dir は対象の repo の外に指定する: ${outputDir}`);
  const config=readConfig(root);
+ // The exceptions are bound to the points by file and line, so the extractors and the exceptions must see the same
+ // source. The files that may hold exceptions are recorded before the first extractor starts and again after the
+ // exceptions are read; a run in which any of them appeared, went away or changed is not checked.
+ const before=sourceState(root,config);
  const parts=[],summary=[],chained={nodes:[],edges:[],unread:[],coverage:[]};
  for(const extractor of config.extractors){
   const argv=[...extractor.command,root];
@@ -182,19 +238,15 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  }
  let graph;
  try{graph=merge(parts);}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
- // Unhandled files are the tracked ones. Exceptions are also read from files not yet added (and not ignored): the
- // extractors read the working tree, and a test before the commit must see the same exceptions as one after it.
- const tracked=gitFiles(root);
- const present=tracked===null?allFiles(root):[...tracked,...(gitFiles(root,'--others','--exclude-standard')??[])];
- const annotatedTest=anyOf(config.annotated);
- const annotated=present.filter(file=>annotatedTest(file)&&isFileAt(root,file));
+ const {tracked,listed,annotated}=sourceFiles(root,config);
  const covered=anyOf([...config.extractors.flatMap(x=>x.covers),...config.ignored.map(x=>x.files)]);
  const unhandled=tracked===null?null:tracked.filter(file=>!covered(file)).sort();
  const allowed=allowances(root,annotated);
- const dir=outputDir===null?fs.mkdtempSync(path.join(os.tmpdir(),'asc-code-graph-')):(fs.mkdirSync(outputDir),fs.realpathSync(outputDir));
- if(inside(fs.realpathSync(dir)))fail(`結果の directory が対象の repo の中にある: ${dir}`);
+ const after=sourceState(root,config);
+ if(after.key!==before.key)fail(`検査の間に、例外を読む file が変わった（${changedFile(before,after)}）。抽出器と例外が同じソースを見たと言えないため検査しない。抽出器が file を書き換えていないかも確かめる`);
+ const dir=outputDir===null?fs.mkdtempSync(path.join(parent,'asc-code-graph-')):(fs.mkdirSync(outputDir),fs.realpathSync(outputDir));
  const inspected=inspect(graph,allowed,path.join(dir,'code-graph.sqlite'));
  fs.writeFileSync(path.join(dir,'code-graph.json'),text(graph,inspected));
  const problems=inspected.findings.some(f=>f.status==='problem');
- return {exitCode:problems?2:0,report:report({root,extractors:summary,graph,inspected,unhandled,outputDir:dir}),outputDir:dir};
+ return {exitCode:problems?2:0,report:report({root,extractors:summary,graph,inspected,unhandled,unreadable:listed.unreadable,outputDir:dir}),outputDir:dir};
 }
