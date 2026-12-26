@@ -1918,4 +1918,8 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
  // ~/ is read from the HOME of the hook's environment only
  assert.equal(decide('bash ~/deploy.sh',CWD,{HOME:dir})?.decision,'ask');
  assert.equal(decide('bash ~/deploy.sh',CWD,{}),null);
+ // a path that cannot be stat'ed for a reason other than its absence asks (a loop of links: ELOOP)
+ fs.symlinkSync('loop.sh',path.join(dir,'loop.sh'));
+ assert.equal(decide('bash loop.sh',dir)?.decision,'ask');
+ assert.equal(decide('bash missing/x.sh',dir),null);
 });

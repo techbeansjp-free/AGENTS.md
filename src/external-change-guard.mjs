@@ -2641,7 +2641,8 @@ function scriptFile(r,ctx,bound,read){
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p))return null;
  read.add(p);
  if((bound.scriptFiles=(bound.scriptFiles??0)+1)>SCRIPT_FILES)return UNREADABLE;
- let st;try{st=fs.statSync(p);}catch(e){return e?.code==='EACCES'?UNREADABLE:null;}
+ // not there (ENOENT, ENOTDIR): nothing runs from it; any other error: not known, so it asks
+ let st;try{st=fs.statSync(p);}catch(e){return e?.code==='ENOENT'||e?.code==='ENOTDIR'?null:UNREADABLE;}
  if(st.isDirectory())return null;
  if(!st.isFile())return UNREADABLE;
  // a binary (a NUL in its first bytes) is not a script, whatever its size
@@ -3109,7 +3110,8 @@ export function externalChangeDecision(input,options={}){
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined},op=checkExternal(command,{cwd},0,bound);
- if(!op||EXTERNAL_DECISION[decisionClass(op,command,bound)]!=='ask')return null;
+ // fail-closed: only a class that the table allows passes
+ if(!op||EXTERNAL_DECISION[decisionClass(op,command,bound)]==='allow')return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
 
