@@ -1240,6 +1240,29 @@
           "afterSha256": "25fc0e7096fc653718202dc30b0c580b8ab87eac11a700cba03a7c021bc35b0c"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-QUEUE-SKIP-MACOS-001",
+      "status": "staged",
+      "fromVersion": 46,
+      "toVersion": 47,
+      "owner": "repository maintainer (owner decision on 2026-12-26 for Issue #2547: 「列ではmacOSを飛ばす」)",
+      "rationale": "Issue #2547: merge queueの中で、必須check macos（.github/workflows/native-verification.ymlのmacos job）がmacOS runnerを割り当てられずに約15分で取り消され、そのたびにPRが列から外れる（1時間に3回）。rerun-not-acquired.ymlはmerge_groupのrunを再実行しない。native-verification.ymlのmacos jobにjob-levelの if: github.event_name != 'merge_group' を付け、列ではjobをskipする（checkはskippedで報告され、GitHubは条件でskipしたjobの必須checkを満たしたと扱う）。同じfileのtriggerに push: branches: [main] を足し、mainへ入ったcommitでmacOSの検査を流し直す（pushではcheckoutのrefが空になりGITHUB_SHAを取るので、checkoutのstepとrefの式は変えない）。stepの中身、check名macos、permissions、concurrency、timeoutは変えない。macOSの検査はPRのHEAD（pull_request）では従来どおり必須checkとして流れる。同じ適用PRで、保護されていないscripts/release.mjsを、列の後のmacosをmainのcommit上のpushのrunへ束縛し、merge_groupのskippedのcheckを無視する（pushのrunが出るまではpendingとして待つ）形へ変える。品質検査の緩和ではなく、列の中で検査する場所をPRのHEADとmainのcommitへ移すものである。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、native-verification.ymlを適用前の形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させ、同じPRでscripts/release.mjsの列の後のmacosの束縛をmerge_groupのrunへ戻す。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/native-verification.yml",
+          "beforeSha256": "6701a816a6472d11b0a1de4ce220134cf00668cb87cb9591c78eff9086845d8a",
+          "afterSha256": "4e3b0dd401ff25190d3d69c4e7ba04eea2d2339943607efebaddae591d9b8df9"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "25fc0e7096fc653718202dc30b0c580b8ab87eac11a700cba03a7c021bc35b0c",
+          "afterSha256": "31489056e0916d59fe3add79e63f095af3ffb81604691f21cad442a85c7be617"
+        }
+      ]
     }
   ]
 }
