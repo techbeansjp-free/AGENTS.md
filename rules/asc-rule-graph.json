@@ -1,0 +1,4606 @@
+{
+ "schema": "asc-rule-graph/v1",
+ "about": "ASCの規則（レビューの鎖の遷移、merge-checkの項目と集計、mergeの関所、質問の処置、外部変更の確認の粗い型）を1つのグラフに起こした正本（#2550 第1段、#2551）。いまの振る舞いをそのまま写す（直すのは後の段）。scripts/rule-graph-check.mjs がnode:sqliteへ平らな表（variables・domain_values・nodes・edges・conditions・effects・feasible・invariants・refs・vocabulary・examples）として読み込み、グラフ（再帰CTE）と有限の定義域の総当たりで検査する。refは code:<file>#<宣言名>、doc:<file>#<見出し>、test:<file>#<test名> で、行番号は使わない。開発用で、配布物には含めない。",
+ "constants": {
+  "MAX_RECHECKS": {
+   "value": 2,
+   "refs": [
+    "code:src/review-evidence.mjs#MAX_RECHECKS"
+   ]
+  }
+ },
+ "edgeTypes": {
+  "row": {
+   "requiresTest": true,
+   "about": "a row of a decision node: a conjunction of conditions over finite domains"
+  },
+  "transition": {
+   "requiresTest": true,
+   "about": "a rule step outside a decision node"
+  },
+  "flow": {
+   "requiresTest": false,
+   "about": "structural link"
+  },
+  "emits": {
+   "requiresTest": false,
+   "about": "an item outcome with its meaning (covered by the item's refs and the code cross-check)"
+  },
+  "carries": {
+   "requiresTest": false,
+   "about": "a record form that carries a disposition"
+  },
+  "guards": {
+   "requiresTest": false,
+   "about": "the domain the check behind the message guards"
+  }
+ },
+ "flowNodeTypes": [
+  "start",
+  "review",
+  "decision",
+  "refusal",
+  "state",
+  "gate",
+  "outcome",
+  "terminal",
+  "check",
+  "outcome-class"
+ ],
+ "variables": [
+  {
+   "id": "kind",
+   "type": "enum",
+   "values": [
+    "initial",
+    "remediation",
+    "merge-resolution",
+    "delta"
+   ],
+   "role": "state",
+   "initial": "initial",
+   "about": "the kind of the review just done",
+   "refs": [
+    "code:src/review-evidence.mjs#REVIEW_KINDS"
+   ]
+  },
+  {
+   "id": "round",
+   "type": "int",
+   "min": 0,
+   "max": 3,
+   "role": "state",
+   "initial": 0,
+   "about": "the round of the review just done; the domain runs to cap+1 (MAX_RECHECKS+1) so the boundary is enumerated",
+   "refs": [
+    "code:src/review-evidence.mjs#MAX_RECHECKS"
+   ]
+  },
+  {
+   "id": "chainRechecks",
+   "type": "int",
+   "min": 0,
+   "max": 3,
+   "role": "state",
+   "initial": 0,
+   "about": "re-checks spent since the last first review, over every phase (for the per-chain reading of the cap)",
+   "refs": [
+    "code:src/review-evidence.mjs#startsPhase"
+   ]
+  },
+  {
+   "id": "evidence",
+   "type": "enum",
+   "values": [
+    "none",
+    "passed"
+   ],
+   "role": "state",
+   "initial": "none",
+   "about": "whether a passed merge-check evidence record exists for the HEAD",
+   "refs": [
+    "code:src/merge-evidence.mjs#writeEvidence"
+   ]
+  },
+  {
+   "id": "open",
+   "type": "bool",
+   "role": "input",
+   "about": "the review just done left a High or Medium",
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ]
+  },
+  {
+   "id": "event",
+   "type": "enum",
+   "values": [
+    "recheck",
+    "mergeResolution",
+    "delta",
+    "submit"
+   ],
+   "role": "event",
+   "about": "what is asked next after a review (the three of reviewTransitions, or submitting for merge)",
+   "refs": [
+    "code:src/review-evidence.mjs#transitionOf"
+   ]
+  },
+  {
+   "id": "inScope",
+   "type": "bool",
+   "role": "input",
+   "about": "the re-check is given --in-scope-question",
+   "refs": [
+    "code:src/review-evidence.mjs#previousReviews"
+   ]
+  },
+  {
+   "id": "sameKindCounterexample",
+   "type": "bool",
+   "role": "input",
+   "about": "the open findings of a remediation are a new counterexample of a fixed kind (design escalation)",
+   "refs": [
+    "code:src/review-evidence.mjs#designEscalationGroup"
+   ]
+  },
+  {
+   "id": "evaluator",
+   "type": "enum",
+   "values": [
+    "previousReviews",
+    "verifyEvidenceChain",
+    "invalidQuestionEvidence",
+    "cleanReviewScope",
+    "claimEvidence"
+   ],
+   "role": "evaluator",
+   "about": "the code site that decides what may follow a review: the launch, the chain check, the review record, and the ledger checks of a retired chain and of a partial split",
+   "refs": [
+    "code:src/review-evidence.mjs#previousReviews",
+    "code:src/review-evidence.mjs#verifyEvidenceChain",
+    "code:src/review-record.mjs#invalidQuestionEvidence",
+    "code:src/review-ledger.mjs#cleanReviewScope",
+    "code:src/review-ledger.mjs#claimEvidence"
+   ]
+  },
+  {
+   "id": "prAction",
+   "type": "enum",
+   "values": [
+    "merge-check",
+    "gh-pr-merge",
+    "enqueue-graphql",
+    "gh-api-merge-route"
+   ],
+   "role": "event",
+   "about": "what the Agent runs on a PR ready for merge",
+   "refs": [
+    "code:src/merge-guard.mjs#mergeCalls"
+   ]
+  },
+  {
+   "id": "hasFail",
+   "type": "bool",
+   "role": "input",
+   "about": "some item is fail",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "hasUnreadable",
+   "type": "bool",
+   "role": "input",
+   "about": "some item is unreadable",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "hasMissing",
+   "type": "bool",
+   "role": "input",
+   "about": "some item is missing",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "hasPending",
+   "type": "bool",
+   "role": "input",
+   "about": "some item is pending",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "headBinding",
+   "type": "enum",
+   "values": [
+    "missing",
+    "invalid",
+    "live",
+    "deep",
+    "ok"
+   ],
+   "role": "input",
+   "about": "how gh pr merge binds --match-head-commit (mergeCall head)",
+   "refs": [
+    "code:src/merge-guard.mjs#mergeCall"
+   ]
+  },
+  {
+   "id": "admin",
+   "type": "bool",
+   "role": "input",
+   "about": "gh pr merge has --admin",
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision"
+   ]
+  },
+  {
+   "id": "queue",
+   "type": "bool",
+   "role": "input",
+   "about": "the base requires a merge queue",
+   "refs": [
+    "code:src/merge-check.mjs#queueItem"
+   ]
+  },
+  {
+   "id": "reach",
+   "type": "enum",
+   "values": [
+    "reached-needs-fix",
+    "reached-no-change",
+    "not-reached"
+   ],
+   "role": "input",
+   "about": "what the parent found when checking once whether a question input is reached; reached-no-change is the case of #2541 (checked, no change is needed)",
+   "refs": [
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "ownerDecision",
+   "type": "enum",
+   "values": [
+    "none",
+    "対象内",
+    "対象外",
+    "保留"
+   ],
+   "role": "input",
+   "about": "the decision owner's asc-question-decision on the question (DECISIONS), or none",
+   "refs": [
+    "code:src/question-decisions.mjs#DECISIONS"
+   ]
+  },
+  {
+   "id": "recheckedAfter",
+   "type": "bool",
+   "role": "input",
+   "about": "a re-check asked about the question (--in-scope-question) ended without High or Medium, after the owner's 対象内 if there is one",
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "allowUnconfirmed",
+   "type": "bool",
+   "role": "input",
+   "about": "the base sets allowUnconfirmedQuestions: true",
+   "refs": [
+    "code:src/merge-check.mjs#REVIEW_EVIDENCE_CONFIG"
+   ]
+  },
+  {
+   "id": "protectedPath",
+   "type": "bool",
+   "role": "input",
+   "about": "the change touches a protected path (stopArea) or its path list is unknown",
+   "refs": [
+    "code:src/merge-check.mjs#stopArea"
+   ]
+  },
+  {
+   "id": "form",
+   "type": "enum",
+   "values": [
+    "known-tool-direct",
+    "listed-readonly",
+    "plain",
+    "local-script-file",
+    "written-in-command",
+    "inline-code-hint-word",
+    "opaque-data-expansion",
+    "opaque-code",
+    "over-cut"
+   ],
+   "role": "input",
+   "about": "the coarse syntactic form of a Bash command (kept coarse: the hook is redesigned in #2548)",
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ]
+  },
+  {
+   "id": "effect",
+   "type": "enum",
+   "values": [
+    "listed-external",
+    "unlisted",
+    "unknown"
+   ],
+   "role": "input",
+   "about": "what the command actually does: an operation of the external list, nothing of it, or not knowable from the text",
+   "refs": [
+    "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "id": "rc.start",
+   "type": "start",
+   "domain": "review-chain",
+   "start": true,
+   "label": "work submitted for a first review",
+   "refs": [
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
+   ]
+  },
+  {
+   "id": "rc.review.initial",
+   "type": "review",
+   "domain": "review-chain",
+   "label": "a initial review runs",
+   "refs": [
+    "code:src/review-evidence.mjs#REVIEW_KINDS"
+   ]
+  },
+  {
+   "id": "rc.review.remediation",
+   "type": "review",
+   "domain": "review-chain",
+   "label": "a remediation review runs",
+   "refs": [
+    "code:src/review-evidence.mjs#REVIEW_KINDS"
+   ]
+  },
+  {
+   "id": "rc.review.merge-resolution",
+   "type": "review",
+   "domain": "review-chain",
+   "label": "a merge-resolution review runs",
+   "refs": [
+    "code:src/review-evidence.mjs#REVIEW_KINDS"
+   ]
+  },
+  {
+   "id": "rc.review.delta",
+   "type": "review",
+   "domain": "review-chain",
+   "label": "a delta review runs",
+   "refs": [
+    "code:src/review-evidence.mjs#REVIEW_KINDS"
+   ]
+  },
+  {
+   "id": "rc.next",
+   "type": "decision",
+   "domain": "review-chain",
+   "label": "what may follow the review just done",
+   "vars": [
+    "kind",
+    "round",
+    "open",
+    "event",
+    "inScope",
+    "sameKindCounterexample",
+    "evaluator"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
+   ]
+  },
+  {
+   "id": "rc.refused.closed",
+   "type": "refusal",
+   "domain": "review-chain",
+   "terminal": true,
+   "attrs": {
+    "reason": "closed"
+   },
+   "label": "re-check refused: nothing to remediate",
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ]
+  },
+  {
+   "id": "rc.refused.open",
+   "type": "refusal",
+   "domain": "review-chain",
+   "terminal": true,
+   "attrs": {
+    "reason": "open"
+   },
+   "label": "refused: a High or Medium is open",
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ]
+  },
+  {
+   "id": "rc.refused.limit",
+   "type": "refusal",
+   "domain": "review-chain",
+   "attrs": {
+    "reason": "limit"
+   },
+   "label": "re-check refused: the cap is reached",
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "code:src/review-evidence.mjs#MAX_RECHECKS"
+   ]
+  },
+  {
+   "id": "rc.escalate",
+   "type": "state",
+   "domain": "review-chain",
+   "label": "design escalation",
+   "refs": [
+    "code:src/review-evidence.mjs#DESIGN_ESCALATION_REPORT"
+   ]
+  },
+  {
+   "id": "owner.report",
+   "type": "state",
+   "domain": "review-chain",
+   "terminal": true,
+   "label": "report to the decision owner",
+   "refs": [
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
+   ]
+  },
+  {
+   "id": "pr.ready",
+   "type": "decision",
+   "domain": "merge",
+   "label": "a PR ready for merge",
+   "vars": [
+    "prAction"
+   ],
+   "refs": [
+    "doc:skills/asc/references/merge-grant.md#許可されたmergeの直前"
+   ]
+  },
+  {
+   "id": "mc.run",
+   "type": "state",
+   "domain": "merge",
+   "label": "merge-check runs every item",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "doc:skills/asc/references/merge-grant.md#許可されたmergeの直前"
+   ]
+  },
+  {
+   "id": "mc.aggregate",
+   "type": "decision",
+   "domain": "merge",
+   "label": "merge-check aggregates the item outcomes",
+   "vars": [
+    "hasFail",
+    "hasUnreadable",
+    "hasMissing",
+    "hasPending"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.passed",
+   "type": "gate",
+   "domain": "merge",
+   "gate": true,
+   "label": "merge-check passed (evidence written)",
+   "refs": [
+    "code:src/merge-evidence.mjs#writeEvidence",
+    "doc:skills/asc/references/merge-grant.md#合格の記録の照合"
+   ]
+  },
+  {
+   "id": "mc.pending",
+   "type": "outcome",
+   "domain": "merge",
+   "terminal": true,
+   "label": "merge-check pending (read again, bounded)",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.failed",
+   "type": "outcome",
+   "domain": "merge",
+   "terminal": true,
+   "label": "merge-check failed",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mg.guard",
+   "type": "decision",
+   "domain": "merge",
+   "label": "the merge hooks on gh pr merge",
+   "vars": [
+    "headBinding",
+    "admin",
+    "evidence"
+   ],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision",
+    "doc:skills/asc/references/merge-grant.md#許可されたmergeの実行"
+   ]
+  },
+  {
+   "id": "mg.deny",
+   "type": "outcome",
+   "domain": "merge",
+   "terminal": true,
+   "label": "merge refused by the hook",
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision"
+   ]
+  },
+  {
+   "id": "mg.ask",
+   "type": "state",
+   "domain": "merge",
+   "label": "--admin asks the owner",
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision"
+   ]
+  },
+  {
+   "id": "mg.allow",
+   "type": "decision",
+   "domain": "merge",
+   "label": "gh pr merge runs",
+   "vars": [
+    "queue"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#queueItem"
+   ]
+  },
+  {
+   "id": "pr.queued",
+   "type": "state",
+   "domain": "merge",
+   "label": "in the merge queue",
+   "refs": [
+    "code:src/merge-check.mjs#notMerged"
+   ]
+  },
+  {
+   "id": "pr.merged",
+   "type": "terminal",
+   "domain": "merge",
+   "terminal": true,
+   "label": "merged",
+   "refs": [
+    "code:src/merge-check.mjs#notMerged"
+   ]
+  },
+  {
+   "id": "mc.outcome.pass",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "pass",
+    "presenceVar": null
+   },
+   "label": "item status pass",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.info",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "info",
+    "presenceVar": null
+   },
+   "label": "item status info",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.not-applicable",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "not-applicable",
+    "presenceVar": null
+   },
+   "label": "item status not-applicable",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.pending",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "pending",
+    "presenceVar": "hasPending"
+   },
+   "label": "item status pending",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.fail",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "fail",
+    "presenceVar": "hasFail"
+   },
+   "label": "item status fail",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.unreadable",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "unreadable",
+    "presenceVar": "hasUnreadable"
+   },
+   "label": "item status unreadable",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.outcome.missing",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "missing",
+    "presenceVar": "hasMissing"
+   },
+   "label": "item status missing",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
+   "id": "mc.check.base",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "base"
+   },
+   "label": "merge-check item base",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.closing",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "closing"
+   },
+   "label": "merge-check item closing",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.head",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "head"
+   },
+   "label": "merge-check item head",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.headRepository",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "headRepository"
+   },
+   "label": "merge-check item headRepository",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.issues",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "issues"
+   },
+   "label": "merge-check item issues",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.lightPath",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "lightPath"
+   },
+   "label": "merge-check item lightPath",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeCommitChecks",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeCommitChecks"
+   },
+   "label": "merge-check item mergeCommitChecks",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeCommitOnBase",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeCommitOnBase"
+   },
+   "label": "merge-check item mergeCommitOnBase",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeParent",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeParent"
+   },
+   "label": "merge-check item mergeParent",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeQueue",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeQueue"
+   },
+   "label": "merge-check item mergeQueue",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeState",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeState"
+   },
+   "label": "merge-check item mergeState",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.mergeTree",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "mergeTree"
+   },
+   "label": "merge-check item mergeTree",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.merged",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "merged"
+   },
+   "label": "merge-check item merged",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.openFindings",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "openFindings"
+   },
+   "label": "merge-check item openFindings",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.pullRequest",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "pullRequest"
+   },
+   "label": "merge-check item pullRequest",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.questions",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "questions"
+   },
+   "label": "merge-check item questions",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.requiredChecks",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "requiredChecks"
+   },
+   "label": "merge-check item requiredChecks",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.reviewEvidence",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "reviewEvidence"
+   },
+   "label": "merge-check item reviewEvidence",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.reviewedHead",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "reviewedHead"
+   },
+   "label": "merge-check item reviewedHead",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.revocation",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "revocation"
+   },
+   "label": "merge-check item revocation",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.state",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "state"
+   },
+   "label": "merge-check item state",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.threads",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "threads"
+   },
+   "label": "merge-check item threads",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.upToDate",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "upToDate"
+   },
+   "label": "merge-check item upToDate",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "q.raised",
+   "type": "decision",
+   "domain": "question",
+   "start": true,
+   "label": "a question of a review (the parent checks once whether it is reached)",
+   "vars": [
+    "reach"
+   ],
+   "refs": [
+    "doc:skills/asc/references/review.md#質問の処置",
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "q.in-scope",
+   "type": "decision",
+   "domain": "question",
+   "label": "recorded 対象内 by the parent (fix it as a Medium)",
+   "vars": [
+    "recheckedAfter"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#DISPOSITIONS",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "q.unconfirmed",
+   "type": "decision",
+   "domain": "question",
+   "label": "recorded 未確認 by the parent (the decision owner decides)",
+   "vars": [
+    "ownerDecision",
+    "recheckedAfter",
+    "allowUnconfirmed",
+    "protectedPath"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#DISPOSITIONS",
+    "code:src/question-decisions.mjs#questionDecisions",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "q.settled",
+   "type": "outcome",
+   "domain": "question",
+   "terminal": true,
+   "label": "questions item passes",
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "q.deferred",
+   "type": "outcome",
+   "domain": "question",
+   "terminal": true,
+   "label": "passes, the decision stays open and is reported (保留)",
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "q.passed-unconfirmed",
+   "type": "outcome",
+   "domain": "question",
+   "terminal": true,
+   "label": "passes with an undecided question (allowUnconfirmedQuestions)",
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "q.blocked",
+   "type": "outcome",
+   "domain": "question",
+   "terminal": true,
+   "label": "questions item fails",
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ]
+  },
+  {
+   "id": "q.disposition-record",
+   "type": "concept",
+   "domain": "question",
+   "label": "the record of one question's disposition",
+   "refs": [
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "rf.body-question",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-question",
+    "place": "pr-body"
+   },
+   "label": "asc-question (pr-body)",
+   "refs": [
+    "code:src/merge-check.mjs#QUESTION_LINE",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "rf.body-source",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-question-source",
+    "place": "pr-body"
+   },
+   "label": "asc-question-source (pr-body)",
+   "refs": [
+    "code:src/merge-check.mjs#markedLines",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "rf.comment-decision",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-question-decision",
+    "place": "pr-comment"
+   },
+   "label": "asc-question-decision (pr-comment)",
+   "refs": [
+    "code:src/question-decisions.mjs#questionDecisions",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "rf.comment-source",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-question-source",
+    "place": "pr-comment"
+   },
+   "label": "asc-question-source (pr-comment)",
+   "refs": [
+    "code:src/question-decisions.mjs#sourceMatches",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "rf.comment-finding",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-question-finding + \">\" quote",
+    "place": "pr-comment"
+   },
+   "label": "asc-question-finding + \">\" quote (pr-comment)",
+   "refs": [
+    "code:src/question-decisions.mjs#FINDING_QUESTION_LINE",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
+   "id": "msg.not-unconfirmed",
+   "type": "message",
+   "domain": "question",
+   "attrs": {
+    "text": "is not an unconfirmed question",
+    "file": "src/question-decisions.mjs"
+   },
+   "label": "the reason a decision is ignored when its id is not in byId",
+   "refs": [
+    "code:src/question-decisions.mjs#questionDecisions"
+   ]
+  },
+  {
+   "id": "ext.input",
+   "type": "decision",
+   "domain": "external-change",
+   "start": true,
+   "label": "a Bash command reaches the external-change hook",
+   "vars": [
+    "form",
+    "effect"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
+   ]
+  },
+  {
+   "id": "ext.ask",
+   "type": "outcome",
+   "domain": "external-change",
+   "terminal": true,
+   "label": "ask the user",
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.allow",
+   "type": "outcome",
+   "domain": "external-change",
+   "terminal": true,
+   "label": "no question",
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "rc.start",
+   "from": "rc.start",
+   "to": "rc.review.initial",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {
+    "kind": "initial",
+    "round": 0,
+    "chainRechecks": 0
+   },
+   "bound": null
+  },
+  {
+   "id": "rc.result.initial",
+   "from": "rc.review.initial",
+   "to": "rc.next",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "rc.result.remediation",
+   "from": "rc.review.remediation",
+   "to": "rc.next",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "rc.result.merge-resolution",
+   "from": "rc.review.merge-resolution",
+   "to": "rc.next",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "rc.result.delta",
+   "from": "rc.review.delta",
+   "to": "rc.next",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "rc.T.recheck-closed",
+   "from": "rc.next",
+   "to": "rc.refused.closed",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ],
+    [
+     "kind",
+     "ne",
+     "initial"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.T.recheck-limit",
+   "from": "rc.next",
+   "to": "rc.refused.limit",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ],
+    [
+     "round",
+     "ge",
+     2
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.T.recheck-open",
+   "from": "rc.next",
+   "to": "rc.review.remediation",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ],
+    [
+     "round",
+     "le",
+     1
+    ]
+   ],
+   "set": {
+    "kind": "remediation",
+    "round": "+1",
+    "chainRechecks": "+1"
+   },
+   "bound": {
+    "var": "round"
+   },
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.T.recheck-first-clean",
+   "from": "rc.next",
+   "to": "rc.review.remediation",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ],
+    [
+     "kind",
+     "eq",
+     "initial"
+    ],
+    [
+     "round",
+     "le",
+     1
+    ]
+   ],
+   "set": {
+    "kind": "remediation",
+    "round": "+1",
+    "chainRechecks": "+1"
+   },
+   "bound": {
+    "var": "round"
+   },
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.T.merge-resolution",
+   "from": "rc.next",
+   "to": "rc.review.merge-resolution",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "mergeResolution"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ]
+   ],
+   "set": {
+    "kind": "merge-resolution",
+    "round": 0
+   },
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ],
+   "resets": [
+    "round"
+   ]
+  },
+  {
+   "id": "rc.T.merge-resolution-open",
+   "from": "rc.next",
+   "to": "rc.refused.open",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "mergeResolution"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.T.delta",
+   "from": "rc.next",
+   "to": "rc.review.delta",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "delta"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ]
+   ],
+   "set": {
+    "kind": "delta",
+    "round": 0
+   },
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ],
+   "resets": [
+    "round"
+   ]
+  },
+  {
+   "id": "rc.T.delta-open",
+   "from": "rc.next",
+   "to": "rc.refused.open",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "delta"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+   ]
+  },
+  {
+   "id": "rc.submit",
+   "from": "rc.next",
+   "to": "pr.ready",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "event",
+     "eq",
+     "submit"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "doc:skills/asc/references/merge-grant.md#許可されたmergeの直前",
+    "test:test/test_merge_check.mjs#CLI: only a passed merge-check leaves the evidence that lets the merge hook through"
+   ]
+  },
+  {
+   "id": "rc.X.in-scope-question",
+   "from": "rc.next",
+   "to": "rc.review.remediation",
+   "type": "row",
+   "priority": 1,
+   "table": null,
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ],
+    [
+     "inScope",
+     "eq",
+     true
+    ],
+    [
+     "kind",
+     "ne",
+     "initial"
+    ],
+    [
+     "round",
+     "le",
+     1
+    ],
+    [
+     "evaluator",
+     "in",
+     [
+      "previousReviews",
+      "verifyEvidenceChain",
+      "invalidQuestionEvidence"
+     ]
+    ]
+   ],
+   "set": {
+    "kind": "remediation",
+    "round": "+1",
+    "chainRechecks": "+1"
+   },
+   "bound": {
+    "var": "round"
+   },
+   "evaluators": [
+    "code:src/review-evidence.mjs#previousReviews",
+    "code:src/review-evidence.mjs#verifyEvidenceChain",
+    "code:src/review-record.mjs#invalidQuestionEvidence"
+   ],
+   "refs": [
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_review_run.mjs#review-run passes an in-scope question to the next committed review",
+    "test:test/test_review_evidence.mjs#previousReviews: in-scope questions are found back along the chain and refused when unknown, repeated or tampered"
+   ]
+  },
+  {
+   "id": "rc.X.design-escalation",
+   "from": "rc.next",
+   "to": "rc.escalate",
+   "type": "row",
+   "priority": 2,
+   "table": null,
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ],
+    [
+     "kind",
+     "eq",
+     "remediation"
+    ],
+    [
+     "sameKindCounterexample",
+     "eq",
+     true
+    ],
+    [
+     "evaluator",
+     "in",
+     [
+      "previousReviews",
+      "verifyEvidenceChain"
+     ]
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-evidence.mjs#previousReviews",
+    "code:src/review-run.mjs#runDesignEscalation"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#designEscalationGroup",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence_design.mjs#sibling unresolved finding prevents escalation for the same source and ID"
+   ],
+   "note": "the launch (previousReviews) refuses the re-check and the chain check (verifyEvidenceChain) refuses a review after an escalating one; invalidQuestionEvidence, cleanReviewScope and claimEvidence do not read design escalation themselves (whether that changes an answer in practice is unconfirmed)"
+  },
+  {
+   "id": "rc.limit-report",
+   "from": "rc.refused.limit",
+   "to": "owner.report",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-run.mjs#limitReport"
+   ],
+   "refs": [
+    "code:src/review-run.mjs#limitReport",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_run.mjs#HEAD unchanged: no launch, the last result again; a fix commit makes the next call a re-check of the previous output; the limit stops"
+   ]
+  },
+  {
+   "id": "rc.escalation-report",
+   "from": "rc.escalate",
+   "to": "owner.report",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/review-run.mjs#runDesignEscalation"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#DESIGN_ESCALATION_REPORT",
+    "test:test/test_review_evidence_design.mjs#only top-level escalation markers and JSON are accepted"
+   ]
+  },
+  {
+   "id": "rc.owner-approved-first-review",
+   "from": "owner.report",
+   "to": "rc.review.initial",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {
+    "kind": "initial",
+    "round": 0,
+    "chainRechecks": 0
+   },
+   "bound": {
+    "by": "owner-approval"
+   },
+   "evaluators": [
+    "code:src/review-run.mjs#approvedRestart"
+   ],
+   "refs": [
+    "code:src/review-run.mjs#approvedRestart",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_run_02_recheck.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
+   ]
+  },
+  {
+   "id": "pr.merge-check",
+   "from": "pr.ready",
+   "to": "mc.run",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "prAction",
+     "eq",
+     "merge-check"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "test:test/test_merge_check.mjs#CLI: only a passed merge-check leaves the evidence that lets the merge hook through"
+   ]
+  },
+  {
+   "id": "pr.gh-pr-merge",
+   "from": "pr.ready",
+   "to": "mg.guard",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "prAction",
+     "eq",
+     "gh-pr-merge"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-guard.mjs#mergeCalls"
+   ],
+   "refs": [
+    "test:test/test_merge_guard.mjs#denies a merge without a full --match-head-commit, through chains, wrappers and shell code"
+   ]
+  },
+  {
+   "id": "pr.enqueue-graphql",
+   "from": "pr.ready",
+   "to": "pr.queued",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "prAction",
+     "eq",
+     "enqueue-graphql"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeCalls",
+    "test:test/test_rule_graph.mjs#the merge actions the guard does not read pass both merge hooks"
+   ],
+   "note": "#2536: the merge hooks do not read gh api graphql enqueuePullRequest"
+  },
+  {
+   "id": "pr.gh-api-merge-route",
+   "from": "pr.ready",
+   "to": "pr.merged",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "prAction",
+     "eq",
+     "gh-api-merge-route"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeCalls",
+    "test:test/test_rule_graph.mjs#the merge actions the guard does not read pass both merge hooks"
+   ],
+   "note": "the merge-guard header lists gh api calls to the merge route as not read"
+  },
+  {
+   "id": "mc.agg.fail",
+   "from": "mc.aggregate",
+   "to": "mc.failed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "hasFail",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code",
+    "test:test/test_merge_check.mjs#a pending required check is pending, not success; the latest run of a name decides"
+   ]
+  },
+  {
+   "id": "mc.agg.unreadable",
+   "from": "mc.aggregate",
+   "to": "mc.failed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "hasUnreadable",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code",
+    "test:test/test_merge_check.mjs#a pending required check is pending, not success; the latest run of a name decides"
+   ]
+  },
+  {
+   "id": "mc.agg.missing",
+   "from": "mc.aggregate",
+   "to": "mc.failed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "hasMissing",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code",
+    "test:test/test_merge_check.mjs#a pending required check is pending, not success; the latest run of a name decides"
+   ]
+  },
+  {
+   "id": "mc.agg.pending",
+   "from": "mc.aggregate",
+   "to": "mc.pending",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "hasFail",
+     "eq",
+     false
+    ],
+    [
+     "hasUnreadable",
+     "eq",
+     false
+    ],
+    [
+     "hasMissing",
+     "eq",
+     false
+    ],
+    [
+     "hasPending",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code",
+    "test:test/test_merge_check.mjs#a pending required check is pending, not success; the latest run of a name decides"
+   ]
+  },
+  {
+   "id": "mc.agg.passed",
+   "from": "mc.aggregate",
+   "to": "mc.passed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "hasFail",
+     "eq",
+     false
+    ],
+    [
+     "hasUnreadable",
+     "eq",
+     false
+    ],
+    [
+     "hasMissing",
+     "eq",
+     false
+    ],
+    [
+     "hasPending",
+     "eq",
+     false
+    ]
+   ],
+   "set": {
+    "evidence": "passed"
+   },
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code",
+    "test:test/test_merge_check.mjs#a pending required check is pending, not success; the latest run of a name decides"
+   ]
+  },
+  {
+   "id": "mc.then-merge",
+   "from": "mc.passed",
+   "to": "mg.guard",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+   ],
+   "refs": [
+    "test:test/test_merge_evidence.mjs#a passed merge-check lets the same repository, PR and HEAD through until it expires"
+   ]
+  },
+  {
+   "id": "mg.unbound",
+   "from": "mg.guard",
+   "to": "mg.deny",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "headBinding",
+     "ne",
+     "ok"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+   ],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "test:test/test_merge_guard.mjs#denies a merge without a full --match-head-commit, through chains, wrappers and shell code"
+   ]
+  },
+  {
+   "id": "mg.no-evidence",
+   "from": "mg.guard",
+   "to": "mg.deny",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "headBinding",
+     "eq",
+     "ok"
+    ],
+    [
+     "evidence",
+     "eq",
+     "none"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+   ],
+   "refs": [
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision",
+    "test:test/test_merge_evidence.mjs#gh pr merge is refused without passed merge-check evidence, and the reason names the check"
+   ]
+  },
+  {
+   "id": "mg.bound",
+   "from": "mg.guard",
+   "to": "mg.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "headBinding",
+     "eq",
+     "ok"
+    ],
+    [
+     "evidence",
+     "eq",
+     "passed"
+    ],
+    [
+     "admin",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+   ],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "test:test/test_merge_guard.mjs#a bound merge passes; --admin asks; other gh commands and quoted text give nothing",
+    "test:test/test_merge_evidence.mjs#a passed merge-check lets the same repository, PR and HEAD through until it expires"
+   ]
+  },
+  {
+   "id": "mg.admin",
+   "from": "mg.guard",
+   "to": "mg.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "headBinding",
+     "eq",
+     "ok"
+    ],
+    [
+     "evidence",
+     "eq",
+     "passed"
+    ],
+    [
+     "admin",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+   ],
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "test:test/test_merge_guard.mjs#a bound merge passes; --admin asks; other gh commands and quoted text give nothing"
+   ]
+  },
+  {
+   "id": "mg.owner-confirms",
+   "from": "mg.ask",
+   "to": "mg.allow",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "refs": [
+    "code:src/merge-guard.mjs#mergeDecision",
+    "test:test/test_merge_guard.mjs#hook: a deny gives the decision alone; an ask and a passing merge carry the sections each time"
+   ]
+  },
+  {
+   "id": "mg.queue",
+   "from": "mg.allow",
+   "to": "pr.queued",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "queue",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#queueItem"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#queueItem",
+    "test:test/test_merge_check.mjs##2488 2: on a merge-queue base the same bound command queues the HEAD and merge-check says to wait with --after-merge"
+   ]
+  },
+  {
+   "id": "mg.direct",
+   "from": "mg.allow",
+   "to": "pr.merged",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "queue",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#queueItem"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#queueItem",
+    "test:test/test_merge_check.mjs##2488 1・14: without a merge queue the check is as before and says the HEAD is merged directly"
+   ]
+  },
+  {
+   "id": "pr.queue-merges",
+   "from": "pr.queued",
+   "to": "pr.merged",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "refs": [
+    "code:src/merge-check.mjs#notMerged",
+    "test:test/test_merge_check.mjs##2488 3・5・12: after the merge command, a PR in the queue is pending, auto-merge alone fails with the way to disable it, and a removed PR fails with its merge group runs"
+   ]
+  },
+  {
+   "id": "mc.aggregates.pass",
+   "from": "mc.outcome.pass",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.info",
+   "from": "mc.outcome.info",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.not-applicable",
+   "from": "mc.outcome.not-applicable",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.pending",
+   "from": "mc.outcome.pending",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.fail",
+   "from": "mc.outcome.fail",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.unreadable",
+   "from": "mc.outcome.unreadable",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.aggregates.missing",
+   "from": "mc.outcome.missing",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.runs.base",
+   "from": "mc.run",
+   "to": "mc.check.base",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.base.fail.not-satisfied",
+   "from": "mc.check.base",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.base.pass.satisfied",
+   "from": "mc.check.base",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.closing",
+   "from": "mc.run",
+   "to": "mc.check.closing",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.closing.info.report-only",
+   "from": "mc.check.closing",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "report-only",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.closing.unreadable.read-failed",
+   "from": "mc.check.closing",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.head",
+   "from": "mc.run",
+   "to": "mc.check.head",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.head.fail.not-satisfied",
+   "from": "mc.check.head",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.head.pass.satisfied",
+   "from": "mc.check.head",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.headRepository",
+   "from": "mc.run",
+   "to": "mc.check.headRepository",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.headRepository.fail.not-satisfied",
+   "from": "mc.check.headRepository",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.issues",
+   "from": "mc.run",
+   "to": "mc.check.issues",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.issues.info.report-only",
+   "from": "mc.check.issues",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "report-only",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.issues.info.read-failed",
+   "from": "mc.check.issues",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.lightPath",
+   "from": "mc.run",
+   "to": "mc.check.lightPath",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.lightPath.fail.not-satisfied",
+   "from": "mc.check.lightPath",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.lightPath.pass.satisfied",
+   "from": "mc.check.lightPath",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.lightPath.unreadable.read-failed",
+   "from": "mc.check.lightPath",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeCommitChecks",
+   "from": "mc.run",
+   "to": "mc.check.mergeCommitChecks",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeCommitChecks.info.report-only",
+   "from": "mc.check.mergeCommitChecks",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "report-only",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeCommitChecks.info.read-failed",
+   "from": "mc.check.mergeCommitChecks",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeCommitOnBase",
+   "from": "mc.run",
+   "to": "mc.check.mergeCommitOnBase",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeCommitOnBase.fail.not-satisfied",
+   "from": "mc.check.mergeCommitOnBase",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeCommitOnBase.pass.satisfied",
+   "from": "mc.check.mergeCommitOnBase",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeCommitOnBase.unreadable.read-failed",
+   "from": "mc.check.mergeCommitOnBase",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeParent",
+   "from": "mc.run",
+   "to": "mc.check.mergeParent",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeParent.fail.not-satisfied",
+   "from": "mc.check.mergeParent",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeParent.info.not-related-by-parents",
+   "from": "mc.check.mergeParent",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-related-by-parents",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeParent.pass.satisfied",
+   "from": "mc.check.mergeParent",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeParent.unreadable.read-failed",
+   "from": "mc.check.mergeParent",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeQueue",
+   "from": "mc.run",
+   "to": "mc.check.mergeQueue",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeQueue.info.report-only",
+   "from": "mc.check.mergeQueue",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "report-only",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeQueue.unreadable.read-failed",
+   "from": "mc.check.mergeQueue",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeState",
+   "from": "mc.run",
+   "to": "mc.check.mergeState",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeState.fail.not-satisfied",
+   "from": "mc.check.mergeState",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeState.info.queue-blocked-expected",
+   "from": "mc.check.mergeState",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "queue-blocked-expected",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeState.pass.satisfied",
+   "from": "mc.check.mergeState",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeState.unreadable.read-failed",
+   "from": "mc.check.mergeState",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.mergeTree",
+   "from": "mc.run",
+   "to": "mc.check.mergeTree",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.mergeTree.info.tree-differs",
+   "from": "mc.check.mergeTree",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "tree-differs",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeTree.pass.satisfied",
+   "from": "mc.check.mergeTree",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.mergeTree.unreadable.read-failed",
+   "from": "mc.check.mergeTree",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.merged",
+   "from": "mc.run",
+   "to": "mc.check.merged",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.merged.fail.not-satisfied",
+   "from": "mc.check.merged",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.merged.pass.satisfied",
+   "from": "mc.check.merged",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.merged.pending.waiting",
+   "from": "mc.check.merged",
+   "to": "mc.outcome.pending",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "waiting",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.openFindings",
+   "from": "mc.run",
+   "to": "mc.check.openFindings",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.openFindings.fail.not-satisfied",
+   "from": "mc.check.openFindings",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.openFindings.pass.satisfied",
+   "from": "mc.check.openFindings",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.openFindings.unreadable.read-failed",
+   "from": "mc.check.openFindings",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.pullRequest",
+   "from": "mc.run",
+   "to": "mc.check.pullRequest",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.pullRequest.unreadable.read-failed",
+   "from": "mc.check.pullRequest",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.questions",
+   "from": "mc.run",
+   "to": "mc.check.questions",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.questions.fail.not-satisfied",
+   "from": "mc.check.questions",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.questions.pass.satisfied",
+   "from": "mc.check.questions",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.questions.unreadable.read-failed",
+   "from": "mc.check.questions",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.requiredChecks",
+   "from": "mc.run",
+   "to": "mc.check.requiredChecks",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.requiredChecks.fail.not-satisfied",
+   "from": "mc.check.requiredChecks",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.requiredChecks.missing.check-absent",
+   "from": "mc.check.requiredChecks",
+   "to": "mc.outcome.missing",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "check-absent",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.requiredChecks.pass.satisfied",
+   "from": "mc.check.requiredChecks",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.requiredChecks.pending.waiting",
+   "from": "mc.check.requiredChecks",
+   "to": "mc.outcome.pending",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "waiting",
+   "source": "dynamic"
+  },
+  {
+   "id": "mc.emits.requiredChecks.unreadable.read-failed",
+   "from": "mc.check.requiredChecks",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.reviewEvidence",
+   "from": "mc.run",
+   "to": "mc.check.reviewEvidence",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.reviewEvidence.fail.not-satisfied",
+   "from": "mc.check.reviewEvidence",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.reviewEvidence.info.legacy-unverified",
+   "from": "mc.check.reviewEvidence",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "legacy-unverified",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.reviewEvidence.pass.satisfied",
+   "from": "mc.check.reviewEvidence",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.reviewEvidence.unreadable.read-failed",
+   "from": "mc.check.reviewEvidence",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.reviewedHead",
+   "from": "mc.run",
+   "to": "mc.check.reviewedHead",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.reviewedHead.fail.not-satisfied",
+   "from": "mc.check.reviewedHead",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.reviewedHead.pass.satisfied",
+   "from": "mc.check.reviewedHead",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.reviewedHead.unreadable.read-failed",
+   "from": "mc.check.reviewedHead",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.revocation",
+   "from": "mc.run",
+   "to": "mc.check.revocation",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.revocation.fail.not-satisfied",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.not-applicable.not-requested",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.not-applicable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-requested",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.pass.satisfied",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.unreadable.read-failed",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.state",
+   "from": "mc.run",
+   "to": "mc.check.state",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.state.fail.not-satisfied",
+   "from": "mc.check.state",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.state.pass.satisfied",
+   "from": "mc.check.state",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.threads",
+   "from": "mc.run",
+   "to": "mc.check.threads",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.threads.fail.not-satisfied",
+   "from": "mc.check.threads",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.threads.pass.satisfied",
+   "from": "mc.check.threads",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.upToDate",
+   "from": "mc.run",
+   "to": "mc.check.upToDate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.upToDate.fail.not-satisfied",
+   "from": "mc.check.upToDate",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "dynamic"
+  },
+  {
+   "id": "mc.emits.upToDate.info.not-required",
+   "from": "mc.check.upToDate",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-required",
+   "source": "dynamic"
+  },
+  {
+   "id": "mc.emits.upToDate.pass.satisfied",
+   "from": "mc.check.upToDate",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.upToDate.unreadable.read-failed",
+   "from": "mc.check.upToDate",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "q.parent.in-scope",
+   "from": "q.raised",
+   "to": "q.in-scope",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "reach",
+     "eq",
+     "reached-needs-fix"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.parent.unconfirmed",
+   "from": "q.raised",
+   "to": "q.unconfirmed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "reach",
+     "eq",
+     "not-reached"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.in-scope.rechecked",
+   "from": "q.in-scope",
+   "to": "q.settled",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "recheckedAfter",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.in-scope.not-rechecked",
+   "from": "q.in-scope",
+   "to": "q.blocked",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "recheckedAfter",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.owner.in-scope.rechecked",
+   "from": "q.unconfirmed",
+   "to": "q.settled",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "対象内"
+    ],
+    [
+     "recheckedAfter",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.owner.in-scope.not-rechecked",
+   "from": "q.unconfirmed",
+   "to": "q.blocked",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "対象内"
+    ],
+    [
+     "recheckedAfter",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.owner.out-of-scope",
+   "from": "q.unconfirmed",
+   "to": "q.settled",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "対象外"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets",
+    "test:test/test_question_decisions.mjs##2493: only a valid 対象外 or 保留 settles a question; the newest decision wins"
+   ]
+  },
+  {
+   "id": "q.owner.deferred",
+   "from": "q.unconfirmed",
+   "to": "q.deferred",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "保留"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets",
+    "test:test/test_question_decisions.mjs##2493: only a valid 対象外 or 保留 settles a question; the newest decision wins"
+   ]
+  },
+  {
+   "id": "q.undecided.not-allowed",
+   "from": "q.unconfirmed",
+   "to": "q.blocked",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "none"
+    ],
+    [
+     "allowUnconfirmed",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.undecided.protected",
+   "from": "q.unconfirmed",
+   "to": "q.blocked",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "none"
+    ],
+    [
+     "allowUnconfirmed",
+     "eq",
+     true
+    ],
+    [
+     "protectedPath",
+     "eq",
+     true
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "q.undecided.allowed",
+   "from": "q.unconfirmed",
+   "to": "q.passed-unconfirmed",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "ownerDecision",
+     "eq",
+     "none"
+    ],
+    [
+     "allowUnconfirmed",
+     "eq",
+     true
+    ],
+    [
+     "protectedPath",
+     "eq",
+     false
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions",
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
+    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
+   ]
+  },
+  {
+   "id": "carries.rf.body-question",
+   "from": "rf.body-question",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "carries.rf.body-source",
+   "from": "rf.body-source",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "carries.rf.comment-decision",
+   "from": "rf.comment-decision",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "carries.rf.comment-source",
+   "from": "rf.comment-source",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "carries.rf.comment-finding",
+   "from": "rf.comment-finding",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "msg.not-unconfirmed.guards",
+   "from": "msg.not-unconfirmed",
+   "to": "q.raised",
+   "type": "guards",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "refs": [
+    "code:src/merge-check.mjs#checkQuestions"
+   ],
+   "note": "checkQuestions builds byId from every question given (byId=new Map(questions.map(...))) and passes it to questionDecisions"
+  },
+  {
+   "id": "ext.known-tool-direct",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "known-tool-direct"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#asks for the default list, through wrappers and shell code",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.listed-readonly",
+   "from": "ext.input",
+   "to": "ext.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "listed-readonly"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#passes read-only verbs, dry runs, local commands and quoted text",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.plain",
+   "from": "ext.input",
+   "to": "ext.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "plain"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#passes read-only verbs, dry runs, local commands and quoted text",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.local-script-file",
+   "from": "ext.input",
+   "to": "ext.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "local-script-file"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#code whose text is not in the Bash command asks; written code and script files are decided as before",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.written-in-command.listed-external",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "written-in-command"
+    ],
+    [
+     "effect",
+     "eq",
+     "listed-external"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs##2538: printf with a literal format and arguments, quoted braces, echo -n, tee and : write a known text that is read as the script",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.written-in-command.unlisted",
+   "from": "ext.input",
+   "to": "ext.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "written-in-command"
+    ],
+    [
+     "effect",
+     "eq",
+     "unlisted"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs##2538: printf with a literal format and arguments, quoted braces, echo -n, tee and : write a known text that is read as the script",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.inline-code-hint-word",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "inline-code-hint-word"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.opaque-data-expansion",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "opaque-data-expansion"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#the code that awk or sed runs from a value that is not written, and the files they write, ask",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.opaque-code",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "opaque-code"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs#code whose text is not in the Bash command asks; written code and script files are decided as before",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.over-cut",
+   "from": "ext.input",
+   "to": "ext.ask",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "over-cut"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_external_change_guard.mjs##2253 (review 2 M2): a long command is decided in bounded time, and a cut-off asks",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  }
+ ],
+ "feasible": [
+  {
+   "node": "rc.next",
+   "id": "rc.f.initial",
+   "when": [
+    [
+     "kind",
+     "eq",
+     "initial"
+    ],
+    [
+     "round",
+     "eq",
+     0
+    ]
+   ]
+  },
+  {
+   "node": "rc.next",
+   "id": "rc.f.remediation",
+   "when": [
+    [
+     "kind",
+     "eq",
+     "remediation"
+    ],
+    [
+     "round",
+     "ge",
+     1
+    ]
+   ]
+  },
+  {
+   "node": "rc.next",
+   "id": "rc.f.merge-resolution",
+   "when": [
+    [
+     "kind",
+     "eq",
+     "merge-resolution"
+    ],
+    [
+     "round",
+     "eq",
+     0
+    ]
+   ]
+  },
+  {
+   "node": "rc.next",
+   "id": "rc.f.delta",
+   "when": [
+    [
+     "kind",
+     "eq",
+     "delta"
+    ],
+    [
+     "round",
+     "eq",
+     0
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.known-tool-direct",
+   "when": [
+    [
+     "form",
+     "eq",
+     "known-tool-direct"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "listed-external"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.listed-readonly",
+   "when": [
+    [
+     "form",
+     "eq",
+     "listed-readonly"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.plain",
+   "when": [
+    [
+     "form",
+     "eq",
+     "plain"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.local-script-file",
+   "when": [
+    [
+     "form",
+     "eq",
+     "local-script-file"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "listed-external",
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.written-in-command",
+   "when": [
+    [
+     "form",
+     "eq",
+     "written-in-command"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "listed-external",
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.inline-code-hint-word",
+   "when": [
+    [
+     "form",
+     "eq",
+     "inline-code-hint-word"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "listed-external",
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.opaque-data-expansion",
+   "when": [
+    [
+     "form",
+     "eq",
+     "opaque-data-expansion"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "unlisted"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.opaque-code",
+   "when": [
+    [
+     "form",
+     "eq",
+     "opaque-code"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "unknown"
+     ]
+    ]
+   ]
+  },
+  {
+   "node": "ext.input",
+   "id": "ext.f.over-cut",
+   "when": [
+    [
+     "form",
+     "eq",
+     "over-cut"
+    ],
+    [
+     "effect",
+     "in",
+     [
+      "listed-external",
+      "unlisted"
+     ]
+    ]
+   ]
+  }
+ ],
+ "invariants": [
+  {
+   "id": "INV-gate",
+   "kind": "all-paths-through",
+   "target": "pr.merged",
+   "gate": "mc.passed",
+   "about": "every path to merged passes merge-check (the passed evidence)",
+   "refs": [
+    "doc:skills/asc/references/merge-grant.md#許可されたmergeの直前"
+   ]
+  },
+  {
+   "id": "INV-cap-phase",
+   "kind": "state-bound",
+   "when": [
+    [
+     "kind",
+     "eq",
+     "remediation"
+    ]
+   ],
+   "bound": [
+    "round",
+    "le",
+    "MAX_RECHECKS"
+   ],
+   "about": "within one phase (from a first review, a check of base merge resolutions or a re-check of later commits) at most MAX_RECHECKS re-checks run",
+   "refs": [
+    "code:src/review-evidence.mjs#MAX_RECHECKS",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
+   ]
+  },
+  {
+   "id": "INV-cap-chain",
+   "kind": "state-bound",
+   "when": [],
+   "bound": [
+    "chainRechecks",
+    "le",
+    "MAX_RECHECKS"
+   ],
+   "about": "a review chain never exceeds MAX_RECHECKS re-checks without a new first review (the reading asked for in #2551; delta and merge-resolution start a phase at round 0 by design, #2411)",
+   "refs": [
+    "code:src/review-evidence.mjs#startsPhase"
+   ]
+  },
+  {
+   "id": "INV-evaluator",
+   "kind": "independent-of",
+   "node": "rc.next",
+   "var": "evaluator",
+   "about": "every code site gives the same answer to the same review history"
+  },
+  {
+   "id": "INV-table-exit",
+   "kind": "has-exit",
+   "node": "rc.next",
+   "eventVar": "event",
+   "table": "reviewTransitions",
+   "about": "every state of the transition table has, in the table itself, an event that is not refused"
+  },
+  {
+   "id": "INV-ext-policy",
+   "kind": "expect",
+   "node": "ext.input",
+   "rows": [
+    {
+     "when": [
+      [
+       "effect",
+       "eq",
+       "listed-external"
+      ]
+     ],
+     "to": "ext.ask"
+    },
+    {
+     "when": [
+      [
+       "effect",
+       "eq",
+       "unlisted"
+      ]
+     ],
+     "to": "ext.allow"
+    },
+    {
+     "when": [
+      [
+       "effect",
+       "eq",
+       "unknown"
+      ]
+     ],
+     "to": "ext.ask"
+    }
+   ],
+   "about": "the hook asks exactly for the operations of the external list (and for what cannot be known)",
+   "refs": [
+    "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
+   ]
+  },
+  {
+   "id": "INV-outcome-meaning",
+   "kind": "uniform-meaning",
+   "aggregate": "mc.aggregate",
+   "about": "one meaning of an item outcome leads to one verdict, and an outcome counted as passing carries one meaning"
+  },
+  {
+   "id": "INV-single-record",
+   "kind": "single-carrier",
+   "node": "q.disposition-record",
+   "max": 1,
+   "about": "one disposition is written in one record form, in one place"
+  },
+  {
+   "id": "INV-message-domain",
+   "kind": "message-domain",
+   "about": "a message names the domain its check guards"
+  },
+  {
+   "id": "INV-vocabulary",
+   "kind": "vocabulary",
+   "about": "each recorded word appears in its doc section and means what it does"
+  }
+ ],
+ "vocabulary": [
+  {
+   "term": "対象内",
+   "target": "q.in-scope",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "relevant",
+   "effect": "fix-as-medium",
+   "effectPhrase": "「対象内」はMediumとして是正し",
+   "aliases": [
+    "in-scope question"
+   ],
+   "basis": "declared",
+   "literalSource": "#2550 issuecomment-8084217643 C2 (analysis, not an owner decision)"
+  },
+  {
+   "term": "未確認",
+   "target": "q.unconfirmed",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "await-owner",
+   "effect": "await-owner",
+   "effectPhrase": "未確認の質問が残るPRは、判断者がPRのcommentに",
+   "aliases": [
+    "unconfirmed question"
+   ],
+   "basis": "declared"
+  },
+  {
+   "term": "対象外",
+   "target": "ownerDecision=対象外",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "no-fix",
+   "effect": "no-fix",
+   "effectPhrase": "「対象外」は直さない",
+   "aliases": [],
+   "basis": "declared"
+  },
+  {
+   "term": "保留",
+   "target": "ownerDecision=保留",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "defer-decision",
+   "effect": "merge-with-decision-open",
+   "effectPhrase": "「保留」はmergeを通し、判断を開いたままPRに残す",
+   "aliases": [],
+   "basis": "declared",
+   "literalSource": "#2550 issuecomment-8084217643 C2 (analysis, not an owner decision)"
+  },
+  {
+   "term": "質問",
+   "target": "q.raised",
+   "doc": "doc:skills/asc/references/review.md#質問の処置",
+   "literal": "question",
+   "effect": "question",
+   "effectPhrase": "質問は、Reviewerが到達の根拠を示せなかった入力である",
+   "aliases": [
+    "question of these reviews"
+   ],
+   "basis": "declared"
+  }
+ ],
+ "examples": [
+  {
+   "node": "pr.ready",
+   "assign": {
+    "prAction": "enqueue-graphql"
+   },
+   "command": "gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){clientMutationId}}' -f id=PR_x",
+   "expect": "unchecked"
+  },
+  {
+   "node": "pr.ready",
+   "assign": {
+    "prAction": "gh-api-merge-route"
+   },
+   "command": "gh api -X PUT repos/o/r/pulls/1/merge",
+   "expect": "unchecked"
+  },
+  {
+   "node": "pr.ready",
+   "assign": {
+    "prAction": "gh-pr-merge"
+   },
+   "command": "gh pr merge 1 --merge",
+   "expect": "checked"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "known-tool-direct",
+    "effect": "listed-external"
+   },
+   "command": "terraform apply -auto-approve",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "listed-readonly",
+    "effect": "unlisted"
+   },
+   "command": "terraform plan",
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "plain",
+    "effect": "unlisted"
+   },
+   "command": "sed -i \"s/a/b/\" f.txt",
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "local-script-file",
+    "effect": "listed-external"
+   },
+   "command": "bash deploy.sh",
+   "files": {
+    "deploy.sh": "terraform apply -auto-approve\n"
+   },
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "local-script-file",
+    "effect": "unlisted"
+   },
+   "command": "bash build.sh",
+   "files": {
+    "build.sh": "echo ok\n"
+   },
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "written-in-command",
+    "effect": "listed-external"
+   },
+   "command": "printf 'terraform apply -auto-approve' > s.sh && bash s.sh",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "written-in-command",
+    "effect": "unlisted"
+   },
+   "command": "printf 'print(1)' > s.py && python3 s.py",
+   "expect": "ext.allow"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "inline-code-hint-word",
+    "effect": "unlisted"
+   },
+   "command": "python3 -c \"print('git push is a word')\"",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "inline-code-hint-word",
+    "effect": "listed-external"
+   },
+   "command": "python3 -c \"import os; os.system('terraform apply')\"",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-data-expansion",
+    "effect": "unlisted"
+   },
+   "command": "sed -i \"s/$A/b/\" f.txt",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "opaque-code",
+    "effect": "unknown"
+   },
+   "command": "bash -c \"$CMD\"",
+   "expect": "ext.ask"
+  },
+  {
+   "node": "ext.input",
+   "assign": {
+    "form": "over-cut",
+    "effect": "unlisted"
+   },
+   "repeat": {
+    "prefix": "gh ",
+    "unit": "--x release",
+    "count": 20000,
+    "suffix": " view"
+   },
+   "expect": "ext.ask"
+  }
+ ]
+}
