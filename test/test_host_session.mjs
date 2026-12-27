@@ -3442,17 +3442,21 @@ test('#2617: a reason with a fence mark or a verdict line stays inside the fence
 });
 
 // #2617 (review L2): a re-check split into parts reads the reasons once and gives them to every part's request.
-test('#2617: a split re-check gives the parent\'s reason to its parts, read once',async t=>{
+test('#2617: a split re-check gives the parent\'s reason to every part, read once',async t=>{
  const f=recheckFixture(t);git(f.primary,'remote','add','origin','https://github.com/o/r.git');
  const branch=git(f.target,'rev-parse','--abbrev-ref','HEAD');
  const first=await f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',{diffBase:f.branch,gh:bodyGh(branch,'')});
  assert.equal(first.result.status,'completed',first.result.error);
  bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,splitLines(file,70)])));
  let reads=0;const read=bodyGh(branch,'asc-question r0-Q1 対象内: 要求の文が求めている\n'),gh=args=>{if(args[1].startsWith('repos/o/r/pulls?'))reads++;return read(args);};
+ const sentBefore=fs.readFileSync(path.join(f.root,'input'),'utf8').length;
  const before=reads,run=await f.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1'],diffMaxBytes:12000,gh});
  assert.equal(run.result.status,'completed',JSON.stringify(run.result.failure));
  assert(run.status.parts.length>1,'split into parts');
- assert(run.sent.includes(REASON_LABEL)&&run.sent.includes('r0-Q1: 要求の文が求めている'),'a part request gives the reason');
+ // (review L3) Every part's request, not only the last one: the host input of this run holds one request per part.
+ const requests=fs.readFileSync(path.join(f.root,'input'),'utf8').slice(sentBefore).split('Review the specified worktree.').slice(1);
+ assert.equal(requests.length,run.status.parts.length,'one request per part');
+ for(const [i,request] of requests.entries())assert(request.includes(REASON_LABEL)&&request.includes('r0-Q1: 要求の文が求めている'),`part ${i+1} gives the reason`);
  // One read for the reasons and one for the decided questions, whatever the number of parts.
  assert(reads-before<=2,`read ${reads-before} times for ${run.status.parts.length} parts`);
 });
