@@ -3915,11 +3915,17 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command,words);if(u)unsure(bound,u);}
-  // #2640: an assignment that names a path and that a later git may see, for git after a clone: before a command or of
-  // export and the like, or a bare one of a variable of the environment (HOME=d; git status). A bare one of another
-  // variable (D=/tmp/w; git clone … "$D") is not given to git.
-  const bare=words.every(w=>/^[A-Za-z_]\w*=/.test(w));
-  if(words.some(w=>/^[A-Za-z_]\w*=/.test(w)&&(!bare||bound.envNames?.has(w.slice(0,w.indexOf('='))))&&namesPath(w.slice(w.indexOf('=')+1))))bound.setPath=true;
+  // #2640: an assignment that names a path and that a later git may see, for git after a clone (setPath): before a
+  // command or of export and the like, or a bare one of a variable that is exported: one of the environment (HOME=d;
+  // git status), one named by export, declare, typeset or local before or after it (X=d; export X), any after set -a
+  // or set -o allexport (review N2). Only a bare one of another variable (D=/tmp/w; git clone … "$D") is not given to git.
+  const bare=words.every(w=>/^[A-Za-z_]\w*=/.test(w)),names=words.map(w=>w.match(/^[A-Za-z_]\w*/)?.[0]);
+  if(words[0]==='set'&&words.some((w,i)=>/^-[A-Za-z]*a/.test(w)||w==='allexport'&&words[i-1]==='-o'))bound.exportAll=true;
+  if(/^(?:export|declare|typeset|local)$/.test(words[0]))for(const x of names.slice(1))if(x){(bound.exported??=new Set()).add(x);if(bound.barePaths?.has(x))bound.setPath=true;}
+  for(const [i,w] of words.entries())if(names[i]&&w[names[i].length]==='='&&namesPath(w.slice(names[i].length+1))){
+   if(!bare||bound.exportAll===true||bound.envNames?.has(names[i])||bound.exported?.has(names[i]))bound.setPath=true;
+   else (bound.barePaths??=new Set()).add(names[i]);
+  }
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files

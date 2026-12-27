@@ -1945,6 +1945,14 @@ test('after content from outside, a later command asks unless it is a data progr
   [`export GIT_CONFIG_GLOBAL=${W}/g.cfg; git clone ${U}/r.git ${W}; git status`,'an export before the clone'],
   [`git clone ${U}/r.git ${W}; HOME=${W}; git status`,'a bare assignment of a variable of the environment',{HOME:'/home/u'}],
   [`git clone ${U}/r.git ${W}; git -c core.hooksPath="$H" commit -m x`,'a variable in a value of -c'],
+  // review N2: a bare assignment that is exported by export X, declare -x X, typeset -x X or set -a / set -o allexport
+  [`git clone ${U}/r.git ${W}; XDG_CONFIG_HOME=${W}; export XDG_CONFIG_HOME; git status`,'export X after X=d'],
+  [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'export X before X=d'],
+  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; declare -x GIT_CONFIG_GLOBAL; git status`,'declare -x'],
+  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; typeset -x GIT_CONFIG_GLOBAL; git status`,'typeset -x'],
+  [`set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -a'],
+  [`set -ea; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -ea'],
+  [`set -o allexport; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -o allexport'],
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
  ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
