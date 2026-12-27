@@ -60,7 +60,7 @@ const opIn=(module,name)=>{
  * binding (never by the name as written), to one of these, and either the function is one that calls no function given
  * to it (NO_CALLBACK) or every argument is certainly not a function (a literal, a template, an arithmetic or a
  * comparison):
- *   modules    BUILTIN_MODULES, imported by a specifier Node defines (node:path, path). Not fs's access (it throws when
+ *   modules    BUILTIN_MODULES, imported by a specifier Node defines (node:path, path). Of fs only the functions listed by name (NO_CALLBACK_FS). Not fs's access (it throws when
  *              a permission is missing, so it is a check); no other module (assert, process, events, timers, console,
  *              vm, ... call other code, emit to listeners or throw to check)
  *   globals    BUILTIN_GLOBALS, ECMAScript names no declaration in the file gives. Not eval, Function, Reflect, Proxy,
@@ -79,10 +79,14 @@ const NO_CALLBACK_GLOBALS=table({
  Object:['keys','values','entries','fromEntries','assign','freeze','isFrozen','seal','isSealed','create','getPrototypeOf','getOwnPropertyNames','hasOwn','is'],
  Array:['isArray','of'],Map:[''],Set:[''],JSON:table({parse:1,stringify:1}),
 });
+/** fs's functions that call no function given to them, by name (no pattern: cp and glob take a filter). Not access. */
+const NO_CALLBACK_FS=table({
+ fs:['readFileSync','writeFileSync','appendFileSync','mkdirSync','mkdtempSync','existsSync','statSync','lstatSync','fstatSync','readdirSync','realpathSync','readlinkSync','openSync','closeSync','readSync','writeSync','fsyncSync','ftruncateSync','truncateSync','copyFileSync','renameSync','symlinkSync','linkSync','utimesSync','futimesSync','opendirSync','createReadStream','createWriteStream'],
+ 'fs/promises':['readFile','writeFile','appendFile','mkdir','mkdtemp','stat','lstat','readdir','realpath','readlink','open','copyFile','rename','symlink','link','utimes','truncate','opendir'],
+});
 const noCallback=(root,names,argc)=>{
  if(root.module){
-  if(root.module==='fs')return names.length===1&&names[0].endsWith('Sync')&&names[0]!=='accessSync';
-  if(root.module==='fs/promises')return names.length===1;
+  if(root.module==='fs'||root.module==='fs/promises')return names.length===1&&NO_CALLBACK_FS[root.module].includes(names[0]);
   return names.length>0;
  }
  const row=NO_CALLBACK_GLOBALS[root.global];
@@ -379,8 +383,11 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
     root=b.whole?{module:b.module}:{module:b.module,name:b.name};
     if(!b.whole)names=[b.name,...names];
     // fs.promises.x is fs/promises's x.
+    // fs.default.x and fs.promises.x are the module's x and fs/promises's x.
+    while(names[0]==='default')names=names.slice(1);
     if(root.module==='fs'&&names[0]==='promises'){root={module:'fs/promises'};names=names.slice(1);}
-    if(root.module.startsWith('fs')&&['access','accessSync'].includes(names[0]))return false;
+    // fs's access throws when a permission is missing: a check, wherever it is in the chain.
+    if(root.module.startsWith('fs')&&names.some(n=>n==='access'||n==='accessSync'))return false;
    }else return false;
   }else return false;
   return (root!==null&&noCallback(root,names,args.length))||args.every(notFunction);

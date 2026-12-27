@@ -732,6 +732,11 @@ test('a call that is certainly a built-in (a node: module through its binding, a
  assert.deepEqual(one("import assert from 'node:assert';\nexport function a(d){ assert(d); fs.rmSync(d); }"),['unsure',['assert']]);
  assert.deepEqual(one("import {strict} from 'node:assert';\nexport function a(d){ strict.ok(d); fs.rmSync(d); }"),['unsure',['strict.ok']]);
  assert.deepEqual(one("export function a(d){ fs.accessSync(d,fs.constants.W_OK); fs.rmSync(d); }"),['unsure',['fs.accessSync']]);
+ assert.deepEqual(one("export function a(d){ fs.default.accessSync(d); fs.rmSync(d); }"),['unsure',['fs.default.accessSync']]);
+ assert.deepEqual(one("import * as ns from 'node:fs';\nexport function a(d){ ns.default.promises.access(d); fs.rmSync(d); }"),['unsure',['ns.default.promises.access']]);
+ // fs's functions are known by name only: cp and glob call the filter they are given.
+ assert.deepEqual(one("export async function a(d,keep){ fs.cpSync(d,'x',{filter:keep}); fs.globSync(d,{exclude:keep}); await fs.promises.cp(d,'y',{filter:keep}); fs.rmSync(d); }"),['unsure',['fs.cpSync','fs.globSync','fs.promises.cp']]);
+ assert.deepEqual(one("export function a(d){ fs.default.readFileSync(d); fs.rmSync(d); }"),['unchecked',[]]);
  assert.deepEqual(one("import {promises as fsp, access} from 'node:fs';\nexport async function a(d){ await fs.promises.access(d); await fsp.access(d); access(d,()=>{}); fs.rmSync(d); }"),['unsure',['access','fs.promises.access','fsp.access']]);
  // node:test is a built-in only with its prefix; a module that is not a built-in is not one.
  assert.deepEqual(one("import os from 'os';\nimport x from 'nodex';\nexport function a(d){ os.tmpdir(); x.join(d); fs.rmSync(d); }"),['unsure',['x.join']]);
