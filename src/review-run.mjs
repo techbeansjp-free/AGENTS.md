@@ -236,9 +236,12 @@ const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
 /**
  * #2611: where the request of a new first review (the status.json of a first review) came from, for merge-check to show:
  * null when it is no restart (it carried no open finding and was not asked with a restart request of the record,
- * restart-<NNN>.md); else {file, origin}: 'review-run' (the request review-run wrote, unchanged: its restart-<NNN>.json
+ * restart-<NNN>.md), or when it is a first review review-run launched itself with its own request (request.md of a run
+ * directory of the record that holds review-run's binding.json: the retry of a re-check whose question evidence failed);
+ * else {file, origin}: 'review-run' (the request review-run wrote, unchanged: its restart-<NNN>.json
  * names its digest), 'changed' (review-run wrote it and it was changed after), 'unknown' (no such record: a request
- * written by hand, by an older review-run, or a carrying first review asked with any other file), 'missing' (gone).
+ * written by hand, by an older review-run, or a carrying first review asked with any other file than those above),
+ * 'missing' (gone).
  * It shows what the record says; a record written by hand to look like review-run's is not told apart.
  */
 export function restartRequestOrigin(status){
