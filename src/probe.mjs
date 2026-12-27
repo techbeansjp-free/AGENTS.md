@@ -217,18 +217,22 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  * not go on beside the next one. */
 const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
 /** The supervisor of an endWithCaller run: reads {argv, env} as one line on stdin, runs argv in its own group with its
- * stdout and stderr, and ends as argv ended (its code, or the same signal). A command that cannot start is reported on fd
- * 3, as JSON {error}. It prints nothing itself. Its stdin closing (the caller gone, or done) kills its group: itself and
- * the members, never another group, as it is a member. */
-const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os');
+ * stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or that it could not start
+ * ({error}). It does not re-raise the signal: one that Node ignores (SIGPIPE) or handles (SIGUSR1) would not end it. It
+ * prints nothing itself. Its stdin closing (the caller gone, or done) kills its group: itself and the members, never
+ * another group, as it is a member. */
+const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs');
 const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
-const fail=e=>{try{fs.writeSync(3,JSON.stringify({error:String(e&&e.message||e)}));}catch{}process.exit(1);};
+const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{}process.exit(0);};
+const fail=e=>report({error:String(e&&e.message||e)});
 let order='',child=null;
+// As text: a character split across two reads is joined before it is read.
+process.stdin.setEncoding('utf8');
 process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n');if(i<0)return;
  let argv,env;try{({argv,env}=JSON.parse(order.slice(0,i)));}catch(e){return fail(e);}
  try{child=spawn(argv[0],argv.slice(1),{env,stdio:['ignore','inherit','inherit']});}catch(e){return fail(e);}
  child.on('error',fail);
- child.on('exit',(code,signal)=>{if(signal)try{process.kill(process.pid,signal);}catch{}process.exit(signal?128+(os.constants.signals[signal]??0):code??1);});
+ child.on('exit',(code,signal)=>report({code,signal}));
 });
 for(const name of ['end','close','error'])process.stdin.on(name,end);`;
 export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,endWithCaller=false}){
@@ -269,9 +273,12 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   // A runner that ended normally can leave children behind in its group (no pipe held): take the group down too (POSIX).
   child.on('close',(code,signal)=>{
    if(timedOut||process.platform!=='win32')kill();
-   // The supervisor's report: the command did not start (as spawn's error without it).
-   let failed=null;if(report)try{failed=JSON.parse(report).error??null;}catch{failed=report;}
-   finish(failed&&!timedOut?{error:failed}:{code,signal,timedOut,tail:out.slice(-2000)});
+   // The supervisor's report: how the command ended, or that it did not start (as spawn's error without it). With no
+   // report (the supervisor killed at the bound or from outside) its own end stands.
+   let ended=null;if(supervised&&report)try{ended=JSON.parse(report);}catch{ended={error:`the run's supervisor gave no readable result: ${report.slice(0,200)}`};}
+   if(ended?.error&&!timedOut)return finish({error:ended.error});
+   if(ended&&!ended.error&&!timedOut)({code,signal}=ended);
+   finish({code,signal,timedOut,tail:out.slice(-2000)});
   });
  });
 }

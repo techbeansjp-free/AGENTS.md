@@ -77,7 +77,7 @@ test('runOnce with endWithCaller: the caller killed by SIGKILL ends the run and 
 
 // The result the gate reads stays as it was: the exit code, the signal, the output's tail, a command that cannot start,
 // the bound (recheckTestBound, #2509) and a worker left in the group after a normal exit.
-test('runOnce with endWithCaller: code, signal, tail, a missing command, the bound and a left worker are as without it',{...posix,timeout:60000},async t=>{
+test('runOnce with endWithCaller: code, signal (one Node ignores or handles too), tail, env, a missing command, the bound and a left worker are as without it',{...posix,timeout:60000},async t=>{
  const dir=tempDir('asc-gate-run-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  for(const endWithCaller of [false,true]){
   const o={binPath:false,timeoutMs:60000,tail:true,endWithCaller};
@@ -86,6 +86,18 @@ test('runOnce with endWithCaller: code, signal, tail, a missing command, the bou
   assert.match(ended.tail,/out/);assert.match(ended.tail,/err/);
   const signalled=await runOnce(dir,[process.execPath,'-e','process.kill(process.pid,"SIGTERM")'],o);
   assert.equal(signalled.signal,'SIGTERM',JSON.stringify(signalled));assert.equal(signalled.code,null);
+  // A signal Node ignores (SIGPIPE) or handles (SIGUSR1) ends the command: the same signal, not an exit code.
+  for(const name of ['PIPE','USR1']){
+   const r=await runOnce(dir,['sh','-c',`kill -${name} $$`],o);
+   assert.deepEqual({code:r.code,signal:r.signal},{code:null,signal:`SIG${name}`},`${name} ${endWithCaller}`);
+  }
+  // The command's environment as given, a multi-byte character across the reads of the order included.
+  const big='あ'.repeat(30000);
+  const seen=await runOnce(dir,[process.execPath,'-e','process.exit(process.env.ASC_BIG===process.argv[1]?0:5)',big],{...o,timeoutMs:60000});
+  assert.equal(seen.code,5,'the variable is not set: the check itself can fail');
+  process.env.ASC_BIG=big;
+  try{assert.equal((await runOnce(dir,[process.execPath,'-e','process.exit(process.env.ASC_BIG===process.argv[1]?0:5)',big],o)).code,0,String(endWithCaller));}
+  finally{delete process.env.ASC_BIG;}
   const missing=await runOnce(dir,['asc-no-such-runner-2627','x'],o);
   assert.match(String(missing.error),/ENOENT/,JSON.stringify(missing));
   const started=path.join(dir,`started-${endWithCaller}`);
