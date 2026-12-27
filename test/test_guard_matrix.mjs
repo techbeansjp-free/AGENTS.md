@@ -100,26 +100,41 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.equal(compare(denyAll,askAll,one,{realFs:true}).regressions.length,0);
  assert.throws(()=>mergeRows([{command:3,cwd:null,count:1,tool:'Bash'}]),/no command string/);
 });
-// the stub reaches a module only through its default import of node:fs; another form reads the real file system
-test('the stub reaches the guard: a source that imports node:fs otherwise is refused',()=>{
- assert.equal(stubReaches("import fs from 'node:fs';\nfs.statSync(p);"),true);
- for(const src of ["import {statSync} from 'node:fs';","import { readFileSync as r } from \"fs\";","import fsp from 'node:fs/promises';","const fs=require('fs');","await import('node:fs')"])
-  assert.equal(stubReaches(src),false,src);
+// every form that loads node:fs sees the stub (syncBuiltinESMExports carries it to the named exports and the namespace);
+// a module that loads another module of the file system (fs/promises) is refused
+test('the stub reaches every import form of node:fs; a source that loads fs/promises is refused',async()=>{
+ assert.equal(stubReaches("import fs from 'node:fs';"),true);
+ for(const src of ["import {statSync} from 'node:fs';","import fs,{statSync} from 'fs';","import * as fs from 'node:fs';","const fs=require('fs');"])
+  assert.equal(stubReaches(src),true,src);
+ for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')"])assert.equal(stubReaches(src),false,src);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
  for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
  for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);
+ const t=tempDir('asc-2640-');
+ try{
+  const f=path.join(t,'m.mjs'),gone=path.join(t,'no','such');
+  fs.writeFileSync(f,"import fs,{statSync} from 'node:fs';import * as ns from 'node:fs';\nexport const dirs=p=>[fs.statSync(p),statSync(p),ns.statSync(p)].map(s=>s.isDirectory());\n");
+  const m=await import(f);
+  assert.deepEqual(withFs(stubFs(t),()=>m.dirs(gone)),[true,true,true]);
+  assert.throws(()=>m.dirs(gone),{code:'ENOENT'});
+ }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 
 test('redact hides identifiers; reasonKey drops the variable parts',()=>{
  const s=redact(`cd /Users/name/projects/秘密 && git log 1a2b3c4d5e6f && gh pr view 2641 --repo org/repo https://github.com/org/repo/pull/9 a@b.com ghp_abcdefghijkl /private/tmp/claude-1/s/9/x.sh 'a long quoted message that says a lot'`+
-  ` && git clone git@github.com:acme/secret-repo.git && df -h /Volumes/ssd-01 && ssh admin@prod-db ls && GH_TOKEN=abc123 gh pr list && echo AKIAABCDEFGH1234 && cd ~/projects/myproj && node .worktrees/x-2640-slug/m.mjs && echo q1w2e3r4t5y6u7i8o9p0a`,4000);
- for(const leak of ['Users/name','秘密','1a2b3c4d','2641','org/repo','a@b.com','ghp_','claude-1','long quoted','acme','secret-repo','ssd-01','admin','prod-db','abc123','AKIA','myproj','2640-slug','q1w2e3'])
+  ` && git clone git@github.com:acme/secret-repo.git && df -h /Volumes/ssd-01 && ssh admin@prod-db ls && GH_TOKEN=abc123 gh pr list && echo AKIAABCDEFGH1234 && cd ~/projects/myproj && node .worktrees/x-2640-slug/m.mjs && echo q1w2e3r4t5y6u7i8o9p0a && gh repo list --owner=acme-internal --org=acme2 --user=someone`,4000);
+ for(const leak of ['Users/name','秘密','1a2b3c4d','2641','org/repo','a@b.com','ghp_','claude-1','long quoted','acme','secret-repo','ssd-01','admin','prod-db','abc123','AKIA','myproj','2640-slug','q1w2e3','acme-internal','acme2','someone'])
   assert.ok(!s.includes(leak),`${leak}: ${s}`);
- assert.match(s,/<url>/);assert.match(s,/<path>\.mjs/);assert.match(s,/GH_TOKEN=<value>/);
+ assert.match(s,/<url>/);assert.match(s,/node <path>\.mjs/);assert.match(s,/GH_TOKEN=<value>/);assert.match(s,/--owner=<value>/);
+ assert.equal(redact(`cd /a/b && gh pr view 12 --repo o/r 2>/dev/null | head -n 3; echo 'x y'`),'cd <path> && gh <arg> <arg> <n> --repo <path> 2> <path> | head -n <n> ; echo <text>');
  // linear in the length of a run that a pattern could start in at every position
- for(const [label,make] of [['word then @',n=>'x'.repeat(n)+'@'],['letters',n=>'a'.repeat(n)],['slashes',n=>'x/'.repeat(n)],['assignments',n=>'a='.repeat(n)]])
+ for(const [label,make] of [['word then @',n=>'x'.repeat(n)+'@'],['letters',n=>'a'.repeat(n)],['slashes',n=>'x/'.repeat(n)],['assignments',n=>'a='.repeat(n)],['open quotes',n=>"'a ".repeat(n)],['substitutions',n=>'$('.repeat(n)],['operators',n=>'a|'.repeat(n)],['here-documents',n=>'cat <<E\n'+'x\n'.repeat(n)]])
   assertLinear(c=>redact(c),make,label);
- assert.equal(redact('x'.repeat(300)).length,241);
+ assert.equal(redact('a '.repeat(300)).length,241);
+ // a here-document's body is hidden whole (its lines are not read as commands); a here-string is a word
+ assert.equal(redact("cat > /tmp/x.py <<'EOF'\nimport secretthing\nEOF\npython3 /tmp/x.py"),'cat > <path>.py << <delimiter> <here-document> ; python3 <path>.py');
+ assert.equal(redact('cat <<-END\n\tfoo bar\n\tEND\nls'),'cat << <delimiter> <here-document> ; ls');
+ assert.equal(redact('cat <<<word'),'cat <<< <arg>');assert.equal(redact('x'.repeat(300)),'<arg>');
  assert.equal(reasonKey(null),null);
  assert.equal(reasonKey('ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：実行内容が静的に決まらないcommand（a：b）。これは'),'実行内容が静的に決まらないcommand（a）');
 });

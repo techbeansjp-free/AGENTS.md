@@ -19,11 +19,12 @@
  * Usage: node scripts/guard-replay.mjs --base <root> --head <root> (--corpus <file>... | --synthetic) [--real-fs]
  *        [--out <report.json>] [--list <n>]
  *        node scripts/guard-replay.mjs --metrics <file.mjs>   (the tables and branches of a source file)
- * Exit 0: replayed; 1: a row went from pass to ask or deny, or from ask to deny (a regression); 2: bad input.
+ * Exit 0: replayed; 1: a regression (a row that newly stops: pass to ask, deny or error; or newly denies); 2: bad input.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {syncBuiltinESMExports} from 'node:module';
 import {parse} from '@babel/parser';
 import {rows as matrixRows} from './guard-matrix.mjs';
 
@@ -79,19 +80,22 @@ export function stubFs(cwd){
   readSync:()=>0,closeSync:()=>{},
  };
 }
-/** Runs f with node:fs replaced by stub (the guard imports the same node:fs object); restores it after. */
+/** Runs f with node:fs replaced by stub; restores it after. The properties of the node:fs object are replaced and
+ * syncBuiltinESMExports() carries them to the named exports and the namespace, so every import form (import fs, import
+ * {statSync}, import * as fs, require) sees the stub. */
 export function withFs(stub,f){
  const saved={};
  for(const k of Object.keys(stub)){saved[k]=fs[k];fs[k]=stub[k];}
- try{return f();}finally{for(const k of Object.keys(saved))fs[k]=saved[k];}
+ syncBuiltinESMExports();
+ try{return f();}finally{for(const k of Object.keys(saved))fs[k]=saved[k];syncBuiltinESMExports();}
 }
 
 // --- decisions ---
-// The stub replaces the properties of the node:fs object, which a module sees only through its default import (import
-// fs from 'node:fs'): a named import, node:fs/promises or require would read the real file system, so such a root is
-// refused (the replay would not be deterministic).
+// The stub reaches every form that loads node:fs (withFs), not another module of the file system (fs/promises; the
+// guard reads synchronously): a module that names one is refused, so the replay stays deterministic. Any specifier
+// that starts with fs/ or node:fs/ is such a module.
 export function stubReaches(src){
- return !/\bimport\s*\{[^}]*\}\s*from\s*['"](?:node:)?fs(?:\/promises)?['"]|from\s*['"](?:node:)?fs\/promises['"]|\brequire\(\s*['"](?:node:)?fs|\bimport\(\s*['"](?:node:)?fs/.test(src);
+ return !/['"](?:node:)?fs\/[^'"]*['"]/.test(src);
 }
 /** The local modules that file loads, itself included (static and dynamic imports of a relative path), transitively. */
 export function localImports(file){
@@ -100,14 +104,14 @@ export function localImports(file){
   const f=todo.pop();
   if(seen.has(f))continue;
   seen.add(f);
-  for(const m of fs.readFileSync(f,'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)['"](\.{1,2}\/[^'"]+)['"]/gm))todo.push(path.resolve(path.dirname(f),m[1]));
+  for(const m of fs.readFileSync(f,'utf8').matchAll(/(?:\bfrom[ \t]*|\bimport[ \t]*\([ \t]*|^[ \t]*import[ \t]*)['"](\.{1,2}\/[^'"]+)['"]/gm))todo.push(path.resolve(path.dirname(f),m[1]));
  }
  return [...seen].sort();
 }
 export async function loadGuard(root,{realFs=false}={}){
  const entry=path.join(path.resolve(root),'src','external-change-guard.mjs');
  if(!realFs)for(const f of localImports(entry))
-  if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} reads node:fs other than by its default import; the stub would not reach it (use --real-fs)`);
+  if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} loads a module of the file system other than node:fs; the stub would not reach it (use --real-fs)`);
  const mod=await import(pathToFileURL(entry).href);
  if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
  return mod;
@@ -135,29 +139,70 @@ export function reasonKey(reason){
 }
 
 // --- redaction: the identifiers of a real command are not written to a report ---
-/** The command with its identifiers hidden: tokens (by a known prefix, or a long run of letters and digits), URLs,
- * remote paths (user@host:path), e-mail addresses and user@host, the values of assignments (NAME=value) and of --repo,
- * --owner, -R …, every path (a word with a /: only its extension is kept), hashes, numbers of 3 or more digits, quoted
- * text and non-ASCII words. Each pattern starts at a fixed character or a lookbehind, so the scan is linear (a \b before
- * a run of digits fails inside it). */
+/** The command with everything but its shape hidden (hide by default): the shell operators and redirections, the name
+ * of each command (its first word, a lowercase name of up to 24 characters), the names of flags (-x, --name; the value
+ * after = is hidden) and of variables assigned (NAME=; the value is hidden) are kept; every other word becomes a
+ * placeholder of its kind: <url>, <path> (with the extension of its last part), <n> (digits), <text> (quoted), <arg>;
+ * the body of a here-document is <here-document>. One pass over the text (linear). */
 export function redact(s,max=240){
- const W="[^\\s'\"`;|&()<>]";
- let t=String(s)
-  .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abp]-|AKIA)[A-Za-z0-9_-]{4,}/g,'<secret>')
-  .replace(/(?<![A-Za-z0-9_-])(?=[A-Za-z_-]*\d)(?=[0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}/g,'<secret>')
-  .replace(new RegExp(`(?<![\\w+.-])[a-z][\\w+.-]*://${W}*`,'gi'),'<url>')
-  .replace(new RegExp(`(?<![\\w.+-])[\\w.+-]+@[\\w.-]+:${W}*`,'g'),'<remote>')
-  .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+/g,'<user@host>')
-  .replace(/(?<![\w-])([A-Za-z_][A-Za-z0-9_]*)=[^\s;|&()]+/g,'$1=<value>')
-  .replace(/(\s(?:--repo|-R|--owner|--org|--user)\s)[^\s'"`;|&()]+/g,'$1<name>')
-  .replace(new RegExp(`(?<!${W})${W}*/${W}*`,'g'),m=>{const e=/\.([A-Za-z0-9]{1,6})$/.exec(m);return '<path>'+(e?'.'+e[1]:'');})
-  .replace(/\b[0-9a-f]{7,64}\b/gi,'<hash>')
-  .replace(/\b\d{3,}\b/g,'<n>')
-  .replace(/'[^'\n]{24,}'/g,"'<text>'").replace(/"[^"\n]{24,}"/g,'"<text>"')
-  .replace(/[^\x00-\x7F]+/g,'<word>')
-  .replace(/\s+/g,' ');
+ const out=[],src=String(s);
+ let i=0,head=true;
+ const pending=[];
+ const OPS=['&&','||',';;','|&','|','&',';','(',')','\n'];
+ const REDIR=/^(?:\d*(?:>>|>&|<&|>\||<<<|<<|>|<)|&>>|&>)/;
+ while(i<src.length){
+  if(src[i]===' '||src[i]==='\t'){i++;continue;}
+  const op=OPS.find(o=>src.startsWith(o,i));
+  if(op==='\n'&&pending.length){
+   // the bodies of the here-documents started on this line, each up to its delimiter line
+   i++;
+   for(const d of pending.splice(0)){
+    let e=i;
+    for(;;){const n=src.indexOf('\n',e),line=src.slice(e,n<0?src.length:n);if(line.replace(/^\t+/,'')===d||n<0){e=n<0?src.length:n+1;break;}e=n+1;}
+    out.push('<here-document>');i=e;
+   }
+   out.push(';');head=true;continue;
+  }
+  if(op){out.push(op==='\n'?';':op);i+=op.length;head=true;continue;}
+  const r=REDIR.exec(src.slice(i,i+8));
+  if(r){
+   out.push(r[0]);i+=r[0].length;
+   if(/(?:^|[^<])<<$/.test(r[0])){
+    while(src[i]===' '||src[i]==='-')i++;
+    const m=/^(['"]?)([A-Za-z0-9_.-]+)\1/.exec(src.slice(i,i+80));
+    if(m){pending.push(m[2]);out.push('<delimiter>');i+=m[0].length;}
+   }
+   continue;
+  }
+  // a word: up to a blank or an operator, quotes and $( ) kept inside it
+  let j=i,quoted=false,depth=0;
+  while(j<src.length){
+   const c=src[j];
+   if(c==="'"||c==='"'){const k=src.indexOf(c,j+1);quoted=true;j=k<0?src.length:k+1;continue;}
+   if(c==='\\'){j+=2;continue;}
+   if(src.startsWith('$(',j)){depth++;j+=2;continue;}
+   if(c===')'&&depth>0){depth--;j++;continue;}
+   if(depth===0&&(c===' '||c==='\t'||c==='\n'||c===';'||c==='|'||c==='&'||c==='('||c===')'||c==='<'||c==='>'))break;
+   j++;
+  }
+  const w=src.slice(i,j);i=j;
+  const assign=/^([A-Za-z_][A-Za-z0-9_]*)=/.exec(w);
+  if(head&&assign){out.push(`${assign[1]}=<value>`);continue;}
+  if(head){out.push(/^[a-z][a-z0-9.+-]{0,23}$/.test(w)?w:kind(w,quoted));head=false;continue;}
+  const flag=/^(--?[A-Za-z][A-Za-z0-9-]*)(=.*)?$/.exec(w);
+  if(flag&&!quoted){out.push(flag[2]===undefined?flag[1]:`${flag[1]}=<value>`);continue;}
+  out.push(kind(w,quoted));
+ }
+ let t=out.join(' ');
  if(t.length>max)t=t.slice(0,max)+'…';
  return t;
+}
+function kind(w,quoted){
+ if(quoted)return '<text>';
+ if(/^[a-z][\w+.-]*:\/\//i.test(w))return '<url>';
+ if(w.includes('/')){const e=/\.([A-Za-z0-9]{1,6})$/.exec(w);return '<path>'+(e?'.'+e[1]:'');}
+ if(/^\d+$/.test(w))return '<n>';
+ return '<arg>';
 }
 
 /** Compares the decisions of base and head on rows. */
