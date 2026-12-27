@@ -331,12 +331,13 @@ export function decidedQuestionsSection(decided){
  * #2510: the earlier High and Medium findings the decision owner bound to a decided question (asc-question-finding;
  * question-decisions.mjs), so that the Reviewer does not report them again: before this, a finding with the same content as
  * a question decided 対象外 went to every later review as unresolved and came back as a Medium each time, and nothing could
- * settle it. merge-check reads the decisions on GitHub again (review.decidedFindings).
+ * settle it. Also those the decision owner decided directly (asc-finding-decision: no question, a target Issue).
+ * merge-check reads the decisions on GitHub again (review.decidedFindings).
  */
 export function decidedFindingsSection(decided){
  if(!decided?.size)return '';
- const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): bound to ${f.question}, decided ${f.decision} (${f.where} by ${f.by}, ${f.at})`);
- return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner bound these earlier findings to a question they decided, in a PR comment; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
+ const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): ${f.question?`bound to ${f.question}, decided ${f.decision}`:`decided ${f.decision}${f.issue?`, taken by Issue #${f.issue}`:''}`} (${f.where} by ${f.by}, ${f.at})`);
+ return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner decided these earlier findings in a PR comment, directly or by binding each to a question they decided; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 /**
@@ -1293,7 +1294,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
-  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,decision:f.decision,raisedAt:f.raisedAt??null}))}:{}),
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).
