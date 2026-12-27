@@ -1965,6 +1965,8 @@ test('content from outside asks where it reaches a command that may run it, and 
   [`${dl(`${W}/x.py`)}; echo "import sys; sys.path.insert(0,'${W}')" | python3`,'a known text piped in names it'],
   [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'git after an export that names it'],
   [`${dl('/tmp/a2640/m')}; cp /tmp/a2640/m /tmp/b2640/Makefile; python3 other.py`,'the target of cp is not known'],
+  ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
+   .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
  ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
  // a link: the place and the command compare by their real paths
  const T=tempDir('asc-2640-');t.after(()=>fs.rmSync(T,{recursive:true,force:true}));

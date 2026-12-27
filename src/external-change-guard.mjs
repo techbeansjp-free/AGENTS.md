@@ -2768,9 +2768,9 @@ const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(ra
 // --x=… values and the values of git -c are (of git only the values of -c: git commit --file=m.txt reads a message). A
 // file that the command itself writes again is not loaded by it.
 const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容・変数等で決まる内容を書いたfileに、後のcommandが届き得る（その場所で動く・語や値で名指す・場所が分からない）');
-// #2640: git (its own rule in writtenUse) and the reserved words of the shell that open or close a compound command (for
-// x in …, done, fi: they read no file)
-const AFTER_WRITE_SAFE=new Set(('for while until select case if { } done fi esac git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
+// #2640: git (its own rule in writtenUse) and the reserved words of the shell that are read as a command (for x in …,
+// select, case x in, done, fi, esac: they read no file; the command after if, while, until or { is read as itself)
+const AFTER_WRITE_SAFE=new Set(('for select case done fi esac git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
  'host say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
  'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
 const LOADS=new Map([['curl',/^(?:--engine|--config|-[^-]*K)/],['wget',/^(?:--use-askpass|--config|--execute|-[^-]*e)/],['zip',/^(?:-TT|--unzip-command)/],
