@@ -134,7 +134,9 @@ const sleepSync=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms
 const sleepAsync=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
 const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
-const listJson=dir=>{try{return fs.readdirSync(dir).filter(n=>n.endsWith('.json')).sort();}catch{return [];}};
+// A directory that cannot be read stops the run (ASC_TEST_SLOT_SETTING): read as empty, its runs would count no holders
+// and find no place in the queue, and wait past any limit. A directory that is gone has no files.
+const listJson=dir=>{try{return fs.readdirSync(dir).filter(n=>n.endsWith('.json')).sort();}catch(error){if(error.code==='ENOENT')return [];throw settingError(`試験の枠のdirectory（${dir}）を読めない（${error.code}）。この利用者が読み書きできるようにするか、消して作り直させる。`);}};
 const remove=file=>{try{fs.unlinkSync(file);}catch{/* gone already */}};
 
 /**
@@ -205,7 +207,8 @@ export function testSlotLease(options={}){
    try{
     // Counted again under the lock: another run may have taken a slot since.
     const count=heldNow();
-    if(count<s.settings.slots){
+    // The limit is checked again here: the lock and the count may have taken it past the limit.
+    if(count<s.settings.slots&&now()-s.began<s.settings.waitMs){
      const file=path.join(dir,'held',`${randomUUID()}.json`);
      fs.writeFileSync(file,JSON.stringify(s.record),{flag:'wx',mode:0o600});
      heldFile=file;remove(ticket);ticket=null;

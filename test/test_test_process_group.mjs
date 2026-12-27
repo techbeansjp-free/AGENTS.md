@@ -207,3 +207,18 @@ groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.
  while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
  assert.equal(running(fs,member),false,`the member (${member}) of the killed caller's test must end`);
 });
+
+// #2606: the caller names its pid in the order, so a helper whose parent is already another process when it starts (its
+// caller was killed before the helper first read its parent) ends the test's group too.
+test('a helper whose caller is not its parent from the start ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawnSync}=await import('node:child_process');
+ const helper=new URL('../src/test-process-group.mjs',import.meta.url).pathname,resultFile=path.join(g.dir,'result.json');
+ // The caller named is a pid that is not the helper's parent (this test process is): as a caller already gone.
+ const order={command:`${node} stubborn.cjs pid & wait`,args:[],shell:true,timeout:60000,graceMs:1000,slots:['ignore','ignore','ignore'],resultFile,caller:1};
+ const started=Date.now();
+ const r=spawnSync(process.execPath,[helper],{cwd:g.dir,input:JSON.stringify(order),encoding:'utf8',timeout:50000});
+ assert.equal(r.status,143,`the helper stops as on SIGTERM (${r.status} ${r.signal} ${r.stderr})`);
+ assert(Date.now()-started<40000,'it does not run to the limit');
+ if(fs.existsSync(path.join(g.dir,'pid')))assert.equal(alive(g.pid('pid')),false,'the member of the test group must end');
+});

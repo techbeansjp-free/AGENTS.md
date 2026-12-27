@@ -6,6 +6,7 @@ import {testSlotLease,slotLock,slotSettings,slotDirectory,defaultSlots,processId
 import {runVerification} from '../src/review-run.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
+import {endedState,readStat} from '../src/proc-stat.mjs';
 
 const MODULE=pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)),'..','src','test-slots.mjs')).href;
 const scratch=t=>{const dir=tempDir('asc-test-slots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};
@@ -282,8 +283,10 @@ const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'
  const result=localCheck(r.dir,{head:r.head,base:r.head,decide:()=>null,slot:testSlotLease({env:machine(scratch(t),{ASC_TEST_SLOTS:'0'})})});
  const left=Number(fs.readFileSync(pidFile,'utf8'));t.after(()=>{try{process.kill(left,'SIGKILL');}catch{/* ended */}});
  assert.equal(result.passed,true,JSON.stringify(result));
- let alive=true;try{process.kill(left,0);}catch{alive=false;}
- assert.equal(alive,false,`the process the test left (${left}) must have ended with local-check's test`);
+ // Ended: ESRCH, or on Linux a zombie not yet reaped (an orphan under a PID 1 or a subreaper that does not reap).
+ const ended=()=>{try{process.kill(left,0);}catch(error){return error.code==='ESRCH';}return process.platform==='linux'&&endedState(readStat(`/proc/${left}/stat`)?.state);};
+ const until=Date.now()+5000;while(!ended()&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
+ assert.equal(ended(),true,`the process the test left (${left}) must have ended with local-check's test`);
 });
 
 test("host-session's re-check gate runs the declared test inside a slot, and past the wait stops before it without using the re-check",async t=>{
@@ -325,4 +328,20 @@ test('a slot freed after the wait limit is not taken; the run stops instead',t=>
  const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>clock,sleep:()=>{clock+=1100;fs.rmSync(live,{force:true});},pollMs:1100,report:()=>{}});
  assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
  assert.deepEqual(files(held),[],'no slot was taken');
+});
+
+// The limit is checked again under the lock: a run whose lock and count take it past the limit takes no slot.
+test('a run past the limit while it held the lock takes no slot',t=>{
+ const dir=scratch(t),lock=path.join(dir,'slots','lock.json');let past=false;
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>(past||=fs.existsSync(lock))?5000:0,sleep:()=>{},pollMs:1,report:()=>{}});
+ assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
+ assert.deepEqual(files(path.join(dir,'slots','held')),[],'no slot was taken');
+});
+
+// A slot directory that cannot be listed stops the run (it is not read as empty, which would wait past any limit).
+test('a queue that cannot be listed stops the run',{skip:(process.platform==='win32'||process.getuid?.()===0)&&'no mode bits that refuse the owner'},t=>{
+ const dir=scratch(t),queue=path.join(dir,'slots','queue');slotDirectory(machine(dir));fs.chmodSync(queue,0o300);
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),pollMs:1,report:()=>{}});
+ // The mode is put back before the scratch directory is removed.
+ try{assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/読めない（EACCES）/.test(e.message));}finally{fs.chmodSync(queue,0o700);}
 });

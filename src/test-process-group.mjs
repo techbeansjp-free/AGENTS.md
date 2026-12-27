@@ -56,7 +56,7 @@ export function groupSpawnSync(command,args,options){
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-'))),resultFile=path.join(dir,'result.json');
  let r,text=null;
  try{
-  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile}),
+  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile,caller:process.pid}),
    // The helper's own stdout is not read (a preload may print there); its stderr is kept for a helper that fails.
    stdio:['pipe','ignore','pipe',...passed],encoding:'utf8',maxBuffer:1024*1024,
    // A last bound only: the helper itself ends the group at the limit and after the grace period.
@@ -91,7 +91,7 @@ export function liveMembers(pgid,procDir='/proc'){
 
 /** The helper: reads its order on stdin, writes one JSON result to the file the order names. */
 function main(){
- const {command,args,shell,timeout,graceMs,slots,resultFile}=JSON.parse(fs.readFileSync(0,'utf8'));
+ const {command,args,shell,timeout,graceMs,slots,resultFile,caller}=JSON.parse(fs.readFileSync(0,'utf8'));
  const report=result=>fs.writeFileSync(resultFile,JSON.stringify(result),{flag:'wx',mode:0o600});
  let child;
  try{child=spawn(command,args,{shell,stdio:slots,detached:true});}
@@ -115,8 +115,9 @@ function main(){
  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
  // #2606: the caller (review-run) killed outright (SIGKILL sends no signal here) leaves the helper with another parent.
  // The test then ends with it, as on a signal: its slot of the machine-wide test slots (src/test-slots.mjs) is freed when
- // the caller is gone, so its test must not go on beside the next one.
- const parent=process.ppid,watch=setInterval(()=>{if(process.ppid!==parent)onSignal('SIGTERM');},PARENT_POLL_MS);
+ // the caller is gone, so its test must not go on beside the next one. The caller names its own pid in the order: a
+ // caller killed before the helper first reads its parent is seen too (the parent is then already another process).
+ const parent=Number.isSafeInteger(caller)?caller:process.ppid,watch=setInterval(()=>{if(process.ppid!==parent)onSignal('SIGTERM');},PARENT_POLL_MS);
  // groupLeft: the group still had members when the wait after SIGKILL ended (its stop is not confirmed).
  const finish=extra=>{
   if(finished)return;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);
