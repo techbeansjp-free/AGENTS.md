@@ -338,7 +338,7 @@ function ghVisit(command,depth,judge,clue,first){
  * src/gh-api-write.mjs, which the exec-time shim imports too), read with the same lexing, nesting and shell reading
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
-const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&WRITE_WORD.test(s)};
+const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&WRITE_WORD.test(s)};
 export function writeCalls(command,depth=0){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  return ghVisit(command,depth,(cw,tokens,code)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code))}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);

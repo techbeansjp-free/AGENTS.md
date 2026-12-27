@@ -212,7 +212,9 @@ function graphqlShape(docs,fields,names){
   return defaults.size>1?{unread:true}:defaults.size?{value:[...defaults][0]}:{absent:true};
  };
  let found=null;
- const worse=r=>{const order=['repoDelete','merge','force','default','refs','unread'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
+ // merge is last: ASC_MERGE_GUARD=0 leaves out the merge row only, so a document that also forces a ref (or holds any
+ // other row) must keep that row.
+ const worse=r=>{const order=['repoDelete','force','default','refs','unread','merge'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
  for(const doc of docs){
   const b=bare(doc);
   // A document without a mutation operation only reads (query{…}, {…}).
@@ -246,7 +248,10 @@ function routeOf(text,expand){
  t=t.replace(/^[a-z][\w+.-]*:\/\/[^/]*/i,'').replace(/^\/+/,'').replace(/^api\/v3\//i,'');
  t=t.replace(/[?#].*$/s,'');
  let segs;
- try{segs=t.split('/').filter(s=>s!=='').map(s=>s.includes(VAR)?VAR:decodeURIComponent(s));}catch{return {route:'unknown'};}
+ // An encoded / (git%2Frefs) is read as a separator, as a server that decodes the path before routing would; a . or ..
+ // segment, which a server may resolve, is not read.
+ try{segs=t.split('/').flatMap(s=>s.includes(VAR)?[VAR]:decodeURIComponent(s).split('/')).filter(s=>s!=='');}catch{return {route:'unknown'};}
+ if(segs.some(s=>s==='.'||s==='..'))return {route:'unknown'};
  // GitHub also takes repositories/<id> for repos/<owner>/<repo> (the same routes below it).
  if(segs[0]?.toLowerCase()==='repositories'&&segs.length>=2)segs=['repos',segs[1],segs[1],...segs.slice(2)];
  const lower=segs.map(s=>s.toLowerCase());
@@ -354,7 +359,8 @@ function repoSync(cw,shell){
   // A value joined to its option (--branch="$B") keeps the option's name unless it may split into more words.
   if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){if(!value||shell[i]?.split||shell[i]?.brace||shell[i]?.globs)changed=true;continue;}
   if(w==='-h'||w==='--help')return null;
-  if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;continue;}
+  // The value an option takes may split into more words (--branch $B, B='x --force'): they are not read.
+  if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;if(shell[i]?.split||shell[i]?.brace||shell[i]?.globs)changed=true;continue;}
   if(w==='--force'||/^--force=(?!false$)/.test(w))force=true;
   else if(!w.startsWith('-'))pos.push(w);
  }

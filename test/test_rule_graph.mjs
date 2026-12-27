@@ -277,7 +277,7 @@ test('each merge action of the examples is refused by a merge hook, or passes th
    // #2663: the gh api merge route is refused by ghWriteDecision (src/gh-api-write.mjs), which runs after these two.
    const decisions=[mergeDecision(input,options),mergeEvidenceDecision(input,options),ghWriteDecision(input,options)];
    if(x.expect==='unchecked'){
-    assert.deepEqual(decisions,[null,null],x.command);
+    assert.deepEqual(decisions,[null,null,null],x.command);
     assert.deepEqual(graph.edges.find(e=>e.from==='pr.ready'&&e.when.some(([v,,value])=>v==='prAction'&&value===x.assign.prAction)).evaluators,[]);
    }else assert.ok(decisions.some(d=>d?.decision==='deny'),x.command);
   }

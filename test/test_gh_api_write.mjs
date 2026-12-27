@@ -112,6 +112,12 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -f sha=abc -f force=false','ghapi.force'],
   // An alias keeps the field's name; another field after an operation named as a mutation is still read.
   [gql('mutation addComment{x: mergePullRequest(input:{pullRequestId:"P"}){clientMutationId}}'),'ghapi.merge'],
+  // An encoded / is a separator (a server may decode it before routing); a . or .. segment is not read.
+  ['gh api -X DELETE repos/o/r/git%2Frefs%2Fheads%2Fmain','ghapi.default'],
+  ['gh api -X DELETE repos/o/r/git/refs/heads/x/../main','ghapi.unread'],
+  ['gh api -X DELETE repos/o/r/./git/refs/heads/x','ghapi.unread'],
+  // The value of an option of gh repo sync that may split into words (B='x --force').
+  ['gh repo sync --branch $B','ghapi.unread'],
   // Wrappers and nested shells are read as for the merge guard.
   ['env GH_DEBUG= gh api -X DELETE repos/o/r','ghapi.repo'],
   [`sh -c "gh api -X DELETE repos/o/r/git/refs/heads/main"`,'ghapi.default'],
@@ -178,6 +184,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api -X PATCH "$URL" -f a=b','ghapi.unread','新しく止まる'],
   // A subcommand the shell may change, with a method after it (gh "$S" -X DELETE …, S=api).
   ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh $S -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
   ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
   // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
   ['gh api $URL','ghapi.unread','新しく止まる'],
@@ -265,6 +272,9 @@ test('the merge kind follows ASC_MERGE_GUARD; the others have no switch',t=>{
  const root=repo(t);
  assert.equal(decide(root,'gh api -X PUT repos/o/r/pulls/1/merge',{env:{ASC_MERGE_GUARD:'0'}}),null);
  assert.equal(decide(root,'gh api -X DELETE repos/o/r',{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
+ // A document that also forces a ref keeps that row when the merge row is off.
+ const both=decide(root,gql('mutation{mergePullRequest(input:{pullRequestId:"P"}){clientMutationId} updateRef(input:{refId:"R",oid:"a",force:true}){clientMutationId}}'),{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}});
+ assert.ok(kindsOf(both).includes('ghapi.force'),JSON.stringify(both));
 });
 
 test('code below the depth read that may hold one of the calls is refused',t=>{

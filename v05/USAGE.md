@@ -1066,7 +1066,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 
 同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。「gh・gitの起動時の確認」の節のshimを入れていれば、shimも起動時の引数を同じ表で判定し、hookの読めないwrapperの中の呼出しも止める。
 
-- mergeの経路：RESTの`pulls/<番号>/merge`への書込み、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`。合格した`merge-check`の記録と確認済みHEADを照合できないため、常に拒否する。ASCのmergeは`gh pr merge … --match-head-commit <完全SHA>`か、`merge-check`の`next`の`enqueuePullRequest`で行う（`enqueuePullRequest`は前の節のとおり記録と照合し、記録があれば通す）。`ASC_MERGE_GUARD=0`で、この項目だけ外れる。
+- mergeの経路：RESTの`pulls/<番号>/merge`への書込み、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`。合格した`merge-check`の記録と確認済みHEADを照合できないため、常に拒否する。ASCのmergeは`gh pr merge … --match-head-commit <完全SHA>`か、`merge-check`の`next`の`enqueuePullRequest`で行う（`enqueuePullRequest`は前の節のとおり記録と照合し、記録があれば通す）。`ASC_MERGE_GUARD=0`で、この項目だけ外れる（同じ切替えで、前の節の`gh pr merge`の拒否と`enqueuePullRequest`の記録の照合も外れる）。
 - force：RESTの`git/refs/<ref>`の`force`（`-F force=false`と無い場合を除く。`-f force=…`の文字列もforceとみなす）、GraphQLの`updateRef`の`force: true`、`gh repo sync --force`。作業用のbranchでも拒否する（`git push --force`と同じ扱い）。
 - 既定のbranch（`main`・`master`）：RESTの`git/refs/<ref>`の更新・削除、`git/refs`での作成（`ref`の値）、`merges`へのmerge（`base`の値）、GraphQLの`createRef`（`name`）・`mergeBranch`（`base`）。`heads/main`・`refs/heads/main`も同じbranchとして読む。作業用のbranchのforceなしの更新・作成・削除と、tagの作成は通す。
 - repositoryの削除：RESTの`DELETE repos/<owner>/<repo>`、GraphQLの`deleteRepository`（`gh repo delete`は今までどおり確認にする）。
