@@ -367,6 +367,27 @@ fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));process.kill(pr
  assert.equal(info.active,1);assert.deepEqual(lines,[],'it did not wait');
 });
 
+// The states of the processes (macOS: one ps for all) are read once per attempt for all its records, not once per record
+// each poll; a pid they show as Z holds no slot, and when they cannot be read every record counts as running.
+test('the process states are read once per attempt for all its records; a zombie among them holds no slot',t=>{
+ const dir=scratch(t),other=process.ppid;
+ plant(dir,1,'self',{pid:process.pid,start:processIdentity(process.pid)});
+ plant(dir,2,'other',{pid:other,start:processIdentity(other)});
+ fs.writeFileSync(path.join(dir,'slots','waiting',`${process.pid}-w.json`),JSON.stringify({pid:process.pid,start:processIdentity(process.pid)}));
+ let reads=0,clock=0;
+ // No answer: both holders count as running and the run waits; attempts at 0, 600 and 1200 ms read once each.
+ const blind=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'2',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>clock,sleep:ms=>{clock+=ms;},pollMs:600,report:()=>{},states:()=>{reads++;return null;}});
+ assert.throws(()=>blind.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
+ assert.equal(reads,3);
+ assert.deepEqual(holders(dir).sort(),['slot-1/self.json','slot-2/other.json']);
+ reads=0;
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'2'}),report:()=>assert.fail('it waited'),states:()=>{reads++;return new Map([[other,'Z+']]);}});
+ const info=lease.hold();t.after(()=>lease.release());
+ assert.equal(info.active,2);assert.equal(info.waiting,1);
+ assert.equal(reads,1,'one read for the two holders and the waiting run');
+ const held=holders(dir);assert.ok(held.includes('slot-1/self.json')&&!held.includes('slot-2/other.json'),held.join());
+});
+
 // A slot that comes free only after the limit is not taken: the test does not start past the wait it was given.
 test('a slot freed after the wait limit is not taken; the run stops instead',t=>{
  const dir=scratch(t),live=plant(dir,1,'live',{pid:process.pid,start:processIdentity(process.pid)});

@@ -85,16 +85,27 @@ export function processIdentity(pid,platform=process.platform){
 }
 
 /**
- * Whether pid is running: false when it is not there, and when it has ended and is not yet reaped (a zombie: kill(pid,0)
- * still answers for it; Linux reads Z or X from /proc, macOS Z from ps); on EPERM true (it is there). A state that
- * cannot be read counts as running.
+ * The state of every process as one ps shows it (macOS: pid -> stat, zombies included), or null when ps gave no answer.
+ * One call for all the records of a scan, not one per record: a poll each second on a loaded machine starts one process.
  */
-function pidAlive(pid){
+function psStates(){
+ const p=spawnSync('ps',['-ax','-o','pid=,stat='],{encoding:'utf8',timeout:PROBE_TIMEOUT_MS,maxBuffer:64*1024*1024,env:{...process.env,LC_ALL:'C',LANG:'C'}});
+ if(p.status!==0)return null;
+ const states=new Map();
+ for(const line of p.stdout.split('\n')){const m=/^\s*(\d+)\s+(\S+)/.exec(line);if(m)states.set(Number(m[1]),m[2]);}
+ return states;
+}
+
+/**
+ * Whether pid is running: false when it is not there, and when it has ended and is not yet reaped (a zombie: kill(pid,0)
+ * still answers for it; Linux reads Z or X from /proc, elsewhere Z from stateOf, the state ps showed); on EPERM true (it
+ * is there). A state that cannot be read counts as running.
+ */
+function pidAlive(pid,stateOf){
  if(!Number.isSafeInteger(pid)||pid<1)return false;
  try{process.kill(pid,0);}catch(error){return error.code==='EPERM';}
  if(process.platform==='linux'){const st=readStat(`/proc/${pid}/stat`);if(st&&endedState(st.state))return false;}
- if(process.platform==='darwin'){const p=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8',timeout:PROBE_TIMEOUT_MS,env:{...process.env,LC_ALL:'C',LANG:'C'}});if(p.status===0&&/^Z/.test(p.stdout.trim()))return false;}
- return true;
+ return !/^Z/.test(stateOf(pid)??'');
 }
 
 const sleepSync=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
@@ -119,15 +130,19 @@ const TAKEN=new Set(['ENOTEMPTY','EEXIST',...(process.platform==='win32'?['EPERM
  * slot's facts: {skipped, slots, active, waitedMs, waiting} (skipped: 'nested', 'node-test' or 'off', and then no wait;
  * waiting: how many other runs waited when this one began). env(): the variables the test command gets. release():
  * frees the slot (also when the process exits). A wait past the limit throws ASC_TEST_SLOT_WAIT, with the reason.
- * Options are for tests: env, pid, identity, now, sleep, report (where the waiting lines go: stderr by default), pollMs.
+ * Options are for tests: env, pid, identity, now, sleep, report (where the waiting lines go: stderr by default), pollMs,
+ * states (the states of the processes, read once per attempt: a Map pid -> state, or null when they cannot be read).
  */
 export function testSlotLease(options={}){
- const {env=process.env,pid=process.pid,identity=processIdentity,now=Date.now,report=line=>process.stderr.write(`${line}\n`),pollMs=POLL_MS,label=''}=options;
+ const {env=process.env,pid=process.pid,identity=processIdentity,now=Date.now,report=line=>process.stderr.write(`${line}\n`),pollMs=POLL_MS,label='',states=process.platform==='darwin'?psStates:()=>null}=options;
  let info=null,dir=null,heldFile=null,heldDir=null,pending=null,marker=null;
  const known=new Map();
+ // The states are read at most once per attempt, and only when a record's pid is there (none are read for no record).
+ let snapshot;
+ const stateOf=p=>{if(snapshot===undefined)snapshot=states();return snapshot?.get(p)??null;};
  // A holder or a waiter is alive while its pid runs and (when both can be read) its start is the recorded one.
  const alive=record=>{
-  if(!pidAlive(record.pid))return false;
+  if(!pidAlive(record.pid,stateOf))return false;
   if(typeof record.start!=='string')return true;
   // The start is read again after a while: the pid may have ended and been given to another process since.
   let seen=known.get(record.pid);
@@ -165,7 +180,7 @@ export function testSlotLease(options={}){
    const inside=path.join(dir,name),records=entries(inside);
    // Empty: a run that ended between making it and writing its record (its pid, from the name, no longer runs).
    const r=records.length===1?readRecord(path.join(inside,records[0])):null;
-   if(r?.record?!alive(r.record):records.length===0&&!pidAlive(Number(name.split('-')[1])))fs.rmSync(inside,{recursive:true,force:true});
+   if(r?.record?!alive(r.record):records.length===0&&!pidAlive(Number(name.split('-')[1]),stateOf))fs.rmSync(inside,{recursive:true,force:true});
   }
   return count;
  }
@@ -201,6 +216,7 @@ export function testSlotLease(options={}){
  }
  // One attempt: {done:true} with the slot taken, or {done:false} after the waiting line (when one is due).
  function attempt(s){
+  snapshot=undefined;
   const {held,free}=scan(s.settings.slots),waiting=waitingOthers();
   if(s.firstWaiting===null)s.firstWaiting=waiting;
   for(const n of free){
