@@ -12,7 +12,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
-import {compare,decide,mergeRows,metrics,reasonKey,redact,stubFs,withFs,ENV} from '../scripts/guard-replay.mjs';
+import {compare,decide,mergeRows,metrics,reasonKey,redact,stubFs,stubReaches,localImports,withFs,ENV} from '../scripts/guard-replay.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
@@ -84,16 +85,40 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.deepEqual(r.transitions,{'ask->ask':1,'ask->pass':1,'pass->ask':1,'pass->pass':1});
  assert.equal(r.regressions.length,1);assert.equal(r.regressions[0].command,'p');
  assert.equal(r.newlyPassing.length,1);
- assert.equal(r.newlyPassing[0].command,'ab ~/<path>/z.sh');
+ assert.equal(r.newlyPassing[0].command,'ab <path>.sh');
  assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['curl -o /dev/null','git','no file written']);
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand（x）');
  assert.equal(r.traced,true);
+ // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes
+ const thrower={externalChangeDecision:i=>{if(i.tool_input.command==='q')throw new Error('boom');return null;}};
+ const e=compare({externalChangeDecision:()=>null},thrower,mergeRows([{command:'q',cwd:null,count:1,tool:'Bash'}]),{realFs:true});
+ assert.deepEqual(e.transitions,{'pass->error':1});assert.equal(e.regressions.length,1);
+ assert.equal(compare(thrower,{externalChangeDecision:()=>null},mergeRows([{command:'q',cwd:null,count:1,tool:'Bash'}]),{realFs:true}).newlyPassing.length,1);
+ // ask to deny is a regression; deny to ask is not
+ const askAll={externalChangeDecision:()=>ask},denyAll={externalChangeDecision:()=>({decision:'deny',reason:'x'})},one=mergeRows([{command:'z',cwd:null,count:1,tool:'Bash'}]);
+ assert.equal(compare(askAll,denyAll,one,{realFs:true}).regressions.length,1);
+ assert.equal(compare(denyAll,askAll,one,{realFs:true}).regressions.length,0);
+ assert.throws(()=>mergeRows([{command:3,cwd:null,count:1,tool:'Bash'}]),/no command string/);
+});
+// the stub reaches a module only through its default import of node:fs; another form reads the real file system
+test('the stub reaches the guard: a source that imports node:fs otherwise is refused',()=>{
+ assert.equal(stubReaches("import fs from 'node:fs';\nfs.statSync(p);"),true);
+ for(const src of ["import {statSync} from 'node:fs';","import { readFileSync as r } from \"fs\";","import fsp from 'node:fs/promises';","const fs=require('fs');","await import('node:fs')"])
+  assert.equal(stubReaches(src),false,src);
+ const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
+ for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
+ for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);
 });
 
 test('redact hides identifiers; reasonKey drops the variable parts',()=>{
- const s=redact(`cd /Users/name/projects/秘密 && git log 1a2b3c4d5e6f && gh pr view 2641 --repo org/repo https://github.com/org/repo/pull/9 a@b.com ghp_abcdefghijkl /private/tmp/claude-1/s/9/x.sh 'a long quoted message that says a lot'`);
- for(const leak of ['Users/name','秘密','1a2b3c4d','2641','org/repo','a@b.com','ghp_','claude-1','long quoted'])assert.ok(!s.includes(leak),`${leak}: ${s}`);
- assert.match(s,/https:\/\/<url>/);
+ const s=redact(`cd /Users/name/projects/秘密 && git log 1a2b3c4d5e6f && gh pr view 2641 --repo org/repo https://github.com/org/repo/pull/9 a@b.com ghp_abcdefghijkl /private/tmp/claude-1/s/9/x.sh 'a long quoted message that says a lot'`+
+  ` && git clone git@github.com:acme/secret-repo.git && df -h /Volumes/ssd-01 && ssh admin@prod-db ls && GH_TOKEN=abc123 gh pr list && echo AKIAABCDEFGH1234 && cd ~/projects/myproj && node .worktrees/x-2640-slug/m.mjs && echo q1w2e3r4t5y6u7i8o9p0a`,4000);
+ for(const leak of ['Users/name','秘密','1a2b3c4d','2641','org/repo','a@b.com','ghp_','claude-1','long quoted','acme','secret-repo','ssd-01','admin','prod-db','abc123','AKIA','myproj','2640-slug','q1w2e3'])
+  assert.ok(!s.includes(leak),`${leak}: ${s}`);
+ assert.match(s,/<url>/);assert.match(s,/<path>\.mjs/);assert.match(s,/GH_TOKEN=<value>/);
+ // linear in the length of a run that a pattern could start in at every position
+ for(const [label,make] of [['word then @',n=>'x'.repeat(n)+'@'],['letters',n=>'a'.repeat(n)],['slashes',n=>'x/'.repeat(n)],['assignments',n=>'a='.repeat(n)]])
+  assertLinear(c=>redact(c),make,label);
  assert.equal(redact('x'.repeat(300)).length,241);
  assert.equal(reasonKey(null),null);
  assert.equal(reasonKey('ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：実行内容が静的に決まらないcommand（a：b）。これは'),'実行内容が静的に決まらないcommand（a）');
@@ -111,6 +136,13 @@ test('the CLI replays the synthetic matrix of a root against itself with no regr
   assert.equal(rep.totals.base.ask,rep.totals.head.ask);
   assert.equal(spawnSync(process.execPath,['scripts/guard-replay.mjs','--base','.'],{cwd:ROOT,encoding:'utf8'}).status,2);
   assert.equal(spawnSync(process.execPath,['scripts/guard-replay.mjs','--nope'],{cwd:ROOT,encoding:'utf8'}).status,2);
+  for(const n of ['abc','-1','1.5'])assert.equal(spawnSync(process.execPath,['scripts/guard-replay.mjs','--base','.','--head','.','--synthetic','--list',n],{cwd:ROOT,encoding:'utf8'}).status,2,n);
+  // a row without a command string is counted as skipped; a row that is not an object is refused
+  const part=path.join(t,'c.jsonl');fs.writeFileSync(part,'{"command":"ls"}\n{"cwd":"/x","command":null}\n');
+  const ok=spawnSync(process.execPath,['scripts/guard-replay.mjs','--base','.','--head','.','--corpus',part],{cwd:ROOT,encoding:'utf8'});
+  assert.equal(ok.status,0,ok.stderr);assert.deepEqual([JSON.parse(ok.stdout).rows,JSON.parse(ok.stdout).skipped],[1,1]);
+  const bad=path.join(t,'d.json');fs.writeFileSync(bad,'[{"command":"ls"},3]');
+  assert.equal(spawnSync(process.execPath,['scripts/guard-replay.mjs','--base','.','--head','.','--corpus',bad],{cwd:ROOT,encoding:'utf8'}).status,2);
  }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 

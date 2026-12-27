@@ -11,7 +11,10 @@
  *
  * The corpus stays outside the repository (it holds real commands): a JSON Lines file of {command, cwd?, count?} or a
  * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs instead. The report
- * holds counts and, for the rows that newly pass, the command with its identifiers redacted (redact()).
+ * holds counts and, for the rows that newly pass or newly stop, the command with its identifiers redacted (redact()).
+ * A regression is a row that newly stops (pass to ask, deny or error: the hook asks when the guard throws) or newly
+ * denies. With the stub no script file has content, so a decision that reads one (bash ./run.sh holding curl … | sh)
+ * is not covered: the result holds for the stub; --real-fs covers them on this machine (not deterministic).
  *
  * Usage: node scripts/guard-replay.mjs --base <root> --head <root> (--corpus <file>... | --synthetic) [--real-fs]
  *        [--out <report.json>] [--list <n>]
@@ -27,17 +30,21 @@ import {rows as matrixRows} from './guard-matrix.mjs';
 export const ENV=Object.freeze({HOME:'/home/user'});
 const DECISIONS=['pass','ask','deny','error'];
 
-/** The rows of a corpus file, merged by command and cwd (counts added). */
+/** The rows of a corpus file, merged by command and cwd (counts added). A row that is not an object is refused; a row
+ * without a command string (another tool's call) is not replayed and is counted in skipped. */
 export function readCorpus(file){
  const text=fs.readFileSync(file,'utf8');
  const list=file.endsWith('.jsonl')?text.split('\n').filter(l=>l.trim()).map(l=>JSON.parse(l)):JSON.parse(text);
  if(!Array.isArray(list))throw new Error(`${file}: not a list of rows`);
- return mergeRows(list.map(r=>({command:r.command,cwd:typeof r.cwd==='string'?r.cwd:null,count:Number.isInteger(r.count)&&r.count>0?r.count:1,tool:r.tool??'Bash'})));
+ const bad=list.findIndex(r=>r===null||typeof r!=='object'||Array.isArray(r));
+ if(bad>=0)throw new Error(`${file}: row ${bad+1} is not an object`);
+ const rows=list.filter(r=>typeof r.command==='string');
+ return Object.assign(mergeRows(rows.map(r=>({command:r.command,cwd:typeof r.cwd==='string'?r.cwd:null,count:Number.isInteger(r.count)&&r.count>0?r.count:1,tool:r.tool??'Bash'}))),{skipped:list.length-rows.length});
 }
 export function mergeRows(rows){
  const m=new Map();
  for(const r of rows){
-  if(typeof r.command!=='string')continue;
+  if(typeof r.command!=='string')throw new Error('a row has no command string');
   const k=JSON.stringify([r.tool,r.cwd,r.command]),o=m.get(k);
   if(o)o.count+=r.count;else m.set(k,{...r});
  }
@@ -80,8 +87,28 @@ export function withFs(stub,f){
 }
 
 // --- decisions ---
-export async function loadGuard(root){
- const mod=await import(pathToFileURL(path.join(path.resolve(root),'src','external-change-guard.mjs')).href);
+// The stub replaces the properties of the node:fs object, which a module sees only through its default import (import
+// fs from 'node:fs'): a named import, node:fs/promises or require would read the real file system, so such a root is
+// refused (the replay would not be deterministic).
+export function stubReaches(src){
+ return !/\bimport\s*\{[^}]*\}\s*from\s*['"](?:node:)?fs(?:\/promises)?['"]|from\s*['"](?:node:)?fs\/promises['"]|\brequire\(\s*['"](?:node:)?fs|\bimport\(\s*['"](?:node:)?fs/.test(src);
+}
+/** The local modules that file loads, itself included (static and dynamic imports of a relative path), transitively. */
+export function localImports(file){
+ const seen=new Set(),todo=[path.resolve(file)];
+ while(todo.length){
+  const f=todo.pop();
+  if(seen.has(f))continue;
+  seen.add(f);
+  for(const m of fs.readFileSync(f,'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)['"](\.{1,2}\/[^'"]+)['"]/gm))todo.push(path.resolve(path.dirname(f),m[1]));
+ }
+ return [...seen].sort();
+}
+export async function loadGuard(root,{realFs=false}={}){
+ const entry=path.join(path.resolve(root),'src','external-change-guard.mjs');
+ if(!realFs)for(const f of localImports(entry))
+  if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} reads node:fs other than by its default import; the stub would not reach it (use --real-fs)`);
+ const mod=await import(pathToFileURL(entry).href);
  if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
  return mod;
 }
@@ -108,20 +135,22 @@ export function reasonKey(reason){
 }
 
 // --- redaction: the identifiers of a real command are not written to a report ---
-/** The command with its identifiers hidden: home and temporary directories, user and repository names in URLs, paths,
- * --repo/--owner values and repos/<owner>/<repo>, hashes, numbers of 3 or more digits, e-mail addresses, tokens, quoted
- * text and non-ASCII words. */
+/** The command with its identifiers hidden: tokens (by a known prefix, or a long run of letters and digits), URLs,
+ * remote paths (user@host:path), e-mail addresses and user@host, the values of assignments (NAME=value) and of --repo,
+ * --owner, -R …, every path (a word with a /: only its extension is kept), hashes, numbers of 3 or more digits, quoted
+ * text and non-ASCII words. Each pattern starts at a fixed character or a lookbehind, so the scan is linear (a \b before
+ * a run of digits fails inside it). */
 export function redact(s,max=240){
+ const W="[^\\s'\"`;|&()<>]";
  let t=String(s)
-  .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abp]-)[A-Za-z0-9_-]{8,}/g,'<secret>')
-  .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,'<email>')
-  .replace(/(\s(?:--repo|-R|--owner|--org|--user)[\s=])[^\s'"`;|&)]+/g,'$1<name>')
-  .replace(/\brepos\/[^\s/'"`;|&)]+\/[^\s/'"`;|&)]+/g,'repos/<name>/<name>')
-  .replace(/\b([a-z][\w+.-]*:\/\/)[^\s'"`)]+/gi,'$1<url>')
-  .replace(/(?:\/private)?\/(?:tmp|var\/folders)\/[^\s'"`;|&)]*/g,'<tmp>')
-  .replace(/(?:\/Users|\/home)\/[^/\s'"`;|&)]+/g,'~')
-  .replace(/~(?:\/[^\s'"`;|&)]+)+/g,m=>'~/'+'<path>/'+m.split('/').at(-1))
-  .replace(/(?:\/[^\s/'"`;|&)]+){3,}/g,m=>'<path>/'+m.split('/').at(-1))
+  .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abp]-|AKIA)[A-Za-z0-9_-]{4,}/g,'<secret>')
+  .replace(/(?<![A-Za-z0-9_-])(?=[A-Za-z_-]*\d)(?=[0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}/g,'<secret>')
+  .replace(new RegExp(`(?<![\\w+.-])[a-z][\\w+.-]*://${W}*`,'gi'),'<url>')
+  .replace(new RegExp(`(?<![\\w.+-])[\\w.+-]+@[\\w.-]+:${W}*`,'g'),'<remote>')
+  .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+/g,'<user@host>')
+  .replace(/(?<![\w-])([A-Za-z_][A-Za-z0-9_]*)=[^\s;|&()]+/g,'$1=<value>')
+  .replace(/(\s(?:--repo|-R|--owner|--org|--user)\s)[^\s'"`;|&()]+/g,'$1<name>')
+  .replace(new RegExp(`(?<!${W})${W}*/${W}*`,'g'),m=>{const e=/\.([A-Za-z0-9]{1,6})$/.exec(m);return '<path>'+(e?'.'+e[1]:'');})
   .replace(/\b[0-9a-f]{7,64}\b/gi,'<hash>')
   .replace(/\b\d{3,}\b/g,'<n>')
   .replace(/'[^'\n]{24,}'/g,"'<text>'").replace(/"[^"\n]{24,}"/g,'"<text>"')
@@ -141,12 +170,13 @@ export function compare(base,head,rows,opts={}){
   totals.base[a.decision]++;totals.head[b.decision]++;weighted.base[a.decision]+=r.count;weighted.head[b.decision]+=r.count;
   const t=`${a.decision}->${b.decision}`;transitions[t]=(transitions[t]??0)+1;
   const ka=reasonKey(a.reason),kb=reasonKey(b.reason);
-  for(const [side,k,x] of [['base',ka,a],['head',kb,b]])if(x.decision==='ask'||x.decision==='deny'){const m=stops[side],kk=`${x.decision} ${k}`;m.set(kk,(m.get(kk)??0)+1);}
+  for(const [side,k,x] of [['base',ka,a],['head',kb,b]])if(x.decision!=='pass'){const m=stops[side],kk=`${x.decision} ${k}`;m.set(kk,(m.get(kk)??0)+1);}
   if(ka!==kb){const k=JSON.stringify([ka,kb]);reasons.set(k,(reasons.get(k)??0)+1);}
   const row={command:redact(r.command),cwd:r.cwd?redact(r.cwd):null,count:r.count,base:a.decision,baseReason:ka,head:b.decision,headReason:kb,
    writer:b.trace?.writer??null,consumer:b.trace?.consumer??null,why:b.trace?.why??null};
   if(a.decision!=='pass'&&b.decision==='pass')newlyPassing.push(row);
-  if(a.decision==='pass'&&(b.decision==='ask'||b.decision==='deny')||a.decision==='ask'&&b.decision==='deny')regressions.push(row);
+  // the hook asks when the guard throws (FAILED_CHECK in src/edit-context.mjs): an error stops as an ask does
+  if(a.decision==='pass'&&b.decision!=='pass'||a.decision!=='deny'&&b.decision==='deny')regressions.push(row);
  }
  const byText=(x,y)=>x.command<y.command?-1:x.command>y.command?1:0;
  return {
@@ -201,7 +231,7 @@ function args(argv){
   const a=argv[i],v=()=>{if(i+1>=argv.length)throw new Error(`${a} needs a value`);return argv[++i];};
   if(a==='--base')o.base=v();else if(a==='--head')o.head=v();else if(a==='--corpus')o.corpus.push(v());
   else if(a==='--synthetic')o.synthetic=true;else if(a==='--real-fs')o.realFs=true;else if(a==='--out')o.out=v();
-  else if(a==='--list')o.list=Number(v());else if(a==='--metrics')o.metrics=v();
+  else if(a==='--list'){const n=v();if(!/^\d+$/.test(n))throw new Error(`--list needs a non-negative integer, not ${n}`);o.list=Number(n);}else if(a==='--metrics')o.metrics=v();
   else throw new Error(`unknown argument ${a}`);
  }
  return o;
@@ -211,19 +241,19 @@ async function main(argv){
  try{o=args(argv);}catch(e){process.stderr.write(`guard-replay: ${e.message}\n`);return 2;}
  if(o.metrics){process.stdout.write(JSON.stringify(metrics(o.metrics))+'\n');return 0;}
  if(!o.base||!o.head||(!o.corpus.length&&!o.synthetic)){process.stderr.write('guard-replay: --base, --head and --corpus or --synthetic are needed\n');return 2;}
- let rows,base,head;
+ let rows,base,head,skipped=0;
  try{
   rows=o.synthetic?matrixRows().map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
-  for(const f of o.corpus)rows.push(...readCorpus(f));
+  for(const f of o.corpus){const c=readCorpus(f);rows.push(...c);skipped+=c.skipped;}
   rows=mergeRows(rows);
-  [base,head]=await Promise.all([loadGuard(o.base),loadGuard(o.head)]);
+  [base,head]=await Promise.all([loadGuard(o.base,{realFs:o.realFs}),loadGuard(o.head,{realFs:o.realFs})]);
  }catch(e){process.stderr.write(`guard-replay: ${e.message}\n`);return 2;}
  const r=compare(base,head,rows,{realFs:o.realFs});
- const report={schema:'asc-guard-replay/v1',fs:o.realFs?'real':'stub',env:ENV,corpus:o.corpus.map(f=>path.basename(f)).concat(o.synthetic?['synthetic']:[]),...r,
+ const report={schema:'asc-guard-replay/v1',fs:o.realFs?'real':'stub',env:ENV,skipped,corpus:o.corpus.map(f=>path.basename(f)).concat(o.synthetic?['synthetic']:[]),...r,
   newlyPassing:r.newlyPassing.slice(0,o.list),newlyPassingListed:Math.min(o.list,r.newlyPassing.length),newlyPassingCount:r.newlyPassing.length,regressionCount:r.regressions.length};
  const text=JSON.stringify(report,null,1)+'\n';
  if(o.out)fs.writeFileSync(o.out,text);
- process.stdout.write(JSON.stringify({rows:report.rows,weightedRows:report.weightedRows,totals:report.totals,transitions:report.transitions,regressions:report.regressionCount,newlyPassing:report.newlyPassingCount})+'\n');
+ process.stdout.write(JSON.stringify({rows:report.rows,skipped,weightedRows:report.weightedRows,totals:report.totals,transitions:report.transitions,regressions:report.regressionCount,newlyPassing:report.newlyPassingCount})+'\n');
  return report.regressionCount?1:0;
 }
 if(import.meta.url===pathToFileURL(process.argv[1]??'').href)process.exitCode=await main(process.argv.slice(2));
