@@ -248,6 +248,18 @@ test('#2663 criteria 1 and 3 at exec time: the gh api writes of the table are re
  assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk']),null);
  assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],{defaultBranches:['main','master','trunk']}),'ghapi.default');
 });
+// The hook does not read the words xargs adds (it refuses the form); the shim judges the argv gh gets from xargs.
+test('words that xargs adds to gh api are judged at exec time as gh gets them',t=>{
+ const s=setup(t);
+ const r=s.sh('echo -XDELETE | xargs gh api repos/o/r');
+ assert.notEqual(r.status,0,r.stdout+r.stderr);
+ assert.match(r.stderr,/ASC/);
+ assert(!s.called().includes('api repos/o/r'),s.called());
+ s.clear();
+ const ok=s.sh('echo repos/o/r/pulls/1 | xargs gh api');
+ assert.equal(ok.status,0,ok.stderr);
+ assert(s.called().includes('gh api repos/o/r/pulls/1'),s.called());
+});
 
 test('a valid merge record lets the bound merge through; missing, expired, revoked or another HEAD is refused',t=>{
  const s=setup(t);

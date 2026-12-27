@@ -192,6 +192,15 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api repos/$R/pulls/1/comments','ghapi.unread','新しく止まる'],
   ['gh api {-XDELETE,repos/o/r}','ghapi.unread','新しく止まる'],
   ['gh api {repos/o/r/git/refs/heads/main,-XDELETE}','ghapi.unread','新しく止まる'],
+  // Hole A is an allow-list: an endpoint whose first character may come from a glob, a tilde, zsh's = or an expansion
+  // may be an option (a file -XDELETE, $'\x2d…'), so it is not read, also as a read.
+  ['gh api [-]XDELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh api ?XDELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ["gh api ''?XDELETE repos/o/r",'ghapi.unread','新しく止まる'],
+  ['gh api *DELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh api ~- repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh api =x repos/o/r','ghapi.unread','新しく止まる'],
+  ["gh api $'\\x2dXDELETE' repos/o/r",'ghapi.unread','新しく止まる'],
   // Hole B: a quoted variable may hold a route (R='o/r/git/refs/heads/main', R='o/r#'). A DELETE, PATCH or PUT is not
   // read; a POST only with a ref, base or query key, or a body that cannot be read.
   ['gh api -X DELETE "repos/o/r/issues/comments/$CID"','ghapi.unread','新しく止まる'],
@@ -225,6 +234,10 @@ test('criterion 3: a method, body or query that the words do not show is refused
   assert.equal(d?.decision,'deny',`${command} (${today})`);
   assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
  }
+ // Hole A's allow-list reads a literal endpoint, and one whose glob comes after a literal first character (the files it
+ // may name do not begin with -): a read passes.
+ for(const command of ['gh api repos/o/r/issues?since=2026-01-01','gh api repos/o/r/issues/comments?per_page=100','gh api repos/{owner}/{repo}/issues','gh api repos/o/r/contents/a[0].md','gh api user'])
+  assert.equal(decide(root,command),null,command);
  // Without -f, -F, --input and a method it is a GET: it passes, whatever the endpoint holds.
  for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api "repos/o/r/pulls/$N"','gh api "repos/$R/pulls/1/comments"','gh api "repos/$R/pulls" -X GET -f state=open','gh api "repos/o/r/issues/$N/comments" -f body=hi','gh api "repos/o/r/issues/$N/comments" -f body="$MSG"','gh api "repos/$R/x" -f ref=refs/heads/feature-x -f sha=a','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
   assert.equal(decide(root,command),null,command);
@@ -304,55 +317,55 @@ test('code below the depth read that may hold one of the calls is refused',t=>{
  assert.equal(decide(root,deep)?.decision,'deny');
 });
 
-test('the decision on PR #2666 (comment 8130263201): a literal for-loop variable in the endpoint passes; any other source of it does not',t=>{
+test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a second positional, a split option value and words from xargs, find or env -S are not read',t=>{
  const root=repo(t);
- for(const command of [
-  'for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
-  'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done',
-  'for p in 1 2; do for c in x y; do gh api repos/o/r/pulls/$p/comments/$c; done; done',
-  `for r in 1 2; do gh api repos/o/r/actions/runs/$r --jq '.[] | select(.r)'; done`,
- ])assert.equal(decide(root,command),null,command);
- // A write keeps the quoted-variable rules (hole B): a DELETE with a variable in the endpoint is not read.
- assert.ok(kindsOf(decide(root,'for c in 1 2; do gh api -X DELETE repos/o/r/issues/comments/$c; done')).includes('ghapi.unread'));
- for(const command of [
-  // the list is not only literal words: a substitution, a quote, a glob, a brace, an expansion
-  'for r in $(cat ids); do gh api repos/o/r/actions/runs/$r/jobs; done',
-  `for r in 'o/r -X DELETE'; do gh api repos/$r; done`,
-  'for r in *.json; do gh api repos/o/r/actions/runs/$r; done',
-  'for r in {1,2}; do gh api repos/o/r/actions/runs/$r; done',
-  'for r in $IDS; do gh api repos/o/r/actions/runs/$r; done',
-  // the arguments, a while read, the use outside the loop body
-  'for r; do gh api repos/o/r/actions/runs/$r; done',
-  'cat ids | while read r; do gh api repos/o/r/actions/runs/$r; done',
-  'gh api repos/$r/pulls/1/comments; for r in a b; do echo $r; done',
-  // another assignment to the variable or to IFS in the same command
-  'for r in 1 2; do r="o/r -X DELETE"; gh api repos/$r; done',
-  'for r in 1 2; do read r < f; gh api repos/o/r/actions/runs/$r; done',
-  'IFS=1; for r in a1b; do gh api repos/o/r/actions/runs/$r; done',
-  'for r in 1 2; do gh api repos/o/r/actions/runs/${r:=x}; done',
-  'for r in 1 2; do eval "r=x"; gh api repos/o/r/actions/runs/$r; done',
-  'for r in 1 2; do source ./set.sh; gh api repos/o/r/actions/runs/$r; done',
-  'for r in 1 2; do . ./set.sh; gh api repos/o/r/actions/runs/$r; done',
-  'declare -n q=r; for r in 1 2; do q=x; gh api repos/o/r/actions/runs/$r; done',
-  // any other word r may assign it (fail-closed), and the keywords are read outside quotes
-  `for r in 1 2; do r[0]='o/r -X DELETE'; gh api repos/$r; done`,
-  `for x in 1; do select r in 'o/r -X DELETE'; do gh api repos/$r; done; done`,
-  'for r in 1 2; do wait -n -p r; gh api repos/$r; done',
-  `for r in 1 2; do trap 'r=x' DEBUG; gh api repos/$r; done`,
-  `for r in 1 2; do echo "it's"; r='o/r -X DELETE'; gh api repos/$r; done`,
-  `for r in 1 2; do trap "r='o/r -X DELETE'" DEBUG; gh api repos/$r; done`,
-  'echo "x for r in a; do"; gh api repos/$r; echo done',
-  `for r in 1 'o/r -X DELETE'; do gh api repos/$r; done`,
-  'for r in 1 2; do cat <<EOF\ndone\nEOF\ngh api repos/$r; done',
-  // another expansion in the same word
-  'for r in 1 2; do gh api repos/$R/actions/runs/$r; done',
- ]){
+ const unread=command=>{
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);
   assert.ok(kindsOf(d).includes('ghapi.unread'),`${command}: ${kindsOf(d)}`);
+  return d;
+ };
+ // 2: an unquoted loop variable in the endpoint is not read, whatever the list; quoting it passes.
+ for(const command of [
+  'for r in a b; do gh api repos/o/r/$r; done',
+  'for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
+  'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done',
+  'for r in o/a o/b; do gh api $r/pulls; done',
+  `for r in 1 2; do printf -vr %s 'o/r -X DELETE'; gh api repos/$r; done`,
+  'for r in -XDELETE x; do gh api $r repos/o/r; done',
+ ]){
+  const d=unread(command);
+  assert.match(d.reason,/止めた。[^]*ため。endpointとoptionの値の変数は引用すれば/,command);
  }
- // The way the refusal gives first: quoting the endpoint lets the call pass as it is.
- const d=decide(root,'gh api repos/o/r/actions/runs/$ID/jobs');
- assert.match(d.reason,/止めた。[^]*ため。endpointの変数は引用すれば/);
- assert.equal(decide(root,'gh api "repos/o/r/actions/runs/$ID/jobs"'),null);
+ for(const command of ['for r in a b; do gh api "repos/o/r/$r"; done','for id in 1 2; do gh api "repos/o/r/actions/runs/$id/jobs" --jq .total_count; done'])
+  assert.equal(decide(root,command),null,command);
+ // 3: gh api takes one endpoint. A second positional means an earlier word is an option to gh ("$R" with R='-XDELETE');
+ // a single "$URL" passes, and "$@" and arrays stay not read.
+ for(const command of ['gh api "$R" repos/o/r','gh api "$A" "$B"','gh api "$A" $B','gh api repos/o/r/issues extra','gh api "$@"','gh api "${A[@]}"','gh api repos/o/r -- x'])unread(command);
+ for(const command of ['gh api "$URL"','gh api "$URL" --paginate --jq .[].id','gh api -- "$URL"'])assert.equal(decide(root,command),null,command);
+ // 4: a value-taking option whose value is an unquoted expansion (or a brace, or a glob at its first character) may
+ // split into more options: short and long, joined or not, before or after api.
+ for(const command of [
+  'gh api -H $H repos/o/r/issues','gh api --header $H repos/o/r/issues','gh api --header=$H repos/o/r/issues','gh api -H$H repos/o/r/issues',
+  'gh api repos/o/r/issues -f body=$MSG','gh api repos/o/r/issues --jq $Q','gh api repos/o/r/issues -q $Q','gh api repos/o/r/issues -X $M',
+  'gh api repos/o/r/issues --hostname $GH_HOST','gh api repos/o/r/issues --cache $T','gh api repos/o/r/issues -p $P','gh api repos/o/r/issues -t $T',
+  'gh api repos/o/r/issues --input $F','gh -H $H api repos/o/r/issues','gh --hostname $GH_HOST api repos/o/r/issues','gh api -H "$@" repos/o/r/issues',
+  'gh api -H $H','gh api -H {x,-XDELETE} repos/o/r','gh api -H ?XDELETE repos/o/r','gh api -X DELETE -H repos/o/*','gh api repos/o/r -[X]DELETE',
+ ])unread(command);
+ for(const command of [
+  'gh api -H "$H" repos/o/r/issues','gh api --header="$H" repos/o/r/issues','gh api repos/o/r/issues --jq .[].title','gh api repos/o/r/issues -q .[0].name',
+  'gh api repos/o/r/issues --jq=.[0].title','gh api "repos/o/r/issues/$N/comments" -f body="$MSG"','gh -R o/r api repos/o/r/issues','gh -H "$H" api repos/o/r/issues',
+ ])assert.equal(decide(root,command),null,command);
+ // 5: words that xargs, parallel, find -exec/-execdir/-ok/-okdir, fd -x/-X or env -S give the call come from outside the
+ // text (its input, file names, a string the hook does not split): not read, also as a read. Other gh calls pass.
+ for(const command of [
+  'echo -XDELETE | xargs gh api repos/o/r','xargs gh api repos/o/r/issues','ls | xargs -I{} gh api repos/o/r/pulls/{}','xargs -n1 env gh api repos/o/r',
+  `xargs sh -c 'gh api repos/o/r/issues/$0'`,'echo --force | xargs gh repo sync','find . -name x -exec gh api repos/o/r/{} \\;','find . -execdir gh api repos/o/r \\;',
+  'fd x -x gh api repos/o/r/{}','parallel gh api repos/o/r/{} ::: 1 2',`env -S 'gh api -XDELETE' repos/o/r`,`env --split-string='gh api repos/o/r'`,`env -iS'gh api' repos/o/r`,
+ ])unread(command);
+ // The refusal's way covers both: quote the value, and write the words on gh api instead of having xargs add them.
+ assert.match(unread('gh api -H $H repos/o/r/issues').reason,/ため。endpointとoptionの値の変数は引用すれば[^]*`-H "\$H"`/);
+ assert.match(unread('xargs gh api repos/o/r').reason,/`xargs … gh`は止めた。[^]*`xargs`・`find -exec`・`env -S`等に`gh api`の語を足させず/);
+ for(const command of ['gh pr list --json number --jq .[].number | xargs -I{} gh pr view {}','xargs gh issue view','find . -name "*.md" -exec grep -l x {} \\;','env FOO=1 gh api repos/o/r/issues'])
+  assert.equal(decide(root,command),null,command);
 });

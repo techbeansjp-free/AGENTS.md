@@ -19,10 +19,12 @@
  * - `gh repo sync --force` (3).
  * - Not read: a method, body (--input, a value read from a file, a field the shell may change) or query that the words
  *   do not show, where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
- *   and passes. A variable in the endpoint is read as standing for a name or an id (repos/$R/pulls/1/comments is a
- *   comment): the route words (git/refs, merge, merges) and the repository root are read from the literal text; an
- *   endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE) is not read. An unquoted
- *   variable may split into words with a method: on a route of the table, or one not read, the method is not read.
+ *   and passes. A quoted variable in the endpoint is read as standing for a name or an id
+ *   ("repos/$R/pulls/1/comments" is a comment): the route words (git/refs, merge, merges) and the repository root are
+ *   read from the literal text; an endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE)
+ *   is not read for a write. A word the shell may cut into more words, of which one may be an option (an unquoted
+ *   variable in the endpoint or in an option's value, a brace), a second positional after the endpoint, and, in the
+ *   hook, words that xargs, find -exec, env -S and the like add, are not read on any route, also as a read.
  * The default branches are main, master and those the caller passes (the shim reads the remote's HEAD; the hook reads
  * no Git).
  */
@@ -39,6 +41,13 @@ const METHOD_CLUE=w=>/^(?:-[^-]*X|--method(?:=|$))/.test(w);
 const METHODS=new Set(['GET','HEAD','POST','PATCH','PUT','DELETE','OPTIONS','?']);
 export const DEFAULT_BRANCHES=Object.freeze(['main','master']);
 const base=v=>v.split('/').at(-1);
+// An option word whose name (before = in a long one, up to the letter that takes a value in a short one) has a glob
+// character: the files it names may be other options (-[X]DELETE).
+const optionGlob=w=>{
+ if(w.startsWith('--'))return /[*?[]/.test(w.split('=')[0]);
+ for(let j=1;j<w.length;j++){if('*?['.includes(w[j]))return true;if(API_VALUE.has(`-${w[j]}`))return false;}
+ return false;
+};
 
 /**
  * The words of a `gh api` call: {endpoint{text, expand, split}, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
@@ -68,7 +77,8 @@ export function apiWords(cw,shell=[]){
  // the name, a field or --input) or may itself be changed; else it is not gh api with an enqueue (gh "$S" view 12).
  // What the variable itself holds is a command built at run time.
  if(changed(i)||shifted){
-  const k=cw.indexOf('api',i+1);
+  // (A value that may split before a literal api: the api is the word at i, gh -H $H api ….)
+  const k=cw[i]==='api'&&!changed(i)?i:cw.indexOf('api',i+1);
   // A method option without a body clue may be gh api that writes without a body (bodyless: it is no enqueue).
   if(k<0){
    const after=cw.slice(i+1);
@@ -88,22 +98,35 @@ export function apiWords(cw,shell=[]){
   else if(name==='--input')call.input=true;
  };
  let rest=false;
+ // apart: a word after api that the shell may cut into more words, of which a later one may be an option or a second
+ // endpoint (an unquoted expansion or a brace anywhere: -H $H with H='x -XDELETE', -H {x,-XDELETE}; a glob that gives
+ // the first character of a value, or one in the name of an option: -H [-]XDELETE, -[X]DELETE). A glob after a literal
+ // first character (--jq .[].name, -q=.[0]) gives words that begin with it: the first is the value, a later one a
+ // positional (globbed), which gh refuses as a second endpoint and which is not read without one.
+ const apart=(k,option)=>shell[k]?.split||shell[k]?.brace||shell[k]?.globs&&(option?optionGlob(cw[k]):shell[k]?.lead);
+ const value=k=>{if(apart(k,false))call.apart=call.unknown=true;else if(splits(k))call.globbed=true;};
  for(i++;i<cw.length;i++){
   const w=cw[i];
   // A word the shell may change may be any option, except as the endpoint (the first word that is not an option; any
   // glob there may name a file graphql). An option with a glob that names at most one file (--jq=.data[0]) keeps its
   // name; a later word that is not an option with any glob may name a file --input=q.json ([-]-input=q.json).
   const endpoint=call.endpoint===null&&!w.startsWith('-');
-  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true,split:Boolean(splits(i)),brace:Boolean(shell[i]?.brace)};else call.unknown=true;continue;}
-  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
+  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){
+   if(endpoint)call.endpoint={text:w,expand:true,split:Boolean(shell[i]?.split),brace:Boolean(shell[i]?.brace),lead:Boolean(shell[i]?.lead)};
+   else{call.unknown=true;if(rest||!w.startsWith('-'))call.extra=true;if(apart(i,!rest&&w.startsWith('-')))call.apart=true;}
+   continue;
+  }
+  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false,lead:Boolean(shell[i]?.lead)};else call.extra=true;continue;}
   if(w==='--'){rest=true;continue;}
   if(w==='-h'||w==='--help')return null;
+  // gh's options of the gh pr merge table before api (gh -R o/r api …, skipped above) keep their value word.
+  if(!API_VALUE.has(w)&&VALUE_OPTION.test(w)){if(i+1<cw.length){i++;value(i);}continue;}
   if(w.startsWith('--')){
    const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
    if(API_FLAG.has(name))continue;
    if(!API_VALUE.has(name)){call.unknown=true;continue;}
-   if(eq>=0){if(splits(i))call.unknown=true;take(name,w.slice(eq+1),changed(i));}
-   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
+   if(eq>=0){value(i);take(name,w.slice(eq+1),changed(i));}
+   else if(i+1<cw.length){i++;value(i);take(name,cw[i],changed(i));}
    continue;
   }
   // Short options, also joined (-ifquery=…, -f=query=…, as pflag reads them).
@@ -113,8 +136,8 @@ export function apiWords(cw,shell=[]){
    if(API_FLAG.has(name))continue;
    if(!API_VALUE.has(name)){call.unknown=true;break;}
    const joined=w.slice(j+1).replace(/^=/,'');
-   if(joined){if(splits(i))call.unknown=true;take(name,joined,changed(i));}
-   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
+   if(joined){value(i);take(name,joined,changed(i));}
+   else if(i+1<cw.length){i++;value(i);take(name,cw[i],changed(i));}
    break;
   }
  }
@@ -141,7 +164,7 @@ export const WRITE_ROWS=Object.freeze({
  default:'既定のbranch（main・master等）のrefを直接書き換える（RESTの`git/refs`の作成・更新・削除、`merges`へのmerge、GraphQLの`createRef`・`mergeBranch`）と、PRとmergeの手順を通らない',
  repoDelete:'repositoryを消す（RESTの`DELETE repos/<owner>/<repo>`、GraphQLの`deleteRepository`）と、取り消せない',
  refs:'GraphQLの`updateRef`（forceなし）・`deleteRef`・`updateRefs`は、書き換えるrefをidで指し、どのbranchか・forceかを命令の文字から読めない',
- unread:'`gh api`のmethod・endpoint・本文（`--input`、fileから読む値、shellが変え得る値）・GraphQLのqueryを命令の文字から読めず、mergeの経路・refの書換え・repositoryの削除に当たるかを確かめられない',
+ unread:'`gh api`のmethod・endpoint・本文（`--input`、fileから読む値、shellが変え得る値）・GraphQLのquery、または`xargs`等が足す語を命令の文字から読めず、mergeの経路・refの書換え・repositoryの削除に当たるかを確かめられない',
 });
 // A GraphQL document: the text of its strings and comments is blanked where names are read (a name has no escapes),
 // keeping every offset, so a place in the bare text is the same place in the document.
@@ -287,8 +310,11 @@ function routeOf(text,expand){
  */
 export function ghWriteShape(cw,options){
  // Options that are not an object (null, a string) are read as none.
- let {shell=[],defaultBranches=[]}=options!==null&&typeof options==='object'?options:{};
- if(!Array.isArray(cw)||!cw.length||base(String(cw[0]))!=='gh')return null;
+ let {shell=[],defaultBranches=[],lead=[]}=options!==null&&typeof options==='object'?options:{};
+ if(!Array.isArray(cw))return null;
+ const fed=fedShape(cw.map(String),Array.isArray(lead)?lead.map(String):[]);
+ if(fed)return fed;
+ if(!cw.length||base(String(cw[0]))!=='gh')return null;
  cw=cw.map(String);
  // A descriptor list that is not one reads every word as literal; a name of a default branch that is not a plain
  // non-empty string is left out (main and master stay).
@@ -298,17 +324,26 @@ export function ghWriteShape(cw,options){
  if(sync)return sync;
  const call=apiWords(cw,shell);
  if(call?.unreadable)return {row:'unread',what:'gh api'};
+ // A word that may be cut into more words, an option among them, may also bring the endpoint (gh api -H $H), as may a
+ // value's glob where no endpoint is written (gh api -X DELETE -H repos/o/* with a directory repos/o).
+ if(call?.apart||call?.globbed&&call.endpoint===null)return {row:'unread',what:`gh api ${call.endpoint?.text??''}`.trim()};
  if(!call||call.endpoint===null)return null;
  // The method gh sends: the last -X (pflag keeps the last), else POST with a body, else GET.
  const last=call.method.at(-1);
- // Hole A (the decision on PR #2666, comment 8130094447): an unquoted variable in the endpoint may split into words that
- // bring a method, a body and another endpoint (gh api repos/$R/pulls/1/comments with R='o/r -X DELETE --jq'): on any
- // route, also a read, it is not read. Quoting it ("repos/$R/pulls/1/comments") keeps one word.
- // A brace splits it the same way ({-XDELETE,repos/o/r} runs gh api -XDELETE repos/o/r).
- // A word that may split only by a glob (repos/o/r/issues/comments?since=…, kept as written when it names no file) is
- // not this hole: its text is read as below.
- VARIABLE.lastIndex=0;
- if(call.endpoint.split&&(call.endpoint.brace||VARIABLE.test(call.endpoint.text)))return {row:'unread',what:`gh api ${call.endpoint.text}`};
+ // Hole A (the decision on PR #2666, comment 8130094447): the endpoint the shell may change is read only when the shell
+ // cannot turn it into an option or more words. It is an allow-list: the word is read when it splits by nothing but a
+ // glob after a literal first character (repos/o/r/issues/comments?since=…: a file it may name begins with r, so it is
+ // no option), or when its only expansions are quoted ("repos/$R/pulls/1/comments",
+ // judged as hole B below; one at the start ("$URL") stays one word, an option only with a second positional, below).
+ // Any other word is not read, on any route, also a read: an unquoted variable may split into
+ // words that bring a method, a body and another endpoint (repos/$R/pulls/1/comments with R='o/r -X DELETE --jq'); a
+ // brace splits it the same way ({-XDELETE,repos/o/r}); a first character from a glob ([-]XDELETE, ?XDELETE with a
+ // file -XDELETE), a tilde, zsh's = or an unquoted expansion ($'\x2d'…) may make it an option.
+ const ep=call.endpoint;
+ if(ep.lead||ep.expand&&(ep.split||ep.brace))return {row:'unread',what:`gh api ${ep.text}`};
+ // gh api takes one endpoint: a second word that is no option means a word read as the endpoint is an option to gh
+ // ("$R" repos/o/r with R='-XDELETE'). A single quoted "$URL" stays one word and is read as hole B below.
+ if(call.extra)return {row:'unread',what:`gh api ${ep.text}`};
  // A method that is not a word of HTTP gh knows is not read.
  const r=routeOf(call.endpoint.text,call.endpoint.expand);
  let method=call.unknown||last?.expand?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
@@ -371,6 +406,29 @@ export function ghWriteShape(cw,options){
  if(f===null||!r.refKnown)return {row:'unread',what};
  return isDefault(r.ref,names)?{row:'default',what}:null;
  }
+}
+/* The hook only (options.lead: the wrapper words before the command; the shim gets the argv itself): a gh call whose
+ * words come in part from outside the text is not read, also as a read. xargs appends its input or puts it in a word
+ * (echo -XDELETE | xargs gh api repos/o/r), find -exec/-execdir/-ok/-okdir and fd -x/-X put file names in, parallel
+ * its arguments or input, and env -S splits a string the hook does not split (env -S 'gh api -XDELETE' repos/o/r). A
+ * gh with api or repo after it among those words (also in a shell's code: xargs sh -c 'gh api …'), or a gh with no
+ * subcommand there (its input may give one), is {row:'unread'}. */
+const GH_CALL=/(?:^|[\s;&|(`'"/])gh\s(?:[\s\S]*\s)?(?:api|repo)(?=[\s'";&|)]|$)/;
+const RUNS={find:/^-(?:exec|execdir|ok|okdir)$/,fd:/^(?:-x|-X|--exec|--exec-batch)$/};
+function fedShape(cw,lead){
+ const unread=by=>({row:'unread',what:`${by} … gh`});
+ const holds=ws=>GH_CALL.test(ws.join(' '))||ws.length>0&&base(ws[0])==='gh'&&ws.slice(1).every(w=>w.startsWith('-'));
+ const e=lead.findIndex(w=>base(w)==='env');
+ if(e>=0)for(let k=e+1;k<lead.length&&lead[k].startsWith('-')&&lead[k]!=='--';k++){
+  const v=lead[k],name=v.startsWith('--')?v.slice(2).split('=')[0]:null;
+  if(name===null?!/^-[^-]*S/.test(v):name.length<1||!'split-string'.startsWith(name))continue;
+  if(holds([v.replace(name===null?/^-[^-]*S/:/^--[^=]*=?/,''),...lead.slice(k+1),...cw].filter(Boolean)))return unread('env -S');
+ }
+ if(lead.some(w=>base(w)==='xargs')&&holds(cw))return unread('xargs');
+ const name=cw.length?base(cw[0]):'';
+ if(name==='parallel'&&holds(cw.slice(1)))return unread('parallel');
+ if(Object.hasOwn(RUNS,name)){const k=cw.findIndex(w=>RUNS[name].test(w));if(k>=0&&holds(cw.slice(k+1)))return unread(`${name} ${cw[k]}`);}
+ return null;
 }
 // gh repo sync --force: a hard reset of the destination's branch (row 3). A word the shell may change may be --force.
 function repoSync(cw,shell){

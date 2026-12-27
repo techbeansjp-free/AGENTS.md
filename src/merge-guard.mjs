@@ -240,19 +240,26 @@ const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // --jq=.data[0], which names at most one). A word without its text keeps lex's expand and counts as all of them.
 function shellOf(token,code){
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
- if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true};
- let q=null,expand=false,split=false,open=0,brace=false,glob=false,globs=false;
+ if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true,lead:true};
+ // lead: the first character of the word, after quote removal, may come from an unquoted expansion, a glob, a tilde or
+ // zsh's = (so the word may begin with -, an option, whatever the rest is). started: a character of the value was seen.
+ let q=null,expand=false,split=false,open=0,brace=false,glob=false,globs=false,started=false,lead=false;
+ const first=changes=>{if(!started){started=true;if(changes)lead=true;}};
  for(let i=0;i<raw.length;i++){
   const c=raw[i];
-  if(q==="'"){if(c==="'")q=null;continue;}
-  if(q==="$'"){if(c==='\\'){expand=true;i++;}else if(c==="'")q=null;continue;}
-  if(c==='\\'){i++;continue;}
+  if(q==="'"){if(c==="'")q=null;else first(false);continue;}
+  if(q==="$'"){if(c==='\\'){expand=true;first(true);i++;}else if(c==="'")q=null;else first(false);continue;}
+  if(c==='\\'){first(false);i++;continue;}
   if(c==='$'&&q===null&&raw[i+1]==="'"){q="$'";i++;continue;}
-  if(c==='$'||c==='`'){expand=true;if(q===null||c==='$'&&/^\$(?:@|\{[^}]*@)/.test(raw.slice(i)))split=true;continue;}
-  if(q==='"'){if(c==='"')q=null;continue;}
-  if(c==="'"||c==='"')q=c;else if(c==='{')open++;else if(c==='}'&&open)open--;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c)){glob=true;if(c!=='['||!/^\[[^\]]\]/.test(raw.slice(i)))globs=true;}
+  if(c==='$'||c==='`'){expand=true;first(q!=='"');if(q===null||c==='$'&&/^\$(?:@|\{[^}]*@)/.test(raw.slice(i)))split=true;continue;}
+  if(q==='"'){if(c==='"')q=null;else first(false);continue;}
+  if(c==="'"||c==='"')q=c;
+  else{
+   first(!started&&(c==='~'||c==='='||'*?['.includes(c)));
+   if(c==='{')open++;else if(c==='}'&&open)open--;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c)){glob=true;if(c!=='['||!/^\[[^\]]\]/.test(raw.slice(i)))globs=true;}
+  }
  }
- return {expand,split,brace,glob,globs};
+ return {expand,split,brace,glob,globs,lead};
 }
 // The binding of an enqueue in its document: {id, sha} or {problem}.
 function enqueueBinding(doc,fields){
@@ -328,7 +335,7 @@ function ghVisit(command,depth,judge,clue,first){
     // Below the depth, the words of gh api as clues, not only the word api: gh $A --input q.json with A='api graphql'.
     else if(!deep&&inner.trim()&&(first(unquoted(inner))||GH.test(inner)&&clue.test(inner))){deep=true;out.push(DEEP);}
    }
-   for(const {cw} of rds){const q=judge(cw,cmd.words.slice(words.length-cw.length),code);if(q)out.push(q);}
+   for(const {cw} of rds){const q=judge(cw,cmd.words.slice(words.length-cw.length),code,words.slice(0,words.length-cw.length));if(q)out.push(q);}
   }
  }
  visit(command,depth);
@@ -341,78 +348,7 @@ function ghVisit(command,depth,judge,clue,first){
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
 export function writeCalls(command,depth=0){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
- return ghVisit(command,depth,(cw,tokens,code)=>{const safe=loopLiterals(code);return ghWriteShape(cw,{shell:tokens.map(t=>literalLoopWord(shellOf(t,code),t,code,safe))});},WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
-}
-/* The decision on PR #2666 (comment 8130263201): the variable of a `for V in <list>` whose list is only unquoted literal
- * words without a glob, brace, quote or expansion holds one of those words, which cannot split: where the same code
- * assigns neither V nor IFS anywhere else (V=…, read/mapfile/getopts/printf -v/unset/let/declare… V, ${V=…}, ((V…), and
- * every `for V` of the code has such a list, $V and ${V} split into no more words than the word they are in. A list
- * from $(…), a `for V; do` (the arguments), a `while read V` and any other assignment keep the variable as splitting. */
-const LOOP_HEAD=/(?:^|[\s;&|(){}`])for\s+([A-Za-z_]\w*)(\s+in\s+([^;\n&|]*?))?\s*(?:;|\n)\s*do(?![\w-])/dg;
-const LITERAL_WORD=/^[A-Za-z0-9_.,:@%+=/-]+$/;
-// The safe loop variables of a code: name → the ranges of their loop bodies (after `do` up to the matching `done`). A use
-// outside the body reads the variable as the environment gives it.
-// It fails closed: a name is safe only when every other appearance of it as a word is a read ($V, ${V}); any other word V
-// (V=…, V[0]=…, read V, select V, wait -p V, trap "V=…", ${V:=…}, declare -n q=V) may assign it. The keywords are
-// read outside quotes, and a here-document (whose text the shell does not read as keywords) leaves no exception.
-function loopLiterals(code){
- const safe=new Map(),bad=new Set();
- if(typeof code!=='string')return safe;
- // eval・source・.・trapは、読めない命令の文字で変数を書き換えられるので、例外を作らない。here-documentも同じ。
- if(code.includes('<<'))return safe;
- const masked=blankQuotes(code),heads=[];
- if(/(?:^|[\s;&|(){}`])(?:eval|source|trap|\.)(?=\s)/.test(masked))return safe;
- for(const m of masked.matchAll(LOOP_HEAD)){
-  heads.push([m.index,m.index+m[0].length]);
-  // The list is read from the code itself: a quoted word in it is not literal.
-  // (up to the `;` or newline before `do`: the blanked quote may stand in the spaces there).
-  const list=m[2]?code.slice(m.indices[3][0],m.index+m[0].length).replace(/(?:;|\n)\s*do$/,'').trim().split(/\s+/).filter(Boolean):null;
-  if(!(list&&list.length&&list.every(w=>LITERAL_WORD.test(w)))){bad.add(m[1]);continue;}
-  const from=m.index+m[0].length,word=/(?<![\w-])(do|done)(?![\w-])/g;
-  word.lastIndex=from;let depth=1,to=null;
-  for(let w;(w=word.exec(masked));){depth+=w[1]==='do'?1:-1;if(depth===0){to=w.index;break;}}
-  if(to===null){bad.add(m[1]);continue;}
-  safe.set(m[1],[...(safe.get(m[1])??[]),[from,to]]);
- }
- // A single-quoted text is never read as shell words (only eval and trap would, and they leave no exception).
- let rest=blankQuotes(code,{single:true});
- for(const [x,y] of heads)rest=rest.slice(0,x)+' '.repeat(y-x)+rest.slice(y);
- for(const name of [...safe.keys()]){
-  const other=rest.replace(new RegExp(`\\$(?:\\{${name}\\}|${name}(?!\\w))`,'g'),' ');
-  const written=new RegExp(`(?<![\\w/.$-])${name}(?![\\w/.-])`).test(other);
-  if(bad.has(name)||written||/(?<![\w$])IFS(?![\w])/.test(code.replace(/\$\{?IFS\}?/g,'')))safe.delete(name);
- }
- return safe;
-}
-// The code with the text inside quotes blanked (same length), so that only the shell's own words remain.
-function blankQuotes(code,{single=false}={}){
- // single: blank only the single-quoted ($'…' too) text; a double-quoted text is kept as written.
- let out='',q=null;
- const blank=k=>code[k]==='\n'?'\n':' ';
- for(let i=0;i<code.length;i++){
-  const c=code[i];
-  if(q===null){
-   if(c==='\\'){out+=c+(code[i+1]??'');i++;continue;}
-   if(c==='$'&&code[i+1]==="'"){q="$'";out+='  ';i++;continue;}
-   if(c==="'"){q=c;out+=' ';continue;}
-   if(c==='"'){q=c;out+=single?c:' ';continue;}
-   out+=c;continue;
-  }
-  const keep=single&&q==='"';
-  if(q!=="'"&&c==='\\'){out+=keep?c+(code[i+1]??''):' '+(i+1<code.length?blank(i+1):'');i++;continue;}
-  if(c==="'"&&q!=='"'||c==='"'&&q==='"'){q=null;out+=keep?c:' ';continue;}
-  out+=keep?c:blank(i);
- }
- return out;
-}
-// A word whose only expansions are $V or ${V} of such loop variables (no other expansion, $@, brace or glob) does not split.
-function literalLoopWord(desc,token,code,safe){
- const inside=n=>safe.get(n)?.some(([a,b])=>token.start>=a&&token.adjacent<=b);
- if(!desc.split||desc.brace||desc.globs||!safe.size||typeof code!=='string'||!Number.isInteger(token?.start)||!Number.isInteger(token?.adjacent))return desc;
- const raw=code.slice(token.start,token.adjacent);
- if(/[`]|\$\(|\$[@*#?$!0-9-]|\$'/.test(raw))return desc;
- const names=[...raw.matchAll(/\$(?:\{([^}]*)\}|([A-Za-z_]\w*))/g)].map(m=>m[1]??m[2]);
- return names.length&&names.every(inside)?{...desc,split:false}:desc;
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
