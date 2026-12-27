@@ -3240,42 +3240,48 @@ function setChangesArgs(t){
  }
  return false;
 }
-const POSITIONAL_KEYWORDS=new Set(['if','then','do','else','elif','while','until','!','{']);
-// #2631: the words after "$@" (from i) to the end of its command: [end, text], or null when one holds a substitution or
-// its quotes do not close in the command
+// #2631: the words that start a command and are not its name (if gh "$@"; then …)
+const POSITIONAL_KEYWORDS=/^(?:(?:if|then|do|else|elif|while|until|!|\{)[ \t]+)*/;
+// #2631: the words after "$@" (from i) to the end of its command, as one line (a line continued by \ is joined): [end,
+// text], or null when one holds a substitution or its quotes do not close in the command
 function positionalTail(t,i,mode){
- let k=i;
+ let k=i,text='';
  for(;k<t.length;k++){
   const c=t[k];
-  if(c==='\\'){if(t[k+1]==='\n')return null;k++;continue;}
-  if(c==="'"){const e=t.indexOf("'",k+1);if(e<0||t.slice(k,e).includes('\n'))return null;k=e;continue;}
-  if(c==='"'){let e=k+1;for(;e<t.length&&t[e]!=='"';e++){if(t[e]==='\\')e++;else if(t[e]==='`'||t[e]==='$'&&t[e+1]==='('||t[e]==='\n')return null;}if(e>=t.length)return null;k=e;continue;}
+  if(c==='\\'){if(t[k+1]==='\n'){text+=' ';k++;continue;}text+=t.slice(k,k+2);k++;continue;}
+  if(c==="'"){const e=t.indexOf("'",k+1);if(e<0||t.slice(k,e).includes('\n'))return null;text+=t.slice(k,e+1);k=e;continue;}
+  if(c==='"'){let e=k+1;for(;e<t.length&&t[e]!=='"';e++){if(t[e]==='\\')e++;else if(t[e]==='`'||t[e]==='$'&&t[e+1]==='('||t[e]==='\n')return null;}if(e>=t.length)return null;text+=t.slice(k,e+1);k=e;continue;}
   if(c==='$'&&(t[k+1]==='('||t[k+1]==="'")||c==='('||c==='{'&&t[k-1]!=='$'||c==='}'&&!/\$\{[\w@*#?!-]*$/.test(t.slice(i,k)))return null;
   // ) and a backquote end it only inside a subshell or substitution, or backquotes (elsewhere one is a substitution)
   if(c===')')if(mode==='cmd'||mode==='par')break;else return null;
   if(c==='`')if(mode==='bq')break;else return null;
   if('\n;|'.includes(c))break;
-  if(c==='&'&&!/[<>]/.test(t[k-1]))break;
+  // & ends it, but not in a redirection (2>&1, <&0, &>log)
+  if(c==='&'&&!/[<>]/.test(t[k-1])&&t[k+1]!=='>')break;
   if(c==='#'&&/\s/.test(t[k-1]))break;
+  text+=c;
  }
- return [k,t.slice(i,k).trimEnd()];
+ return [k,text.trimEnd()];
 }
 export function expandPositional(t,args,made){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
  const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
- // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
- const commandStart=o=>{let e=o.length;while(e>0&&(o[e-1]===' '||o[e-1]==='\t'))e--;if(e===0||'\n;&|(`!{'.includes(o[e-1]))return true;
-  let b=e;while(b>0&&/[a-z]/.test(o[b-1]))b--;return ['exec','then','do','else'].includes(o.slice(b,e))&&(b===0||/[\s;&|(`!{]/.test(o[b-1]));};
+ // #2631: where the command being read starts in out, one for each level (the top, and each subshell, substitution or
+ // backquotes): a newline, ;, | or & (not in a redirection) outside quotes starts the next command. A line continued by \
+ // is the same command (its \ and newline are copied together, not read as a newline).
+ const starts=[0];
  let out='',i=0,any=false;
  const top=()=>stack.at(-1)??'top';
+ const open=(m,s)=>{stack.push(m);out+=s;if(m!=='dq'&&m!=='sq')starts.push(out.length);};
+ const close=s=>{const m=stack.pop();out+=s;if(m!=='dq'&&m!=='sq')starts.pop();};
  while(i<L){
   const c=t[i],mode=top();
   if(mode==='sq'){out+=c;i++;if(c==="'")stack.pop();continue;}
   if(c==='\\'){out+=t.slice(i,i+2);i+=2;continue;}
   if(mode==='dq'){
    if(c==='"'){stack.pop();out+=c;i++;continue;}
-   if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
-   if(c==='`'){stack.push('bq');out+=c;i++;continue;}
+   if(c==='$'&&t[i+1]==='('){open('cmd','$(');i+=2;continue;}
+   if(c==='`'){open('bq',c);i++;continue;}
    out+=c;i++;continue;
   }
   // unquoted (the script's top level, a substitution, a subshell, backquotes): the same arguments
@@ -3283,26 +3289,26 @@ export function expandPositional(t,args,made){
    const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
    const after=i+m?.[0].length;
    if(m&&(after>=L||END.test(t[after]))){
+    // the words of its command before it (control words such as if and then left out, a continued line joined)
+    const raw=out.slice(starts.at(-1)),pre=raw.replace(/\\\n/g,' ').replace(/^[ \t]+/,'').replace(POSITIONAL_KEYWORDS,'').trimEnd();
+    const tail=positionalTail(t,after,mode);
     // as the command (at the start of a command, or after exec): the words are the command
-    if(commandStart(out)){const tail=positionalTail(t,after,mode);out+=words;i=after;any=true;made?.push(tail?`${words}${tail[1]}`:words);continue;}
-    // #2631: as the words of another command (gh "$@"): the command is the literal words before it, these words and the
-    // words after it (the guards judge it as written; read from the start of the command)
-    const b=Math.max(...['\n',';','&','|','(','`'].map(x=>out.lastIndexOf(x)))+1,pre=out.slice(b).trim().split(/[ \t]+/);
-    while(pre.length&&POSITIONAL_KEYWORDS.has(pre[0]))pre.shift();
-    const tail=/[ \t]$/.test(out)&&pre.length&&pre.every(w=>/^[\w@%+=:,./-]+$/.test(w))?positionalTail(t,after,mode):null;
-    if(tail){out+=words;i=after;any=true;made?.push(`${pre.join(' ')} ${words}${tail[1]}`);continue;}
+    if(!pre||pre==='exec'){out+=words;i=after;any=true;made?.push(`${pre?'exec ':''}${words}${tail?tail[1]:''}`);continue;}
+    // #2631: as the words of another command (gh "$@"): the command is the words before it, these words and the words
+    // after it, judged as written; only when no substitution is in it and "$@" is a word of its own
+    if(tail&&/[ \t]$|\\\n$/.test(raw)&&!/\$\(|`/.test(pre)){out+=words;i=after;any=true;made?.push(`${pre} ${words}${tail[1]}`);continue;}
    }
-
    stack.push('dq');out+=c;i++;continue;
   }
   if(c==="'"){stack.push('sq');out+=c;i++;continue;}
   if(c==='$'&&t[i+1]==="'"){const e=t.indexOf("'",i+2);if(e<0)return null;let k=i+2;for(;k<L&&t[k]!=="'";k++)if(t[k]==='\\')k++;if(k>=L)return null;out+=t.slice(i,k+1);i=k+1;continue;}
   if(c==='#'&&(i===0||/[\s;&|(]/.test(t[i-1]))){const e=t.indexOf('\n',i);const j=e<0?L:e;out+=t.slice(i,j);i=j;continue;}
-  if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
-  if(c==='('){stack.push('par');out+=c;i++;continue;}
-  if(c===')'){if(mode!=='cmd'&&mode!=='par')return null;stack.pop();out+=c;i++;continue;}
-  if(c==='`'){if(mode==='bq')stack.pop();else stack.push('bq');out+=c;i++;continue;}
+  if(c==='$'&&t[i+1]==='('){open('cmd','$(');i+=2;continue;}
+  if(c==='('){open('par',c);i++;continue;}
+  if(c===')'){if(mode!=='cmd'&&mode!=='par')return null;close(c);i++;continue;}
+  if(c==='`'){if(mode==='bq')close(c);else open('bq',c);i++;continue;}
   out+=c;i++;
+  if(c==='\n'||c===';'||c==='|'||c==='&'&&!/[<>]/.test(t[i-2])&&t[i]!=='>')starts[starts.length-1]=out.length;
  }
  return any&&!stack.length?out:null;
 }

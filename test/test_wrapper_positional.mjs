@@ -17,6 +17,9 @@ const setupDir=t=>{
  put('fn.sh','#!/bin/bash\nf(){ "$@"; }\nf ls\n');put('sq.sh',"#!/bin/bash\nbash -c '\"$@\"' _ rm -rf /\n");put('cd.sh','#!/bin/bash\ncd /\n"$@"\n');
  put('g.sh','#!/bin/bash\ngh "$@"\n');put('git.sh','#!/bin/bash\ngit "$@"\n');put('c.sh','#!/bin/bash\ncargo "$@" 2>&1\n');put('rm.sh','#!/bin/bash\nrm -rf "$@"\n');
  put('eg.sh','#!/bin/bash\nif true; then exec gh "$@" --repo o/r; fi\n');put('v.sh','#!/bin/bash\n$T "$@"\n');put('qg.sh','#!/bin/bash\ngh "$@" "$R"\n');
+ // a command continued over lines, and a redirection before "$@"
+ put('g2.sh','#!/bin/bash\nexec gh \\\n  --repo o/r \\\n  "$@"\n');put('g3.sh','#!/bin/bash\nexec gh \\\n  -R o/r "$@"\n');put('g4.sh','#!/bin/bash\ngh 2>&1 pr "$@"\n');
+ put('g5.sh','#!/bin/bash\ngh "$@" \\\n  --repo o/r\n');put('c2.sh','#!/bin/bash\ncargo \\\n  "$@" \\\n  --locked\n');
  put('shift.sh','#!/bin/bash\nshift\n"$@"\n');put('set.sh','#!/bin/bash\nset -- rm -rf /\n"$@"\n');put('one.sh','#!/bin/bash\n$1 "$@"\n');
  return dir;
 };
@@ -25,7 +28,7 @@ const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{comma
 test('a "$@" wrapper called with literal words passes when they are a test, as the words written directly do',t=>{
  const dir=setupDir(t);
  for(const c of ['cargo test','bash w.sh cargo test','bash x.sh cargo test','./w.sh cargo test','./x.sh cargo test --locked','mise exec -- bash db.sh cargo test --locked --test acceptance',
-  'bash w.sh node --test "a b.mjs"','bash c.sh test','bash c.sh build --release','./c.sh test','bash g.sh pr view 1','bash git.sh status','bash rm.sh build'])
+  'bash w.sh node --test "a b.mjs"','bash c.sh test','bash c.sh build --release','./c.sh test','bash c2.sh test','bash g.sh pr view 1','bash git.sh status','bash rm.sh build'])
   assert.equal(decide(c,dir),null,c);
 });
 
@@ -36,7 +39,9 @@ test('a "$@" wrapper called with a merge, a deletion or an external change is ju
   ['bash w.sh cargo test; bash w.sh gh pr merge 1','gh pr merge 1'],
   // a wrapper that gives its words to another command (gh "$@"): the command it makes is the one written directly
   ['bash g.sh pr merge 1','gh pr merge 1'],['./g.sh pr merge 1 --merge','gh pr merge 1 --merge'],['bash eg.sh pr merge 1','gh pr merge 1 --repo o/r'],
-  ['bash rm.sh /','rm -rf /'],['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
+  ['bash rm.sh /','rm -rf /'],['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],
+  ['bash g2.sh pr merge 1','gh --repo o/r pr merge 1'],['bash g3.sh pr merge 1','gh -R o/r pr merge 1'],['bash g4.sh merge 1','gh 2>&1 pr merge 1'],
+  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
   const d=decide(wrapped,dir),plain=decide(direct,dir);
   assert(plain,direct);assert.equal(d?.decision,plain.decision,wrapped);
   assert(d.reason.includes(plain.reason),wrapped);
@@ -66,9 +71,12 @@ test('expandPositional replaces a "$@" that is the command or the words of a com
  assert.equal(expandPositional('gh "$@" "$R" \'a;b\' # c\n',['x'],tail),'gh x "$R" \'a;b\' # c\n');
  assert.deepEqual(tail,[`gh x "$R" 'a;b'`]);
  const bang=[];
- assert.equal(expandPositional('{ echo hi gh "$@"; }',['ls'],bang),'{ echo hi gh ls; }');assert.deepEqual(bang,['echo hi gh ls']);
- // the words before or after it are not all literal: not replaced (as before)
- for(const t of ['$T "$@"','"$1" "$@"','echo "a;b" gh "$@"','x"$@"','gh "$@"x','gh "$@" $(id)','gh "$@" `id`','gh "$@" "a','echo hi! gh "$@"'])assert.equal(expandPositional(t,['ls']),null,t);
+ assert.equal(expandPositional('{ echo hi gh "$@"; }',['ls'],bang),'{ echo hi gh ls; }');
+ // the words before it are kept as written (the guards judge a variable, a quote or a redirection there as written)
+ for(const x of ['echo hi! gh "$@"','$T "$@"','"$1" "$@"','echo "a;b" gh "$@"','gh 2>&1 pr "$@"','exec gh \\\n  --repo o/r \\\n  "$@"'])expandPositional(x,['ls'],bang);
+ assert.deepEqual(bang,['echo hi gh ls','echo hi! gh ls','$T ls','"$1" ls','echo "a;b" gh ls','gh 2>&1 pr ls','exec gh    --repo o/r ls']);
+ // a substitution in its command, or "$@" joined to other text: not replaced (as before)
+ for(const t of ['x"$@"','gh "$@"x','gh "$@" $(id)','gh "$@" `id`','gh "$@" "a','x=$(id) gh "$@"','gh `id` "$@"'])assert.equal(expandPositional(t,['ls']),null,t);
  for(const t of ["echo '\"$@\"'",'echo "x $@"','f() { "$@"; }','shift; "$@"','set -- a; "$@"','cat <<E\n"$@"\nE','cd /; "$@"','eval x; "$@"','. ./e; "$@"','case $1 in a) "$@";; esac','"$@'])
   assert.equal(expandPositional(t,['ls']),null,t);
  assert.equal(expandPositional('set -euo pipefail\nset -e -o errexit\n"$@"',['ls']),'set -euo pipefail\nset -e -o errexit\nls');
