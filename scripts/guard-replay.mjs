@@ -94,10 +94,10 @@ export function withFs(stub,f){
 // --- decisions ---
 // The stub reaches every form that loads node:fs (withFs) at the time of a call. It does not reach another module of
 // the file system (fs/promises, fs.promises; the guard reads synchronously) nor a function copied out of node:fs when
-// a module is loaded (const {statSync}=fs, const st=fs.statSync): a module that does either is refused, so the replay
-// stays deterministic.
+// a module is loaded (const {statSync}=fs or =require('fs'), const st=fs.statSync, import {promises}): a module that does
+// either is refused, so the replay stays deterministic.
 export function stubReaches(src){
- return !/['"](?:node:)?fs\/[^'"]*['"]|\bfs\.promises\b|\b(?:const|let|var)[ \t]*\{[^}]*\}[ \t]*=[ \t]*fs\b|=[ \t]*fs\.[A-Za-z]+\b(?![ \t]*\()/.test(src);
+ return !/['"](?:node:)?fs\/[^'"]*['"]|\bfs\.promises\b|\b(?:const|let|var)[ \t]*\{[^}]*\}[ \t]*=[ \t]*(?:fs\b|require[ \t]*\([ \t]*['"](?:node:)?fs['"])|=[ \t]*fs\.[A-Za-z]+\b(?![ \t]*\()|\{[^}]*\bpromises\b[^}]*\}[ \t]*from[ \t]*['"](?:node:)?fs['"]/.test(src);
 }
 /** The local modules that file loads, itself included (static and dynamic imports of a relative path), transitively. */
 export function localImports(file){
@@ -116,6 +116,7 @@ export async function loadGuard(root,{realFs=false}={}){
   if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} loads a module of the file system other than node:fs; the stub would not reach it (use --real-fs)`);
  const mod=await import(pathToFileURL(entry).href);
  if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
+ FRAGMENTS.set(mod,reasonFragments(localImports(entry)));
  return mod;
 }
 /** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}. */
@@ -127,23 +128,49 @@ export function decide(mod,row,{realFs=false}={}){
    // a head may say why a row passes (which write reaches which slot, or why none does)
    const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV}}):null;
    return {decision:d?.decision??'pass',reason:d?.reason??null,trace};
-  }catch(e){return {decision:'error',reason:String(e?.message??e),trace:null};}
+  // the message of an exception may hold a path of the command: only its class is kept
+  }catch(e){const n=e?.constructor?.name;return {decision:'error',reason:null,error:typeof n==='string'&&/^[A-Za-z_$][\w$]{0,40}$/.test(n)?n:'Error',trace:null};}
  };
  return realFs?run():withFs(stubFs(row.cwd),run);
 }
-/** The kind of a reason without the variable parts (names, values, guidance): the first parenthesised part. */
-export function reasonKey(reason){
+// --- reasons: only the guard's own text is kept (allowlist, fail-closed) ---
+/** The fixed text of a source root's guard: the parts of its string and template literals (a ${…} slot is not a part)
+ * that hold a non-ASCII character and are at least 4 characters long, longest first. A reason is a template of these
+ * with slots that may hold the command's words (a path, a name). */
+export function reasonFragments(files){
+ const out=new Set();
+ const walk=n=>{
+  if(!n||typeof n.type!=='string')return;
+  const v=n.type==='StringLiteral'?n.value:n.type==='TemplateElement'?n.value.cooked:null;
+  if(typeof v==='string'&&v.length>=4&&/[^\x00-\x7F]/.test(v))out.add(v);
+  for(const k of Object.keys(n)){
+   if(k==='loc'||k==='start'||k==='end'||k==='leadingComments'||k==='trailingComments'||k==='innerComments'||k==='extra')continue;
+   const c=n[k];
+   if(Array.isArray(c))for(const x of c)walk(x);else if(c&&typeof c==='object')walk(c);
+  }
+ };
+ for(const f of files)walk(parse(fs.readFileSync(f,'utf8'),{sourceType:'module',errorRecovery:true}).program);
+ return [...out].sort((a,b)=>b.length-a.length||(a<b?-1:1));
+}
+/** The kind of a reason: its text where only the spans of fragments stay and every other run (a slot: a path, a name, a
+ * value, any ASCII outside a fragment) is …; then its first parenthesised part, at most 160 characters. */
+export function reasonKey(reason,fragments=[]){
  if(!reason)return null;
- const m=/読み切れなかった箇所：([^。]*?)(?:。|$)/.exec(reason)??/^ASCの外部変更の確認：(.*?)(?: は、|。|$)/.exec(reason);
- let k=(m?m[1]:reason).replace(/：[^）]*）/g,'）').replace(/`[^`]*`/g,'`…`');
+ const keep=new Uint8Array(reason.length);
+ for(const f of fragments)for(let i=reason.indexOf(f);i>=0;i=reason.indexOf(f,i+1))keep.fill(1,i,i+f.length);
+ let t='';
+ for(let i=0;i<reason.length;i++)if(keep[i])t+=reason[i];else if(!t.endsWith('…'))t+='…';
+ const m=/読み切れなかった箇所：([^。]*?)(?:。|$)/.exec(t)??/^ASCの外部変更の確認：(.*?)(?: は、|。|$)/.exec(t);
+ let k=m?m[1]:t;
  if(k.length>160)k=k.slice(0,160)+'…';
  return k;
 }
-
+const FRAGMENTS=new WeakMap();
 // --- redaction: scripts/guard-redact.mjs (allowlist, fail-closed) ---
 export {redact};
 
-/** Compares the decisions of base and head on rows. */
+/** Compares the decisions of base and head on rows. opts: realFs, and fragments {base,head} for a module that
+ * loadGuard did not load (a test's fake guard). */
 export function compare(base,head,rows,opts={}){
  const totals={base:Object.fromEntries(DECISIONS.map(d=>[d,0])),head:Object.fromEntries(DECISIONS.map(d=>[d,0]))};
  const weighted={base:{...totals.base},head:{...totals.head}};
@@ -152,11 +179,12 @@ export function compare(base,head,rows,opts={}){
   const a=decide(base,r,opts),b=decide(head,r,opts);
   totals.base[a.decision]++;totals.head[b.decision]++;weighted.base[a.decision]+=r.count;weighted.head[b.decision]+=r.count;
   const t=`${a.decision}->${b.decision}`;transitions[t]=(transitions[t]??0)+1;
-  const ka=reasonKey(a.reason),kb=reasonKey(b.reason);
+  const ka=a.decision==='error'?`error ${a.error}`:reasonKey(a.reason,opts.fragments?.base??FRAGMENTS.get(base)),kb=b.decision==='error'?`error ${b.error}`:reasonKey(b.reason,opts.fragments?.head??FRAGMENTS.get(head));
   for(const [side,k,x] of [['base',ka,a],['head',kb,b]])if(x.decision!=='pass'){const m=stops[side],kk=`${x.decision} ${k}`;m.set(kk,(m.get(kk)??0)+1);}
   if(ka!==kb){const k=JSON.stringify([ka,kb]);reasons.set(k,(reasons.get(k)??0)+1);}
   const row={command:redact(r.command),cwd:r.cwd?redact(r.cwd):null,count:r.count,base:a.decision,baseReason:ka,head:b.decision,headReason:kb,
-   writer:b.trace?.writer??null,consumer:b.trace?.consumer??null,why:b.trace?.why??null};
+   // a trace may hold the command's words: through the same allowlist as the command
+   writer:b.trace?.writer==null?null:redact(b.trace.writer),consumer:b.trace?.consumer==null?null:redact(b.trace.consumer),why:b.trace?.why==null?null:redact(b.trace.why)};
   if(a.decision!=='pass'&&b.decision==='pass')newlyPassing.push(row);
   // the hook asks when the guard throws (FAILED_CHECK in src/edit-context.mjs): an error stops as an ask does
   if(a.decision==='pass'&&b.decision!=='pass'||a.decision!=='deny'&&b.decision==='deny')regressions.push(row);

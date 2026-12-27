@@ -13,7 +13,7 @@ import {spawnSync} from 'node:child_process';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
 import {allowed} from '../scripts/guard-redact.mjs';
-import {compare,decide,mergeRows,metrics,reasonKey,redact,stubFs,stubReaches,localImports,withFs,ENV} from '../scripts/guard-replay.mjs';
+import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -81,14 +81,15 @@ test('compare counts transitions, reason changes, regressions and the rows that 
   replayTrace:()=>({writer:'curl -o /dev/null',consumer:'git',why:'no file written'})};
  const rs=mergeRows([{command:'ab /Users/someone/x/y/z.sh',cwd:null,count:2,tool:'Bash'},{command:'ac',cwd:null,count:1,tool:'Bash'},
   {command:'p',cwd:null,count:1,tool:'Bash'},{command:'p',cwd:null,count:3,tool:'Bash'},{command:'q',cwd:null,count:1,tool:'Bash'}]);
- const r=compare(base,head,rs,{realFs:true});
+ const F=['実行内容が静的に決まらないcommand','ASCの外部変更の確認：',' は、外部…'],fragments={base:F,head:F};
+ const r=compare(base,head,rs,{realFs:true,fragments});
  assert.equal(r.rows,4);assert.equal(r.weightedRows,8);
  assert.deepEqual(r.transitions,{'ask->ask':1,'ask->pass':1,'pass->ask':1,'pass->pass':1});
  assert.equal(r.regressions.length,1);assert.equal(r.regressions[0].command,'<command>');
  assert.equal(r.newlyPassing.length,1);
  assert.equal(r.newlyPassing[0].command,'<command> <value>');
- assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['curl -o /dev/null','git','no file written']);
- assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand（x）');
+ assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['curl -o <value>','git','<command> <value> <value>']);
+ assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand…');
  assert.equal(r.traced,true);
  // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes
  const thrower={externalChangeDecision:i=>{if(i.tool_input.command==='q')throw new Error('boom');return null;}};
@@ -101,6 +102,33 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.equal(compare(denyAll,askAll,one,{realFs:true}).regressions.length,0);
  assert.throws(()=>mergeRows([{command:3,cwd:null,count:1,tool:'Bash'}]),/no command string/);
 });
+
+test('no word of a command reaches the report through a reason, a trace or an exception (M1 of review 004)',()=>{
+ const LEAK='/Users/x/acme';
+ const files=[path.join(ROOT,'src','external-change-guard.mjs'),path.join(ROOT,'src','write-guidance.mjs'),path.join(ROOT,'src','bash-writes.mjs')];
+ const F=reasonFragments(files);
+ assert.ok(F.length>50&&F.every(f=>f.length>=4&&/[^\x00-\x7F]/.test(f)),'the fragments are the guard\'s own fixed text');
+ assert.ok(!F.some(f=>f.includes('acme')));
+ // the two templates of the guard that put a path in a reason, with the path in their slot
+ const reasons=[`ASCの外部変更の確認：git reset --hard を別の作業場所（${LEAK}）で行う`,`ASCの外部変更の確認：script file ${LEAK}を、同じBash commandの中で先に書き換え得る`,
+  `ASCの外部変更の確認：読み切れなかった箇所：実行内容が静的に決まらないcommand（${LEAK}：${LEAK} acme）。これは`];
+ let n=0;
+ const ask={externalChangeDecision:()=>({decision:'ask',reason:reasons[n++%reasons.length]}),replayTrace:()=>({writer:`curl -o ${LEAK}`,consumer:`bash ${LEAK}/run.sh`,why:`${LEAK} is not read`})};
+ const thrower={externalChangeDecision:()=>{throw new Error(LEAK);}};
+ class Leaky extends Error{}Object.defineProperty(Leaky,'name',{value:LEAK});
+ const thrower2={externalChangeDecision:()=>{throw new Leaky(LEAK);}};
+ const pass={externalChangeDecision:()=>null,replayTrace:ask.replayTrace};
+ const rs=mergeRows([1,2,3].map(i=>({command:`bash ${LEAK}/${i}.sh`,cwd:LEAK,count:1,tool:'Bash'})));
+ const fragments={base:F,head:F};
+ for(const [b,h] of [[ask,pass],[pass,ask],[thrower,pass],[pass,thrower],[thrower2,pass],[ask,thrower2]]){
+  const out=JSON.stringify(compare(b,h,rs,{realFs:true,fragments}));
+  for(const w of ['acme','Users','/x'])assert.ok(!out.includes(w),`${w} in ${out}`);
+ }
+ const k=compare(ask,pass,rs,{realFs:true,fragments}).newlyPassing.map(r=>r.baseReason);
+ assert.ok(k.some(x=>x.includes('実行内容が静的に決まらないcommand（')),k.join('\n'));
+ // a module that loadGuard did not load has no fragments: its reasons are only …
+ assert.equal(reasonKey(`ASCの外部変更の確認：${LEAK}`),'…');
+});
 // every form that loads node:fs sees the stub (syncBuiltinESMExports carries it to the named exports and the namespace);
 // a module that loads another module of the file system (fs/promises) is refused
 test('the stub reaches every import form of node:fs; a source that loads fs/promises is refused',async()=>{
@@ -109,7 +137,7 @@ test('the stub reaches every import form of node:fs; a source that loads fs/prom
   assert.equal(stubReaches(src),true,src);
  for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')"])assert.equal(stubReaches(src),false,src);
  // a function copied out of node:fs when a module is loaded, or fs.promises, is not reached by the stub: refused
- for(const src of ['const {statSync}=fs;','let st = fs.statSync;','fs.promises.stat(p);'])assert.equal(stubReaches(src),false,src);
+ for(const src of ['const {statSync}=fs;','let st = fs.statSync;','fs.promises.stat(p);',"const {statSync}=require('fs');","const { readFileSync } = require(\"node:fs\");","import {promises} from 'node:fs';","import fs,{promises as p} from 'fs';"])assert.equal(stubReaches(src),false,src);
  assert.equal(stubReaches('const st=fs.statSync(p);'),true);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
  for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
@@ -166,7 +194,8 @@ test('redact writes only allowlisted tokens; the leak forms of M1, N1 and N4 are
   ['quotes',n=>"'a' ".repeat(n)],['substitutions',n=>'$(a) '.repeat(n)],['operators',n=>'a|'.repeat(n)],['here-documents',n=>'cat <<E\n'+'x\n'.repeat(n)+'E\n'],['lines',n=>'ls\n'.repeat(n)]])
   assertLinear(c=>redact(c,1e9),make,label);
  assert.equal(reasonKey(null),null);
- assert.equal(reasonKey('ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：実行内容が静的に決まらないcommand（a：b）。これは'),'実行内容が静的に決まらないcommand（a）');
+ assert.equal(reasonKey('ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：実行内容が静的に決まらないcommand（a：b）。これは',
+  ['ASCの外部変更の確認：','このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：','実行内容が静的に決まらないcommand（','）。これは']),'実行内容が静的に決まらないcommand（…）');
 });
 
 test('the CLI replays the synthetic matrix of a root against itself with no regression; it needs its inputs',()=>{
