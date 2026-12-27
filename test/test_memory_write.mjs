@@ -70,6 +70,23 @@ test('a memory moved by autoMemoryDirectory in the user settings is judged too',
  assert.equal(memoryWriteDecision(bash(l,`cat ${moved}/MEMORY.md`),{home:l.home}),null);
 });
 
+test('autoMemoryDirectory in the project settings is not read: a repository file does not decide what is refused',t=>{
+ const l=layout(t),notes=path.join(l.cwd,'memory-notes');fs.mkdirSync(notes);fs.mkdirSync(path.join(l.cwd,'.claude'));
+ for(const file of ['settings.json','settings.local.json']){
+  fs.writeFileSync(path.join(l.cwd,'.claude',file),JSON.stringify({autoMemoryDirectory:notes}));
+  assert.equal(memoryWriteDecision(bash(l,`echo x > ${notes}/a.md`),{home:l.home}),null,file);
+  fs.rmSync(path.join(l.cwd,'.claude',file));
+ }
+});
+
+test('after pushd, popd or inside a subshell a relative removal counts as in the memory and is left to the Host',t=>{
+ const l=layout(t);
+ for(const command of [`pushd ${l.memory} && rm a.md && echo x > b.md`,`(cd ${l.memory} && rm a.md) && echo x > ${l.memory}/b.md`,`pushd /tmp && popd && rm a.md && echo x > ${l.memory}/b.md`])
+  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home}),null,command);
+ // An absolute write without any removal is still refused in a subshell.
+ assert.equal(memoryWriteDecision(bash(l,`(echo x >> ${l.memory}/MEMORY.md)`),{home:l.home})?.decision,'deny');
+});
+
 test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{
  const l=layout(t);
  const out=JSON.parse(preToolUse(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{stateDir:path.join(l.home,'state'),decision:{home:l.home}}));

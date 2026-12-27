@@ -984,7 +984,7 @@ diskのinterpreterのscriptでは、自前の関数へ渡してから起動す�
 
 Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確認を求める。auto-memory（`<設定directory>/projects/<project>/memory/`）はその外にあり、WriteとEditの道具なら確認なしで書ける。Bashで書くと、memoryを更新するたびに利用者の確認が要る。
 
-同じhookは、Bashのcommandがこのsessionのmemoryへ書くとき（heredoc・`echo >>`・`tee`・`sed -i`・`cp`・`mv`の宛先、`cd`の後の相対path、`~`と`$HOME`）、確認を求めずに拒否（`permissionDecision: "deny"`）する。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする（worktreeで始めたsessionのmemoryはrepositoryのprojectの下にある）。利用者・projectの設定の`autoMemoryDirectory`で移したmemoryも対象にする。
+同じhookは、Bashのcommandがこのsessionのmemoryへ書くとき（heredoc・`echo >>`・`tee`・`sed -i`・`cp`・`mv`の宛先、`cd`の後の相対path、`~`と`$HOME`）、確認を求めずに拒否（`permissionDecision: "deny"`）する。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする（worktreeで始めたsessionのmemoryはrepositoryのprojectの下にある）。利用者の設定（`~/.claude/settings.json`）の`autoMemoryDirectory`で移したmemoryも対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
 
 次の場合は判定せず、これまでどおりHostが扱う：memoryを読むだけのcommand、他の場所への書込み、別のprojectのmemory、memoryのfileの削除（`rm`等）とmemoryからの移動（WriteとEditでは削除も移動もできない）、`transcript_path`が無い・相対・別の形（Codex）のとき、判定に失敗したとき。新しいsessionには、最初のcommandの前にSessionStartのhookが同じ文を1行届ける（[compaction後に現在地を差し込む](#compaction後に現在地を差し込む)の登録）。
 

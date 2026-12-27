@@ -7,7 +7,7 @@
  * Derived from the hook input's transcript_path (<config>/projects/<project>/<session>.jsonl) and cwd: the memory of the
  * transcript's <project>, of the working directory's and of its main checkout's (a session started in a worktree has
  * its own <project> while Claude Code keeps the memory under the repository's), and the autoMemoryDirectory of the user's
- * and the project's settings; another project's memory is not judged.
+ * settings; another project's memory is not judged.
  * Without an absolute transcript_path in that layout (Codex, a missing field, a
  * directory that cannot be read) nothing changes. A deletion (rm, unlink, shred, the source of mv) is left to the Host:
  * Write and Edit cannot delete, so the guidance would not hold. Reads only the command text and the directory's
@@ -57,11 +57,11 @@ export function sessionMemoryDirs(transcriptPath,cwd,home=os.homedir()){
  const main=mainCheckout(cwd);if(main)names.add(slug(main));
  const roots=new Set([projects,real(projects)].filter(Boolean));
  const dirs=[...roots].flatMap(r=>[...names].map(n=>path.join(r,n,'memory')));
- // autoMemoryDirectory (an absolute path or ~/…) in the user's or the project's settings moves the memory there.
- const config=path.dirname(projects),tops=[...new Set([cwd,main].filter(Boolean))];
- for(const file of [path.join(config,'settings.json'),...tops.flatMap(t=>[path.join(t,'.claude','settings.json'),path.join(t,'.claude','settings.local.json')])]){
-  let v;try{v=JSON.parse(fs.readFileSync(file,'utf8'))?.autoMemoryDirectory;}catch{continue;}
-  if(typeof v!=='string')continue;
+ // autoMemoryDirectory (an absolute path or ~/…) in the user's settings moves the memory there. The project's files
+ // (.claude/settings.json and a settings.local.json that may be committed) are not read: a file the repository supplies
+ // must not decide which folders this hook refuses Bash writes to. A memory moved only there is left to the Host.
+ let v;try{v=JSON.parse(fs.readFileSync(path.join(path.dirname(projects),'settings.json'),'utf8'))?.autoMemoryDirectory;}catch{v=null;}
+ if(typeof v==='string'){
   const d=v.startsWith('~/')?path.join(home,v.slice(2)):v;
   if(path.isAbsolute(d)){dirs.push(path.resolve(d));const r=real(d);if(r)dirs.push(r);}
  }
@@ -82,14 +82,17 @@ const absolute=(w,cwd,home)=>{
 const REMOVERS=new Set(['rm','unlink','shred','rmdir','trash']);
 // Whether the command removes a file of the memory or moves one out of it (rm and the like on it, a source of mv in it):
 // left as before, as the Write and Edit tools cannot delete or rename. The directory follows each literal cd; an operand
-// that cannot be placed (an expansion, a relative path after a cd that is not literal) counts as in the memory.
+// that cannot be placed (an expansion, a relative path after a cd that is not literal, after pushd or popd, or anywhere
+// in a command with a subshell or grouping, whose cd the word list cannot scope) counts as in the memory.
 function removesMemory(command,inside,cwd,home){
- let base=cwd;
+ const scoped=/[()]/.test(command);
+ let base=scoped?null:cwd;
  for(const cmd of simpleCommands(lex(command))){
   const cw=commandWords(cmd.words);
   const name=Array.isArray(cw)&&cw[0]?String(cw[0].v).split('/').at(-1):'';
   const args=Array.isArray(cw)?cw.slice(1):[];
   const at=a=>a.expand||(base===null&&!/^[/~]/.test(a.v))?null:path.resolve(base??cwd,expandHome(a.v,home));
+  if(name==='pushd'||name==='popd'||(name==='cd'&&scoped)){base=null;continue;}
   if(name==='cd'){
    const d=args.find(a=>!/^-[LPe@]*$/.test(a.v));
    base=!d?home:d.v==='-'||d.expand?null:at(d);
