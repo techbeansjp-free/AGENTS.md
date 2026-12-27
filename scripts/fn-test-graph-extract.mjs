@@ -168,6 +168,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
  function visit(node,parent,key,unit,classInfo){
   if(Array.isArray(node)){for(const item of node)visit(item,parent,key,unit,classInfo);return;}
   if(!isObject(node)||typeof node.type!=='string')return;
+  if(node.type==='ObjectPattern')for(const p of node.properties)if(p.type==='ObjectProperty')PATTERN_PROPERTIES.add(p);
   let here=unit,cls=classInfo;
   if(FUNCTION_TYPES.has(node.type)){
    const found=context(node,parent,key);
@@ -229,6 +230,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
       const local=patternNames(p.value)[0];
       if(local)declare(unit,local,{import:{source:load.literal,name:keyName(p.key)}},whole);
      }
+     visit(node.id,node,'id',unit,cls);
      visit(init,node,'init',unit,cls);
      return;
     }
@@ -248,6 +250,8 @@ export function extractFile(file,text,role,{onNode=null}={}){
     }
     if(node.id.type==='Identifier'&&(init?.type==='ClassExpression'))return visitClass(init,node.id.name,unit);
     shadow(unit,patternNames(node.id),whole);
+    // A pattern's defaults are code too (a function in `const {f=()=>1}=x` is a unit).
+    if(node.id.type!=='Identifier')visit(node.id,node,'id',unit,cls);
     const call=init?.type==='AwaitExpression'?init.argument:init;
     if(call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:patternNames(node.id),callStart:call.start,at:node.start});
     visit(init,node,'init',unit,cls);
@@ -354,11 +358,13 @@ function isCallee(node,parent,key){
  return (parent?.type==='CallExpression'||parent?.type==='OptionalCallExpression'||parent?.type==='NewExpression')&&key==='callee'
   ||parent?.type==='TaggedTemplateExpression'&&key==='tag';
 }
+// The properties of a destructuring pattern: their value names a binding, not a read (`const {f}=x` reads no `f`).
+const PATTERN_PROPERTIES=new WeakSet();
 function isReference(node,parent,key){
  if(!parent)return false;
  switch(parent.type){
   case 'MemberExpression':case 'OptionalMemberExpression':return key==='object'||parent.computed;
-  case 'ObjectProperty':return key==='value'||parent.computed&&key==='key';
+  case 'ObjectProperty':return PATTERN_PROPERTIES.has(parent)?parent.computed&&key==='key':key==='value'||parent.computed&&key==='key';
   case 'ClassProperty':case 'ClassMethod':case 'ObjectMethod':case 'ClassPrivateProperty':return key==='value'||(parent.computed&&key==='key');
   case 'VariableDeclarator':return key==='init';
   case 'FunctionDeclaration':case 'FunctionExpression':case 'ArrowFunctionExpression':return key==='body';
