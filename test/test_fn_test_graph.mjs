@@ -378,6 +378,7 @@ const MORE={
   "test('default',()=>{assert.equal(run(),0);});",
   "test('overwritten',()=>{let r=twice(1);r=0;assert.equal(r,0);});",
   "test('kept',()=>{const r=twice(2);assert.equal(r,4);});",
+  "test('member',()=>{const r=twice(3);assert.equal(r.toFixed(0),'6');});",
   "test('blocky',()=>{blocky();});",
   "test('cjs',()=>{const {helper}=require('../src/old.cjs');helper();});",
   "test('constant',()=>{assert.equal(LIMIT,1);});",
@@ -405,6 +406,7 @@ test('names hold in their blocks; a default export is the function itself; an ex
  // A result overwritten before the assert is not asserted; one kept is.
  assert(!covers.includes(`${M('overwritten')} -> ${F('twice')}`));
  assert(covers.includes(`${M('kept')} -> ${F('twice')}`));
+ assert(covers.includes(`${M('member')} -> ${F('twice')}`),'a part of the kept result given to an assert is asserted');
  // The first spawn names its file; the second does not, and stays unread though they are in one test.
  assert(ids(graph,'may_reach').includes(`${M('two spawns')} -> function:bin/cli.mjs#<module>`));
  assert(graph.unread.some(u=>u.cause==='spawn'&&u.node===M('two spawns')));

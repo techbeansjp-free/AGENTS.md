@@ -222,7 +222,7 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
   }
   // A result kept in a name, and the name given to an assert after it, with no write to the name between.
   const assertedReads=new Map(),writesOf=new Map();
-  for(const r of rec.refs)if(r.asserted&&r.name!==undefined&&r.member===undefined){const key=`${r.unit}\0${r.name}`;if(!assertedReads.has(key))assertedReads.set(key,[]);assertedReads.get(key).push(r);}
+  for(const r of rec.refs)if(r.asserted&&r.name!==undefined){const key=`${r.unit}\0${r.name}`;if(!assertedReads.has(key))assertedReads.set(key,[]);assertedReads.get(key).push(r);}
   for(const w of rec.writes??[]){const key=`${w.unit}\0${w.name}`;if(!writesOf.has(key))writesOf.set(key,[]);writesOf.get(key).push(w.at);}
   // Only a test or a helper verifies; an assert in a script or the harness checks its own work, not the source.
   if(TEST_SIDE_ROLES.has(rec.role))for(const a of rec.assigns)for(const name of a.names){
