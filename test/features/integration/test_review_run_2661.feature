@@ -34,3 +34,6 @@ Feature: test_review_run_2661
 
   Scenario: SCN-INT-REVIEW-RUN-2661-011 #2661: the hits are the detection: changesAuthorization and namesAuthorization are read from authorizationHits; diff lines are numbered by the hunk header
     Then #2661: the hits are the detection: changesAuthorization and namesAuthorization are read from authorizationHits; diff lines are numbered by the hunk header
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-012 #2661 (review M1): a re-check whose fix names no authorization gets no section, and its line does not say it does
+    Then #2661 (review M1): a re-check whose fix names no authorization gets no section, and its line does not say it does

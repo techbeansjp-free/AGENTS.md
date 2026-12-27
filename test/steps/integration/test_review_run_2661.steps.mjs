@@ -130,7 +130,7 @@ Then(...nodeTest('#2661: the re-check of an authorization fix carries the rules 
  const recheck=await f.run([]);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
  assert.doesNotMatch(recheck.stdout,/This change touches authorization/);
- assert.match(recheck.stdout,/^ASC review-run: 認可の規則と該当した場所（\["src\/access\.mjs"\]）をReviewerへの依頼に入れる。/m);
+ assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["src\/access\.mjs"\]）は、このレビューの鎖の初回にReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
  assert.deepEqual(locations(f.launches()[1].input),['- src/access.mjs −2 +2（語: user）'],'the block of the fix (return true → the owner check)');
 },{mayskip:false}));
 
@@ -168,4 +168,16 @@ Then(...nodeTest('#2661: the hits are the detection: changesAuthorization and na
  const [f]=numberedDiffFiles(text);
  assert.deepEqual([f.removedAt,f.addedAt,f.removedBlock,f.addedBlock],[[11,14],[11,14],[0,1],[0,1]]);
  assert.deepEqual(diffFiles(text),[{path:'x.mjs',addedLines:['B','D'],removedLines:['b','d']}],'diffFiles keeps its shape');
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (review M1): a re-check whose fix names no authorization gets no section, and its line does not say it does',undefined,async t=>{
+ const f=changed(t,{'src/access.mjs':OWNER_WAS},{'src/access.mjs':OWNER_NOW});
+ f.review(INITIAL.replaceAll('lib/calc.mjs','src/access.mjs'));
+ await oneCall(f);
+ f.commit('test/calc.test.mjs','// add keeps numbers\n','test only');f.review(RESOLVED_ALL);
+ const recheck=await f.run([]);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
+ assert.equal(locations(f.launches()[1].input),null,'the fix diff names nothing: no section in the re-check request');
+ const line=recheck.stdout.split('\n').find(l=>l.includes('認可の規則'));
+ assert(line&&!line.includes('依頼に入れる。')&&line.includes('是正の差分が認可を名指すときに'),line);
 },{mayskip:false}));

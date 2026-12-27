@@ -1773,8 +1773,11 @@ export async function runReviewRun(args,deps={}){
   const chainRuns=recheck?runs.slice(Math.max(0,chainStart)):[];
   authorizationShown=chainRuns.some(run=>[AUTHZ_SHOWN_MARK,AUTHZ_READ_MARK].some(m=>fs.existsSync(path.join(run.dir,m))));
   const paths=JSON.stringify(r.authorization.paths);
-  const lines=authorizationShown?[`ASC review-run: 認可の規則と該当した場所（${paths}）をReviewerへの依頼に入れる。規則の全文はこのレビューの鎖の初回に示した。止めずに進める。`]
-   :[r.authorization.note,...r.authorization.guidance,`ASC review-run: 上の認可の規則を、該当した場所（${paths}）と一緒にReviewerへの依頼に入れる。止めずに進める（--authorization-readは不要）。`];
+  // (independent review M1) A re-check's request gets the section only when its fix diff names authorization (host-session
+  // reads the remediation diff), so its line says when, and never that this request carries them.
+  const later='再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。';
+  const lines=authorizationShown?[`ASC review-run: 認可の規則（${paths}）は、このレビューの鎖の初回にReviewerへの依頼に入れ、全文も示した。${later}止めずに進める。`]
+   :[r.authorization.note,...r.authorization.guidance,recheck?`ASC review-run: 上の認可の規則（${paths}）を示した。${later}止めずに進める（--authorization-readは不要）。`:`ASC review-run: 上の認可の規則を、該当した場所（${paths}）と一緒にReviewerへの依頼に入れる。止めずに進める（--authorization-readは不要）。`];
   if(deps.emit){try{await deps.emit(lines);}catch{stdout.push(...lines);}}else stdout.push(...lines);
  }
  // The request. A first review: the file the parent names, the Issue, or (#2179, astra H7) the request this command takes
