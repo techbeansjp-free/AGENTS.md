@@ -7,7 +7,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {loadReviewStatus,findingFullId,verifyEvidenceChain} from '../src/review-evidence.mjs';
-import {questionDecisions,settledQuestionDecisions,settledFindings} from '../src/question-decisions.mjs';
+import {questionDecisions,settledQuestionDecisions,settledFindings,chainFindingList} from '../src/question-decisions.mjs';
+import {overPermissionIds,OVER_PERMISSION_MARK,verdictSection} from '../src/review-evidence.mjs';
 import {reviewRuns,chainFindingDecisions} from '../src/review-run.mjs';
 import {setup,git,catalogue,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
 
@@ -24,6 +25,15 @@ const github=comments=>{
   if(route==='repos/o/r/issues/9')return {number:9,state:'open'};
   if(route==='repos/o/r/issues/11')return {number:11,state:'closed'};
   if(route==='repos/o/r/issues/12')return {number:12};
+  // 13: closed as completed by merged PR 5 of o/r; 14: closed as not planned; 15: closed as completed by hand; 16: the
+  // closer cannot be read.
+  for(const [n,reason] of [[13,'completed'],[14,'not_planned'],[15,'completed'],[16,'completed']])if(route===`repos/o/r/issues/${n}`)return {number:n,state:'closed',state_reason:reason};
+  if(route==='graphql'){
+   const n=Number(/issue\(number:(\d+)\)/.exec(args[3])?.[1]),pr={__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:'o/r'}};
+   if(n===16)throw Error('gh api graphql failed: HTTP 502');
+   const event={13:{stateReason:'COMPLETED',closer:pr},14:{stateReason:'NOT_PLANNED',closer:pr},15:{stateReason:'COMPLETED',closer:null}}[n];
+   return {data:{repository:{issue:{state:'CLOSED',stateReason:n===14?'NOT_PLANNED':'COMPLETED',timelineItems:{nodes:event?[event]:[]}}}}};
+  }
   if(route.startsWith('repos/o/r/issues/7/comments?'))return comments();
   throw Error(`gh api ${route} failed: HTTP 404`);
  };
@@ -54,7 +64,12 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
  for(const rest of ['対象外 #11','対象外 #12'])assert.deepEqual(read([decide(id,rest)]),[[],[]],rest);
  assert.deepEqual(read([decide(id,'保留 #11')]),[[id],[id]],'保留 with a closed Issue');
  {const {gh}=github(()=>[decide(id,'対象外 #11')]);const why=questionDecisions(gh,'o/r',7,{},new Map(),new Map(findings.map(x=>[x.id,x]))).ignored.map(e=>e.why).join('\n');
-  assert.match(why,/#11 is closed: 対象外 needs an open Issue that takes the fix\. Reopen #11, name a new open Issue in a new record, or fix the finding in this PR/);}
+  assert.match(why,/#11 is closed as unknown: 対象外 needs an open Issue that takes the fix, or one a merged pull request closed as completed\. Reopen #11, name a new open Issue in a new record, or fix the finding in this PR/);}
+ // A closed Issue is the proof of the fix only when a merged PR of this repository closed it as completed (13); closed
+ // as not planned (14), closed by hand (15) or a closer that cannot be read (16) is refused.
+ assert.deepEqual(read([decide(id,'対象外 #13')]),[[id],[id]],'closed by a merged PR');
+ for(const n of [14,15,16]){assert.deepEqual(read([decide(id,`対象外 #${n}`)]),[[],[]],`#${n}`);
+  const {gh}=github(()=>[decide(id,`対象外 #${n}`)]);assert.match(questionDecisions(gh,'o/r',7,{},new Map(),new Map(findings.map(x=>[x.id,x]))).ignored.map(e=>e.why).join('\n'),new RegExp(`#${n} is closed[^\\n]*Reopen #${n}, name a new open Issue`));}
  // A closed Issue read once for 保留 is still refused for 対象外 in the same read (the cache keeps the state, not the verdict).
  assert.deepEqual(read([decide(id,'保留 #11'),{...decide(two,'対象外 #11'),id:2}],both),[[id],[id]]);
  // A newer 対象内 revokes; a newer 対象外 after it settles again.
@@ -119,4 +134,27 @@ test('#2646: review-run and the next re-check take the decision; revoking it sto
   const out=await f.run([],{gh});
   assert(out.stdout.includes(`決定済みとして後のReviewerに渡した指摘 ${id} の決定が、今のGitHubでは有効でない`),out.stdout);
  }
+});
+
+// (CodeRabbit, decided A) An authorization over-permission is fixed in the PR whatever its severity (review.md), so 対象外
+// does not settle a finding its review marks as one ("overPermission": true in the catalogue, the mark in a re-check line);
+// an unmarked finding (and every record before the mark) settles as before, and 保留 is not changed.
+test('#2646: 対象外 does not settle a finding the review marks as authorization over-permission; unmarked ones and 保留 settle as before',()=>{
+ const id=findingFullId('b'.repeat(64),'M1'),marked=[{id,raisedAt:'2026-12-02T00:00:00Z',overPermission:true}],plain=[{id,raisedAt:'2026-12-02T00:00:00Z'}];
+ const read=(list,given)=>{const {gh}=github(()=>list);const r=questionDecisions(gh,'o/r',7,{},new Map(),new Map(given.map(x=>[x.id,x])));return [[...settledFindings(r.findings).keys()],[...settledQuestionDecisions(gh,'o/r','feature',[],given).findings.keys()],r.ignored.map(e=>e.why).join('\n')];};
+ const refused=read([decide(id,'対象外 #9')],marked);
+ assert.deepEqual(refused.slice(0,2),[[],[]]);assert.match(refused[2],/marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity: 対象外 does not settle it\. Fix it in this PR/);
+ assert.deepEqual(read([decide(id,'対象外 #9')],plain).slice(0,2),[[id],[id]],'unmarked');
+ assert.deepEqual(read([decide(id,'保留 #9')],marked).slice(0,2),[[id],[id]],'保留 is not changed');
+ // The mark is read from the review record: the catalogue of a first review, the open line of a remediation re-check.
+ const first={status:{review:{kind:'initial',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1 a guard lets merge through','- M2 a loop',catalogue([{id:'M1',severity:'Medium',overPermission:true},{id:'M2',severity:'Medium'},{id:'L1',severity:'Low',overPermission:true}]),'ASC-REVIEW high=0 medium=2 low=1 question=0'].join('\n')};
+ assert.deepEqual([...overPermissionIds(first)],['M1']);
+ const list=chainFindingList([{...first,statusSha256:'c'.repeat(64)}]).findings;
+ assert.deepEqual(list.map(f=>[f.finding,f.overPermission??false]),[['M1',true],['M2',false]]);
+ const recheck={status:{review:{kind:'remediation',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1: resolved',`- M2: a wrapper passes the merge through ${OVER_PERMISSION_MARK}`,'- M3: a loop','ASC-REVIEW high=0 medium=2 low=0 question=0'].join('\n')};
+ assert.deepEqual([...overPermissionIds(recheck)],['M2']);
+ assert.deepEqual([...overPermissionIds({status:{review:{kind:'initial'}},result:'no catalogue'})],[]);
+ // The request asks the Reviewer for the mark in both forms.
+ assert.match(verdictSection('initial'),/"overPermission": true only to a High or Medium that is an authorization over-permission/);
+ assert(verdictSection('remediation').includes(`Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium that is an authorization over-permission`));
 });

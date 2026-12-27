@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt,overPermissionIds} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -86,9 +86,10 @@ export function chainFindingList(items=[],records=[]){
  for(const item of items){
   const {ids,why}=openFindingsDetail(item);
   if(!ids){unread.push({file:item.file??null,why});continue;}
+  const over=overPermissionIds(item);
   for(const id of ids){
    const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status?.review?.inScopeQuestions});
-   add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{})});
+   add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{}),...(over.has(id)?{overPermission:true}:{})});
   }
  }
  for(const entry of records)for(const record of entry?.status?.review?.decidedFindings??[]){
@@ -236,20 +237,41 @@ function questionOf(byId,named,sources){
 // The Issue a finding decision names, read once per number: an Issue (not a PR) of `repo` under that number, or why not.
 // (r0-Q1, decided B) 対象外 is a promise to fix the finding in #N, so #N must be open: a closed Issue cannot take that
 // promise (the finding would settle unfixed). 保留 keeps the decision open and is no promise, so it takes any Issue.
+// (decided on a real use: PR #2632's findings went to an Issue a merged PR closed) A closed Issue is the proof of the fix
+// only when GitHub says a merged pull request of this repository closed it as completed: the state reason is completed and
+// the last closed event names that merged PR as its closer. Closed as not planned, closed by hand or by a commit, or a
+// closer that cannot be read, is refused as before.
+function closedByMergedPr(gh,repo,number){
+ const [owner,name]=repo.split('/');
+ const data=gh(['api','graphql','-f',`query={repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){issue(number:${number}){state stateReason timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{stateReason closer{__typename ... on PullRequest{number merged repository{nameWithOwner}}}}}}}}}`]);
+ const issue=data?.data?.repository?.issue,event=issue?.timelineItems?.nodes?.at(-1),closer=event?.closer;
+ if(issue?.state!=='CLOSED'||issue.stateReason!=='COMPLETED')return {why:`closed as ${String(issue?.stateReason??'unknown').toLowerCase().slice(0,20)}`};
+ if(!event)return {why:'no closed event of it names its closer'};
+ if(event.stateReason!=='COMPLETED')return {why:`its last closed event is ${String(event.stateReason??'unknown').toLowerCase().slice(0,20)}`};
+ if(closer?.__typename!=='PullRequest'||closer.merged!==true||closer.repository?.nameWithOwner!==repo||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
+ return {pr:closer.number};
+}
 function targetIssueProblem(gh,repo,number,cache,decision){
  if(!cache.has(number)){
-  let why=null,state=null;
+  let why=null,state=null,reason=null;
   try{
    const data=gh(['api',`repos/${repo}/issues/${number}`]);
    if(!data||typeof data!=='object'||Array.isArray(data)||data.number!==number)why=`#${number} is not an Issue of ${repo}`;
    else if(data.pull_request!==undefined&&data.pull_request!==null)why=`#${number} is a pull request, not an Issue`;
-   else state=data.state;
+   else {state=data.state;reason=data.state_reason??null;}
   }catch(error){why=`#${number} cannot be read as an Issue of ${repo} (${String(error?.message??error).slice(0,200)})`;}
-  cache.set(number,{why,state});
+  cache.set(number,{why,state,reason,closer:undefined});
  }
- const {why,state}=cache.get(number);
- if(why||decision!=='対象外'||state==='open')return why;
- return `#${number} is ${typeof state==='string'?state.slice(0,20):'not open'}: 対象外 needs an open Issue that takes the fix. Reopen #${number}, name a new open Issue in a new record, or fix the finding in this PR (a new record 「対象内」) and settle it with the evidence of the fix (a review that confirms it)`;
+ const entry=cache.get(number);
+ if(entry.why||decision!=='対象外'||entry.state==='open')return entry.why;
+ const ways=`対象外 needs an open Issue that takes the fix, or one a merged pull request closed as completed. Reopen #${number}, name a new open Issue in a new record, or fix the finding in this PR (a new record 「対象内」) and settle it with the evidence of the fix (a review that confirms it)`;
+ if(entry.state!=='closed')return `#${number} is ${typeof entry.state==='string'?entry.state.slice(0,20):'not open'}: ${ways}`;
+ if(entry.reason!=='completed')return `#${number} is closed as ${String(entry.reason??'unknown').slice(0,20)}: ${ways}`;
+ if(entry.closer===undefined){
+  try{entry.closer=closedByMergedPr(gh,repo,number);}
+  catch(error){entry.closer={why:`its closer cannot be read (${String(error?.message??error).slice(0,200)})`};}
+ }
+ return entry.closer.why?`#${number} is closed, ${entry.closer.why}: ${ways}`:null;
 }
 export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),direct=new Map(),issues=new Map();
@@ -300,6 +322,9 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    // nothing, so as the newest it takes an earlier settlement away (fail closed), the way a newer 対象内 does.
    const why=!match||own.filter(line=>line.split(/\s+/)[0]===named).length!==1?`not "${FINDING_DECISION_FORM}", once per finding`
     :match[2]==='対象内'?null
+    // (CodeRabbit, decided A) An authorization over-permission is fixed in the PR whatever its severity (review.md), so the
+    // decision owner's 対象外 does not settle a finding the review marks as one. 保留 is not changed here.
+    :match[2]==='対象外'&&findings.get(named).overPermission?`${named} is marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity: 対象外 does not settle it. Fix it in this PR`
     :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
     :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
     :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'
