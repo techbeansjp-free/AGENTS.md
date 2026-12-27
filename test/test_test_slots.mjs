@@ -2,7 +2,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {testSlotLease,slotSettings,defaultSlots,concurrencyFor,processIdentity,HELD_ENV,CONCURRENCY_ENV} from '../src/test-slots.mjs';
+import {testSlotLease,slotSettings,slotDirectory,defaultSlots,concurrencyFor,processIdentity,HELD_ENV,CONCURRENCY_ENV} from '../src/test-slots.mjs';
 import {runVerification} from '../src/review-run.mjs';
 
 const MODULE=pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)),'..','src','test-slots.mjs')).href;
@@ -32,6 +32,19 @@ test('a run inside a slot, inside node:test, or with the slots off takes none an
   const lease=testSlotLease({env});assert.equal(lease.hold().skipped,why);assert.deepEqual(lease.env(),{});lease.release();
  }
  assert.equal(fs.existsSync(path.join(dir,'slots')),false,'no slot directory is made');
+});
+
+// Who may hold or free a slot: only this user. A directory others can write, or a link, is refused before any slot is read.
+test('the slot directory is refused when it is a link or others can write it; a directory of this user only is used',{skip:process.platform==='win32'&&'no POSIX owner or mode on Windows'},t=>{
+ const dir=scratch(t),own=path.join(dir,'own'),open=path.join(dir,'open'),link=path.join(dir,'link');
+ assert.equal(slotDirectory({ASC_TEST_SLOT_DIR:own}),own);assert.equal(fs.statSync(own).mode&0o777,0o700);
+ fs.mkdirSync(open);fs.chmodSync(open,0o777);fs.symlinkSync(own,link);
+ for(const refused of [open,link]){
+  assert.throws(()=>slotDirectory({ASC_TEST_SLOT_DIR:refused}),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/この利用者だけのdirectoryでない/.test(e.message),refused);
+  assert.throws(()=>testSlotLease({env:{ASC_TEST_SLOT_DIR:refused,ASC_TEST_SLOTS:'1'}}).hold(),e=>e.code==='ASC_TEST_SLOT_SETTING');
+ }
+ fs.chmodSync(open,0o750);assert.throws(()=>slotDirectory({ASC_TEST_SLOT_DIR:open}),e=>e.code==='ASC_TEST_SLOT_SETTING','a group that can read it is refused too');
+ assert.equal(fs.readdirSync(open).length,0,'nothing is written into a refused directory');
 });
 
 test('a held slot gives the test command the slot and its parallelism, and is freed on release',t=>{
