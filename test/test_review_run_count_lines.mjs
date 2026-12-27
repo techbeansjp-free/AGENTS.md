@@ -153,8 +153,8 @@ test('a chain whose first verification showed no count line takes another --test
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||1;\n','fix 3');f.review(RESOLVED_ALL);
  const other=printer(f,'other',['ℹ tests 1','ℹ pass 1','ℹ fail 0']);
  const again=await runReviewRun([f.repo,'--test-command',other.command],f.deps);
- assert.equal(again.exitCode,0,again.stdout);assert.equal(other.runs(),0,'not replaced again');assert.equal(f.testRuns(),3);
- assert.match(again.stdout,/再確認は初回のreview-runが記録した命令.*で検証する/);assert.doesNotMatch(again.stdout,/差し替えた/);
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(other.runs(),1,'added after it (#2622), not in its place');assert.equal(f.testRuns(),3,'not replaced again');
+ assert.match(again.stdout,/初回のreview-runが記録した命令.*に加えて実行する/);assert.doesNotMatch(again.stdout,/差し替えた/);
 });
 
 test('a chain whose first verification passed keeps its command on the re-check (a replacement is refused, the first command runs)',async t=>{
@@ -164,8 +164,8 @@ test('a chain whose first verification passed keeps its command on the re-check 
  const other=printer(f,'other',['ℹ tests 1','ℹ pass 1','ℹ fail 0']);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  const recheck=await runReviewRun([f.repo,'--test-command',other.command],f.deps);
- assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(other.runs(),0);assert.equal(f.testRuns(),2);
- assert.match(recheck.stdout,/再確認は初回のreview-runが記録した命令.*で検証する/);assert.doesNotMatch(recheck.stdout,/差し替えた/);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(other.runs(),1,'added after it (#2622)');assert.equal(f.testRuns(),2,'the first command runs');
+ assert.match(recheck.stdout,/初回のreview-runが記録した命令.*に加えて実行する/);assert.doesNotMatch(recheck.stdout,/差し替えた/);
 });
 
 test('--pre-commit of a re-check of a chain whose first verification showed no count line runs the new command once, and the Reviewer reads the replacement',async t=>{

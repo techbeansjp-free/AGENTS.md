@@ -17,7 +17,7 @@ const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test
 // A run of the test that stops at the limit, as groupSpawnSync reports it; `seen` collects what it was asked to run.
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
 const NARROW=/--test-commandで対象を絞って/;
-const RECHECK_WAY=/時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandを付けても変わらない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で\.agent-skill-chain\/light-path\.jsonにtestCommandを宣言してcommitし、同じ命令を実行する/;
+const RECHECK_WAY=/時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で\.agent-skill-chain\/light-path\.jsonにtestCommandを宣言してcommitし、同じ命令を実行する/;
 
 test('a time-out names the way of the state it ran in: --test-command only where it is the command that runs',async t=>{
  const plain=setup(t),declared=setup(t,{testCommand:true});
@@ -40,7 +40,7 @@ test('a time-out names the way of the state it ran in: --test-command only where
  const seen=[];
  const step=await preCommitStep({worktree:plain.repo,base:'main',o:{testCommand:'node --test test/one.mjs'},recheck:true,bound:{test:'npm test'},last:null,run:cutRun(seen),cmd:()=>'review-run',warn:()=>[]});
  assert.equal(step.stop,true);assert.deepEqual(seen,['npm test'],'the recorded command ran, not the given one');
- assert.match(step.lines.join('\n'),/渡した--test-command（node --test test\/one\.mjs）は実行しない。再確認は初回のreview-runが記録した命令（npm test）で検証する/);
+ assert.match(step.lines.join('\n'),/渡した--test-command（node --test test\/one\.mjs）は、初回のreview-runが記録した命令（npm test）に加えて実行する/);
  assert.match(step.lines.at(-1),RECHECK_WAY,step.lines.at(-1));assert.doesNotMatch(step.lines.at(-1),NARROW);
  assert.match(step.lines.at(-1),/commitしていない。Reviewerを起動していない。/);
  const none=await preCommitStep({worktree:plain.repo,base:'main',o:{testCommand:'node --test test/one.mjs'},recheck:true,bound:{test:null},last:null,run:cutRun(),cmd:()=>'review-run',warn:()=>[]});
@@ -56,10 +56,11 @@ test('a re-check cut at the limit goes on by the way it names: the declaration i
  const stopped=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1,'no re-check is launched');
  assert.match(stopped.stdout,RECHECK_WAY,stopped.stdout);assert.doesNotMatch(stopped.stdout,NARROW,stopped.stdout);
- // What the former line said does not take: the given --test-command is not run; the recorded one runs and is cut again.
+ // A narrower --test-command does not take the recorded command's place (#2622: it is only added after it); the recorded
+ // one runs and is cut again, and the added one does not run after it.
  const narrowed=await runReviewRun([f.repo,'--base','main','--test-command','node --test test/one.mjs'],{...f.deps,...cut});
  assert.equal(narrowed.exitCode,2,narrowed.stdout);assert.equal(f.launches().length,1);
- assert.match(narrowed.stdout,/渡した--test-command（node --test test\/one\.mjs）は実行しない。/);
+ assert.match(narrowed.stdout,/渡した--test-command（node --test test\/one\.mjs）は、初回のreview-runが記録した命令（[^）]*）に加えて実行する/);
  assert.deepEqual(seen,[f.given,f.given],'both calls ran the recorded command');
  // The way the line names: declare testCommand in the change and commit; the same command then re-checks with it.
  fs.mkdirSync(path.join(f.repo,'.agent-skill-chain'),{recursive:true});

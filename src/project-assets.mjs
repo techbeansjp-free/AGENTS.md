@@ -82,8 +82,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The one reading of /proc/<pid>/stat (ended = Z or X), shared by the process-group and verification checks, src/proc-stat.mjs: 374 (same reserve).
 // The code graph's single-point query (src/code-graph-query.mjs): 375 (same reserve).
 // The Claude Code memory write guidance, src/memory-write.mjs: 376 (same reserve).
-// The machine-wide slot of a test run, src/test-slots.mjs: 377 (same reserve).
-const maxAssets=377;
+// The code graph's difference for review-run (src/code-graph-diff.mjs), the networked check of the gap Issues
+// (src/code-graph-gaps.mjs) and the clean checkout local-check and the difference share (src/clean-checkout.mjs): 379.
+// The machine-wide slot of a test run, src/test-slots.mjs: 380 (same reserve).
+const maxAssets=380;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

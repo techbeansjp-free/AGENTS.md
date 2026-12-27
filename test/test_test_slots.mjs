@@ -333,7 +333,7 @@ test('a slot freed after the wait limit is not taken; the run stops instead',t=>
 // The limit is checked again under the lock: a run whose lock and count take it past the limit takes no slot.
 test('a run past the limit while it held the lock takes no slot',t=>{
  const dir=scratch(t),lock=path.join(dir,'slots','lock.json');let past=false;
- const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>(past||=fs.existsSync(lock))?5000:0,sleep:()=>{},pollMs:1,report:()=>{}});
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>{if(fs.existsSync(lock))past=true;return past?5000:0;},sleep:()=>{},pollMs:1,report:()=>{}});
  assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
  assert.deepEqual(files(path.join(dir,'slots','held')),[],'no slot was taken');
 });

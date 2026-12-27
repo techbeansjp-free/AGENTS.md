@@ -1,16 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sha256} from './review-evidence.mjs';
 import {CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {chainVerification} from './review-record.mjs';
 import {maskedFailure,noopTest} from './review-run.mjs';
+import {cleanCheckout,isolatedGit} from './clean-checkout.mjs';
 import {testSlotLease} from './test-slots.mjs';
 import {groupSpawnSync} from './test-process-group.mjs';
-import {GIT_NULL_DEVICE,LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
 
@@ -22,25 +21,7 @@ function command(config){
  return argv;
 }
 
-function git(cwd,...args){
- const env={PATH:process.env.PATH,TMPDIR:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''};
- if(process.platform==='win32')env.SystemRoot=process.env.SystemRoot;
- const p=spawnSync('git',['-c',`core.hooksPath=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout:LOCAL_GIT_TIMEOUT_MILLISECONDS});
- if(p.error||p.status!==0)throw Error(gitFailureMessage(`local-check: git ${args[0]} failed`,p));
- return gitPathOutput(p.stdout);
-}
-
-// No linked worktree registration, shared index, inherited checkout hooks or local replacement refs.
-// Only borrow the source object database; all refs and files created here belong to the disposable checkout.
-function checkout(worktree,dir,head){
- const objects=git(worktree,'rev-parse','--path-format=absolute','--git-path','objects');
- if(!path.isAbsolute(objects)||/[\r\n]/.test(objects))throw Error('Invalid Git object directory');
- git(dir,'init','--quiet','--template=');
- fs.writeFileSync(path.join(dir,'.git/objects/info/alternates'),objects+'\n',{flag:'wx'});
- git(dir,'checkout','--quiet','--detach',head);
- if(git(dir,'rev-parse','HEAD')!==head||git(dir,'status','--porcelain','--ignored','--untracked-files=all'))
-  throw Error('Could not check out a clean PR HEAD');
-}
+const git=(cwd,...args)=>isolatedGit('local-check',cwd,...args);
 
 function outputHash(file){
  if(!fs.lstatSync(file).isFile())throw Error('Expected a regular testCommand log');
@@ -81,7 +62,7 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
  let recorded=false;
  try{
   fs.mkdirSync(dir);
-  checkout(worktree,dir,head);
+  cleanCheckout(worktree,dir,head,'local-check');
   const config=declaredAt(dir,base);
   if(!config&&!reviewStatus)throw Error(`No testCommand in ${CONFIG_FILE} at base ${base}: ${NO_DECLARATION}`);
   const argv=config?command(config):null,fromChain=config?null:chainCommand(reviewStatus);

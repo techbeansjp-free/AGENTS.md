@@ -1,0 +1,25 @@
+// The entry that runs the Gherkin suite from `npm test` (node --test test/test_*.mjs) while tests move from node:test:
+// the static and drift checks, then every feature through scripts/bdd-run.mjs, one subtest per scenario so the
+// node:test counts include the scenarios. It fails when no scenario runs.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {runAll} from '../scripts/bdd-run.mjs';
+import {staticReport} from '../scripts/bdd-check.mjs';
+
+test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet are consistent',t=>{
+ const r=staticReport();
+ for(const w of r.warnings){t.diagnostic(`warning: ${w}`);console.error(`⚠ ${w}`);}
+ assert.deepEqual(r.problems,[]);
+});
+
+test('Gherkin suite: every scenario passes under cucumber-js',async t=>{
+ const r=await runAll();
+ for(const f of r.features)await t.test(f.feature,async t2=>{
+  assert.ok(f.scenarios.length>0,`${f.feature}: no scenario ran (exit ${f.exitCode})\n${f.log.slice(-3000)}`);
+  for(const s of f.scenarios)await t2.test(s.name,{skip:s.status==='SKIPPED'&&s.tags.includes('@conditional-skip')?'conditional skip':false},()=>{
+   assert.equal(s.status,'PASSED',`${s.uri}: ${s.name}: ${s.status}\n${s.message??''}`);
+  });
+ });
+ assert.ok(r.total>0,'no scenario ran');
+ assert.deepEqual(r.problems,[]);
+});
