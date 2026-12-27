@@ -687,7 +687,8 @@ function simpleCommandsWithOps(command){
   if(cur.length)out.push({words:cur,op:t.v});
   // Operators with no command between them: a newline after an operator continues it (`&&⏎git …`), and a parenthesis
   // only groups (`&& (git …)`): the operator that joins the commands is kept.
-  else if(out.length&&t.v!=='\n'&&t.v!=='('&&(out.at(-1).op===')'||out.at(-1).op==='\n'||out.at(-1).op==='&&'&&t.v!=='&&'))out.at(-1).op=t.v;
+  // A `)` is replaced by what follows it (`(…)⏎git …` is joined by the newline).
+  else if(out.length&&(out.at(-1).op===')'||t.v!=='\n'&&t.v!=='('&&(out.at(-1).op==='\n'||out.at(-1).op==='&&'&&t.v!=='&&')))out.at(-1).op=t.v;
   cur=[];skip=false;
  }
  if(cur.length)out.push({words:cur,op:null});
@@ -712,7 +713,7 @@ function chainOperatorProblem(cmds,pipefail){
  for(const [i,{words,op}] of cmds.entries()){
   if(i>0){const first=words[0]?.v;if(OPENS.has(first))depth++;else if(CLOSES.has(first))depth=Math.max(0,depth-1);}
   if(op==='&&'){joined=true;continue;}
-  if(op==='('||op===')')continue;
+  if(op==='(')continue;
   if((op===';'||op==='\n')&&depth>0)continue;
   if((op==='|'||op==='|&')&&(pipefail||joined))continue;
   return op==='|'||op==='|&'?`\`review-run --pre-commit\`の出力をpipe（\`${op}\`）で流している。pipeの終了値は最後の命令（teeなど）の値なので、確認が失敗してもcommitが進む`:`\`review-run --pre-commit\`とcommitの間が\`&&\`でなく\`${op==='\n'?'改行':op}\`でつながっている（確認が失敗してもcommitが進む）`;
@@ -808,7 +809,7 @@ export function commitChainDecision(input,options={}){
  *   commit whose place cannot be read (a variable, a wrapper, a path to git, sh -c, a `cd` to a variable) is refused when
  *   the shell's directory is in such a worktree, and not judged elsewhere.
  * - A tree that cannot be read in time is refused too (it cannot be shown to be the tested one). */
-const RECORD_REASONS={failed:'直前のcommit前の確認（review-run --pre-commit）が失敗した（pipeで流すと、確認の失敗でもpipeの終了値は0になる）',changed:'commit前の確認（review-run --pre-commit）が合格した内容と、このcommitが記録する内容が違う（合格の後に変えた、合格の前にstageした、またはpathを指定したcommit）',missing:'今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない',unreadable:'作業treeの内容を時間内に読めないので、commit前の確認（review-run --pre-commit）が合格した内容か確かめられない',place:'このgit commitがどのworktreeでcommitするかを読めない（変数・wrapper・gitのpath・別のshell・変数への`cd`）'};
+const RECORD_REASONS={failed:'直前のcommit前の確認（review-run --pre-commit）が失敗した（pipeで流すと、確認の失敗でもpipeの終了値は0になる）',changed:'commit前の確認（review-run --pre-commit）が合格した内容と、このcommitが記録する内容が違う（合格の後に変えた、合格の前にstageした、またはpathを指定したcommit）',missing:'今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない',unreadable:'作業treeの内容を時間内に読めないので、commit前の確認（review-run --pre-commit）が合格した内容か確かめられない',place:'このgit commitがどのworktreeでcommitするかを読めない（変数・wrapper・gitのpath・別のshell・eval・変数への`cd`）',edited:'同じBashでcommitの前に別の命令を実行している（hookは命令の前の作業treeしか読めず、その命令が変えた内容は確認に合格したか分からない。commit messageのfileは前のBashで書く）'};
 // The Git directory of `dir` from the files alone (a .git directory, or a worktree's `gitdir:` file), walking up.
 function gitDirOf(dir){
  for(let d=dir;;){
@@ -851,6 +852,7 @@ function commitForm(rest){
  return form;
 }
 const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
+const READ_ONLY_GIT=new Set(['status','diff','log','show','rev-parse','ls-files','branch','remote','config']);
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
 // wrapper before git (command, env, nice, sudo, xargs…), or a shell's -c code that commits. Words that are only data
 // (echo 'git commit', a PR body) are not.
@@ -862,31 +864,37 @@ function hiddenCommit(own){
  if(own[0].expand)return own.some(w=>w.v==='commit');
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
  if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
- if(SHELLS.has(name))return own.some(w=>/\bgit\b[^;&|]*\bcommit\b/.test(w.v)||w.expand&&/\bcommit\b/.test(w.v));
+ if(SHELLS.has(name)||name==='eval')return own.some(w=>/\bgit\b[^;&|]*\bcommit\b/.test(w.v)||w.expand&&/\bcommit\b/.test(w.v));
  return false;
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
 // the shell is in, for a place that cannot be read)}. Commits after a `review-run … --pre-commit` are the chain's.
 function commitTargets(command,cwd){
- const out=[],all=new Set();let dir=cwd,chain=false;
+ const out=[],all=new Set();let dir=cwd,chain=false,edited=false;
  for(const words of simpleCommands(command)){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   let own=words.slice(k);if(!own.length)continue;
   const v=own.map(w=>w.v);
   if(v.includes('review-run')&&v.includes('--pre-commit')){chain=true;continue;}
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
+  // review M1 (re-check): the hook reads the tree before the call runs; a command before the commit that is not a
+  // `cd`, exactly `git add -A` or a git that only reads may change what the commit records (refused, 'edited').
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
   let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
   if(own[0].v!=='git'||own[0].expand){
    if(!chain&&hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
+   // An assignment alone (X=1) changes no file; any other command may.
+   else if(!(own.length===1&&ASSIGNMENT.test(own[0].v)))edited=true;
    continue;
   }
   const g=gitCall(own);
   const at=g.redirected||gitEnvSet||!dir||g.dirs.some(w=>!w||w.expand)?null:g.dirs.reduce((d,w)=>path.resolve(d,w.v),dir);
-  if(g.sub==='add'){if(at&&g.rest.some(w=>w.v==='-A'||w.v==='--all'||w.v==='.'))all.add(at);continue;}
-  if(g.sub!=='commit'||chain)continue;
+  // Exactly `git add -A` (no pathspec) stages the whole tree the hook computes; it is recorded, not counted as a change.
+  if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.add(at);continue;}
+  if(g.sub!=='commit'){if(!READ_ONLY_GIT.has(g.sub))edited=true;continue;}
+  if(chain)continue;
   const form=commitForm(g.rest);
-  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd});
+  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited});
  }
  return out;
 }
@@ -895,12 +903,15 @@ export function commitRecordDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\bcommit\b/.test(command))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
+ // review M4 (re-check): one deadline for every commit of the call; the same worktree and form is judged once.
+ const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();
  for(const target of commitTargets(command,cwd)){
   const wt=ascWorktreeOf(target.dir??target.fallback);
   if(!wt)continue;
-  let state='place';
-  if(target.dir){
-   try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form});}
+  let state=target.dir?target.edited?'edited':null:'place';
+  if(!state){
+   const key=`${wt.top}\0${target.form}`;if(judged.has(key))continue;judged.add(key);
+   try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form,budget:deadline-clock(),clock});}
    catch{state='unreadable';}
    if(state==='passed'||state==='unchanged')continue;
   }

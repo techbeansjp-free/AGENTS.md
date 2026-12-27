@@ -198,3 +198,33 @@ test('#2603 (review Q3): a merge whose conflict was resolved is committed after 
  git(f.repo,'add','-A');git(f.repo,'commit','-q','--no-edit');
  assert.equal(git(f.repo,'rev-list','--parents','-n','1','HEAD').split(' ').length,3,'a merge commit');
 });
+
+test('#2603 (re-check M1, M3): a command before the commit in the same call, and eval, are refused in an ASC worktree',async t=>{
+ const f=ascRepo(t);
+ git(f.repo,'add','-A');assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} commit -m x`,f.root)),null,'the staged tree passed');
+ for(const c of [`git -C ${f.repo} add -u && git -C ${f.repo} commit -m x`,`perl -pi -e 's/a/b/' ${f.repo}/lib/calc.mjs && git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`,`cd ${f.repo} && git add . && git commit -m x`,`FOO=1 sed -i '' s/a/b/ lib/calc.mjs && git -C ${f.repo} commit -am x`,`git -C ${f.repo} stash pop && git -C ${f.repo} commit -am x`]){
+  const d=commitRecordDecision(call(c,f.root));assert.equal(d?.decision,'deny',c);assert.match(d.reason,/commitの前に別の命令を実行している/,c);
+ }
+ for(const c of [`git -C ${f.repo} status && git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`,`cd ${f.repo} && git commit -m x`,`X=1 && git -C ${f.repo} commit -m x`])assert.equal(commitRecordDecision(call(c,f.root)),null,c);
+ f.failTests(true);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a-b;\n');assert.equal((await f.run(['--pre-commit'])).exitCode,2);
+ assert.match(commitRecordDecision(call('eval "git commit -am x"',path.join(f.repo,'lib')))?.reason??'',/どのworktreeでcommitするかを読めない/);
+});
+
+test('#2603 (re-check M4): the commits of one call share one deadline, and the same worktree and form is judged once',t=>{
+ const f=ascRepo(t);
+ let now=0;const budgets=[];
+ const stub=o=>{budgets.push(o.budget);now+=5000;return 'passed';};
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} commit -m a && git -C ${f.repo} commit --amend -m b && git -C ${f.repo} commit -am c`,f.root),{clock:()=>now,preCommitState:stub}),null);
+ assert.deepEqual(budgets,[7000,2000],'the amend is the same form (index), judged once; -a gets what is left');
+ now=0;budgets.length=0;
+ const late=o=>{budgets.push(o.budget);now+=8000;return o.budget>0?'passed':'unreadable';};
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} commit -m a && git -C ${f.repo} commit -am c`,f.root),{clock:()=>now,preCommitState:late})?.decision,'deny');
+});
+
+test('#2603 (re-check N1): a newline after a closing parenthesis does not wait for the check',()=>{
+ const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m`;
+ const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
+ for(const c of [`(${rr} --pre-commit)\n${tail}`,`${rr} --pre-commit && (true)\n${tail}`,`${rr} --pre-commit && (true); ${tail}`])assert.equal(decide(c)?.decision,'deny',c);
+ assert.equal(decide(`${rr} --pre-commit && (true) && ${tail}`),null);
+});
