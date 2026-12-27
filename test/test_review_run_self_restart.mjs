@@ -12,8 +12,7 @@ import {loadReviewStatus,carriedProblem,DESIGN_ESCALATION_HEADING} from '../src/
 import {sessionOptions} from '../src/host-session.mjs';
 import * as reviewRun from '../src/review-run.mjs';
 const {reviewRuns,openChain}=reviewRun;
-import {mergeCheck} from '../src/merge-check.mjs';
-import {git,setup,INITIAL,CLEAN,stateOf,reviewStatusLists} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,CLEAN,stateOf,reviewStatusLists,mergeCheckEvidence} from './helpers/review-run-fixtures.mjs';
 
 const OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 
@@ -29,16 +28,8 @@ async function capped(t,{testCommand}={}){
 }
 /** merge-check's reviewEvidence for the chain review-run names (its --review-status list), on a PR at HEAD from main. */
 const mergeEvidence=(f,stdout)=>{
- if(!git(f.repo,'remote'))git(f.repo,'remote','add','origin','https://github.com/o/r.git');
- const files=reviewStatusLists(stdout).at(-1),head=git(f.repo,'rev-parse','HEAD'),start=git(f.repo,'merge-base','main','HEAD');
- assert(files?.length,stdout);
- const pr={number:7,state:'OPEN',isDraft:false,merged:false,headRefOid:head,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:start,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,body:'Relates to #1',closingIssuesReferences:{totalCount:0,nodes:[]}};
- const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
- const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
-  if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
-  if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
-  return {status:1,stdout:'',stderr:'HTTP 404'};};
- return {files,evidence:mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadReviewStatus(files)},{runner,sleep:()=>{}}).items.find(i=>i.name==='reviewEvidence')};
+ const files=reviewStatusLists(stdout).at(-1);assert(files?.length,stdout);
+ return {files,evidence:mergeCheckEvidence(f,{start:git(f.repo,'merge-base','main','HEAD'),files,headRefName:'feature'})};
 };
 const restart=(f,extra=[])=>f.run(['--request-file',f.requestFile,'--restart',...extra]);
 const refusedWithout=async(f,extra,why)=>{

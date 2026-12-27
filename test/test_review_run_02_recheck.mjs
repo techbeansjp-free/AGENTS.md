@@ -12,11 +12,10 @@ import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../src
 import {groupSpawnSync} from '../src/test-process-group.mjs';
 import {spawnSync} from 'node:child_process';
 import {reviewBase} from '../src/session-request.mjs';
-import {mergeCheck} from '../src/merge-check.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
-import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,splitSetup,hostReview} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,splitSetup,hostReview,mergeCheckEvidence as sharedMergeEvidence} from './helpers/review-run-fixtures.mjs';
 
 
 test('every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)',async t=>{
@@ -474,18 +473,7 @@ test('A-H3: the base is the one worktree-create recorded; a --base that starts l
 const latestDiff=f=>{const runs=fs.readdirSync(stateOf(f)).filter(n=>/^\d+$/.test(n)&&fs.existsSync(path.join(stateOf(f),n,'review','status.json'))).sort();return JSON.parse(fs.readFileSync(path.join(stateOf(f),runs.at(-1),'review','status.json'),'utf8')).diff;};
 /** merge-check's verdict on the review evidence of the newest review, with GitHub answering the PR to main whose merge
  * base with the reviewed HEAD is `start` (as GitHub's compare gives it); the other reads fail (not judged here). */
-const mergeCheckEvidence=(f,start)=>{
- const runs=fs.readdirSync(stateOf(f)).filter(n=>/^\d+$/.test(n)&&fs.existsSync(path.join(stateOf(f),n,'review','status.json'))).sort();
- const file=path.join(stateOf(f),runs.at(-1),'review','status.json'),head=git(f.repo,'rev-parse','HEAD');
- const pr={number:7,state:'OPEN',isDraft:false,merged:false,headRefOid:head,headRefName:'app',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:start,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,body:'Relates to #1',closingIssuesReferences:{totalCount:0,nodes:[]}};
- const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
- const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
-  if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
-  if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
-  return {status:1,stdout:'',stderr:'HTTP 404'};};
- const r=mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadReviewStatus([file])},{runner,sleep:()=>{}});
- return r.items.find(i=>i.name==='reviewEvidence');
-};
+const mergeCheckEvidence=(f,start)=>sharedMergeEvidence(f,{start});
 const mergedOriginRepo=f=>{
  const g=(...a)=>git(f.repo,...a);
  g('remote','add','origin','https://github.com/o/r.git');g('checkout','-qb','app');f.commit('src/api/route.mjs','export const route=2;\n','application');
