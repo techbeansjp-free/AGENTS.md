@@ -1,4 +1,4 @@
-import {tempDir} from './helpers/temp-dir.mjs';
+import {tempDir,withOwnTmp} from './helpers/temp-dir.mjs';
 /**
  * code-graph, stage 5: the kinds and checks a project adds in code-graph.json, the networked `code-graph gaps`, and the
  * 「コードグラフの差」 section review-run puts in the request (built from the base and HEAD graphs, never stopping it).
@@ -220,15 +220,17 @@ test('stage 5: the section compares the merge base (a clean checkout) with HEAD;
  s.graph(graphOf({jobs:[]}));// HEAD: the project kind is gone, nothing else changed
  s.write('src/app.js','// code-graph-allow(uncalled-operation): 試験だけ\nconst a=1;\n');
  const head=s.commit();
- const lines=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
+ // In a temporary directory of its own: only this run's checkout of the base counts, not another test's in use.
+ const {lines,left}=await withOwnTmp(async tmp=>{
+  const made=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
+  return {lines:made,left:fs.readdirSync(tmp).filter(n=>n.startsWith('asc-code-graph-base-'))};
+ });
  assert.equal(lines[0],CODE_GRAPH_HEADING);
  const text=lines.join('\n');
  assert.match(text,/消えた点 app_job:mail（base の src\/app\.js:10）/);
  assert.match(text,/増えた例外 code-graph-allow\(uncalled-operation\)（src\/app\.js:1）: 試験だけ/);
  assert.doesNotMatch(text,/抽出器の file|設定 /,'neither the extractor nor the configuration changed');
- // Another run on the machine may remove its own checkout while this reads the directory: a directory gone is empty.
- const holds=dir=>{try{return fs.readdirSync(dir).length>0;}catch(error){if(error.code==='ENOENT')return false;throw error;}};
- assert.equal(fs.readdirSync(path.dirname(fs.realpathSync(s.root))).some(n=>n.startsWith('asc-code-graph-base-')&&holds(path.join(path.dirname(fs.realpathSync(s.root)),n))),false);
+ assert.deepEqual(left,[],'the checkout of the base is removed');
  // The extractor changed and fails at HEAD: the reason, never "no difference".
  s.write('scripts/extract.mjs','process.exit(4);\n');const broken=s.commit();
  const failed=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head:broken,decide:allow})).join('\n');

@@ -1,4 +1,4 @@
-import {tempDir} from './helpers/temp-dir.mjs';
+import {tempDir,withOwnTmp} from './helpers/temp-dir.mjs';
 /**
  * The 「コードグラフの差」 section when the project's extractor imports a package from node_modules. The base is checked
  * out clean (no node_modules): with the same dependency declarations as the work tree, the base's extractor uses the
@@ -6,7 +6,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
  * never "no difference". The fixture is a project outside this repository with its own hand-written package.
  */
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {codeGraphDiffSection,codeGraphUnconfirmed,isDependencyDeclaration,failureLine,CODE_GRAPH_HEADING} from '../src/code-graph-diff.mjs';
 import {runReviewRun} from '../src/review-run.mjs';
 import {setup,INITIAL,git as fixtureGit} from './helpers/review-run-fixtures.mjs';
@@ -45,12 +45,15 @@ function project(t,{installed=true}={}){
  return {root,repo,pkg,base:git(repo,'rev-parse','HEAD'),write,
   commit:()=>{git(repo,'add','-A');git(repo,'commit','-qm','change');return git(repo,'rev-parse','HEAD');}};
 }
-const leftovers=()=>fs.readdirSync(fs.realpathSync(os.tmpdir())).filter(n=>n.startsWith('asc-code-graph-base-'));
 
 test('the base extractor imports a package the work tree installed when both declare the same dependencies',async t=>{
- const s=project(t);const before=new Set(leftovers());
+ const s=project(t);
  s.write('graph.json',JSON.stringify(graph(['operation:send','operation:refund'])));const head=s.commit();
- const lines=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
+ // In a temporary directory of its own: only this run's checkout of the base counts, not another test's in use.
+ const {lines,left}=await withOwnTmp(async tmp=>{
+  const made=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
+  return {lines:made,left:fs.readdirSync(tmp).filter(n=>n.startsWith('asc-code-graph-base-'))};
+ });
  const text=lines.join('\n');
  assert.equal(lines[0],CODE_GRAPH_HEADING);
  assert.equal(codeGraphUnconfirmed(lines),false,text);
@@ -62,7 +65,7 @@ test('the base extractor imports a package the work tree installed when both dec
  assert.match(unchanged,/- 比べた範囲に差は無い/);assert.doesNotMatch(unchanged,/未確認/);
  // The work tree's packages are only read, and the checkout with its link is gone.
  assert.ok(fs.existsSync(path.join(s.pkg,'index.js')));
- assert.deepEqual(leftovers().filter(n=>!before.has(n)),[]);
+ assert.deepEqual(left,[],'the checkout of the base is removed');
  assert.equal(git(s.repo,'status','--porcelain'),'');
 });
 
