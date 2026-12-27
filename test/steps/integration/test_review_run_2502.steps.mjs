@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2502.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2502.feature.
+// Moved 1:1 from test/test_review_run_2502.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2502.feature.
 // #2502: another change merged the reviewed HEAD of an earlier chain into the base. That chain can no longer be merge
 // evidence (its first review does not start at the PR's merge base); merge-check tells it with GitHub's merge base (not
 // guessed here from local refs) and names the new first review. That review carries the open findings, and review-run's
@@ -54,7 +54,7 @@ Then(...nodeTest('#2502: a re-check stop that sends the parent to a full review 
 // #2502 (decision 3): merge-check's stop names only commands it can state itself, and each way on from it runs as written.
 // With a Medium open: the fix and its re-check (review-run with the same arguments), then --restart once nothing is open.
 // (The approved host-session way into the record's next number is the first test of this file; nothing open is the fast-forward test
-// of test/steps/unit/test_review_run_2489.steps.mjs.)
+// of test/steps/integration/test_review_run_2489.steps.mjs.)
 Then(...nodeTest('#2502: every way on that the stop of a chain whose reviewed HEAD is in the base names runs as written',undefined,async t=>{
  const {headInBaseWay}=await import('../../../src/review-evidence.mjs');
  const way=headInBaseWay('main');

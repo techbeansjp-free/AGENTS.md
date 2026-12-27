@@ -28,15 +28,118 @@ function walk(node,visit,parents=[]){
  }
 }
 
-/** The layer of a file by what it runs: a spawned ASC CLI → e2e; a child process, git or a temp dir → integration. */
-export function layerOf(src){
- if(/bin\/asc-v05\.mjs|\bASC_BIN\b|['"`]bin['"`]\s*,\s*['"`]asc-v05/.test(src)&&/spawn|execFile|exec\(/.test(src))return 'e2e';
- if(/node:child_process|mkdtemp|tempDir|temp-dir|worktree-fixture|direct-git/.test(src))return 'integration';
+// The layer of a node:test file by what it runs, as data: the first rule that matches decides, else unit.
+//   reach 'file'    — the file's own text: some text must match every pattern of `all`.
+//   reach 'helpers' — the file's own text, or the part of a test/helpers/* module the file uses: the declarations
+//                     behind the names it imports, what those use (in the same module or through further helper
+//                     imports), and the module's top-level statements, which run on import. setup() of
+//                     review-run-fixtures.mjs creates git repositories and temp dirs, so its users are integration,
+//                     though the test file itself names neither; a constant imported from a module that also spawns
+//                     elsewhere (WAIT_BOUND_MS of load-bounds.mjs) is not.
+// e2e stays on the file's own text: a helper that only exports the CLI path (and spawns git) does not run the CLI for
+// its users. `RegExp.prototype.exec(` is not a spawn: a call of exec counts only when nothing (no `.`) precedes it.
+const ASC_CLI=/bin\/asc-v05\.mjs|\bASC_BIN\b|['"`]bin['"`]\s*,\s*['"`]asc-v05/;
+const SPAWN=/\b(?:spawn|execFile)\w*\(|(?<![.\w$])exec(?:Sync)?\(/;
+const RESOURCE=/node:child_process|mkdtemp|tempDir|temp-dir|worktree-fixture|direct-git/;
+export const LAYER_RULES=Object.freeze([
+ {layer:'e2e',reach:'file',all:[ASC_CLI,SPAWN]},
+ {layer:'integration',reach:'helpers',any:[RESOURCE,SPAWN]},
+]);
+/** How many helper imports deep the names are followed. Deeper than this is not guessed: layerOf throws, pass --layer. */
+export const HELPER_DEPTH=6;
+const HELPERS=path.join(ROOT,'test','helpers');
+
+/** A module's top level: declarations by name, imports and exports by name, `export *` sources, and the statements
+ *  that run on import. Ranges are [start, end] of the source. */
+function moduleTop(src){
+ const ast=parse(src,{sourceType:'module',allowAwaitOutsideFunction:true,plugins:['importAttributes']});
+ const decls=new Map(),imports=new Map(),exports=new Map(),stars=[],effects=[],bare=[];
+ const names=(p,out=[])=>{if(!p)return out;if(p.type==='Identifier')out.push(p.name);else if(p.type==='ObjectPattern')p.properties.forEach(q=>names(q.value??q.argument,out));else if(p.type==='ArrayPattern')p.elements.forEach(e=>names(e,out));else if(p.type==='AssignmentPattern')names(p.left,out);else if(p.type==='RestElement')names(p.argument,out);return out;};
+ const declare=d=>{
+  if(d.type==='VariableDeclaration'){for(const x of d.declarations)for(const n of names(x.id))decls.set(n,x);return d.declarations.flatMap(x=>names(x.id));}
+  if(d.id){decls.set(d.id.name,d);return [d.id.name];}
+  return [];
+ };
+ for(const node of ast.program.body){
+  if(node.type==='ImportDeclaration'){
+   if(!node.specifiers.length)bare.push(node.source.value);
+   for(const s of node.specifiers)imports.set(s.local.name,{spec:node.source.value,name:s.type==='ImportSpecifier'?(s.imported.name??s.imported.value):s.type==='ImportDefaultSpecifier'?'default':'*'});
+  }else if(node.type==='ExportAllDeclaration'){
+   if(node.exported)exports.set(node.exported.name,{spec:node.source.value,name:'*'});else stars.push(node.source.value);
+  }else if(node.type==='ExportNamedDeclaration'){
+   if(node.declaration)for(const n of declare(node.declaration))exports.set(n,n);
+   for(const s of node.specifiers){
+    const exported=s.exported.name??s.exported.value;
+    exports.set(exported,node.source?{spec:node.source.value,name:s.type==='ExportNamespaceSpecifier'?'*':(s.local.name??s.local.value)}:s.local.name);
+   }
+  }else if(node.type==='ExportDefaultDeclaration'){
+   decls.set('default',node.declaration);exports.set('default','default');
+  }else if(['FunctionDeclaration','ClassDeclaration','VariableDeclaration'].includes(node.type))declare(node);
+  else effects.push(node);
+ }
+ return {src,decls,imports,exports,stars,effects,bare};
+}
+const identifiers=node=>{const out=new Set();walk(node,n=>{if(n.type==='Identifier')out.add(n.name);});return out;};
+
+/** The texts a rule of reach 'helpers' looks at: the file's own, then the used parts of the test/helpers/* modules. */
+function helperTexts(src,file,read,helpersDir){
+ const texts=[src];if(!file)return texts;
+ const modules=new Map(),done=new Set();
+ const queue=[];
+ // A module runs its top-level statements and bare imports once, whichever name brought it in.
+ const load=(target,depth)=>{
+  if(!modules.has(target)){
+   const body=read(target);
+   if(body==null)throw new Error(`${file}: cannot read the test helper ${path.relative(ROOT,target)}: pass --layer`);
+   const top=moduleTop(body);modules.set(target,top);
+   for(const e of top.effects){texts.push(body.slice(e.start,e.end));for(const id of identifiers(e))queue.push({target,local:id,depth});}
+   for(const spec of top.bare)follow(target,spec,'',depth+1);
+  }
+  return modules.get(target);
+ };
+ const follow=(from,spec,name,depth)=>{
+  const target=path.resolve(path.dirname(from),spec);
+  if(!spec.startsWith('.')||path.relative(helpersDir,target).startsWith('..'))return;
+  if(depth>HELPER_DEPTH)throw new Error(`${file}: test/helpers imports deeper than ${HELPER_DEPTH} (${path.relative(ROOT,target)}): pass --layer`);
+  queue.push({target,name,depth});
+ };
+ const own=moduleTop(src),from=path.resolve(ROOT,file);
+ for(const {spec,name} of own.imports.values())follow(from,spec,name,1);
+ for(const spec of own.bare)follow(from,spec,'',1);
+ for(let item;(item=queue.shift());){
+  const depth=item.depth,top=load(item.target,depth);
+  // A local name of the module: its declaration and what it uses, or the helper it is imported from.
+  if(item.local!==undefined){
+   const key=`${item.target}\0local\0${item.local}`;if(done.has(key))continue;done.add(key);
+   const d=top.decls.get(item.local);
+   if(d){texts.push(top.src.slice(d.start,d.end));for(const id of identifiers(d))if(id!==item.local)queue.push({target:item.target,local:id,depth});}
+   const i=top.imports.get(item.local);if(i)follow(item.target,i.spec,i.name,depth+1);
+   continue;
+  }
+  const key=`${item.target}\0${item.name}`;if(done.has(key))continue;done.add(key);
+  if(item.name==='')continue;
+  if(item.name==='*'){for(const n of top.decls.keys())queue.push({target:item.target,local:n,depth});for(const s of top.stars)follow(item.target,s,'*',depth+1);for(const e of top.exports.values())if(typeof e!=='string')follow(item.target,e.spec,e.name,depth+1);continue;}
+  const e=top.exports.get(item.name);
+  if(typeof e==='string')queue.push({target:item.target,local:e,depth});
+  else if(e)follow(item.target,e.spec,e.name,depth+1);
+  else for(const s of top.stars)follow(item.target,s,item.name,depth+1);
+ }
+ return texts;
+}
+const readOrNull=f=>{try{return fs.readFileSync(f,'utf8');}catch{return null;}};
+/** The layer of a file by what it runs (LAYER_RULES). `file` (relative to the repository) locates its helper imports. */
+export function layerOf(src,{file,read=readOrNull,helpersDir=HELPERS}={}){
+ let reached;
+ for(const rule of LAYER_RULES){
+  const texts=rule.reach==='file'?[src]:(reached??=helperTexts(src,file,read,helpersDir));
+  const hit=t=>rule.all?rule.all.every(re=>re.test(t)):rule.any.some(re=>re.test(t));
+  if(texts.some(hit))return rule.layer;
+ }
  return 'unit';
 }
 
-/** Plan the edits of one file. Returns {edits, tests, manual:[reasons], layer}. */
-export function plan(file,src,{newDir}){
+/** Plan the edits of one file. Returns {edits, tests, manual:[reasons], layer}; a given layer (--layer) is not guessed. */
+export function plan(file,src,{newDir,layer}){
  const ast=parse(src,{sourceType:'module',allowAwaitOutsideFunction:true,errorRecovery:false,plugins:['importAttributes']});
  const manual=[];const warnings=[];const edits=[];const hooks=new Set();let testLocal=null;let tests=0;let mockLocal=null;
  const fromDir=path.dirname(path.resolve(ROOT,file));
@@ -138,7 +241,7 @@ export function plan(file,src,{newDir}){
   header.push(`${imports.join('')}const ${decl.join(',')};`);
  }
  for(const e of edits)if(e.text.includes('__HOOKS__'))e.text=e.text.replace('__HOOKS__',[...hooks].sort().map(h=>`,${spec(h)}`).join(''));
- return {edits,tests,manual:[...new Set(manual)],warnings,layer:layerOf(src),header};
+ return {edits,tests,manual:[...new Set(manual)],warnings,layer:layer??layerOf(src,{file}),header};
 }
 
 export function apply(src,edits){
@@ -181,10 +284,10 @@ function unlist(file){
 
 function convert(file,{layer,prefix,keep,outRoot='test'}){
  const src=fs.readFileSync(path.resolve(ROOT,file),'utf8');
- layer??=layerOf(src);prefix??=areaOf(file);
+ layer??=layerOf(src,{file});prefix??=areaOf(file);
  const stem=path.basename(file,'.mjs');
  const newDir=path.join(ROOT,outRoot,'steps',layer);
- const p=plan(file,src,{newDir});
+ const p=plan(file,src,{newDir,layer});
  if(p.manual.length)return {file,layer,tests:p.tests,manual:p.manual,warnings:p.warnings,converted:false};
  fs.mkdirSync(newDir,{recursive:true});
  const stepsFile=path.join(newDir,`${stem}.steps.mjs`);

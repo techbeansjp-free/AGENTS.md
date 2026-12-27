@@ -55,9 +55,9 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  // at the end of this file).
  // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
  // #2502: the restart of a chain whose first reviewed HEAD the base took in is built by headInBaseRestart (not a cmd
- // site): the fast-forward test of test/steps/unit/test_review_run_2489.steps.mjs runs the command it prints, as printed. One more restart
+ // site): the fast-forward test of test/steps/integration/test_review_run_2489.steps.mjs runs the command it prints, as printed. One more restart
  // site: the clean base merges with nothing open name --restart for a merge-check refusal of that kind (the clean merge
- // test of test/steps/unit/test_review_run_2489.steps.mjs checks it).
+ // test of test/steps/integration/test_review_run_2489.steps.mjs checks it).
  // #2609: one more next, the stop of a re-check whose recorded command the guard stops, which names the --test-command the
  // re-check takes in its place (test_review_run_2609.mjs runs it as printed, the placeholder filled in).
  assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');

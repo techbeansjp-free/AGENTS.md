@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2489.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2489.feature.
+// Moved 1:1 from test/test_review_run_2489.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2489.feature.
 // #2489: after the last review, a clean merge of the base alone leaves nothing to re-check. host-session refuses the
 // launch (merge-check accepts the existing chain), and review-run used to exit 1 with the guidance of a real stop (fix
 // the diagnosis and run again, do not merge). Now that case exits 0 and names merge-check with the existing chain; a

@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2471.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2471.feature.
+// Moved 1:1 from test/test_review_run_2471.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2471.feature.
 // #2471: a re-check of a chain with a question no clean re-check has confirmed names its disposition: --in-scope-question
 // <id> (reached, fixed as a Medium) or --unreached-question <id> (未確認). Before, the printed command had neither, the
 // parent ran it as printed, both re-checks were spent, and merge-check refused the 対象内 question only then (#2441,

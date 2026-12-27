@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2510.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2510.feature.
+// Moved 1:1 from test/test_review_run_2510.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2510.feature.
 // #2510: a Medium with the same content as a question the decision owner decided 対象外 (the shape of a PR whose new first
 // review kept two such findings open with no way to settle them) is bound to that question by one PR comment line. The
 // binding is read by merge-check (test_merge_check.mjs), host-session and review-run with one validator

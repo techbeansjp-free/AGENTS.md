@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2460.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2460.feature.
+// Moved 1:1 from test/test_review_run_2460.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2460.feature.
 // #2460: a --test-command that review-run does not run is said, with the reason, never dropped silently. A re-check runs
 // the command its first review recorded (the fix is compared on the same test), and a --test-command after it (#2622:
 // added, never in its place); a declared testCommand is the project's command. The way to change the command is the

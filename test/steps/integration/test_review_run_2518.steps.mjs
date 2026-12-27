@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2518.mjs by scripts/bdd-codemod.mjs; the feature is test/features/e2e/test_review_run_2518.feature.
+// Moved 1:1 from test/test_review_run_2518.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2518.feature.
 const __origUrl=new URL('../../test_review_run_2518.mjs',import.meta.url).href;
 // #2518: every review-run command review-run prints is accepted by review-run's own argument check, for every kind and
 // every call it can be printed after. Before, the restart command kept the call's --in-scope-question and

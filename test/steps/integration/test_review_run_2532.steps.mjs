@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2532.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2532.feature.
+// Moved 1:1 from test/test_review_run_2532.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2532.feature.
 // A quote that GitHub shows as no text is not the decision owner's words, and a re-check cut at the time limit names
 // --test-command as the way on a chain that takes a replacement of its command (recheckTestCommand).
 import {Then,nodeTest} from '../../support/node-test.mjs';

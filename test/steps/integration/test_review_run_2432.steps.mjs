@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2432.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2432.feature.
+// Moved 1:1 from test/test_review_run_2432.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2432.feature.
 // #2432 (r0-Q1): review-run's submission guidance after a new first review the decision owner allowed, when the PR
 // branch had taken a base merge in first (the shape of PR #2423). The carried scope is a first-parent base advance only
 // merge-check can attest from GitHub; review-run must name that, not report open findings it cannot see.
@@ -12,7 +12,7 @@ import {git,setup,INITIAL,CLEAN,stateOf,hostReview} from '../../helpers/review-r
 const shape=async(t,{leak=false}={})=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  // The leak takes in a branch commit before the reviewed HEAD: part of the earlier scope, not all of it (when the base
- // takes the reviewed HEAD itself in, the whole scope is the base's: test/steps/unit/test_review_run_2502.steps.mjs).
+ // takes the reviewed HEAD itself in, the whole scope is the base's: test/steps/integration/test_review_run_2502.steps.mjs).
  if(leak){f.commit('lib/early.mjs','export const early=1;\n');f.commit('lib/late.mjs','export const late=1;\n');}
  f.review(INITIAL);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);

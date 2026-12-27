@@ -82,11 +82,11 @@ Then(...nodeTest('a re-check cut at the limit goes on by the way it names: the d
  assert.equal(seen.length,2,'the recorded command is not run again');assert.ok(f.testRuns()>before,'the declared test ran');
 },{mayskip:false}));
 
-// A new first review that takes over a failed re-check runs that chain's command (test/steps/unit/test_review_run_2493.steps.mjs): its time-out
+// A new first review that takes over a failed re-check runs that chain's command (test/steps/integration/test_review_run_2493.steps.mjs): its time-out
 // says so too, and not that --test-command narrows it (a different command is refused there).
 Then(...nodeTest('a new first review that takes over a failed re-check names, at a time-out, the chain\'s command and not --test-command',undefined,async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- // The re-check fails on its question evidence (as in test/steps/unit/test_review_run_2493.steps.mjs), so --restart takes its chain over.
+ // The re-check fails on its question evidence (as in test/steps/integration/test_review_run_2493.steps.mjs), so --restart takes its chain over.
  f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');

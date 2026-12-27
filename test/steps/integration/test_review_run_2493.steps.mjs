@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_2493.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_2493.feature.
+// Moved 1:1 from test/test_review_run_2493.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_2493.feature.
 // #2493: a review that failed on its question evidence (here a malformed answer line of an asked question) cannot be
 // continued with a re-check. Its Medium stays recorded, and --restart used to be refused for it ("共有のレビュー記録に
 // 未解決のHigh・Mediumがある") until the decision owner approved a new first review. The new first review takes the

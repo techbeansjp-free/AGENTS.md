@@ -1,4 +1,4 @@
-// Moved 1:1 from test/test_review_run_04_ledger_retry.mjs by scripts/bdd-codemod.mjs; the feature is test/features/unit/test_review_run_04_ledger_retry.feature.
+// Moved 1:1 from test/test_review_run_04_ledger_retry.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_review_run_04_ledger_retry.feature.
 const __origUrl=new URL('../../test_review_run_04_ledger_retry.mjs',import.meta.url).href;
 // #2179: review-run tests, independently scheduled by the existing Node test runner.
 // #2429: one of the parts of the former test_review_run_04_ledger.mjs, cut so that each file finishes within 5 minutes.
