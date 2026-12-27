@@ -39,6 +39,8 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 
 `"later"`でも、次の検査は今までどおり落とします。一覧にあるのに存在しないfile、2つの組に載ったfile、featureに移ったのにnode:testのfileが残っているもの、その他のSCN ID・層・stepの検査です。
 
+この扱いは、既にある検査を緩めるものではありません。一覧の検査そのものが、この移行の土台と同時に新しく入ったものです（土台を入れる前のmainには`scripts/bdd-check.mjs`も`test/bdd-migration/`も無く、`git show origin/main:scripts/bdd-check.mjs`は「not in 'origin/main'」で失敗しました）。移行の間を警告にするのは、node:testのfileを足すPRが並行して進んでおり、失敗にすると、mainに入った順に他のPRがmerge queueで落ちるためです。警告のまま移行が終わることは無く、全ての組の一覧が空になると`"later"`は問題になり、`"fail"`へ切り替えるまで落ちます。これは`SCN-UNIT-BDD-FOUNDATION-014`で機械で確かめています。
+
 警告に出たfileは、`later`の組のfileと同じく、いずれ移す対象です。警告を見たら一覧に足すのではなく、移すか、新しい試験ならシナリオで書き直します。全ての組を移し終えたら、最後のPRで`unlistedNodeTest`を`"fail"`に替えます（替えないと、全ての組の一覧が空なのに`"later"`のままという検査で落ちます）（[移行が終わった後](#移行が終わった後)）。
 
 ## 移し方（機械的に1対1）
