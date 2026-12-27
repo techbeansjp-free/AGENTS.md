@@ -86,7 +86,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The code graph's difference for review-run (src/code-graph-diff.mjs), the networked check of the gap Issues
 // (src/code-graph-gaps.mjs) and the clean checkout local-check and the difference share (src/clean-checkout.mjs): 379.
 // Both: 381.
-const maxAssets=381;
+// The machine-wide slot of a test run, src/test-slots.mjs: 382 (same reserve).
+const maxAssets=382;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

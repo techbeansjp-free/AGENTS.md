@@ -1061,6 +1061,20 @@ Then(...nodeTest('CodeRabbit 3rd (review-run:980): a declared test host-session 
  const again=await f.run([]);assert.match(again.stdout,/host-sessionが確かめられなかった/,'the same HEAD again keeps the note');
 },{mayskip:false}));
 
+// #2606 (L1 of the review): the time of the gate's test is kept beside the time of this run's own test, not over it.
+Then(...nodeTest('#2606: the record of a re-check keeps its own test time and the gate\'s apart',undefined,async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const gateTiming={testMs:7,slotWaitMs:3,slots:2,activeAtStart:1};
+ const gated={runHostSession:options=>{options.onRecheckTest?.({ran:true,timing:gateTiming});return f.deps.runHostSession(options);}};
+ const r=await f.run([],gated);
+ assert.equal(r.exitCode,0,r.stdout);
+ const kept=JSON.parse(fs.readFileSync(path.join(reviewRuns(stateOf(f)).at(-1).dir,'verification.json'),'utf8'));
+ assert.deepEqual(kept.recheckTiming,gateTiming);
+ assert.ok(Number.isInteger(kept.timing?.testMs),`this run's own test time stays: ${JSON.stringify(kept)}`);
+ assert.notDeepEqual(kept.timing,gateTiming);
+},{mayskip:false}));
 
 // ---- #2179 (astra・Fable on 970122229): M1, the way round the chain, and the tree at the launch ----
 /** A chain of review-run whose second re-check still has a Medium (the limit). */
