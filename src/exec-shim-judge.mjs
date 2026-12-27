@@ -40,7 +40,11 @@ function expandAlias(words,depth=0){
  const value=given!==undefined?given.slice(given.indexOf('=')+1):realGit(g.global,['config','--get',`alias.${g.sub}`]);
  if(!value)return {words};
  if(value.startsWith('!'))return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' ')};
- const split=value.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map(w=>w.replace(/^(["'])(.*)\1$/,'$2'))??[];
+ // The words of the alias, quoted as git splits them (ASC's shell lexer; a value it cannot read as one plain command
+ // is judged as its first word, unexpanded).
+ let split;
+ try{const c=simpleCommands(lex(value));split=c.length===1&&!c[0].words.some(w=>w.expand)?c[0].words.map(w=>w.v):null;}catch{split=null;}
+ if(!split)return {words,shell:[value,...g.rest.map(shellQuote)].join(' ')};
  return expandAlias([...g.global,...split,...g.rest],depth+1);
 }
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
