@@ -92,4 +92,9 @@ test('#2611: given the new first review started with the command review-run name
   assert.equal(restartRequestOrigin(first(fixture.requestFile)), null, 'a first review that carried nothing and was not asked with a restart request');
   assert.deepEqual(restartRequestOrigin(first(fixture.requestFile, ['a'.repeat(64)])), {file: fixture.requestFile, origin: 'unknown'}, 'a first review that carried findings, asked with a request outside the record');
   assert.equal(restartRequestOrigin({...first(prompt), review: {kind: 'remediation'}}), null, 'only a first review');
+  const own = path.join(path.dirname(prompt), '001', 'request.md');
+  assert(fs.existsSync(path.join(path.dirname(own), 'binding.json')), 'review-run bound its first review');
+  assert.equal(restartRequestOrigin(first(own, ['a'.repeat(64)])), null, 'a first review review-run launched itself with its own request (a retry that carries findings) is not marked');
+  const unbound = path.join(path.dirname(prompt), '007', 'request.md');fs.mkdirSync(path.dirname(unbound));fs.writeFileSync(unbound, 'by hand\n');
+  assert.equal(restartRequestOrigin(first(unbound, ['a'.repeat(64)])).origin, 'unknown', 'a request.md in a run directory without review-run\'s binding');
 });

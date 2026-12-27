@@ -33,7 +33,7 @@ import {groupSpawnSync} from './test-process-group.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,findingFullId,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,findingFullId,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions} from './question-decisions.mjs';
@@ -246,7 +246,10 @@ export function restartRequestOrigin(status){
  if(review?.kind!=='initial')return null;
  const named=typeof promptFile==='string'&&RESTART_REQUEST.test(path.basename(promptFile))&&path.basename(path.dirname(promptFile))===STATE_DIR;
  const carried=Array.isArray(review.carried?.statusSha256)&&review.carried.statusSha256.length>0;
- if(!named)return carried?{file:typeof promptFile==='string'?promptFile:'（依頼fileの記録が無い）',origin:'unknown'}:null;
+ // review-run's own request of a first review it launched itself (a run directory of the record with its binding: the
+ // retry of a re-check whose question evidence failed carries findings without a restart request).
+ const own=typeof promptFile==='string'&&path.basename(promptFile)==='request.md'&&REVIEW_RUN_NAME.test(path.basename(path.dirname(promptFile)))&&path.basename(path.dirname(path.dirname(promptFile)))===STATE_DIR&&readJson(path.join(path.dirname(promptFile),BINDING_FILE))?.schema===BINDING_SCHEMA;
+ if(!named)return carried&&!own?{file:typeof promptFile==='string'?promptFile:'（依頼fileの記録が無い）',origin:'unknown'}:null;
  let bytes;try{bytes=fs.readFileSync(promptFile);}catch{return {file:promptFile,origin:'missing'};}
  const record=readJson(promptFile.replace(/\.md$/,'.json'));
  if(record?.schema!==RESTART_REQUEST_SCHEMA||typeof record.requestSha256!=='string')return {file:promptFile,origin:'unknown'};
