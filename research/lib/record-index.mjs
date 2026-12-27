@@ -68,9 +68,10 @@ const underResearch = (s) => isExperimentNumber(s[2]) && s[2].startsWith(`${s[1]
 
 // Order in which files were added to the branch (parents before children). The newest correction is the one
 // added last in history, not the one with the largest UUIDv7: clocks of different writers are not comparable.
+// -m also lists a file first added by a merge commit; the earliest commit that adds a path counts.
 function additionOrder(store, tipId) {
   const order = new Map();
-  const outText = git(store.repo, ['log', '--reverse', '--topo-order', '--no-renames', '--diff-filter=A', '--name-only', '--format=%x00', tipId, '--', 'records']).stdout;
+  const outText = git(store.repo, ['log', '-m', '--reverse', '--topo-order', '--no-renames', '--diff-filter=A', '--name-only', '--format=%x00', tipId, '--', 'records']).stdout;
   let commitIndex = 0;
   for (const chunk of outText.split('\0')) {
     const names = chunk.split('\n').filter(Boolean);

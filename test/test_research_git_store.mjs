@@ -629,4 +629,16 @@ test('index: the current correction is the one added last in history, not the la
   const start = {schema: 'asc-research-event/v1', id, type: 'run-start', recorded_at: new Date(NOW).toISOString(), run_id: id, experiment: x2, research: 'R0001', retry_of: null, conditions: {}};
   rawCommit(s2.repo, {[`records/R0001/${x2}/runs/${id}/start.json`]: JSON.stringify(start)});
   await assert.rejects(rebuildIndex(s2.store, path.join(s2.root, 'i.db'), {casRoot: s2.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'invalid-record' && p.path.includes(`R0001/${x2}/`)));
+
+  // the same for an end record: the start is in place, only the end is filed under another research
+  const s3 = setup();
+  t.after(s3.done);
+  seed(s3.store);
+  const r3 = registerResearch(s3.store, {title: 'other'}).number;
+  const x3 = registerExperiment(s3.store, r3, {title: 'other'}).number;
+  const run3 = startRun(s3.store, x3, {conditions: {}});
+  const end3 = {schema: 'asc-research-event/v1', id: '01890a5d-ac96-774b-bcce-b302099a8062', type: 'run-end', recorded_at: new Date(NOW).toISOString(),
+    run_id: run3.runId, experiment: x3, research: 'R0001', status: 'succeeded', artifacts: []};
+  rawCommit(s3.repo, {[`records/R0001/${x3}/runs/${run3.runId}/end.json`]: JSON.stringify(end3)});
+  await assert.rejects(rebuildIndex(s3.store, path.join(s3.root, 'i.db'), {casRoot: s3.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'invalid-record' && p.path.endsWith('end.json')));
 });
