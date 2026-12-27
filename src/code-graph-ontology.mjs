@@ -28,8 +28,9 @@ export const nodeKinds={
  step:'シナリオの 1 つの手順。BDD では Given、When、Then の 1 行',
  function:'ソースの関数。module の上の段（読み込んだ時に動く所）を含む。role は、その file の役割',
  helper:'試験だけが使う補助の関数。step の定義、試験の前後の処理、試験の file の中の関数を含む',
- branch:'関数の中の分かれ目（if、switch、三項、短絡、optional chaining、引数の既定値、ループ、try）。条件は source のまま持ち、値は読まない',
- arm:'分かれ目の枝の 1 つ。reachable は、関数の制御の流れ（ESLint の code path）で届くか。return・throw・break の後と、条件の無いループや while(true) を抜ける側は false。if(false) や定数との比較では決めず、どちらも true',
+ branch:'関数の中の分かれ目（if、switch、三項、短絡、optional chaining、引数の既定値、ループ、try）。条件は source のまま持つ。inputs は条件が読む物の種類（param、import、function、literal、call、local、capture、global、unknown）。value は、条件が同じ関数の字句の定数で決まる時の値で、決まらなければ空',
+ arm:'分かれ目の枝の 1 つ。reachable は、関数の制御の流れ（ESLint の code path）で届くか。return・throw・break の後と、条件の無いループや while(true) を抜ける側は false。if(false) や定数との比較では reachable を変えず、値で決まる時は taken が進むかを示す。calls は枝のコードにある呼び出しの書き方、ops はそのうち権限・削除・外部の変更の操作',
+ def:'関数の中の名前の定義の 1 つ（引数、import、関数の名前、宣言の値、代入、分割代入、ループの変数）。source は値の出どころ（param、import、function、literal、call、local）。分岐の条件が読む定義だけを点にする',
 };
 
 /**
@@ -45,8 +46,9 @@ export const requiredProps={
  process:{live:'boolean'},
  function:{role:'string',hash:'string'},
  helper:{role:'string',hash:'string'},
- branch:{role:'string',branch:'string',condition:'string',hash:'string'},
- arm:{role:'string',label:'string',reachable:'boolean'},
+ branch:{role:'string',branch:'string',condition:'string',hash:'string',inputs:'string',value:'string'},
+ arm:{role:'string',label:'string',reachable:'boolean',calls:'string',ops:'string'},
+ def:{role:'string',name:'string',source:['param','import','function','literal','call','local']},
  port:{host:'string',loopback:'boolean'},
 };
 /** Further properties of a state whose held is stored. */
@@ -63,8 +65,10 @@ export const edgeKinds={
  calls:edge(['function','test','helper'],['function','helper'],'本文に、この関数を呼ぶ式があり、呼び先が 1 つに決まる。その式を通るかは読んでいない'),
  executed:edge(['test','scenario'],['function','helper','arm'],'試験を動かした時に、この関数か枝が 1 回以上実行された（V8 の coverage）。確かめた（assert）とは限らない'),
  has_branch:edge(['function','test','helper'],['branch'],'関数の中に、この分かれ目がある'),
- goes_to:edge(['branch'],['arm'],'分かれ目に来れば、必ずこの枝へ進む。他の枝が届かないか、finally'),
+ goes_to:edge(['branch'],['arm'],'分かれ目に来れば、必ずこの枝へ進む。他の枝が届かないか、finally か、条件が同じ関数の字句の定数でこの枝を選ぶ'),
  may_go_to:edge(['branch'],['arm'],'条件の値によって、この枝へ進むかもしれない'),
+ reads_def:edge(['branch'],['def'],'条件が読む名前の値は、必ずこの定義の値（定義が 1 つだけで、作る前には読めない）'),
+ may_read_def:edge(['branch'],['def'],'条件が読む名前の値は、この定義の値かもしれない（定義が複数か、var）'),
  flows_to:edge(['function','test','helper','arm'],['branch'],'関数が始まるか枝に入ると、他の分かれ目も投げ得る所も通らずに、次にこの分かれ目へ着く'),
  may_flow_to:edge(['function','test','helper','arm'],['branch'],'次にこの分かれ目へ着くかもしれない。途中で投げ得る所か、他の分かれ方がある'),
  may_throw_to:edge(['function','test','helper','arm'],['arm'],'ここで投げた例外が、この catch か finally へ来るかもしれない'),
@@ -115,7 +119,7 @@ export const outside={
  '画面が操作を呼ぶ条件':'画面のコードに操作が出てくることまでしか読まない',
  '処理から処理への呼び出し':'操作から着く処理だけを持ち、途中の関数は点にしない。関数の点と calls の線を出す抽出器があれば、その範囲だけは持つ',
  'DB の制約と形':'外部キー、一意の制約、NULL を許すか、複数の列の CHECK、索引、列の型、拡張を持たない',
- '値の流れ':'値がどの引数、戻り値、変数を通るかを持たない',
+ '値の流れ':'値がどの引数、戻り値、変数を通るかを持たない。分岐の条件が読む定義を出す抽出器があれば、関数の中のその 1 段だけは持つ',
  '値と形の食い違い':'関数を通ったことや呼んだことは持っても、渡した値や返した値の形が合っているかは持たない',
  'JS 以外の設定と規則の漏れ':'JSON・YAML・Markdown などの設定や規則は、抽出器が点にしない限り持たない。そこに書いた規則の抜けは線に出ない',
  '書いていない呼び出し':'型の変換、後始末、表示など、呼び出しの形で書かない処理をたどらない',

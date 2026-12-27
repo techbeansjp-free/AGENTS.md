@@ -20,7 +20,7 @@ import {Linter} from 'eslint';
 import tseslint from 'typescript-eslint';
 import {SYNTAX,syntaxOf} from '../scripts/branch-cfg-syntax.mjs';
 import {conditionHash,eslintFacts} from '../scripts/branch-cfg-facts.mjs';
-import {applyExceptions,branchGraph,countsAt,extractorOutput,fileBranches,measuredArms,tally} from '../scripts/branch-cfg.mjs';
+import {applyExceptions,branchGraph,countsAt,extractorOutput,fileBranches,guardReport,measuredArms,tally} from '../scripts/branch-cfg.mjs';
 import {extractorOutput as functionOutput,staticGraph} from '../scripts/fn-test-graph.mjs';
 import {measure} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
@@ -37,7 +37,9 @@ function repo(t,files){
 }
 const build=(root,options={})=>branchGraph(root,{cache:false,...options});
 /** The flow, branch and exception edges as `kind from -> to`, the file part of the IDs left out. */
-const lines=(result,file='src/x.mjs')=>result.edges.map(e=>`${e.kind} ${e.from.replace(`${file}#`,'')} -> ${e.to.replace(`${file}#`,'')}`).sort();
+const allLines=(result,file='src/x.mjs')=>result.edges.map(e=>`${e.kind} ${e.from.replace(`${file}#`,'')} -> ${e.to.replace(`${file}#`,'')}`).sort();
+/** The same without the def-use edges (reads_def, may_read_def), which the tests of the values check. */
+const lines=(result,file)=>allLines(result,file).filter(l=>!/^(reads_def|may_read_def) /.test(l));
 const H=conditionHash;
 
 test('every node type of both parsers is in the syntax table, and nothing else; a type not in it fails',()=>{
@@ -210,12 +212,12 @@ test('IDs carry no line numbers: lines added above keep every ID; the same condi
 test('every occurrence is counted on both sides and placed; a difference is a problem; exception comments and stale ones',t=>{
  const root=repo(t,{'src/x.mjs':'export function f(a,b){ if(a) b(); return a?.c ?? b; }\n'});
  const result=build(root);
- assert.deepEqual(result.tally.map(x=>[x.check,x.subjects,x.matched,x.problem]),[['branch-occurrence',3,3,0],['call-occurrence',1,1,0],['reference-occurrence',4,4,0]]);
+ assert.deepEqual(result.tally.map(x=>[x.check,x.subjects,x.matched,x.problem]),[['branch-occurrence',3,3,0],['call-occurrence',1,1,0],['reference-occurrence',4,4,0],['condition-read',3,3,0],['sensitive-operation',0,0,0]]);
  // The two sides are compared: an occurrence only one side has is a problem, in either direction.
  const rec=result.recs.get('src/x.mjs');
  const facts=eslintFacts('src/x.mjs',fs.readFileSync(path.join(root,'src/x.mjs'),'utf8'));
- const babel={branch:new Map(),call:new Map(),reference:new Map()};
- for(const r of result.rows.filter(x=>x.status==='matched'))babel[r.check.split('-')[0]].set(r.key,{line:r.line});
+ const babel={branch:new Map(),call:new Map(),reference:new Map(),read:new Map()};
+ for(const r of result.rows.filter(x=>x.status==='matched'))babel[{'condition-read':'read'}[r.check]??r.check.split('-')[0]].set(r.key,{line:r.line});
  const [dropped]=[...babel.branch.keys()];
  babel.branch.delete(dropped);
  babel.call.set('0:1',{line:1});
@@ -227,7 +229,7 @@ test('every occurrence is counted on both sides and placed; a difference is a pr
  const findings=applyExceptions(root,problems,['src/y.mjs']);
  assert.deepEqual(problems.map(x=>x.status),['excluded','known','problem']);
  assert.deepEqual(findings.map(f=>[f.check,f.line]),[['stale-exception',5],['malformed-exception',7]]);
- assert.deepEqual(tally(problems).map(x=>[x.check,x.subjects,x.matched,x.problem,x.known,x.excluded]),[['branch-occurrence',1,0,0,0,1],['call-occurrence',2,0,1,1,0],['reference-occurrence',0,0,0,0,0]]);
+ assert.deepEqual(tally(problems).map(x=>[x.check,x.subjects,x.matched,x.problem,x.known,x.excluded]),[['branch-occurrence',1,0,0,0,1],['call-occurrence',2,0,1,1,0],['reference-occurrence',0,0,0,0,0],['condition-read',0,0,0,0,0],['sensitive-operation',0,0,0,0,0]]);
 });
 
 test('a function the two parsers disagree on fails the build, not skipped',t=>{
@@ -236,7 +238,7 @@ test('a function the two parsers disagree on fails the build, not skipped',t=>{
  const rec=result.recs.get('src/x.mjs');
  const facts=eslintFacts('src/x.mjs','export function f(){ return 1; }\n');
  const moved={...facts,paths:facts.paths.map(p=>p.origin==='function'?{...p,start:p.start+1}:p)};
- assert.throws(()=>fileBranches(rec,moved,{branch:new Map(),call:new Map(),reference:new Map()}),/当たる関数の点が無い/);
+ assert.throws(()=>fileBranches(rec,moved,{branch:new Map(),call:new Map(),reference:new Map(),read:new Map()}),/当たる関数の点が無い/);
 });
 
 test('the cache by file hash gives the same graph; the extractor output has the code graph shape and merges with the function graph',t=>{
@@ -268,11 +270,15 @@ test('V8: the arms each test file ran, over all its processes; what V8 ran that 
   'src/v.mjs':[
    "export function pick(x){ if(x>0){ return 'pos'; } return x===0?'zero':'neg'; }",
    "export function guard(f){ try { return f(); } catch { return 'caught'; } }",
-   "export function opt(o){ return o?.v ?? 'none'; }",''].join('\n'),
+   "export function opt(o){ return o?.v ?? 'none'; }",
+   // V8 starts a range after each await (when it runs a different number of times): no branch the graph lacks.
+   "export async function later(p){ const v=await p; await p; if(v) return 1; return 0; }",''].join('\n'),
   'bin/c.mjs':"import {pick} from '../src/v.mjs';\nconsole.log(pick(Number(process.argv[2])));\n",
   'test/test_v.mjs':[
    "import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';",
-   "import {pick,guard,opt} from '../src/v.mjs';",
+   "import {pick,guard,opt,later} from '../src/v.mjs';",
+   // Once the await throws: the code after it runs fewer times than the function, so V8 shows its range.
+   "test('later',async ()=>{assert.equal(await later(Promise.resolve(1)),1);await assert.rejects(later(Promise.reject(Error('x'))));});",
    "test('pick',()=>{assert.equal(pick(1),'pos');});",
    "test('guard',()=>{assert.equal(guard(()=>{throw Error('x');}),'caught');});",
    "test('opt',()=>{assert.equal(opt(null),'none');});",
@@ -300,9 +306,208 @@ test('V8: the arms each test file ran, over all its processes; what V8 ran that 
  assert(without(()=>{part.branches=part.branches.filter(b=>b.kind!=='conditional');}).includes('v8-unexplained-block'));
  assert(without(()=>{part.branches=part.branches.map(b=>b.kind==='try'?{...b,arms:b.arms.map(a=>({...a,reachable:false}))}:b);}).includes('v8-ran-unreachable-arm'));
  assert(without(()=>{part.throwEdges=[];}).includes('v8-catch-without-throw-edge'));
+ // An arm V8 ran that a lexical constant says is not taken: the value was read wrong.
+ assert(without(()=>{part.branches=part.branches.map(b=>b.id.endsWith(pickIf)?{...b,decided:{value:'false',label:'else'},arms:b.arms.map(a=>({...a,taken:a.label==='else'}))}:b);}).includes('v8-ran-not-taken-arm'));
  // A file changed after it was measured is not read with the old offsets.
  fs.appendFileSync(path.join(root,'src/v.mjs'),'\n');
  const stale=measuredArms(build(root),record);
  assert.deepEqual([...new Set(stale.findings.map(f=>f.check))],['stale-measurement']);
  assert(!stale.edges.some(e=>e.to.startsWith('arm:src/v.mjs#')));
+});
+
+// ---- The values: what each condition reads, the lexical constants, the calls of each arm, the operations.
+/** The def-use edges and each branch's inputs, the file part of the IDs left out. */
+const readLines=(result,file='src/x.mjs')=>allLines(result,file).filter(l=>/^(reads_def|may_read_def) /.test(l));
+const inputsOf=(result,file='src/x.mjs')=>Object.fromEntries(result.nodes.filter(n=>n.kind==='branch').map(n=>[n.id.replace(`branch:${file}#`,''),n.props.inputs]));
+
+test('ground truth: each condition reads its definitions — parameter, lexical value, call result, other local, capture, import, global, unknown',t=>{
+ const result=build(repo(t,{'src/x.mjs':[
+  "import {join as j} from 'node:path';",
+  'const TOP=1;',
+  'export function f(a,b=2){',
+  '  const c=3;',
+  '  const d=g();',
+  '  let e=a; e=b;',
+  '  if(a&&c) return 1;',
+  '  if(d>TOP) return j(d);',
+  '  if(e) return e;',
+  '  if(j&&undefined&&zz) return 0;',
+  '  return b;',
+  '}',
+  'function g(){ return 0; }',''].join('\n')}));
+ const ifAC=`f@if:${H('a&&c')}`,andA=`f@logical:${H('a')}`,ifD=`f@if:${H('d>TOP')}`,ifE=`f@if:${H('e')}`,ifJ=`f@if:${H('j&&undefined&&zz')}`,andJU=`f@logical:${H('j&&undefined')}`,andJ=`f@logical:${H('j')}`;
+ assert.deepEqual(readLines(result),[
+  `reads_def branch:${ifAC} -> def:f@a`,`reads_def branch:${ifAC} -> def:f@c`,
+  `reads_def branch:${andA} -> def:f@a`,
+  `reads_def branch:${ifD} -> def:f@d`,`reads_def branch:${ifD} -> def:<module>@TOP`,
+  // Two writes to e: either may be the value read.
+  `may_read_def branch:${ifE} -> def:f@e`,`may_read_def branch:${ifE} -> def:f@e~2`,
+  `reads_def branch:${ifJ} -> def:<module>@j`,`reads_def branch:${andJU} -> def:<module>@j`,`reads_def branch:${andJ} -> def:<module>@j`,
+ ].sort());
+ assert.deepEqual(inputsOf(result),{[`f@default:${H('b')}`]:'',[ifAC]:'literal param',[andA]:'param',[ifD]:'call capture',[ifE]:'local',[ifJ]:'capture global unknown',[andJU]:'capture global',[andJ]:'capture'});
+ const defs=Object.fromEntries(result.nodes.filter(n=>n.kind==='def').map(n=>[n.id.replace('def:src/x.mjs#',''),n.props.source]));
+ assert.deepEqual(defs,{'f@a':'param','f@c':'literal','f@d':'call','f@e':'local','f@e~2':'local','<module>@TOP':'literal','<module>@j':'import'});
+ // The reads are counted on both sides; a name no declaration gives is unsure, not linked.
+ const reads=result.tally.find(x=>x.check==='condition-read');
+ assert.deepEqual([reads.subjects,reads.matched,reads.problem,reads.unsure],[12,11,0,1]);
+ assert.deepEqual(result.rows.filter(r=>r.check==='condition-read'&&r.status==='unsure').map(r=>r.name),['zz']);
+});
+
+test('one change to the source changes the def-use edge it should: a renamed parameter, a definition moved out of the function, a second write',t=>{
+ const one=text=>readLines(build(repo(t,{'src/x.mjs':text})));
+ const ifX=`f@if:${H('x')}`;
+ assert.deepEqual(one('export function f(x){ if(x) return 1; }\n'),[`reads_def branch:${ifX} -> def:f@x`]);
+ const ifY=`f@if:${H('y')}`;
+ assert.deepEqual(one('export function f(y){ if(y) return 1; }\n'),[`reads_def branch:${ifY} -> def:f@y`]);
+ // Moved out of the function: the same name is now a capture (still the only definition).
+ const moved=build(repo(t,{'src/x.mjs':'const x=g();\nexport function f(){ if(x) return 1; }\nfunction g(){}\n'}));
+ assert.deepEqual(readLines(moved),[`reads_def branch:${ifX} -> def:<module>@x`]);
+ assert.equal(moved.nodes.find(n=>n.id===`branch:src/x.mjs#${ifX}`).props.inputs,'capture');
+ assert.deepEqual(one('export function f(x){ x=x+1; if(x) return 1; }\n'),[`may_read_def branch:${ifX} -> def:f@x`,`may_read_def branch:${ifX} -> def:f@x~2`]);
+ // A write from a function inside makes a definition there: a capture the outer condition may read.
+ const closure=build(repo(t,{'src/x.mjs':'export function f(){ let x=0; const set=()=>{x=1;}; set(); if(x) return 1; }\n'}));
+ assert.deepEqual(readLines(closure),[`may_read_def branch:${ifX} -> def:f/set@x`,`may_read_def branch:${ifX} -> def:f@x`]);
+ assert.equal(closure.nodes.find(n=>n.id===`branch:src/x.mjs#${ifX}`).props.inputs,'capture literal');
+});
+
+test('ground truth: a condition that is a lexical constant of its function takes one arm (goes_to); anything else stays may',t=>{
+ const text=[
+  'export function s(x){',
+  '  const ON=false;',
+  "  const MODE='a';",
+  '  if(ON) x=1;',
+  "  const y=MODE==='a'?1:2;",
+  '  const z=x??(ON||MODE);',
+  "  switch(MODE){ case 'b': x=2; case 'a': x=3; break; default: x=4; }",
+  '  let L=true;',
+  '  if(L) x=5;',
+  '  if(`${MODE}-${1+1}`==="a-2"&&!undefined) x=6;',
+  '  return y+z;',
+  '}',
+  'const OUT=true;',
+  'export function t(){ if(OUT) return 1; return 0; }',''].join('\n');
+ const result=build(repo(t,{'src/x.mjs':text}));
+ const ifOn=`s@if:${H('ON')}`,cond=`s@conditional:${H("MODE==='a'")}`,nn=`s@logical:${H('x')}`,or=`s@logical:${H('ON')}`,sw=`s@switch:${H('MODE')}`,ifL=`s@if:${H('L')}`,tpl='`${MODE}-${1+1}`==="a-2"&&!undefined',ifT=`s@if:${H(tpl)}`,andT=`s@logical:${H('`${MODE}-${1+1}`==="a-2"')}`,ifOut=`t@if:${H('OUT')}`;
+ const go=lines(result).filter(l=>/^(may_)?go(es)?_to/.test(l));
+ const may=(b,...arms)=>arms.map(a=>`may_go_to branch:${b} -> arm:${b}/${a}`);
+ assert.deepEqual(go,[
+  `goes_to branch:${ifOn} -> arm:${ifOn}/else`,
+  `goes_to branch:${cond} -> arm:${cond}/then`,
+  ...may(nn,'right','short'),
+  `goes_to branch:${or} -> arm:${or}/right`,
+  `goes_to branch:${sw} -> arm:${sw}/case:${H("'a'")}`,
+  ...may(ifL,'then','else'),
+  `goes_to branch:${ifT} -> arm:${ifT}/then`,`goes_to branch:${andT} -> arm:${andT}/right`,
+  // A const of another function (a capture) is not read: may.
+  ...may(ifOut,'then','else'),
+ ].sort());
+ const props=id=>result.nodes.find(n=>n.id===id).props;
+ assert.equal(props(`branch:src/x.mjs#${ifOn}`).value,'false');
+ assert.equal(props(`branch:src/x.mjs#${sw}`).value,'"a"');
+ assert.equal(props(`branch:src/x.mjs#${ifL}`).value,'');
+ assert.equal(props(`arm:src/x.mjs#${ifOn}/then`).taken,false);
+ assert.equal(props(`arm:src/x.mjs#${ifOn}/else`).taken,true);
+ // The arm not taken is still reachable in the code path (reachable is the control flow's, not the value's).
+ assert.equal(props(`arm:src/x.mjs#${ifOn}/then`).reachable,true);
+ assert.equal(props(`arm:src/x.mjs#${ifL}/then`).taken,undefined);
+ // One change: the constant flipped, the const made a let, the const moved out of the function.
+ const goOf=(src,b)=>lines(build(repo(t,{'src/x.mjs':src}))).filter(l=>l.includes(`branch:${b} ->`)&&/go(es)?_to/.test(l));
+ const ifOnly=`k@if:${H('ON')}`;
+ assert.deepEqual(goOf('export function k(){ const ON=false; if(ON) return 1; }\n',ifOnly),[`goes_to branch:${ifOnly} -> arm:${ifOnly}/else`]);
+ assert.deepEqual(goOf('export function k(){ const ON=true; if(ON) return 1; }\n',ifOnly),[`goes_to branch:${ifOnly} -> arm:${ifOnly}/then`]);
+ assert.deepEqual(goOf('export function k(){ let ON=false; if(ON) return 1; }\n',ifOnly),may(ifOnly,'else','then'));
+ assert.deepEqual(goOf('const ON=false;\nexport function k(){ if(ON) return 1; }\n',ifOnly),may(ifOnly,'else','then'));
+ // A switch with a case that is not a constant before the match is not decided.
+ const sw2=`k@switch:${H('1')}`;
+ assert.deepEqual(goOf('export function k(y){ switch(1){ case y: return 0; case 1: return 1; } }\n',sw2),may(sw2,'case:'+H('1'),'case:'+H('y'),'none'));
+ assert.deepEqual(goOf('export function k(y){ switch(1){ case 0: return 0; case y: return 1; } }\n',sw2),may(sw2,'case:'+H('0'),'case:'+H('y'),'none'));
+ assert.deepEqual(goOf('export function k(){ switch(1){ case 0: return 0; } }\n',sw2),[`goes_to branch:${sw2} -> arm:${sw2}/none`]);
+});
+
+test('ground truth: the calls in each arm, and the operations of the label set read through the binding, not the name',t=>{
+ const text=[
+  "import fs from 'node:fs';",
+  "import {rmSync as remove} from 'node:fs';",
+  "import * as cp from 'node:child_process';",
+  'export function c(p,force,name){',
+  "  if(!force) return log('skip');",
+  "  if(p.tmp){ remove(p.dir); fs.promises.rm(p.x); } else { cp.spawnSync('git',['status']); }",
+  '  const {unlinkSync}=fs; unlinkSync(p.f);',
+  '  fs.chmodSync(p.f,0o600);',
+  '  fetch(p.url);',
+  '  const r=fs.rmSync;',
+  '  fs[name](p);',
+  '  return [cp,r].length;',
+  '}',
+  'function log(){}',
+  // A parameter that shadows the import is not the import.
+  'export function d(remove){ remove(1); }',
+  "export function e(){ fs.rmSync('/tmp/x'); }",''].join('\n');
+ const result=build(repo(t,{'src/x.mjs':text}));
+ const arm=id=>result.nodes.find(n=>n.id===`arm:src/x.mjs#${id}`).props;
+ const not=`c@if:${H('!force')}`,tmp=`c@if:${H('p.tmp')}`;
+ assert.deepEqual([arm(`${not}/then`).calls,arm(`${not}/then`).ops],['log','']);
+ assert.deepEqual([arm(`${not}/else`).calls,arm(`${not}/else`).ops],['','']);
+ assert.deepEqual([arm(`${tmp}/then`).calls,arm(`${tmp}/then`).ops],['remove fs.promises.rm','delete']);
+ assert.deepEqual([arm(`${tmp}/else`).calls,arm(`${tmp}/else`).ops],['cp.spawnSync','external']);
+ const ops=result.rows.filter(r=>r.check==='sensitive-operation');
+ assert.deepEqual(ops.map(r=>[r.line,r.status,r.detail]),[
+  [6,'matched','delete remove'],[6,'matched','delete fs.promises.rm'],[6,'matched','external cp.spawnSync'],
+  [7,'matched','delete unlinkSync'],[8,'matched','permission fs.chmodSync'],[9,'matched','external fetch'],
+  [10,'unsure','fs.rmSync を値として使う（後で呼ぶかもしれない）'],[11,'unsure','fs の名前を計算で選ぶ（fs[name]）'],[12,'unsure','child_process を値として使う（呼ぶ名前を読まない）'],
+  [16,'matched','delete fs.rmSync'],
+ ]);
+ const t1=result.tally.find(x=>x.check==='sensitive-operation');
+ assert.deepEqual([t1.subjects,t1.matched,t1.unsure,t1.problem],[10,7,3,0]);
+ // The guards: the branches before each operation with an arm that passes to it and one that does not.
+ const g=guardReport(result,{runs:[],findings:[],edges:[]});
+ const guards=g.operations.map(o=>`${o.line} ${o.callee}: ${o.guards.map(x=>`${x.branch.replace('branch:src/x.mjs#','')} pass ${x.pass.map(a=>a.split('/').at(-1)).join(',')}`).join('; ')}`);
+ assert.deepEqual(guards,[
+  `6 remove: ${not} pass else; ${tmp} pass then`,`6 fs.promises.rm: ${not} pass else; ${tmp} pass then`,`6 cp.spawnSync: ${not} pass else; ${tmp} pass else`,
+  `7 unlinkSync: ${not} pass else`,`8 fs.chmodSync: ${not} pass else`,`9 fetch: ${not} pass else`,'16 fs.rmSync: ',
+ ]);
+ assert.deepEqual(g.noCheck.map(o=>o.line),[16]);
+ assert.equal(g.measured,false);
+ assert(g.passing.every(p=>p.state==='unmeasured'));
+ // With a measurement: an arm a test ran is run; the others that pass to an operation are reported.
+ const ranElse=`arm:src/x.mjs#${not}/else`;
+ const m=guardReport(result,{runs:[{}],findings:[],edges:[{to:ranElse}]});
+ assert(m.passing.filter(p=>p.arm===ranElse).every(p=>p.state==='run'));
+ assert.deepEqual([...new Set(m.untested.map(p=>`${p.arm.split('/').at(-1)} ${p.state}`))].sort(),['else not-run','then not-run']);
+ // One change: without the early return, the operations after it lose that guard.
+ const without=build(repo(t,{'src/x.mjs':text.replace("  if(!force) return log('skip');\n",'')}));
+ assert(guardReport(without,{runs:[],findings:[],edges:[]}).operations.every(o=>o.guards.every(x=>!x.branch.includes(H('!force')))));
+ assert.deepEqual(guardReport(without,{runs:[],findings:[],edges:[]}).noCheck.map(o=>o.callee),['unlinkSync','fs.chmodSync','fetch','fs.rmSync']);
+ // A constant condition checks nothing: it is not a guard.
+ const constant=build(repo(t,{'src/x.mjs':"import fs from 'node:fs';\nexport function k(){ const DRY=false; if(DRY) return; fs.rmSync('x'); }\n"}));
+ assert.deepEqual(guardReport(constant,{runs:[],findings:[],edges:[]}).noCheck.map(o=>o.callee),['fs.rmSync']);
+});
+
+test('the guards of an operation in a catch and in a callback: the branches before the try, and before the place the callback is made',t=>{
+ const result=build(repo(t,{'src/x.mjs':[
+  "import fs from 'node:fs';",
+  'export function a(p,ok){ if(!ok) return; try { g(); } catch { fs.rmSync(p); } }',
+  'export function b(list,ok){ if(!ok) return; list.forEach(x=>{ if(x) fs.unlinkSync(x); }); }',
+  'function g(){}',''].join('\n')}));
+ const g=guardReport(result,{runs:[],findings:[],edges:[]});
+ assert.deepEqual(g.operations.map(o=>[o.callee,o.guards.map(x=>`${x.branch.replace('branch:src/x.mjs#','')}${x.closure?' (closure)':''} pass ${x.pass.map(a=>a.split('/').at(-1)).join(',')}`)]),[
+  ['fs.rmSync',[`a@if:${H('!ok')} pass else`]],
+  ['fs.unlinkSync',[`b/forEach:arg@if:${H('x')} pass then`,`b@if:${H('!ok')} (closure) pass else`]],
+ ]);
+ assert.deepEqual(g.noCheck,[]);
+});
+
+test('the condition reads are counted on both sides: a read only one side has is a problem',t=>{
+ const root=repo(t,{'src/x.mjs':'export function f(a,b){ if(a&&b.c) return 1; return 0; }\n'});
+ const result=build(root);
+ const rec=result.recs.get('src/x.mjs');
+ const facts=eslintFacts('src/x.mjs',fs.readFileSync(path.join(root,'src/x.mjs'),'utf8'));
+ const babel={branch:new Map(),call:new Map(),reference:new Map(),read:new Map()};
+ for(const r of result.rows.filter(x=>x.status==='matched'&&x.check!=='sensitive-operation'))babel[{'condition-read':'read'}[r.check]??r.check.split('-')[0]].set(r.key,{line:r.line});
+ assert.equal(babel.read.size,3);
+ const [dropped]=[...babel.read.keys()];
+ babel.read.delete(dropped);
+ babel.read.set('if:0:1@0',{line:1});
+ const rows=fileBranches(rec,facts,babel).rows.filter(x=>x.status==='problem');
+ assert.deepEqual(rows.map(x=>[x.check,x.key,x.detail]).sort(),[['condition-read',dropped,'ESLint の code path にあるが、Babel では数えていない'],['condition-read','if:0:1@0','Babel では数えたが、ESLint の code path に無い']].sort());
 });

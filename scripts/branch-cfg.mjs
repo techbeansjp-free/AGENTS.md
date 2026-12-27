@@ -18,12 +18,21 @@
  *   branch:src/x.mjs#outer/inner@if:1a2b3c4d          the first `if` with that condition in outer/inner
  *   branch:src/x.mjs#outer/inner@if:1a2b3c4d~2        the second one
  *   arm:src/x.mjs#outer/inner@if:1a2b3c4d/then        its then arm
+ *   def:src/x.mjs#outer/inner@limit~2                 the second definition of the name limit in outer/inner
+ * A def node is made only for a definition some condition reads. A branch has inputs (what its condition reads: param,
+ * import, function, literal, call, local, capture, global, unknown) and value (the lexical constant, or ''); an arm has
+ * calls (how each call in its own code is written) and ops (the operations of the label set among them).
  *
  * The edges are named no stronger than what is read:
  *   has_branch    the function has this branch point
- *   goes_to       the branch takes this arm whenever it is reached: the other arms are unreachable in the code path, or
- *                 the arm is a finally
- *   may_go_to     the branch may take this arm: the condition is not read (its value comes when the code runs)
+ *   goes_to       the branch takes this arm whenever it is reached: the other arms are unreachable in the code path, the
+ *                 arm is a finally, or the condition is a lexical constant of the function that selects this arm (the
+ *                 branch's value; the arms it does not take get no edge and taken: false)
+ *   may_go_to     the branch may take this arm: the condition is not a lexical constant (its value comes when the code
+ *                 runs)
+ *   reads_def     the condition reads a name whose value can only be this definition's (a const, a let or parameter never
+ *                 written again, an import, a function name)
+ *   may_read_def  the condition reads a name whose value may be this definition's (one of several writes, a var)
  *   flows_to      after the function starts or the arm is taken, this is the next branch point, with nothing on the way
  *                 that may throw and no other fork
  *   may_flow_to   the same, where something on the way may throw (a call, a property read, await, ...) or forks
@@ -53,12 +62,15 @@ import {BLOCKS_SCHEMA} from './fn-test-graph-measure.mjs';
 
 const fail=message=>{throw new BuildError(`branch-cfg: ${message}`);};
 const compare=(a,b)=>a<b?-1:a>b?1:0;
-export const OCCURRENCE_CHECKS={branch:'branch-occurrence',call:'call-occurrence',reference:'reference-occurrence'};
+export const OCCURRENCE_CHECKS={branch:'branch-occurrence',call:'call-occurrence',reference:'reference-occurrence',read:'condition-read'};
+/** The operations of the label set (scripts/branch-cfg-values.mjs): counted on the ESLint side, matched or unsure. */
+export const OPERATION_CHECK='sensitive-operation';
+export const CHECKS=[...Object.values(OCCURRENCE_CHECKS),OPERATION_CHECK];
 /** What this graph does not answer. It goes with every report, so no edge is read as "no such path". */
 export const OUTSIDE=[
- ['条件の値','条件の式は source のまま持つ。どの値でどちらへ進むかは、ESLint の code path が到達しないとする枝（return・throw・break の後、条件の無いループや while(true) を抜ける側）のほかは読まない。if(false) や字句の定数との比較で枝を決めることと、値の出どころ（引数・DB・要求・環境）の記録は、後の段で足す'],
- ['枝の呼ぶ関数','枝ごとの呼ぶ関数は持たない。呼び出しは code path の上に置いて数えるだけで、呼ぶ先の解決は後の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
- ['確かめずに通れる枝','権限・削除・外部の変更の前にある分岐で、確かめずに通れる枝の報告は無い。条件の値と呼ぶ先が要るので、後の段で足す'],
+ ['条件の値','一部：条件が読む名前は、同じ関数の定義（引数・import・関数や class の名前・字句の値・呼び出しの結果・その他の値）か、外の関数の定義（capture）か、言語が決める名前（global）か、宣言の無い名前（unknown）かまで結ぶ。定義から先はたどらない。値で枝を決めるのは、字句の値と、同じ関数の const で値が字句のものだけ（let・var・引数・外の関数の const・object は決めない）。値で進まない枝の先にある分岐は決めない。値の出どころのうち DB・要求・環境・file は読まない'],
+ ['枝の呼ぶ関数','一部：枝ごとに、その枝のコードにある呼び出しの書き方（呼ぶ式の source）を持つ。呼ぶ先の関数の点への解決は、関数をまたぐ解決の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
+ ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で、操作へ流れが届く枝と届かない枝を持つ分岐を「確かめる分岐」とし、操作へ通す枝のうち試験が通らなかった枝と、確かめる分岐の無い操作を出す。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
  ['関数をまたぐ流れ','呼んだ関数の中の分岐と、呼び先から戻った後の続きは、この線にない（呼び出しの線は関数の試験グラフが持つ）。関数の外へ投げる例外の行き先（呼び側の catch）も持たない'],
  ['暗黙の例外の一部','呼び出し、property の読み、await、yield、throw、反復と分割代入だけを、投げ得る所とする。宣言の前の名前や無い名前を読む ReferenceError と、演算の中の型の変換（valueOf、toString）が投げる例外は線にしない'],
  ['経路の組合せ','枝と、分かれ目から分かれ目への流れだけを持つ。すべての経路の組合せは並べない'],
@@ -92,6 +104,46 @@ function babelRead(node,parent,key,grand){
   default:return true;
  }
 }
+/** The nodes a Babel branch decides on (the Babel side of conditionNode in scripts/branch-cfg-facts.mjs). */
+function babelConditions(node,kind){
+ switch(node.type){
+  case 'IfStatement':case 'ConditionalExpression':case 'WhileStatement':case 'DoWhileStatement':case 'ForStatement':return node.test?[node.test]:[];
+  case 'LogicalExpression':case 'AssignmentExpression':case 'AssignmentPattern':return [node.left];
+  case 'OptionalMemberExpression':return kind==='optional'?[node.object]:[];
+  case 'OptionalCallExpression':return kind==='optional'?[node.callee]:[];
+  case 'SwitchStatement':return [node.discriminant,...node.cases.filter(c=>c.test).map(c=>c.test)];
+  case 'ForInStatement':case 'ForOfStatement':return [node.right];
+  default:return [];
+ }
+}
+/** The range of a Babel node that ESLint reads as a code path of its own (a function, a field's value, a static block). */
+function babelCodeRange(node){
+ switch(node.type){
+  case 'FunctionExpression':case 'ArrowFunctionExpression':case 'FunctionDeclaration':return [node.start,node.end];
+  case 'ObjectMethod':case 'ClassMethod':case 'ClassPrivateMethod':return [node.computed?node.key.end:node.start,node.end];
+  case 'ClassProperty':case 'ClassPrivateProperty':case 'ClassAccessorProperty':return node.value?[node.value.start,node.value.end]:null;
+  case 'StaticBlock':return [node.start,node.end];
+  default:return null;
+ }
+}
+/**
+ * The reads of names in each branch's condition, counted on the Babel side: every read (as counted for the reference
+ * occurrences) inside a condition and not inside a function or a class field in it. Keyed by the branch and the read.
+ */
+export function babelConditionReads(out){
+ const starts=[...out.reference.keys()].map(Number).sort((a,b)=>a-b);
+ const first=at=>{let lo=0,hi=starts.length;while(lo<hi){const m=(lo+hi)>>1;if(starts[m]<at)lo=m+1;else hi=m;}return lo;};
+ const reads=new Map();
+ for(const c of out.conditions)for(const [start,end] of c.ranges){
+  const inner=out.codeRanges.filter(([a,b])=>a>=start&&b<=end);
+  for(let i=first(start);i<starts.length&&starts[i]<end;i++){
+   const at=starts[i];
+   if(inner.some(([a,b])=>at>=a&&at<b))continue;
+   reads.set(`${c.key}@${at}`,out.reference.get(String(at)));
+  }
+ }
+ return reads;
+}
 /** The occurrences in one top-level statement of a Babel tree, by class and offset. */
 function babelOccurrences(statement,program,out){
  const walk=(node,parent,key,grand)=>{
@@ -103,7 +155,13 @@ function babelOccurrences(statement,program,out){
   if(node.type==='AssignmentExpression')kind=LOGICAL.has(node.operator)?'logical-assign':null;
   if(node.type==='LogicalExpression')kind='logical';
   if((node.type==='OptionalMemberExpression'||node.type==='OptionalCallExpression')&&node.optional)kind='optional';
-  if(kind)out.branch.set(`${kind}:${node.start}:${node.end}`,{line:node.loc.start.line});
+  if(kind){
+   out.branch.set(`${kind}:${node.start}:${node.end}`,{line:node.loc.start.line});
+   const ranges=babelConditions(node,kind).map(n=>[n.start,n.end]);
+   if(ranges.length)out.conditions.push({key:`${kind}:${node.start}:${node.end}`,ranges});
+  }
+  const own=babelCodeRange(node);
+  if(own)out.codeRanges.push(own);
   if(BABEL_CALL.has(node.type))out.call.set(`${node.start}:${node.end}`,{line:node.loc.start.line});
   if(node.type==='Identifier'&&parent&&babelRead(node,parent,key,grand))out.reference.set(String(node.start),{line:node.loc.start.line,name:node.name});
   for(const k in node){
@@ -151,18 +209,64 @@ export function fileBranches(rec,facts,babel){
   const unit=unitOfPath.get(b.path),name=rec.units[unit].name;
   const key=`${unit}\0${b.kind}\0${b.hash}`,n=(counts.get(key)??0)+1;counts.set(key,n);
   const id=idOfBranch(name,file,b.kind,b.hash,n);
-  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments)}))};
+  if(b.decided&&!b.arms.some(a=>a.label===b.decided.label))fail(`${file}: ${id} の値で決まる枝 ${b.decided.label} が無い`);
+  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments),...(b.decided?{taken:a.label===b.decided.label}:{})}))};
  });
+ // ---- The definitions the conditions read (only those), by function, name and order: no line number.
+ const defIds=(facts.defs??[]).map(d=>{
+  const unit=unitOfPath.get(d.path);
+  if(unit===undefined)fail(`${file}: 定義 ${d.name}（${d.start}）の code path が無い`);
+  return {...d,unit,id:`def:${file}#${rec.units[unit].name}@${d.name}${d.n>1?`~${d.n}`:''}`};
+ });
+ {
+  const seenDef=new Set();
+  for(const d of defIds){
+   if(seenDef.has(d.id))fail(`${file}: 定義の ID ${d.id} が二つある`);
+   seenDef.add(d.id);
+   nodes.push({id:d.id,kind:'def',file,line:d.line,props:{role,name:d.name,source:d.source}});
+  }
+ }
+ // ---- The calls in each arm: those in the arm's own code (its innermost arm), not in a function inside it.
+ const armsOfPath=new Map();
+ for(const b of branches)for(const a of b.arms)if(a.start!==null){if(!armsOfPath.has(b.path))armsOfPath.set(b.path,[]);armsOfPath.get(b.path).push(a);}
+ for(const list of armsOfPath.values())list.sort((x,y)=>(x.end-x.start)-(y.end-y.start));
+ const armCalls=new Map();
+ for(const o of facts.occurrences){
+  if(o.class!=='call')continue;
+  // A case's test decides; it is not the case's own code.
+  const arm=(armsOfPath.get(o.path)??[]).find(a=>o.start>=a.start&&o.end<=a.end&&!(a.testEnd&&o.start<a.testEnd));
+  if(!arm)continue;
+  if(!armCalls.has(arm.id))armCalls.set(arm.id,{calls:[],ops:new Set()});
+  const c=armCalls.get(arm.id);
+  if(o.callee&&!c.calls.includes(o.callee))c.calls.push(o.callee);
+  if(o.op)c.ops.add(o.op);
+ }
  const throwsInto=new Map();
  for(const b of branches){
   const unitId=rec.ids[b.unit];
-  nodes.push({id:b.id,kind:'branch',file,line:b.line,props:{role,branch:b.kind,condition:b.condition,hash:b.hash,end_line:b.endLine}});
+  // What the condition reads: each name to its definitions (certain when only one can give the value), and the kinds.
+  const inputs=new Set(),readEdges=new Map();
+  if(b.callInCondition)inputs.add('call');
+  for(const r of b.reads??[]){
+   if(r.cls){inputs.add(r.cls);continue;}
+   for(const i of r.defs){
+    const d=defIds[i];
+    inputs.add(d.unit===b.unit?d.source:'capture');
+    readEdges.set(d.id,(readEdges.get(d.id)??true)&&r.certain);
+   }
+  }
+  b.inputs=[...inputs].sort().join(' ');
+  nodes.push({id:b.id,kind:'branch',file,line:b.line,props:{role,branch:b.kind,condition:b.condition,hash:b.hash,end_line:b.endLine,inputs:b.inputs,value:b.decided?.value??''}});
   edge('has_branch',unitId,b.id,b.line);
+  for(const [to,certain] of [...readEdges].sort(([x],[y])=>compare(x,y)))edge(certain?'reads_def':'may_read_def',b.id,to,b.line);
   const live=b.arms.filter(a=>a.reachable);
   for(const a of b.arms){
-   nodes.push({id:a.id,kind:'arm',file,line:a.line,props:{role,label:a.label,reachable:a.reachable,implicit:a.implicit,end_line:a.endLine,...(a.condition===undefined?{}:{condition:a.condition})}});
+   const c=armCalls.get(a.id);
+   nodes.push({id:a.id,kind:'arm',file,line:a.line,props:{role,label:a.label,reachable:a.reachable,implicit:a.implicit,end_line:a.endLine,calls:c?c.calls.join(' '):'',ops:c?[...c.ops].sort().join(' '):'',...(a.taken===undefined?{}:{taken:a.taken}),...(a.condition===undefined?{}:{condition:a.condition})}});
    if(!a.reachable)continue;
-   const certain=a.label==='finally'||(b.kind!=='try'&&live.length===1);
+   // A condition that is a lexical constant takes one arm: goes_to it, and no edge to the others.
+   if(a.taken===false)continue;
+   const certain=a.taken===true||a.label==='finally'||(b.kind!=='try'&&live.length===1);
    edge(certain?'goes_to':'may_go_to',b.id,a.id,a.line);
   }
  }
@@ -240,6 +344,8 @@ export function fileBranches(rec,facts,babel){
  // ---- Every occurrence, counted on both sides, placed in the flow.
  const eslintSide={branch:new Map(),call:new Map(),reference:new Map()};
  for(const b of branches)eslintSide.branch.set(`${b.kind}:${b.start}:${b.end}`,{line:b.line,placed:b.arms.every(a=>Array.isArray(a.segments)),node:b.id});
+ eslintSide.read=new Map();
+ for(const b of branches)for(const r of b.reads??[])eslintSide.read.set(`${b.kind}:${b.start}:${b.end}@${r.start}`,{line:b.line,placed:true,node:b.id,name:r.name,unsure:r.cls==='unknown'});
  for(const o of facts.occurrences){
   const key=o.class==='reference'?String(o.start):`${o.start}:${o.end}`;
   eslintSide[o.class].set(key,{line:o.line,placed:o.segments.length>0||!paths.get(o.path)?.segments.length,node:rec.ids[unitOfPath.get(o.path)],name:o.name});
@@ -253,10 +359,39 @@ export function fileBranches(rec,facts,babel){
    if(!e){status='problem';detail='Babel では数えたが、ESLint の code path に無い';}
    else if(!b){status='problem';detail='ESLint の code path にあるが、Babel では数えていない';}
    else if(!e.placed){status='problem';detail='code path のどの segment にも置けない';}
+   else if(e.unsure){status='unsure';detail='宣言の無い名前を読む（値の出どころを読めない）';}
    rows.push({check:OCCURRENCE_CHECKS[cls],class:cls,file,line,key,node:e?.node??null,status,detail,name:e?.name??b?.name??null});
   }
  }
- return {nodes,edges,unread,rows,branches};
+ // ---- The operations of the label set, and the branches before them in the function (the guards).
+ const operations=[];
+ // Reaching an operation counts the exception edges too: an operation in a catch is passed to by what comes before the try.
+ const nextOf=id=>(segs.get(id)?.next??[]).filter(n=>segs.get(n)?.reachable);
+ const reaches=(starts,targets)=>{
+  const goal=new Set(targets),seen=new Set(),queue=starts.filter(x=>segs.get(x)?.reachable);
+  while(queue.length){const x=queue.shift();if(seen.has(x))continue;seen.add(x);if(goal.has(x))return true;for(const n of nextOf(x))queue.push(n);}
+  return false;
+ };
+ for(const o of facts.operations??[]){
+  rows.push({check:OPERATION_CHECK,class:'operation',file,line:o.line,key:`${o.start}:${o.end}`,node:rec.ids[unitOfPath.get(o.path)],status:o.status,detail:o.status==='unsure'?o.detail:`${o.op} ${o.detail}`,name:o.op});
+  if(o.status!=='matched'||!reachable(o.segments))continue;
+  const guards=[];
+  // In the operation's code path, then where that function (or class field) is made in the one around it, and so on
+  // out: a callback is guarded by the branches before the place it is made (it may be called later: closure).
+  for(let at={path:o.path,segments:o.segments,closure:false};at;){
+   for(const b of branches){
+    // A try decides nothing by a value; a branch whose condition is a lexical constant checks nothing.
+    if(b.path!==at.path||b.kind==='try'||b.decided)continue;
+    const live=b.arms.filter(a=>a.reachable);
+    const pass=live.filter(a=>a.taken!==false&&reaches(a.segments,at.segments)),stop=live.filter(a=>!pass.includes(a));
+    if(pass.length&&stop.length)guards.push({branch:b.id,line:b.line,condition:b.condition,inputs:b.inputs,closure:at.closure,pass:pass.map(a=>a.id),stop:stop.map(a=>a.id)});
+   }
+   const p=paths.get(at.path);
+   at=p?.upper!=null&&reachable(p.at??[])?{path:p.upper,segments:p.at,closure:true}:null;
+  }
+  operations.push({file,line:o.line,op:o.op,callee:o.detail,node:rec.ids[unitOfPath.get(o.path)],role,guards});
+ }
+ return {nodes,edges,unread,rows,branches,operations};
 }
 
 /**
@@ -312,7 +447,7 @@ export function reorderPatterns(flows,branches,patterns){
 
 /** The exception comments (code-graph-allow / code-graph-gap) for the occurrence checks, applied to the rows. */
 export function applyExceptions(root,rows,files){
- const names=new Set(Object.values(OCCURRENCE_CHECKS));
+ const names=new Set(CHECKS);
  const found=allowances(root,files).filter(a=>names.has(a.check));
  const findings=[];
  for(const a of found){
@@ -327,7 +462,7 @@ export function applyExceptions(root,rows,files){
 
 /** The tally of each occurrence check, in the shape of the code graph's: matched + problem + known + excluded + unsure = subjects. */
 export function tally(rows){
- return Object.values(OCCURRENCE_CHECKS).map(check=>{
+ return CHECKS.map(check=>{
   const mine=rows.filter(r=>r.check===check);
   const count=s=>mine.filter(r=>r.status===s).length;
   const t={check,subjects:mine.length,matched:count('matched'),problem:count('problem'),known:count('known'),excluded:count('excluded'),unsure:count('unsure')};
@@ -344,15 +479,17 @@ function versionKey(){
  if(toolKey)return toolKey;
  const read=file=>{try{return fs.readFileSync(file,'utf8');}catch{return '';}};
  const modules=path.join(HERE,'..','node_modules');
- const parts=[...['branch-cfg.mjs','branch-cfg-facts.mjs','branch-cfg-syntax.mjs','fn-test-graph-extract.mjs'].map(f=>read(path.join(HERE,f))),
+ const parts=[...['branch-cfg.mjs','branch-cfg-facts.mjs','branch-cfg-syntax.mjs','branch-cfg-values.mjs','fn-test-graph-extract.mjs'].map(f=>read(path.join(HERE,f))),
   read(path.join(modules,'eslint/package.json')),read(path.join(modules,'typescript-eslint/package.json')),read(path.join(modules,'@babel/parser/package.json')),process.version];
  toolKey=crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0,16);
  return toolKey;
 }
 /** The Babel side of one file (its function units and the occurrences counted there) and the ESLint side (its facts). */
 function readFile(file,text,role){
- const occurrences={branch:new Map(),call:new Map(),reference:new Map()};
+ const occurrences={branch:new Map(),call:new Map(),reference:new Map(),conditions:[],codeRanges:[]};
  const rec=extractFile(file,text,role,{onNode:(node,{parent})=>{if(parent?.type==='Program')babelOccurrences(node,parent,occurrences);}});
+ occurrences.read=babelConditionReads(occurrences);
+ delete occurrences.conditions;delete occurrences.codeRanges;
  const ids=rec.units.map((_,i)=>idOf(rec,i));
  return {units:rec.units.map(u=>({name:u.name,kind:u.kind,start:u.start,end:u.end,line:u.line,hash:u.hash})),ids,
   babel:Object.fromEntries(Object.entries(occurrences).map(([k,m])=>[k,[...m]])),facts:eslintFacts(file,text)};
@@ -379,7 +516,7 @@ export function branchGraph(root,{files=trackedFiles(root),cache=true,cacheDir=n
  const {roleOf}=fileRoles(root,files);
  const {PARSED,CODE}=roleSets();
  const stats={hits:0,misses:0};
- const nodes=[],edges=[],unread=[],rows=[],perFile=new Map(),recs=new Map();
+ const nodes=[],edges=[],unread=[],rows=[],operations=[],perFile=new Map(),recs=new Map();
  for(const file of files){
   const role=roleOf.get(file);
   if(!PARSED.has(role)||!CODE.test(file))continue;
@@ -391,21 +528,23 @@ export function branchGraph(root,{files=trackedFiles(root),cache=true,cacheDir=n
   for(const e of part.edges)edges.push(e);
   for(const u of part.unread)unread.push(u);
   for(const r of part.rows)rows.push(r);
+  for(const o of part.operations)operations.push(o);
   perFile.set(file,{rec,branches:part.branches,facts,throwEdges:part.edges.filter(e=>e.kind==='may_throw_to')});
  }
  const exceptions=applyExceptions(root,rows,[...recs.keys()]);
- return {root,files,recs,nodes:nodes.sort((a,b)=>compare(a.id,b.id)),edges,unread,rows,exceptions,tally:tally(rows),perFile,stats};
+ return {root,files,recs,nodes:nodes.sort((a,b)=>compare(a.id,b.id)),edges,unread,rows,operations,exceptions,tally:tally(rows),perFile,stats};
 }
 
 /** The graph as one extractor's output. */
 export function extractorOutput(result){
  const t=Object.fromEntries(result.tally.map(x=>[x.check,x]));
- const what={branch:'分かれ目の出現（Babel と ESLint で数え、code path に置いた）',call:'呼び出しの出現（Babel と ESLint で数え、code path に置いた）',reference:'名前を読む所（Babel と ESLint の scope で数え、code path に置いた）'};
+ const what={'branch-occurrence':'分かれ目の出現（Babel と ESLint で数え、code path に置いた）','call-occurrence':'呼び出しの出現（Babel と ESLint で数え、code path に置いた）','reference-occurrence':'名前を読む所（Babel と ESLint の scope で数え、code path に置いた）',
+  'condition-read':'分岐の条件が読む名前（Babel と ESLint で数え、定義に結んだ。宣言の無い名前は unsure）',[OPERATION_CHECK]:'権限・削除・外部の変更の呼び出し（決めた名前の組で読んだ。読めない使い方は unsure）'};
  return {
   nodes:result.nodes,
   edges:result.edges.map(({kind,from,to,file,line})=>({kind,from,to,file,line})),
   unread:result.unread,
-  coverage:Object.entries(OCCURRENCE_CHECKS).map(([cls,check])=>({what:what[cls],total:t[check].subjects,projected:t[check].matched})),
+  coverage:CHECKS.map(check=>({what:what[check],total:t[check].subjects,projected:t[check].matched})),
  };
 }
 
@@ -486,6 +625,7 @@ export function measuredArms(result,record){
      runs.push({test:run.test,arm:a.id,count:c,how:'measured'});
      edges.push({kind:'executed',from:run.test,to:a.id,file:rec.file,line:a.line});
      if(!a.reachable)findings.push({check:'v8-ran-unreachable-arm',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が ${c} 回通ったが、グラフはこの枝に流れが届かないとする`});
+     if(a.taken===false)findings.push({check:'v8-ran-not-taken-arm',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が ${c} 回通ったが、グラフは条件の値（${b.decided?.value}）でこの枝へ進まないとする`});
      if(a.label==='catch'&&!throwTargets.has(a.id))findings.push({check:'v8-catch-without-throw-edge',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が catch を通ったが、ここへの例外の線（may_throw_to）が無い`});
     }
     const implicit=b.arms.filter(a=>a.at===null);
@@ -494,6 +634,7 @@ export function measuredArms(result,record){
     if(throwsInCondition)continue;
     const c=parent-explicit;
     if(c<=0)continue;
+    if(implicit[0].taken===false)findings.push({check:'v8-ran-not-taken-arm',node:implicit[0].id,file,line:implicit[0].line,status:'problem',detail:`${run.test} で V8 の数から ${c} 回通ったと求まるが、グラフは条件の値（${b.decided?.value}）でこの枝へ進まないとする`});
     runs.push({test:run.test,arm:implicit[0].id,count:c,how:'derived'});
     edges.push({kind:'executed',from:run.test,to:implicit[0].id,file:rec.file,line:implicit[0].line});
    }
@@ -522,6 +663,27 @@ export function armReport(result,measured){
  return {arms,oneSided};
 }
 
+/**
+ * The operations of the label set in source and entry files, and the branches before them in the same function (a
+ * guard: a branch with an arm whose flow reaches the operation and one whose flow does not). Reported:
+ * - an operation with no such branch in its function (whether the caller checks is not read: cross-function);
+ * - each arm of a guard that lets the flow pass to the operation, with whether a test ran it (run, not-run, unseen by
+ *   V8, or unmeasured when there is no measurement). An arm a test did not run is one that can pass unchecked.
+ */
+export function guardReport(result,measured){
+ const measuredAny=measured.runs.length>0||measured.findings.length>0;
+ const ran=new Set(measured.edges.map(e=>e.to));
+ const state=new Map();
+ for(const {branches} of result.perFile.values())for(const b of branches){
+  const visible=a=>a.at!==null||(DERIVED.has(b.kind)&&b.arms.filter(x=>x.at===null).length===1);
+  for(const a of b.arms)state.set(a.id,!measuredAny?'unmeasured':ran.has(a.id)?'run':visible(a)?'not-run':'unseen');
+ }
+ const operations=result.operations.filter(o=>['source','entry'].includes(o.role));
+ const noCheck=operations.filter(o=>!o.guards.length);
+ const passing=operations.flatMap(o=>o.guards.flatMap(g=>g.pass.map(arm=>({...o,guard:g,arm,state:state.get(arm)}))));
+ return {operations,noCheck,passing,untested:passing.filter(p=>p.state!=='run'),measured:measuredAny};
+}
+
 /** Writes the graph into the code graph's SQLite and JSON (a new directory outside the repository). */
 export function write(root,result,measured,outputDir){
  const dir=outputDir??fs.mkdtempSync(path.join(os.tmpdir(),'asc-branch-cfg-'));
@@ -542,13 +704,18 @@ export function write(root,result,measured,outputDir){
    CREATE TABLE br_tally ("check" TEXT PRIMARY KEY, subjects INTEGER, matched INTEGER, problem INTEGER, known INTEGER, excluded INTEGER, unsure INTEGER) WITHOUT ROWID;
    CREATE TABLE br_findings ("check" TEXT, node TEXT, file TEXT, line INTEGER, status TEXT, detail TEXT);
    CREATE TABLE br_arm_runs (test TEXT, arm TEXT, count INTEGER, how TEXT);
-   CREATE TABLE br_outside (topic TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID;`);
+   CREATE TABLE br_outside (topic TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID;
+   CREATE TABLE br_operations (file TEXT, line INTEGER, op TEXT, callee TEXT, node TEXT, guards INTEGER);
+   CREATE TABLE br_guards (file TEXT, line INTEGER, op TEXT, callee TEXT, branch TEXT, arm TEXT, state TEXT);`);
   const tx=(sql,rows,f)=>{const st=db.prepare(sql);db.exec('BEGIN');for(const r of rows)st.run(...f(r));db.exec('COMMIT');};
   tx('INSERT INTO br_occurrences VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',result.rows,r=>[r.check,r.file,r.line,r.key,r.node,r.name,r.status,r.detail,r.reason??null]);
   tx('INSERT INTO br_tally VALUES (?, ?, ?, ?, ?, ?, ?)',result.tally,t=>[t.check,t.subjects,t.matched,t.problem,t.known,t.excluded,t.unsure]);
   tx('INSERT INTO br_findings VALUES (?, ?, ?, ?, ?, ?)',[...result.exceptions.map(f=>({...f,node:null,status:'problem'})),...measured.findings],f=>[f.check,f.node,f.file,f.line,f.status,f.detail]);
   tx('INSERT INTO br_arm_runs VALUES (?, ?, ?, ?)',measured.runs,r=>[r.test,r.arm,r.count,r.how]);
   tx('INSERT INTO br_outside VALUES (?, ?)',OUTSIDE,o=>o);
+  const guards=guardReport(result,measured);
+  tx('INSERT INTO br_operations VALUES (?, ?, ?, ?, ?, ?)',result.operations,o=>[o.file,o.line,o.op,o.callee,o.node,o.guards.length]);
+  tx('INSERT INTO br_guards VALUES (?, ?, ?, ?, ?, ?, ?)',guards.passing,p=>[p.file,p.line,p.op,p.callee,p.guard.branch,p.arm,p.state]);
  }finally{db.close();}
  fs.writeFileSync(path.join(dir,'branch-cfg.json'),graphText(merged,inspected));
  return {dir,sqlite,inspected};
@@ -572,6 +739,16 @@ export function report(result,measured,{seconds=null,written=null,memory=null}={
   lines.push(`### 片側の枝だけを試験が通った分岐（${oneSided.length} 件。上から 100 件）`,...oneSided.slice(0,100).map(b=>`- ${b.file}:${b.line} ${b.branch}（条件: ${b.condition}）: 通った ${b.run.join('・')}、通らない ${b.notRun.join('・')}`));
   const f=s=>measured.findings.filter(x=>x.status===s);
   lines.push('',`## V8 との突き合わせ（V8 が数える block の範囲 ${measured.checked} 件）: problem ${f('problem').length}、unsure ${f('unsure').length}`,...[...f('problem'),...f('unsure')].slice(0,50).map(x=>`- ${x.status==='problem'?'✖ ':''}[${x.status}] ${x.check} ${x.file}:${x.line} ${x.detail}`));
+ }
+ {
+  const g=guardReport(result,measured);
+  const by=Object.entries(Object.groupBy(g.operations,o=>o.op)).map(([k,v])=>`${k} ${v.length}`).join('、')||'なし';
+  const unsure=result.rows.filter(r=>r.check===OPERATION_CHECK&&r.status==='unsure');
+  lines.push('',`## 権限・削除・外部の変更の前の分岐（関数の中。ソースと入口の file。決めた名前の組だけ）: 操作 ${g.operations.length}（${by}）、読めない使い方 ${unsure.length}`);
+  lines.push(`### 関数の中に確かめる分岐の無い操作（${g.noCheck.length} 件。呼ぶ側の確かめは読まない。上から 100 件）`,...g.noCheck.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}`));
+  lines.push(g.measured?`### 操作へ通す枝で、どの試験も通らなかった枝（${g.untested.length} 件。上から 100 件）`:`### 操作へ通す枝（${g.passing.length} 件。試験が通ったかは未測定。上から 100 件）`,
+   ...(g.measured?g.untested:g.passing).slice(0,100).map(p=>`- ${p.file}:${p.line} ${p.op} ${p.callee} ← ${p.arm}（条件: ${p.guard.condition}${p.guard.inputs?`、読む物: ${p.guard.inputs}`:''}${p.guard.closure?'、関数を作る所の前':''}）${g.measured?` [${p.state}]`:''}`));
+  lines.push(`### 読めない使い方（${unsure.length} 件。上から 50 件）`,...unsure.slice(0,50).map(r=>`- ${r.file}:${r.line} ${r.detail}`));
  }
  lines.push('','## このグラフで見えない物（候補が 0 件でも「漏れなし」と読まない）',...OUTSIDE.map(([k,v])=>`- ${k}: ${v}`));
  if(seconds!==null)lines.push('',`作る時間: ${seconds.toFixed(2)} 秒（cache: 当たり ${result.stats.hits}、読み直し ${result.stats.misses}）${memory?`、最大の常駐メモリ ${memory} MB`:''}`);
