@@ -33,7 +33,7 @@ export function scenarioResults(ndjson){
    const pid=started.get(m.testStepFinished.testCaseStartedId);
    const s=m.testStepFinished.testStepResult.status;
    const prev=status.get(pid);
-   if(prev===undefined||rank[s]>rank[prev])status.set(pid,{...m.testStepFinished.testStepResult,status:s});
+   if(prev===undefined||rank[s]>rank[prev.status])status.set(pid,{...m.testStepFinished.testStepResult,status:s});
   }
  }
  return [...pickles.values()].map(p=>({id:p.name.split(' ')[0],name:p.name,uri:p.uri,tags:p.tags.map(t=>t.name),status:status.get(p.id)?.status??'NOT_RUN',message:status.get(p.id)?.message}));
