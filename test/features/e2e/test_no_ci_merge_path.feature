@@ -13,3 +13,6 @@ Feature: test_no_ci_merge_path
 
   Scenario: SCN-E2E-NO-CI-MERGE-PATH-004 a --no-test chain has no command for local-check and reads as unrun
     Then a --no-test chain has no command for local-check and reads as unrun
+
+  Scenario: SCN-E2E-NO-CI-MERGE-PATH-005 a test the re-check gate could not finish is not a passed verification for merge-check
+    Then a test the re-check gate could not finish is not a passed verification for merge-check
