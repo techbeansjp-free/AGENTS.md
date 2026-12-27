@@ -20,7 +20,7 @@ import {Linter} from 'eslint';
 import tseslint from 'typescript-eslint';
 import {SYNTAX,syntaxOf} from '../scripts/branch-cfg-syntax.mjs';
 import {conditionHash,eslintFacts} from '../scripts/branch-cfg-facts.mjs';
-import {applyExceptions,branchGraph,countsAt,extractorOutput,fileBranches,guardReport,measuredArms,tally} from '../scripts/branch-cfg.mjs';
+import {applyExceptions,branchGraph,countsAt,extractorOutput,fileBranches,guardReport,measuredArms,report,tally} from '../scripts/branch-cfg.mjs';
 import {extractorOutput as functionOutput,staticGraph} from '../scripts/fn-test-graph.mjs';
 import {measure} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
@@ -272,11 +272,18 @@ test('V8: the arms each test file ran, over all its processes; what V8 ran that 
    "export function guard(f){ try { return f(); } catch { return 'caught'; } }",
    "export function opt(o){ return o?.v ?? 'none'; }",
    // V8 starts a range after each await (when it runs a different number of times): no branch the graph lacks.
-   "export async function later(p){ const v=await p; await p; if(v) return 1; return 0; }",''].join('\n'),
+   "export async function later(p){ const v=await p; await p; if(v) return 1; return 0; }",
+   // In the middle of a statement, V8 starts the range at the end of the await.
+   "function g(x){ return x; }","function h(){ return 1; }",
+   "export async function mid(p){ const x=g(await p)+h(); return x; }",
+   // A case the value does not select still runs when the case before it falls through.
+   "export function fall(){ let x=0; switch(1){ case 1: x++; case 2: x++; } return x; }",''].join('\n'),
   'bin/c.mjs':"import {pick} from '../src/v.mjs';\nconsole.log(pick(Number(process.argv[2])));\n",
   'test/test_v.mjs':[
    "import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';",
-   "import {pick,guard,opt,later} from '../src/v.mjs';",
+   "import {pick,guard,opt,later,mid,fall} from '../src/v.mjs';",
+   "test('mid',async ()=>{assert.equal(await mid(Promise.resolve(1)),2);await assert.rejects(mid(Promise.reject(Error('x'))));});",
+   "test('fall',()=>{assert.equal(fall(),2);});",
    // Once the await throws: the code after it runs fewer times than the function, so V8 shows its range.
    "test('later',async ()=>{assert.equal(await later(Promise.resolve(1)),1);await assert.rejects(later(Promise.reject(Error('x'))));});",
    "test('pick',()=>{assert.equal(pick(1),'pos');});",
@@ -621,4 +628,42 @@ test('the condition reads are counted on both sides: a read only one side has is
  babel.read.set('if:0:1@0',{line:1});
  const rows=fileBranches(rec,facts,babel).rows.filter(x=>x.status==='problem');
  assert.deepEqual(rows.map(x=>[x.check,x.key,x.detail]).sort(),[['condition-read',dropped,'ESLint の code path にあるが、Babel では数えていない'],['condition-read','if:0:1@0','Babel では数えたが、ESLint の code path に無い']].sort());
+});
+
+test('CodeRabbit fixes: default as, a binding read while it is read, fs[\'promises\'], an operation placed after its arguments, unsure uses of source files only',t=>{
+ const ops=text=>build(repo(t,{'src/x.mjs':text})).rows.filter(r=>r.check==='sensitive-operation').map(r=>[r.status,r.detail]);
+ assert.deepEqual(ops("import {default as fs} from 'node:fs';\nexport function f(p){ fs.rmSync(p); }\n"),[['matched','delete fs.rmSync']]);
+ assert.deepEqual(ops("import fs from 'node:fs';\nexport function f(file){ const p=fs['promises']; p.rm(file); }\n"),[['matched','delete p.rm']]);
+ // Code that never runs may read a variable in its own initializer: it binds nothing, and the build does not fail.
+ assert.deepEqual(ops("export function f(){ if(false){ const {x}=x; } }\n"),[]);
+ // A call in an argument runs before the operation on every way: unsure; a way around it: unchecked.
+ const check=text=>guardReport(build(repo(t,{'src/x.mjs':`import fs from 'node:fs';\n${text}\nfunction check(){}\n`})),{runs:[],findings:[],edges:[]}).operations.map(o=>[o.check,o.calls]);
+ assert.deepEqual(check('export function a(p,flag){ fs.rmSync(flag ? check(p) : check(p)); }'),[['unsure',['check']]]);
+ assert.deepEqual(check('export function a(p,flag){ fs.rmSync(flag ? 1 : 2, check(p)); }'),[['unsure',['check']]]);
+ assert.deepEqual(check('export function a(p,flag){ fs.rmSync(flag ? check(p) : 0); }'),[['unchecked',[]]]);
+ // The report's unsure uses are those of source and entry files, like its operations.
+ const root=repo(t,{'src/x.mjs':"import fs from 'node:fs';\nexport function f(p){ fs.rmSync(p); }\n",'test/test_x.mjs':"import fs from 'node:fs';\nexport const g=k=>fs[k];\n"});
+ const result=build(root);
+ assert.equal(result.rows.filter(r=>r.check==='sensitive-operation'&&r.status==='unsure').length,1);
+ const text=report(result,{runs:[],findings:[],edges:[],checked:0});
+ assert.match(text,/読めない使い方 0/);
+ assert.match(text,/### 読めない使い方（0 件/);
+});
+
+test('a measurement that could not be read is unmeasured, never "no test ran it"',t=>{
+ const result=build(repo(t,{'src/x.mjs':"import fs from 'node:fs';\nexport function c(p,ok){ if(ok) fs.rmSync(p); }\n"}));
+ const states=m=>guardReport(result,m).passing.map(p=>p.state);
+ const failed={check:'unmeasured-run',node:'test:test/test_x.mjs',file:'test/test_x.mjs',line:1,status:'unsure',detail:'x'};
+ // Every run failed: no measurement.
+ const none=guardReport(result,{runs:[],findings:[failed],edges:[],usable:0});
+ assert.equal(none.measured,false);
+ assert.deepEqual(states({runs:[],findings:[failed],edges:[],usable:0}),['unmeasured']);
+ // One run read, another failed: an arm no test ran may be one the failed run ran.
+ assert.deepEqual(states({runs:[],findings:[failed],edges:[],usable:1,incomplete:true}),['unmeasured']);
+ // A file changed after a run measured it.
+ assert.deepEqual(states({runs:[],findings:[],edges:[],usable:1,staleFiles:['src/x.mjs']}),['unmeasured']);
+ // Every run read, no test ran the arm.
+ assert.deepEqual(states({runs:[],findings:[],edges:[],usable:1}),['not-run']);
+ assert.deepEqual(guardReport(result,{runs:[],findings:[],edges:[],usable:1}).untested.length,1);
+ assert.match(report(result,{runs:[],findings:[failed],edges:[],usable:0,checked:0}),/未測定（測定はあるが、使える run が無い/);
 });

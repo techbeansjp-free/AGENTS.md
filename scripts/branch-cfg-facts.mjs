@@ -133,8 +133,10 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
    ...(node.type==='ForOfStatement'?{own:true,segments:[...new Set(enter.get(node.left).flatMap(id=>seg(id).prevSegments.map(s=>s.id)))].filter(id=>segments.get(id).path===pathOf.get(node)).sort()}:{segments:enter.get(node)})});
   if(row.call&&!inType(node)){const o={class:'call',start:node.range[0],end:node.range[1],line:lineOf(node),path:pathOf.get(node),segments:enter.get(node)};occurrences.push(o);callOccurrences.push(o);callNodes.push(node);}
   if(CONTINUED.has(node.type))continuations.push(node.range[1]);
-  // V8 starts a range where the code goes on after an await or a yield: at the end of the statement around it.
+  // V8 starts a range where the code goes on after an await or a yield: at its end (in the middle of a statement), or
+  // at the end of the statement around it.
   if(node.type==='AwaitExpression'||node.type==='YieldExpression'){
+   continuations.push(node.range[1]);
    let at=node.parent;
    while(at&&!isFunctionNode(at)&&!/(Statement|Declaration)$/.test(at.type))at=at.parent;
    if(at&&!isFunctionNode(at))continuations.push(at.range[1]);
@@ -261,7 +263,7 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
  // The values: what each condition reads, the lexical constants, and the operations (scripts/branch-cfg-values.mjs).
  const upper=new Map(paths.map(p=>[p.id,p]));
  const groupOf=id=>{let p=upper.get(id);while(p&&p.origin!=='function'&&p.origin!=='program'&&p.codePath.upper)p=upper.get(p.codePath.upper.id);return p?.id??id;};
- const values=valueFacts({scopeManager:source.scopeManager,pathOf,groupOf,inType,enter,branchSites:sites,callNodes,text});
+ const values=valueFacts({scopeManager:source.scopeManager,pathOf,groupOf,inType,enter,exit,branchSites:sites,callNodes,text});
  values.sites.forEach((v,i)=>{
   const b=branches[i];
   b.reads=v.reads;b.callInCondition=v.call;

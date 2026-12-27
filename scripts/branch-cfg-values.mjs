@@ -72,7 +72,7 @@ export function repr(v){
  * The values facts of one file. `pathOf` gives the code path each node is in, `groupOf` the function code path a code
  * path belongs to (a class field initializer and a static block belong to the function around them).
  */
-export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites,callNodes,text}){
+export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branchSites,callNodes,text}){
  const refOf=new Map();
  for(const scope of scopeManager.scopes)for(const ref of scope.references)refOf.set(ref.identifier,ref);
  // ---- The definitions of each variable, made once.
@@ -263,15 +263,27 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
  // fs's promises, imported or taken apart by name, is the module fs/promises.
  const promises=b=>b?.module==='fs'&&b.name==='promises'?{module:'fs/promises',whole:true}:b;
  const bindingOf=id=>promises(bindingOf1(id));
+ // A variable whose value is read while it is being read (const {x}=x, in code that never runs) binds nothing.
+ const resolving=new Set();
  const bindingOf1=id=>{
   const r=refOf.get(id);
   if(!r)return null;
   if(!r.resolved||r.resolved.defs.length===0)return {global:id.name};
-  const v=r.resolved,d=v.defs[0];
+  const v=r.resolved;
+  if(resolving.has(v))return null;
+  resolving.add(v);
+  try{return bindingOfVariable(v);}finally{resolving.delete(v);}
+ };
+ const bindingOfVariable=v=>{
+  const d=v.defs[0];
   if(v.defs.length!==1)return null;
   if(d.type==='ImportBinding'){
    const module=moduleName(d.parent.source.value);
-   if(d.node.type==='ImportSpecifier')return {module,name:d.node.imported.type==='Identifier'?d.node.imported.name:d.node.imported.value};
+   if(d.node.type==='ImportSpecifier'){
+    const name=d.node.imported.type==='Identifier'?d.node.imported.name:d.node.imported.value;
+    // import {default as fs} is the default import.
+    return name==='default'?{module,whole:true}:{module,name};
+   }
    return {module,whole:true};
   }
   // const {rmSync: rm} = fs, and const fsp = fs.promises
@@ -282,7 +294,7 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
     const whole=bindingOf(init);
     if(whole?.whole)return {module:whole.module,name:prop.key.type==='Identifier'?prop.key.name:prop.key.value};
    }
-   if(d.node.id===d.name&&init?.type==='MemberExpression'&&!init.computed&&init.property.name==='promises'&&unwrap(init.object)?.type==='Identifier'){
+   if(d.node.id===d.name&&init?.type==='MemberExpression'&&memberName(init)==='promises'&&unwrap(init.object)?.type==='Identifier'){
     const whole=bindingOf(unwrap(init.object));
     if(whole?.whole&&whole.module==='fs')return {module:'fs/promises',whole:true};
    }
@@ -303,7 +315,9 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
  const opOfMember=(module,name)=>module==='process'?(GLOBAL_OPERATIONS.process[name]??null):opIn(module,name);
  const calleeText=c=>text.slice(c.range[0],c.range[1]).replace(/\s+/g,'').slice(0,80);
  const operations=[];
- const place=node=>({start:node.range[0],end:node.range[1],line:node.loc.start.line,path:pathOf.get(node),segments:enter.get(node)});
+ // An operation runs after its arguments: it is placed where its call ends (a call in an argument is on the way to it).
+ // A use that is not a call is placed where it is read.
+ const place=node=>({start:node.range[0],end:node.range[1],line:node.loc.start.line,path:pathOf.get(node),segments:(node.type==='CallExpression'||node.type==='NewExpression'?exit.get(node):null)??enter.get(node)});
  const calls=callNodes.map(node=>{
   if(node.type==='ImportExpression'){
    const source=node.source.type==='Literal'?moduleName(node.source.value):null;

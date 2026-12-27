@@ -202,6 +202,11 @@ export function fileBranches(rec,facts,babel){
  const segs=new Map();
  for(const p of facts.paths)for(const [id,reachable,next] of p.segments)segs.set(id,{id,reachable,next,path:p.id});
  const reachable=ids=>ids.some(id=>segs.get(id)?.reachable);
+ const prevOf=new Map();
+ for(const [id,{next}] of segs)for(const n of next){if(!prevOf.has(n))prevOf.set(n,[]);prevOf.get(n).push(id);}
+ // A case also runs when the case before it falls through: an edge into it from a reachable segment where its switch
+ // does not decide.
+ const fallsInto=(b,a)=>{const region=new Set(b.region??b.decision);return a.segments.some(s=>(prevOf.get(s)??[]).some(p=>segs.get(p)?.reachable&&!region.has(p)));};
 
  // Branch IDs: by unit, kind and condition hash, in source order.
  const counts=new Map();
@@ -210,7 +215,7 @@ export function fileBranches(rec,facts,babel){
   const key=`${unit}\0${b.kind}\0${b.hash}`,n=(counts.get(key)??0)+1;counts.set(key,n);
   const id=idOfBranch(name,file,b.kind,b.hash,n);
   if(b.decided&&!b.arms.some(a=>a.label===b.decided.label))fail(`${file}: ${id} の値で決まる枝 ${b.decided.label} が無い`);
-  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments),...(b.decided?{taken:a.label===b.decided.label}:{})}))};
+  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments),...(b.decided?{taken:a.label===b.decided.label}:{}),...(b.kind==='switch'&&fallsInto(b,a)?{fallthrough:true}:{})}))};
  });
  // ---- The definitions the conditions read (only those), by function, name and order: no line number.
  const defIds=(facts.defs??[]).map(d=>{
@@ -367,8 +372,6 @@ export function fileBranches(rec,facts,babel){
  const operations=[];
  // Reaching an operation counts the exception edges too: an operation in a catch is passed to by what comes before the try.
  const nextOf=id=>(segs.get(id)?.next??[]).filter(n=>segs.get(n)?.reachable);
- const prevOf=new Map();
- for(const [id,{next}] of segs)for(const n of next){if(!prevOf.has(n))prevOf.set(n,[]);prevOf.get(n).push(id);}
  /** Whether the flow from starts reaches a target, not taking a blocked edge (`from>to`) nor entering a blocked segment. */
  const reaches=(starts,targets,{edges=null,blocked=null}={})=>{
   const goal=new Set(targets),seen=new Set(),queue=starts.filter(x=>segs.get(x)?.reachable&&!blocked?.has(x));
@@ -618,22 +621,24 @@ export function countsAt(ranges,positions){
  * a switch with no match, V8 does not show it.
  */
 export function measuredArms(result,record){
- const edges=[],findings=[],runs=[];
+ const edges=[],findings=[],runs=[],staleFiles=new Set();
  const seen=new Set();
- let checked=0;
+ let checked=0,usable=0,incomplete=false;
  for(const run of record.runs){
+  if(!usableRun(run)||!run.blocks)incomplete=true;
   if(!usableRun(run)){findings.push({check:'unmeasured-run',node:run.test,file:run.file,line:1,status:'unsure',detail:'測れなかった run。この試験の枝の実測は無い。「通らない」と読まない'});continue;}
   if(!run.blocks){findings.push({check:'unmeasured-run',node:run.test,file:run.file,line:1,status:'unsure',detail:'block の範囲の記録が無い run（測り直す）'});continue;}
   let data;
   try{data=JSON.parse(fs.readFileSync(run.blocks,'utf8'));}catch(error){fail(`block の範囲を読めない: ${run.blocks}（${error.code??error.message}）`);}
   if(data?.schema!==BLOCKS_SCHEMA)fail(`block の範囲の schema が ${BLOCKS_SCHEMA} でない: ${run.blocks}`);
+  usable++;
   const executed=new Map(run.executed);
   for(const [file,processes] of Object.entries(data.files).sort(([a],[b])=>compare(a,b))){
    const part=result.perFile.get(file);
    if(!part)continue;
    const {rec,branches,facts,throwEdges}=part;
    const measuredHash=executed.get(rec.ids[0]);
-   if(measuredHash!==undefined&&measuredHash!==rec.units[0].hash){findings.push({check:'stale-measurement',node:rec.ids[0],file,line:1,status:'unsure',detail:`${run.test} が測った後に file が変わった。枝の実測を使わない。測り直す`});continue;}
+   if(measuredHash!==undefined&&measuredHash!==rec.units[0].hash){staleFiles.add(file);findings.push({check:'stale-measurement',node:rec.ids[0],file,line:1,status:'unsure',detail:`${run.test} が測った後に file が変わった。枝の実測を使わない。測り直す`});continue;}
    const windows=branches.flatMap(b=>b.arms.filter(a=>a.window).map(a=>a.window));
    const continued=new Set(facts.continuations);
    const positions=branches.flatMap(b=>[b.conditionStart??b.start,...b.arms.filter(a=>a.at!==null).map(a=>a.at)]);
@@ -669,7 +674,8 @@ export function measuredArms(result,record){
      runs.push({test:run.test,arm:a.id,count:c,how:'measured'});
      edges.push({kind:'executed',from:run.test,to:a.id,file:rec.file,line:a.line});
      if(!a.reachable)findings.push({check:'v8-ran-unreachable-arm',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が ${c} 回通ったが、グラフはこの枝に流れが届かないとする`});
-     if(a.taken===false)findings.push({check:'v8-ran-not-taken-arm',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が ${c} 回通ったが、グラフは条件の値（${b.decided?.value}）でこの枝へ進まないとする`});
+     // A case the value does not select may still run by falling through from the case before it.
+     if(a.taken===false&&!a.fallthrough)findings.push({check:'v8-ran-not-taken-arm',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が ${c} 回通ったが、グラフは条件の値（${b.decided?.value}）でこの枝へ進まないとする`});
      if(a.label==='catch'&&!throwTargets.has(a.id))findings.push({check:'v8-catch-without-throw-edge',node:a.id,file,line:a.line,status:'problem',detail:`${run.test} で V8 が catch を通ったが、ここへの例外の線（may_throw_to）が無い`});
     }
     const implicit=b.arms.filter(a=>a.at===null);
@@ -687,22 +693,36 @@ export function measuredArms(result,record){
  const keyed=new Map(edges.map(e=>[`${e.from}\0${e.to}`,e]));
  // Nothing compared is not "everything explained".
  if(checked===0)findings.push({check:'v8-nothing-compared',node:null,file:'.',line:1,status:'unsure',detail:'突き合わせた V8 の block の範囲が 0 件（対象なし。合格ではない）'});
- return {edges:[...keyed.values()].sort((a,b)=>compare(a.from,b.from)||compare(a.to,b.to)),findings,runs,checked};
+ return {edges:[...keyed.values()].sort((a,b)=>compare(a.from,b.from)||compare(a.to,b.to)),findings,runs,checked,usable,incomplete,staleFiles:[...staleFiles].sort()};
+}
+
+/** Whether there is a measurement whose counts were used (a measurement whose runs all failed is none). */
+export const isMeasured=measured=>measured.runs.length>0||(measured.usable??0)>0;
+/**
+ * What the measurement says of an arm: run (a test ran it), not-run (V8 shows it and no test ran it), unseen (V8 does
+ * not show it), or unmeasured: no measurement, or one that may lack counts of this file (a run that could not be
+ * measured, or a file changed after a run measured it). An arm no test ran is not-run only when every run was read.
+ */
+export function armState(measured){
+ const ran=new Set(measured.edges.map(e=>e.to)),stale=new Set(measured.staleFiles??[]);
+ const measuredAny=isMeasured(measured);
+ return (a,file,visible)=>!measuredAny?'unmeasured':ran.has(a.id)?'run':(measured.incomplete||stale.has(file))?'unmeasured':visible?'not-run':'unseen';
 }
 
 const problems=result=>[...result.rows.filter(r=>r.status==='problem'),...result.exceptions];
 
 /** Arms by what the measurement says of them: run, not run, or not shown by V8; and branches tried on one side only. */
 export function armReport(result,measured){
- const ran=new Set(measured.edges.map(e=>e.to));
+ const stateOf=armState(measured);
  const arms=[],oneSided=[];
  for(const {rec,branches} of result.perFile.values())for(const b of branches){
   if(!['source','entry'].includes(rec.role))continue;
   const live=b.arms.filter(a=>a.reachable);
   const visible=a=>a.at!==null||(DERIVED.has(b.kind)&&b.arms.filter(x=>x.at===null).length===1);
-  for(const a of live)arms.push({arm:a.id,branch:b.id,file:rec.file,line:a.line,condition:b.condition,state:ran.has(a.id)?'run':visible(a)?'not-run':'unseen'});
-  const runArms=live.filter(a=>ran.has(a.id));
-  if(live.length>=2&&runArms.length>=1&&live.some(a=>!ran.has(a.id)&&visible(a)))oneSided.push({branch:b.id,file:rec.file,line:b.line,condition:b.condition,run:runArms.map(a=>a.label),notRun:live.filter(a=>!ran.has(a.id)&&visible(a)).map(a=>a.label)});
+  const state=new Map(live.map(a=>[a,stateOf(a,rec.file,visible(a))]));
+  for(const a of live)arms.push({arm:a.id,branch:b.id,file:rec.file,line:a.line,condition:b.condition,state:state.get(a)});
+  const runArms=live.filter(a=>state.get(a)==='run'),notRun=live.filter(a=>state.get(a)==='not-run');
+  if(live.length>=2&&runArms.length>=1&&notRun.length)oneSided.push({branch:b.id,file:rec.file,line:b.line,condition:b.condition,run:runArms.map(a=>a.label),notRun:notRun.map(a=>a.label)});
  }
  return {arms,oneSided};
 }
@@ -718,17 +738,16 @@ export function armReport(result,measured){
  *   V8, or unmeasured when there is no measurement). An arm a test did not run is one that can pass unchecked.
  */
 export function guardReport(result,measured){
- const measuredAny=measured.runs.length>0||measured.findings.length>0;
- const ran=new Set(measured.edges.map(e=>e.to));
+ const measuredAny=isMeasured(measured),stateOf=armState(measured);
  const state=new Map();
- for(const {branches} of result.perFile.values())for(const b of branches){
+ for(const {rec,branches} of result.perFile.values())for(const b of branches){
   const visible=a=>a.at!==null||(DERIVED.has(b.kind)&&b.arms.filter(x=>x.at===null).length===1);
-  for(const a of b.arms)state.set(a.id,!measuredAny?'unmeasured':ran.has(a.id)?'run':visible(a)?'not-run':'unseen');
+  for(const a of b.arms)state.set(a.id,stateOf(a,rec.file,visible(a)));
  }
  const operations=result.operations.filter(o=>['source','entry'].includes(o.role));
  const unchecked=operations.filter(o=>o.check==='unchecked'),unsure=operations.filter(o=>o.check==='unsure');
  const passing=operations.flatMap(o=>o.guards.flatMap(g=>g.pass.map(arm=>({...o,guard:g,arm,state:state.get(arm)}))));
- return {operations,unchecked,unsure,passing,untested:passing.filter(p=>p.state!=='run'),measured:measuredAny};
+ return {operations,unchecked,unsure,passing,untested:passing.filter(p=>p.state==='not-run'||p.state==='unseen'),unmeasured:passing.filter(p=>p.state==='unmeasured'),measured:measuredAny};
 }
 
 /** Writes the graph into the code graph's SQLite and JSON (a new directory outside the repository). */
@@ -776,12 +795,12 @@ export function report(result,measured,{seconds=null,written=null,memory=null}={
  for(const t of result.tally)lines.push(`- ${t.check}: subjects ${t.subjects}、matched ${t.matched}、problem ${t.problem}、known ${t.known}、excluded ${t.excluded}、unsure ${t.unsure}`);
  const wrong=[...result.rows.filter(r=>r.status==='problem'),...result.exceptions];
  for(const r of wrong.slice(0,50))lines.push(`- ✖ ${r.check} ${r.file}:${r.line} ${r.detail}`);
- const measuredAny=measured.runs.length>0||measured.findings.length>0;
- if(!measuredAny)lines.push('','## 試験が通った枝: 未測定（--measurement が無い。測っていないことを「通らない」と読まない）');
+ const measuredAny=isMeasured(measured);
+ if(!measuredAny)lines.push('',`## 試験が通った枝: 未測定（${measured.findings.length?'測定はあるが、使える run が無い':'--measurement が無い'}。測っていないことを「通らない」と読まない）`,...measured.findings.slice(0,50).map(x=>`- [${x.status}] ${x.check} ${x.file}:${x.line} ${x.detail}`));
  else{
   const {arms,oneSided}=armReport(result,measured);
   const by=s=>arms.filter(a=>a.state===s);
-  lines.push('',`## ソースの枝（到達する枝 ${arms.length}）: 通った ${by('run').length}、通らなかった ${by('not-run').length}、V8 で見えない ${by('unseen').length}`);
+  lines.push('',`## ソースの枝（到達する枝 ${arms.length}）: 通った ${by('run').length}、通らなかった ${by('not-run').length}、V8 で見えない ${by('unseen').length}、未測定 ${by('unmeasured').length}（測れなかった run か、測った後に変わった file。「通らない」と読まない）`);
   lines.push(`### どの試験も通らなかった枝（${by('not-run').length} 件。上から 100 件）`,...by('not-run').slice(0,100).map(a=>`- ${a.file}:${a.line} ${a.arm}（条件: ${a.condition}）`));
   lines.push(`### 片側の枝だけを試験が通った分岐（${oneSided.length} 件。上から 100 件）`,...oneSided.slice(0,100).map(b=>`- ${b.file}:${b.line} ${b.branch}（条件: ${b.condition}）: 通った ${b.run.join('・')}、通らない ${b.notRun.join('・')}`));
   const f=s=>measured.findings.filter(x=>x.status===s);
@@ -790,12 +809,15 @@ export function report(result,measured,{seconds=null,written=null,memory=null}={
  {
   const g=guardReport(result,measured);
   const by=Object.entries(Object.groupBy(g.operations,o=>o.op)).map(([k,v])=>`${k} ${v.length}`).join('、')||'なし';
-  const unsure=result.rows.filter(r=>r.check===OPERATION_CHECK&&r.status==='unsure');
+  // The same files as the operations: source and entry.
+  const unsure=result.rows.filter(r=>r.check===OPERATION_CHECK&&r.status==='unsure'&&['source','entry'].includes(result.recs.get(r.file)?.role));
   lines.push('',`## 権限・削除・外部の変更の前の分岐（関数の中。ソースと入口の file。決めた名前の組だけ）: 操作 ${g.operations.length}（${by}）、確かめる枝に支配される ${g.operations.length-g.unchecked.length-g.unsure.length}、確かめずに通れる ${g.unchecked.length}、unsure ${g.unsure.length}、読めない使い方 ${unsure.length}`);
   lines.push(`### 確かめずに通れる操作（${g.unchecked.length} 件。関数の入口からの道のどれかが、確かめる分岐のどの枝も通らず、読めない呼び出しも通らない。呼ぶ側の確かめは読まない。上から 100 件）`,...g.unchecked.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}`));
   lines.push(`### 確かめたかを決められない操作（unsure ${g.unsure.length} 件。確かめる分岐の枝に支配されず、道の上に読めない呼び出しがある。その先で確かめるかは読まない。上から 100 件）`,...g.unsure.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}（間の呼び出し: ${o.calls.slice(0,5).join('、')}${o.calls.length>5?' …':''}）`));
   lines.push(g.measured?`### 操作へ通す枝で、どの試験も通らなかった枝（${g.untested.length} 件。上から 100 件）`:`### 操作へ通す枝（${g.passing.length} 件。試験が通ったかは未測定。上から 100 件）`,
    ...(g.measured?g.untested:g.passing).slice(0,100).map(p=>`- ${p.file}:${p.line} ${p.op} ${p.callee} ← ${p.arm}（条件: ${p.guard.condition}${p.guard.inputs?`、読む物: ${p.guard.inputs}`:''}${p.guard.closure?'、関数を作る所の前':''}）${g.measured?` [${p.state}]`:''}`));
+  if(g.measured)lines.push(`### 操作へ通す枝で、未測定の枝（${g.unmeasured.length} 件。測れなかった run か、測った後に変わった file。「通らない」と読まない。上から 100 件）`,
+   ...g.unmeasured.slice(0,100).map(p=>`- ${p.file}:${p.line} ${p.op} ${p.callee} ← ${p.arm}（条件: ${p.guard.condition}）`));
   lines.push(`### 読めない使い方（${unsure.length} 件。上から 50 件）`,...unsure.slice(0,50).map(r=>`- ${r.file}:${r.line} ${r.detail}`));
  }
  lines.push('','## このグラフで見えない物（候補が 0 件でも「漏れなし」と読まない）',...OUTSIDE.map(([k,v])=>`- ${k}: ${v}`));
