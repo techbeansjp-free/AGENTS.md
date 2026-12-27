@@ -1187,11 +1187,17 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  */
 export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced=false}){
  const record=readJson(path.join(stateDir,PRE_COMMIT_FILE));
- if(record?.schema!==PRE_COMMIT_SCHEMA||!record.plan||!record.x)return null;
+ if(record?.schema!==PRE_COMMIT_SCHEMA||record.status!=='passed'||!record.plan||!record.x)return null;
  const head=git(worktree,['rev-parse','HEAD']),tree=git(worktree,['rev-parse','HEAD^{tree}']);
  if(!head||tree!==record.tree||record.base!==base||record.chain!==(last?.outputDir??null)||git(worktree,['status','--porcelain'])!=='')return null;
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
- if(p.stop||JSON.stringify(p.plan)!==JSON.stringify(record.plan))return null;
+ if(p.stop)return null;
+ // #2649 (PR #2612, re-check 005): the call after the commit (the printed chain) does not repeat the --test-command
+ // added before it. Its plan is then the recorded one without `added`: the record of the tested tree (both commands
+ // passed) is taken whole, so the added result reaches the Reviewer. Another added command is another plan (run at HEAD).
+ const recordedOwn={...record.plan};delete recordedOwn.added;
+ const same=JSON.stringify(p.plan)===JSON.stringify(record.plan)||Boolean(record.plan.added&&record.xAdded&&p.plan&&!p.plan.added)&&JSON.stringify(p.plan)===JSON.stringify(recordedOwn);
+ if(!same)return null;
  return {x:record.x,tree,gate:Boolean(record.plan.gate),head,command:record.plan.declared??null,...(record.plan.added&&record.xAdded?{xAdded:record.xAdded,added:record.plan.added}:{})};
 }
 
