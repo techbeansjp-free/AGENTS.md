@@ -679,19 +679,25 @@ const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
+// writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`).
+const OUTPUT_REDIRS=new Set(['>','>>','>|','&>','&>>','<>','>&']);
 function simpleCommandsWithOps(command){
- const out=[];let cur=[],skip=false;
+ const out=[];let cur=[],skip=false,writes=false,target=null;
  for(const t of lex(command)){
-  if(t.t==='w'){if(skip){skip=false;continue;}cur.push(t);continue;}
-  if(t.t==='redir'){skip=!HEREDOC.has(t.v);continue;}
-  if(cur.length)out.push({words:cur,op:t.v});
+  if(t.t==='w'){
+   if(skip){skip=false;if(target&&!(target==='>&'&&/^(?:\d+|-)$/.test(t.v)))writes=true;target=null;continue;}
+   cur.push(t);continue;
+  }
+  if(t.t==='redir'){skip=!HEREDOC.has(t.v);target=OUTPUT_REDIRS.has(t.v)?t.v:null;continue;}
+  // A redirection alone (`>f && …`) is kept as a command without words: it writes the file.
+  if(cur.length||writes){out.push({words:cur,op:t.v,writes});writes=false;}
   // Operators with no command between them: a newline after an operator continues it (`&&⏎git …`), and a parenthesis
   // only groups (`&& (git …)`): the operator that joins the commands is kept.
   // A `)` is replaced by what follows it (`(…)⏎git …` is joined by the newline).
   else if(out.length&&(out.at(-1).op===')'||t.v!=='\n'&&t.v!=='('&&(out.at(-1).op==='\n'||out.at(-1).op==='&&'&&t.v!=='&&')))out.at(-1).op=t.v;
   cur=[];skip=false;
  }
- if(cur.length)out.push({words:cur,op:null});
+ if(cur.length||writes)out.push({words:cur,op:null,writes});
  return out;
 }
 const simpleCommands=command=>simpleCommandsWithOps(command).map(c=>c.words);
@@ -737,9 +743,10 @@ function gitCall(words){
 }
 const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
 // The refusal of a chain, with the chain to write.
-// how null (#2603): the chain's operators, not its worktree.
+// how null (#2603): the chain's operators, not its worktree; false: a command between the check and the commit.
 function chainDeny(wt,why,how){
  const q=shellArg(wt.v||'<worktree>'),chain=`review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`;
+ if(how===false)return {decision:'deny',reason:`ASCの鎖：${why}。整形・修正などは確認の前の命令で行い、確認からcommitまでの間には何も入れずに続ける: ${chain}`};
  return {decision:'deny',reason:how===null?`ASCの鎖：${why}。確認の終了値で判定するように、すべて\`&&\`でつないで続ける（pipeで残すなら、命令の先頭に\`set -o pipefail; \`を付ける）: ${chain}`
   :`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: ${chain}`};
 }
@@ -748,9 +755,9 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false,moved=false,pipefail=false,preAt=-1,linked=false;const ran=[];
+ let wt=null,committing=false,envBefore=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
  const cmds=simpleCommandsWithOps(command);
- for(const [index,{words}] of cmds.entries()){
+ for(const [index,{words,writes}] of cmds.entries()){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   if(wt===null)pipefail=pipefailOf(words.filter(w=>!SHELL_KEYWORDS.has(w.v)),pipefail);
   if(wt===null&&at>=0&&v.includes('--pre-commit'))preAt=index;
@@ -764,6 +771,16 @@ export function commitChainDecision(input,options={}){
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   const own=words.slice(k);
+  // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
+  // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
+  // `true`/`:` and the chain's git add and commit come between.
+  piped=piped&&(cmds[index-1]?.op==='|'||cmds[index-1]?.op==='|&');
+  if(index===preAt+1)piped=cmds[preAt].op==='|'||cmds[preAt].op==='|&';
+  const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
+  const chainGit=isChainGit(own);
+  // What feeds the commit's message (`cat m | git -C <wt> commit -F -`) is the Host's matter (owner decision on #2335).
+  const next=cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[],feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
+  if(!committed&&between===null&&!piped&&!chainGit&&(writes||own.length&&!feeds&&!['set','true',':',...MOVES].includes(own[0].v)&&!ascArgs(commandWords(own).map(w=>w.v))))between=own.map(w=>w.v).join(' ')||'（出力の向け先）';
   if(!own.length)continue;
   // review M1 (initial 6): the ASC CLI's own arguments (--uncertain '… git …', --test-command 'git diff …') run no git here.
   if(ascArgs(commandWords(own).map(w=>w.v)))continue;
@@ -777,6 +794,8 @@ export function commitChainDecision(input,options={}){
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
   if(!linked){linked=true;const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail);if(problem)return chainDeny(wt,problem,null);}
+  if(between!==null&&!committed)return chainDeny(wt,`\`review-run --pre-commit\`とcommitの間に別の命令（${between.slice(0,80)}）がある（確認した後に作業treeを変え得るので、commitする内容が確認した内容と違い得る）`,false);
+  if(g.sub==='commit')committed=true;
   // CodeRabbit on #2335: a rule written with the chain's own arguments (Bash(git commit -F /tmp/m.txt)) is matched too.
   ran.push(['git',g.sub,...g.rest.map(w=>w.v)].join(' '));
   if(envBefore)return chainDeny(wt,'gitの環境変数（GIT_DIR等）が鎖の前に書かれている（鎖のgitが別のrepositoryやindexを読む）','その変数を使わずに');
@@ -852,7 +871,6 @@ function commitForm(rest){
  return form;
 }
 const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
-const READ_ONLY_GIT=new Set(['status','diff','log','show','rev-parse','ls-files','branch','remote','config']);
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
 // wrapper before git (command, env, nice, sudo, xargs…), or a shell's -c code that commits. Words that are only data
 // (echo 'git commit', a PR body) are not.
@@ -864,6 +882,7 @@ function hiddenCommit(own){
  if(own[0].expand)return own.some(w=>w.v==='commit');
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
  if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
+ if(name==='eval'&&own.some(isGit)&&own.some(w=>w.v==='commit'))return true;
  if(SHELLS.has(name)||name==='eval')return own.some(w=>/\bgit\b[^;&|]*\bcommit\b/.test(w.v)||w.expand&&/\bcommit\b/.test(w.v));
  return false;
 }
@@ -871,27 +890,30 @@ function hiddenCommit(own){
 // the shell is in, for a place that cannot be read)}. Commits after a `review-run … --pre-commit` are the chain's.
 function commitTargets(command,cwd){
  const out=[],all=new Set();let dir=cwd,chain=false,edited=false;
- for(const words of simpleCommands(command)){
+ for(const {words,writes} of simpleCommandsWithOps(command)){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  let own=words.slice(k);if(!own.length)continue;
+  let own=words.slice(k);
   const v=own.map(w=>w.v);
   if(v.includes('review-run')&&v.includes('--pre-commit')){chain=true;continue;}
+  // review M1 (re-check 2): before a commit only a `cd` and exactly `git add -A` keep what the hook read; any other
+  // command, and any output redirection, may change the tree after the hook read it.
+  const isCommit=own[0]?.v==='git'&&!own[0].expand&&gitCall(own).sub==='commit';
+  if(writes&&!isCommit)edited=true;
+  if(!own.length)continue;
+  if(own[0].v==='set')continue;
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
-  // review M1 (re-check): the hook reads the tree before the call runs; a command before the commit that is not a
-  // `cd`, exactly `git add -A` or a git that only reads may change what the commit records (refused, 'edited').
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
   let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
   if(own[0].v!=='git'||own[0].expand){
    if(!chain&&hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
-   // An assignment alone (X=1) changes no file; any other command may.
-   else if(!(own.length===1&&ASSIGNMENT.test(own[0].v)))edited=true;
+   else edited=true;
    continue;
   }
   const g=gitCall(own);
   const at=g.redirected||gitEnvSet||!dir||g.dirs.some(w=>!w||w.expand)?null:g.dirs.reduce((d,w)=>path.resolve(d,w.v),dir);
   // Exactly `git add -A` (no pathspec) stages the whole tree the hook computes; it is recorded, not counted as a change.
   if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.add(at);continue;}
-  if(g.sub!=='commit'){if(!READ_ONLY_GIT.has(g.sub))edited=true;continue;}
+  if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
   const form=commitForm(g.rest);
   out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited});

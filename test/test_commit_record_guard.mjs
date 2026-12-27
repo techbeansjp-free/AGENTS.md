@@ -178,10 +178,11 @@ test('#2603 (review M4, Q2): one deadline for the git calls, and a temporary dir
  }finally{if(saved===undefined)delete process.env.TMPDIR;else process.env.TMPDIR=saved;}
 });
 
-test('#2603 (review M5): && on a new line, a group after &&, and a pipe after the first && keep the chain',()=>{
+test('#2603 (review M5): && on a new line and a group after && keep the chain',()=>{
  const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,add=`git -C ${WT} add -A`,commit=`git -C ${WT} commit -F /tmp/m`;
  const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
- for(const c of [`${rr} --pre-commit &&\n${add} && ${commit} && ${rr}`,`${rr} --pre-commit && (${add} && ${commit})`,`${rr} --pre-commit && echo ok | tee /tmp/2603 && ${add} && ${commit}`])assert.equal(decide(c),null,c);
+ for(const c of [`${rr} --pre-commit &&\n${add} && ${commit} && ${rr}`,`${rr} --pre-commit && (${add} && ${commit})`])assert.equal(decide(c),null,c);
+ assert.match(decide(`${rr} --pre-commit && echo ok | tee /tmp/2603 && ${add} && ${commit}`)?.reason??'',/commitの間に別の命令/,'a command inside the chain (review N2)');
  for(const c of [`${rr} --pre-commit | tee f\n${add} && ${commit}`,`${rr} --pre-commit & ${add} && ${commit}`,`${rr} --pre-commit && false || ${add} && ${commit}`])assert.equal(decide(c)?.decision,'deny',c);
 });
 
@@ -206,7 +207,7 @@ test('#2603 (re-check M1, M3): a command before the commit in the same call, and
  for(const c of [`git -C ${f.repo} add -u && git -C ${f.repo} commit -m x`,`perl -pi -e 's/a/b/' ${f.repo}/lib/calc.mjs && git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`,`cd ${f.repo} && git add . && git commit -m x`,`FOO=1 sed -i '' s/a/b/ lib/calc.mjs && git -C ${f.repo} commit -am x`,`git -C ${f.repo} stash pop && git -C ${f.repo} commit -am x`]){
   const d=commitRecordDecision(call(c,f.root));assert.equal(d?.decision,'deny',c);assert.match(d.reason,/commitの前に別の命令を実行している/,c);
  }
- for(const c of [`git -C ${f.repo} status && git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`,`cd ${f.repo} && git commit -m x`,`X=1 && git -C ${f.repo} commit -m x`])assert.equal(commitRecordDecision(call(c,f.root)),null,c);
+ for(const c of [`cd ${f.repo} && git commit -m x`])assert.equal(commitRecordDecision(call(c,f.root)),null,c);
  f.failTests(true);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a-b;\n');assert.equal((await f.run(['--pre-commit'])).exitCode,2);
  assert.match(commitRecordDecision(call('eval "git commit -am x"',path.join(f.repo,'lib')))?.reason??'',/どのworktreeでcommitするかを読めない/);
 });
@@ -227,4 +228,21 @@ test('#2603 (re-check N1): a newline after a closing parenthesis does not wait f
  const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
  for(const c of [`(${rr} --pre-commit)\n${tail}`,`${rr} --pre-commit && (true)\n${tail}`,`${rr} --pre-commit && (true); ${tail}`])assert.equal(decide(c)?.decision,'deny',c);
  assert.equal(decide(`${rr} --pre-commit && (true) && ${tail}`),null);
+});
+
+test('#2603 (re-check 2 M1, M3, N2): redirections and any command before the commit, unquoted eval, and a command inside the chain are refused',async t=>{
+ const f=ascRepo(t);
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ for(const c of [`git -C ${f.repo} status >${f.repo}/lib/calc.mjs && git -C ${f.repo} commit -am x`,`X=1 >${f.repo}/lib/calc.mjs && git -C ${f.repo} commit -am x`,`>${f.repo}/lib/calc.mjs && git -C ${f.repo} commit -am x`,`git -C ${f.repo} add -A >>${f.repo}/lib/calc.mjs && git -C ${f.repo} commit -m x`,`git -C ${f.repo} diff --output=${f.repo}/lib/calc.mjs && git -C ${f.repo} commit -am x`,`git -C ${f.repo} status && git -C ${f.repo} commit -am x`]){
+  const d=commitRecordDecision(call(c,f.root));assert.equal(d?.decision,'deny',c);assert.match(d.reason,/commitの前に別の命令を実行している/,c);
+ }
+ for(const c of [commitOf(f.repo),`cd ${f.repo} && git add -A && git commit -m x`,`git -C ${f.repo} commit -am x 2>&1`])assert.equal(commitRecordDecision(call(c,f.root)),null,c);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a-b;\n');f.failTests(true);assert.equal((await f.run(['--pre-commit'])).exitCode,2);
+ assert.match(commitRecordDecision(call('eval git commit -am x',path.join(f.repo,'lib')))?.reason??'',/どのworktreeでcommitするかを読めない/);
+ const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`;
+ const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
+ for(const c of [`${rr} --pre-commit && npx prettier -w . && ${tail}`,`${rr} --pre-commit && git -C ${WT} stash && ${tail}`,`${rr} --pre-commit && >${WT}/x && ${tail}`,`${rr} --pre-commit && git -C ${WT} add -A && sed -i '' s/a/b/ ${WT}/x && git -C ${WT} commit -F /tmp/m`]){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/commitの間に別の命令/,c);
+ }
+ for(const c of [`${rr} --pre-commit && true && ${tail}`,`set -o pipefail; ${rr} --pre-commit 2>&1 | tee /tmp/2603.log | tail -3 && ${tail}`,`${rr} --pre-commit && ${tail} && echo done`])assert.equal(decide(c),null,c);
 });
