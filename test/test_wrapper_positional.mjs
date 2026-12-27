@@ -231,6 +231,12 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('n1.sh',`#!/bin/bash\n${echoes}\ngh "$@"\n`);put('n1c.sh',`#!/bin/bash\n${echoes}\ncargo "$@"\n`);
  {const d=decide('bash n1.sh pr merge 1',dir),plain=decide('gh pr merge 1',dir);assert.equal(d?.decision,plain.decision);assert(d.reason.includes(plain.reason));}
  assert.equal(decide('bash n1c.sh test',dir),null);
+ // review 008 L1: 70 identical echo "$@" lines make 2 distinct exact readings: the bound counts the distinct ones, so gh "$@"
+ // after them is still judged as gh pr merge 1
+ const same=Array.from({length:70},()=>'echo "$@"').join('\n');
+ put('l1.sh',`#!/bin/bash\n${same}\ngh "$@"\n`);put('l1c.sh',`#!/bin/bash\n${same}\ncargo "$@"\n`);
+ {const d=decide('bash l1.sh pr merge 1',dir),plain=decide('gh pr merge 1',dir);assert.equal(d?.decision,plain.decision);assert(d.reason.includes(plain.reason));}
+ assert.equal(decide('bash l1c.sh test',dir),null);
  // review 006 r0-Q1: many forwarding commands with large words: the words are joined once, and the bound is met first
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();

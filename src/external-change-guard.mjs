@@ -3399,8 +3399,9 @@ function forwardedReadings(t,args,made=[]){
  if(count>MAX_READINGS||chars>MAX_READ_CHARS){
   // review 007 N1: the commands the replaced "$@" made are exact readings (one for each "$@"): within the bound by
   // themselves they are still judged, so lines that only read $1 (echo "arg: $1") do not take gh "$@" back to main's reading
-  const madeChars=made.reduce((n,c)=>n+c.length,0);
-  if(made.length&&made.length<=MAX_READINGS&&madeChars<=MAX_READ_CHARS)return {commands:[...new Set(made)],over:false};
+  // review 008 L1: the bound applies to the distinct readings that are judged, so repeated identical lines do not use it up
+  const distinct=[...new Set(made)],madeChars=distinct.reduce((n,c)=>n+c.length,0);
+  if(distinct.length&&distinct.length<=MAX_READINGS&&madeChars<=MAX_READ_CHARS)return {commands:distinct,over:false};
   return {commands:[],over:true};
  }
  const out=[...made];
