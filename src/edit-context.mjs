@@ -37,7 +37,7 @@ import {guided,howOf,kindsOf,askGuidance,UNREAD_PREFIX} from './write-guidance.m
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -1023,7 +1023,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
 // #2603: commitRecordDecision refuses a git commit in an ASC worktree whose tree the last --pre-commit did not pass.
 // #2593: memoryWriteDecision refuses a Bash write into the Claude Code memory with the Write/Edit guidance (src/memory-write.mjs).
-export const DECISIONS=[deleteDecision,memoryWriteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,memoryWriteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,reviewWaitDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
 export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).

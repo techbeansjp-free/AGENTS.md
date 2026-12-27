@@ -1865,7 +1865,7 @@
   {
    "id": "pr.gh-api-merge-route",
    "from": "pr.ready",
-   "to": "pr.merged",
+   "to": "mg.deny",
    "type": "row",
    "priority": 0,
    "table": null,
@@ -1878,12 +1878,15 @@
    ],
    "set": {},
    "bound": null,
-   "evaluators": [],
-   "refs": [
-    "code:src/merge-guard.mjs#mergeCalls",
-    "test:test/test_rule_graph.mjs#the merge actions the guard does not read pass both merge hooks"
+   "evaluators": [
+    "code:src/merge-guard.mjs#ghWriteDecision"
    ],
-   "note": "the merge-guard header lists gh api calls to the merge route as not read"
+   "refs": [
+    "code:src/gh-api-write.mjs#ghWriteShape",
+    "test:test/test_gh_api_write.mjs#criterion 1: the REST, sync and GraphQL forms of a merge, force, default-branch write and repository deletion are refused",
+    "test:test/test_rule_graph.mjs#each merge action of the examples is refused by a merge hook, or passes them where the graph says it is not read"
+   ],
+   "note": "#2663: the REST merge route and the GraphQL mergePullRequest and enablePullRequestAutoMerge through gh api are refused (they cannot be bound to a passed merge-check); ASC merges with gh pr merge or the enqueuePullRequest that merge-check prints"
   },
   {
    "id": "mc.agg.fail",
@@ -4679,7 +4682,7 @@
     "prAction": "gh-api-merge-route"
    },
    "command": "gh api -X PUT repos/o/r/pulls/1/merge",
-   "expect": "unchecked"
+   "expect": "checked"
   },
   {
    "node": "pr.ready",
@@ -4988,6 +4991,30 @@
   {
    "kind": "merge.queue.deep",
    "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "ghapi.merge",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.force",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.default",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.repo",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.refs",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.unread",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
   },
   {
    "kind": "merge.evidence",

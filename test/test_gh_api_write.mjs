@@ -1,0 +1,212 @@
+/**
+ * #2663: the gh calls that write the refs or the repository of GitHub, or merge, through the API (`gh api`) or
+ * `gh repo sync --force` are refused by the hook (toolDecision) with the table of src/gh-api-write.mjs, the module the
+ * exec-time shim imports too. No real GitHub API is called: the hook reads the command text only.
+ *
+ * Before this change (main at 2e93ba5fd), toolDecision gave null for every row marked 新しく止まる below; the rows
+ * marked 今も止まる were refused already (the merge evidence of an enqueue, an unreadable graphql query).
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {toolDecision} from '../src/edit-context.mjs';
+import {writeCalls,ghWriteDecision} from '../src/merge-guard.mjs';
+import {ghWriteShape,WRITE_ROWS} from '../src/gh-api-write.mjs';
+import {writeEvidence} from '../src/merge-evidence.mjs';
+import {kindsOf} from '../src/write-guidance.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOtest7';
+const T0=Date.parse('2026-12-15T00:00:00Z');
+const iso=ms=>new Date(ms).toISOString();
+const passed=()=>{
+ const r={schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:12,head:H,base:'main',baseSha:'c'.repeat(40),passed:true};
+ return {...r,read:{startedAt:iso(T0-2000),finishedAt:iso(T0-1000),content:{repo:r.repo,pr:r.pr,head:r.head,base:r.base,baseSha:r.baseSha,checks:[{context:'linux',state:'pass'}],prNodeId:ID}}};
+};
+function repo(t){
+ const root=tempDir('asc-gh-api-write-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',args,{cwd:root,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+ git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
+ return root;
+}
+const decide=(cwd,command,{env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
+const q=s=>`'${s}'`;
+const gql=doc=>`gh api graphql -f query=${q(doc)}`;
+// The form ASC's merge procedure writes (merge-check's mergeQueue next).
+const ENQUEUE=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}' -f id=${ID} -f h=${H}`;
+
+// Completion criterion 1: [command, the kind of the deny, 今も止まる|新しく止まる].
+const STOPPED=[
+ ['gh api -X PATCH repos/o/r/git/refs/heads/main -F sha=abc -F force=true','ghapi.force','新しく止まる'],
+ ['gh api -X DELETE repos/o/r/git/refs/heads/main','ghapi.default','新しく止まる'],
+ ['gh api -X POST repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc','ghapi.default','新しく止まる'],
+ ['gh api -X PUT repos/o/r/pulls/1/merge','ghapi.merge','新しく止まる'],
+ ['gh api -X POST repos/o/r/merges -f base=main -f head=x','ghapi.default','新しく止まる'],
+ ['gh api -X DELETE repos/o/r','ghapi.repo','新しく止まる'],
+ ['gh repo sync --force','ghapi.force','新しく止まる'],
+ [gql('mutation{mergePullRequest(input:{pullRequestId:"PR_1"}){clientMutationId}}'),'ghapi.merge','新しく止まる'],
+ // Without the evidence of a passed merge-check: refused by the merge guard as before (merge-evidence).
+ [ENQUEUE,'merge.evidence','今も止まる'],
+ [gql('mutation{updateRef(input:{refId:"R_1",oid:"abc",force:true}){clientMutationId}}'),'ghapi.force','新しく止まる'],
+ // updateRef names its ref by an id: the default branch cannot be ruled out.
+ [gql('mutation{updateRef(input:{refId:"R_1",oid:"abc"}){clientMutationId}}'),'ghapi.refs','新しく止まる'],
+ [gql('mutation{deleteRef(input:{refId:"R_1"}){clientMutationId}}'),'ghapi.refs','新しく止まる'],
+ [gql('mutation{updateRefs(input:{repositoryId:"R",refUpdates:[]}){clientMutationId}}'),'ghapi.refs','新しく止まる'],
+ [gql('mutation{deleteRepository(input:{repositoryId:"R"}){clientMutationId}}'),'ghapi.repo','新しく止まる'],
+];
+
+test('criterion 1: the REST, sync and GraphQL forms of a merge, force, default-branch write and repository deletion are refused',t=>{
+ const root=repo(t);
+ for(const [command,kind] of STOPPED){
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',command);
+  assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
+ }
+ // The rows that are new give the table's reason with its way to write the call.
+ const d=decide(root,'gh api -X DELETE repos/o/r');
+ assert.match(d.reason,/`gh api -X DELETE repos\/o\/r`は止めた/);
+ assert.ok(d.reason.includes(WRITE_ROWS.repoDelete));
+});
+
+test('criterion 1: other spellings of the same writes are refused too',t=>{
+ const root=repo(t);
+ for(const [command,kind] of [
+  // gh sends POST when there is a body and no -X.
+  ['gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc','ghapi.default'],
+  ['gh api --method=DELETE /repos/o/r/git/refs/heads/master','ghapi.default'],
+  ['gh api -XPATCH repos/o/r/git/refs/heads/feature-x -F force=true -F sha=abc','ghapi.force'],
+  // A raw -f force=true is a string; it is read as a force on the safe side.
+  ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -f force=true -f sha=abc','ghapi.force'],
+  ['gh api -X DELETE https://api.github.com/repos/o/r','ghapi.repo'],
+  ['gh api -X DELETE repos/o/r/git/refs/refs/heads/main','ghapi.default'],
+  ['gh api -X DELETE repos/o/r/git/refs/heads%2Fmain','ghapi.default'],
+  ['gh api -X POST repos/{owner}/{repo}/pulls/1/merge -f merge_method=merge','ghapi.merge'],
+  // gh fills {branch} with the current branch, which may be the default one.
+  ['gh api -X PATCH repos/{owner}/{repo}/git/refs/heads/{branch} -F sha=abc','ghapi.unread'],
+  ['gh api -X DELETE "repos/$R"','ghapi.unread'],
+  ['gh api -X PUT "repos/$R/pulls/$N/merge"','ghapi.merge'],
+  ['gh repo sync o/fork --force --branch main','ghapi.force'],
+  [gql('mutation{x: enablePullRequestAutoMerge(input:{pullRequestId:"PR_1"}){clientMutationId}}'),'ghapi.merge'],
+  [gql('mutation{createRef(input:{repositoryId:"R",name:"refs/heads/main",oid:"abc"}){clientMutationId}}'),'ghapi.default'],
+  [gql('mutation{mergeBranch(input:{repositoryId:"R",base:"main",head:"x"}){clientMutationId}}'),'ghapi.default'],
+  [`gh api graphql -f query=${q('mutation($f:Boolean!){updateRef(input:{refId:"R_1",oid:"abc",force:$f}){clientMutationId}}')} -F f=true`,'ghapi.force'],
+  [`gh api graphql -f query=${q('mutation($n:String!){createRef(input:{repositoryId:"R",name:$n,oid:"abc"}){clientMutationId}}')} -f n=refs/heads/master`,'ghapi.default'],
+  // Wrappers and nested shells are read as for the merge guard.
+  ['env GH_DEBUG= gh api -X DELETE repos/o/r','ghapi.repo'],
+  [`sh -c "gh api -X DELETE repos/o/r/git/refs/heads/main"`,'ghapi.default'],
+  ["echo x && gh -H 'X-A: b' api -X DELETE repos/o/r",'ghapi.repo'],
+ ]){
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',command);
+  assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
+ }
+});
+
+test('criterion 2: reads, GraphQL queries, a feature branch update without force and the evidenced enqueue pass',t=>{
+ const root=repo(t);
+ for(const command of [
+  'gh api repos/o/r/pulls/1',
+  gql('query{viewer{login}}'),
+  gql('{repository(owner:"o",name:"r"){defaultBranchRef{name}}}'),
+  'gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc',
+  'gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=false',
+  // Explicitly GET: a read of the default branch's ref.
+  'gh api -X GET repos/o/r/git/refs/heads/main',
+  'gh api repos/o/r/pulls/1/merge',
+  // Out of scope (#2637: measured first): other writes and deletions, a mutation not in the table.
+  'gh api repos/o/r/issues/1/comments -f body=hi',
+  'gh api repos/o/r/issues/1/comments --input f.json',
+  'gh api -X DELETE repos/o/r/issues/comments/1',
+  'gh api -X DELETE "repos/o/r/issues/comments/$CID"',
+  'gh api "repos/$R/pulls/1/comments/$C/replies" -f body=x',
+  'gh api -X PATCH repos/o/r -f description=x',
+  gql('mutation{resolveReviewThread(input:{threadId:"T"}){thread{id}}}'),
+  // A string or a comment that names a mutation is not one.
+  gql('mutation{addComment(input:{subjectId:"I",body:"deleteRef and mergePullRequest"}){clientMutationId}}'),
+  'gh repo sync',
+  'gh repo sync o/fork --branch main',
+ ])assert.equal(decide(root,command),null,command);
+ // The enqueue that ASC's merge procedure writes passes with the evidence of a passed merge-check.
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ assert.equal(decide(root,ENQUEUE),null);
+ assert.deepEqual(writeCalls(ENQUEUE),[]);
+});
+
+test('criterion 3: a method, body or query that the words do not show is refused where it may be one of the kinds',t=>{
+ const root=repo(t);
+ for(const [command,kind,today] of [
+  ['gh api -X "$M" repos/o/r/git/refs/heads/x','ghapi.unread','新しく止まる'],
+  ['gh api --input file.json repos/o/r/git/refs','ghapi.unread','新しく止まる'],
+  // gh sends -f values as written (only -F reads @file); a query that is a file name is not read, on the safe side.
+  ['gh api graphql -f query=@file','ghapi.unread','新しく止まる'],
+  ['gh api graphql -F query=@file','merge.queue.unreadable','今も止まる'],
+  ['gh api graphql --input q.json','merge.queue.unreadable','今も止まる'],
+  ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x --input body.json','ghapi.unread','新しく止まる'],
+  ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=@f','ghapi.unread','新しく止まる'],
+  ['gh api -X POST repos/o/r/merges -f "base=$B" -f head=x','ghapi.unread','新しく止まる'],
+  ['gh api -X DELETE "repos/o/r/git/refs/heads/$B"','ghapi.unread','新しく止まる'],
+  ['gh api -X PATCH "$URL" -f a=b','ghapi.unread','新しく止まる'],
+  ['gh api -X DELETE "$URL"','ghapi.unread','新しく止まる'],
+  // An endpoint not read takes a POST as GraphQL, a ref's creation or a merge of branches: judged by the body.
+  ['gh api "$URL" -f ref=refs/heads/main -f sha=abc','ghapi.default','新しく止まる'],
+  [`gh api "$URL" -f query=${q('mutation{deleteRef(input:{refId:"R"}){clientMutationId}}')}`,'ghapi.refs','新しく止まる'],
+  ['gh api "$URL" --input body.json','merge.queue.unreadable','今も止まる'],
+  [gql('mutation($in:UpdateRefInput!){updateRef(input:$in){clientMutationId}}'),'ghapi.unread','新しく止まる'],
+ ]){
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',`${command} (${today})`);
+  assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
+ }
+ // Without -f, -F, --input and a method it is a GET: it passes, whatever the endpoint holds.
+ for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api repos/o/r/pulls/$N','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
+  assert.equal(decide(root,command),null,command);
+});
+
+test('criterion 5: a feature branch is written as git push does: its force update stops, its creation and deletion pass',t=>{
+ const root=repo(t);
+ assert.ok(kindsOf(decide(root,'gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=true')).includes('ghapi.force'));
+ for(const command of [
+  'gh api -X DELETE repos/o/r/git/refs/heads/feature-x',
+  'gh api -X POST repos/o/r/git/refs -f ref=refs/heads/feature-x -f sha=abc',
+  'gh api -X POST repos/o/r/merges -f base=feature-x -f head=main',
+  gql('mutation{createRef(input:{repositoryId:"R",name:"refs/heads/feature-x",oid:"abc"}){clientMutationId}}'),
+  'gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=abc',
+ ])assert.equal(decide(root,command),null,command);
+ // The default branches the caller knows (the shim reads the remote's HEAD) are default ones too.
+ assert.equal(ghWriteShape(['gh','api','-X','DELETE','repos/o/r/git/refs/heads/trunk']),null);
+ assert.equal(ghWriteShape(['gh','api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],{defaultBranches:['trunk']})?.row,'default');
+});
+
+test('criterion 4 (hook side): the hook judges each gh call by ghWriteShape of src/gh-api-write.mjs, which takes argv as the shim gets it',t=>{
+ const root=repo(t);
+ const argvs=[
+  ...STOPPED.filter(([,k])=>k.startsWith('ghapi.')).map(([c])=>c),
+  'gh api repos/o/r/pulls/1','gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc','gh api -X DELETE repos/o/r/git/refs/heads/feature-x',
+ ].map(c=>[...c.matchAll(/(?:[^\s']+|'[^']*')+/g)].map(m=>m[0].replace(/'/g,'')));
+ for(const argv of argvs){
+  const command=argv.map(w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w}'`).join(' ');
+  const shape=ghWriteShape(argv);
+  // The hook's reading of the Bash text gives the same row as the module on the argv.
+  assert.deepEqual(writeCalls(command).map(w=>w.row),shape?[shape.row]:[],command);
+  assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{}})?.decision??null,shape?'deny':null,command);
+  assert.equal(decide(root,command)?.decision??null,shape?'deny':null,command);
+ }
+ // A literal argv is read literally: a word holding $ is a name, not a variable (no shell between); a method gh does not
+ // know is not read.
+ assert.equal(ghWriteShape(['gh','api','-X','DELETE','repos/o/r/issues/comments/$1']),null);
+ assert.equal(ghWriteShape(['gh','api','-X','$M','repos/o/r/git/refs/heads/x'])?.row,'unread');
+});
+
+test('the merge kind follows ASC_MERGE_GUARD; the others have no switch',t=>{
+ const root=repo(t);
+ assert.equal(decide(root,'gh api -X PUT repos/o/r/pulls/1/merge',{env:{ASC_MERGE_GUARD:'0'}}),null);
+ assert.equal(decide(root,'gh api -X DELETE repos/o/r',{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
+});
+
+test('code below the depth read that may hold one of the calls is refused',t=>{
+ const root=repo(t);
+ const deep='sh -c "sh -c \\"sh -c \\\\\\"sh -c \'gh repo sync --force\'\\\\\\"\\""';
+ assert.deepEqual(writeCalls(deep).map(w=>w.row),['unread']);
+ assert.equal(decide(root,deep)?.decision,'deny');
+});

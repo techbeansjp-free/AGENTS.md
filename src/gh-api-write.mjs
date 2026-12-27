@@ -1,0 +1,316 @@
+/**
+ * #2663: the one table of the `gh` calls that write the refs or the repository of GitHub, or merge, through the API
+ * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. Both moments that stop
+ * a call import it: the PreToolUse hook (src/merge-guard.mjs ghWriteDecision, from the lexed Bash command) and the
+ * exec-time shim (argv as gh gets it; it imports ghWriteShape with no shell descriptor). It reads words only: no file,
+ * process, network or environment.
+ *
+ * The kinds are those #2637 decided for the shim (row 1: a merge without evidence, row 3: force, row 4: the default
+ * branch, row 5: deleting the repository), and a form whose effect cannot be read from its words, which is stopped:
+ * - REST: DELETE repos/O/R (5); PATCH (any write method) git/refs/<ref> with force (3) or of a default branch (4);
+ *   DELETE git/refs/<ref> of a default branch (4); POST git/refs creating a default branch (4); POST merges into a
+ *   default branch (4); any write to pulls/<n>/merge (1). A feature branch is updated without force, created and deleted
+ *   as `git push` does (the shim's rows): those pass, its force update stops.
+ * - GraphQL mutations (by name, aliases keep it): mergePullRequest and enablePullRequestAutoMerge (1), deleteRepository
+ *   (5), updateRef with force (3), createRef of a default branch and mergeBranch into one (4); updateRef without force,
+ *   deleteRef and updateRefs name the ref by an id the words do not show, so they stop as not read. enqueuePullRequest is
+ *   not judged here: the merge guard compares it with the evidence of a passed merge-check (src/merge-guard.mjs
+ *   queueCalls, src/merge-evidence.mjs), which ASC's own merge procedure uses.
+ * - `gh repo sync --force` (3).
+ * - Not read: a method, body (--input, a value read from a file, a field the shell may change) or query that the words
+ *   do not show, where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
+ *   and passes. A variable in the endpoint is read as standing for a name or an id (repos/$R/pulls/1/comments is a
+ *   comment): the route words (git/refs, merge, merges) and the repository root are read from the literal text; an
+ *   endpoint whose literal text names no route that rules them out is not read.
+ * The default branches are main, master and those the caller passes (the shim reads the remote's HEAD; the hook reads
+ * no Git).
+ */
+
+// gh options that take the next word before or after the subcommands (the gh pr merge table; src/merge-guard.mjs re-exports it).
+export const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
+export const ENQUEUE='enqueuePullRequest';
+export const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--hostname','--input','-q','--jq','-X','--method','-p','--preview','-f','--raw-field','-t','--template']);
+export const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
+export const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i;
+export const MAY_BE_API=w=>w==='api'||GRAPHQL.test(w)||w.includes(ENQUEUE)||/^(?:-[fF]|--(?:field|raw-field|input)(?:=|$))/.test(w)||/^-[^-]*[fF]/.test(w);
+const METHODS=new Set(['GET','HEAD','POST','PATCH','PUT','DELETE','OPTIONS','?']);
+export const DEFAULT_BRANCHES=Object.freeze(['main','master']);
+const base=v=>v.split('/').at(-1);
+
+/**
+ * The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
+ * or help), or {unreadable} (a subcommand the shell may change, see below). cw: the words from gh on. shell: per word,
+ * what the shell may still do to it ({expand, split, brace, glob, globs}; src/merge-guard.mjs shellOf reads it from the
+ * Bash text); a word without one is literal (the argv the shim gets). A word the shell may change (an expansion, a brace,
+ * and in a field or option value a glob) is not read.
+ */
+export function apiWords(cw,shell=[]){
+ if(!cw.length||base(cw[0])!=='gh')return null;
+ // changed: the shell may change the word; splits: it may also become no word or several (an unquoted expansion, a
+ // brace, a glob), so a value it is taken as may bring more options (call.unknown).
+ const changed=k=>shell[k]?.expand||shell[k]?.brace||shell[k]?.glob;
+ const splits=k=>shell[k]?.split||shell[k]?.brace||shell[k]?.globs;
+ // gh takes the options of api before it too (gh -H x api …, gh --hostname h api …): the options before the
+ // subcommand are skipped with the gh pr merge and the gh api tables, and read below with the others.
+ let i=1,shifted=false;
+ for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i);i++){
+  if(cw[i]==='-h'||cw[i]==='--help')return null;
+  // A quoted value ("$HOST") stays one word, so the word after it is still the subcommand.
+  if(VALUE_OPTION.test(cw[i])||API_VALUE.has(cw[i])){i++;if(splits(i))shifted=true;}
+ }
+ // A subcommand the shell may change (gh $X api …, gh "$S" …, gh ap? …, a glob may name a file api), or the value of
+ // an option before it that may vanish or split into words (gh $A -f …, gh -t $X graphql …): where the subcommand is
+ // is not known. A literal api after it is read
+ // as the subcommand. Without one, the call is not read when a later word may be part of gh api with a body (graphql,
+ // the name, a field or --input) or may itself be changed; else it is not gh api with an enqueue (gh "$S" view 12).
+ // What the variable itself holds is a command built at run time.
+ if(changed(i)||shifted){
+  const k=cw.indexOf('api',i+1);
+  if(k<0)return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n))?{unreadable:true}:null;
+  i=k;
+ }
+ else if(cw[i]!=='api')return null;
+ // The words before the subcommand are read as gh api's: the subcommand is moved to the front.
+ const order=[0,i,...cw.keys()].filter((k,n)=>n<2||k!==0&&k!==i);
+ if(i>1){cw=order.map(k=>cw[k]);shell=order.map(k=>shell[k]);}
+ i=1;
+ const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
+ const take=(name,text,expand)=>{
+  if(name==='-X'||name==='--method')call.method.push({text,expand});
+  else if(name==='-f'||name==='--raw-field'||name==='-F'||name==='--field')call.fields.push({typed:name==='-F'||name==='--field',text,expand});
+  else if(name==='--input')call.input=true;
+ };
+ let rest=false;
+ for(i++;i<cw.length;i++){
+  const w=cw[i];
+  // A word the shell may change may be any option, except as the endpoint (the first word that is not an option; any
+  // glob there may name a file graphql). An option with a glob that names at most one file (--jq=.data[0]) keeps its
+  // name; a later word that is not an option with any glob may name a file --input=q.json ([-]-input=q.json).
+  const endpoint=call.endpoint===null&&!w.startsWith('-');
+  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true};else call.unknown=true;continue;}
+  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
+  if(w==='--'){rest=true;continue;}
+  if(w==='-h'||w==='--help')return null;
+  if(w.startsWith('--')){
+   const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
+   if(API_FLAG.has(name))continue;
+   if(!API_VALUE.has(name)){call.unknown=true;continue;}
+   if(eq>=0){if(splits(i))call.unknown=true;take(name,w.slice(eq+1),changed(i));}
+   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
+   continue;
+  }
+  // Short options, also joined (-ifquery=…, -f=query=…, as pflag reads them).
+  for(let j=1;j<w.length;j++){
+   const name=`-${w[j]}`;
+   if(name==='-h')return null;
+   if(API_FLAG.has(name))continue;
+   if(!API_VALUE.has(name)){call.unknown=true;break;}
+   const joined=w.slice(j+1).replace(/^=/,'');
+   if(joined){if(splits(i))call.unknown=true;take(name,joined,changed(i));}
+   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
+   break;
+  }
+ }
+ return call;
+}
+/** One field's key and value ({key, value}; value null when it cannot be read: the shell may change it, or a typed
+ * value is read from a file or stdin), or null when its key cannot be read either. */
+export const fieldOf=f=>{
+ const eq=f.text.indexOf('='),key=eq<0?f.text:f.text.slice(0,eq);
+ // A word the shell may change keeps its key only when the key is a plain name (no expansion, brace or glob in it).
+ if(f.expand&&!/^[A-Za-z_]\w*$/.test(key))return null;
+ if(eq<0)return {key,value:null,missing:true};
+ const value=f.text.slice(eq+1);
+ return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value};
+};
+
+// --- the table ---
+/** The kinds, each with the reason the moment that stops a call gives (the hook adds the way to write it). */
+export const WRITE_ROWS=Object.freeze({
+ merge:'`gh api`でmergeの経路を直接呼ぶ（RESTの`pulls/<番号>/merge`、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`）と、合格したmerge-checkの記録と確認済みHEADとを照合できない',
+ force:'refを強制で書き換える（RESTの`git/refs/<ref>`の`force`、GraphQLの`updateRef`の`force: true`、`gh repo sync --force`）と、remoteの履歴を書き換える',
+ default:'既定のbranch（main・master等）のrefを直接書き換える（RESTの`git/refs`の作成・更新・削除、`merges`へのmerge、GraphQLの`createRef`・`mergeBranch`）と、PRとmergeの手順を通らない',
+ repoDelete:'repositoryを消す（RESTの`DELETE repos/<owner>/<repo>`、GraphQLの`deleteRepository`）と、取り消せない',
+ refs:'GraphQLの`updateRef`（forceなし）・`deleteRef`・`updateRefs`は、書き換えるrefをidで指し、どのbranchか・forceかを命令の文字から読めない',
+ unread:'`gh api`のmethod・endpoint・本文（`--input`、fileから読む値、shellが変え得る値）・GraphQLのqueryを命令の文字から読めず、mergeの経路・refの書換え・repositoryの削除に当たるかを確かめられない',
+});
+// A GraphQL document: the text of its strings and comments is blanked where names are read (a name has no escapes),
+// keeping every offset, so a place in the bare text is the same place in the document.
+const STRINGS=/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g;
+const bare=doc=>doc.replace(STRINGS,m=>m.startsWith('#')?' '.repeat(m.length):`"${m.slice(1,-1).replace(/[^\n]/g,' ')}"`);
+const MUTATIONS=new Map([
+ ['mergePullRequest','merge'],['enablePullRequestAutoMerge','merge'],['deleteRepository','repoDelete'],
+ ['updateRef','updateRef'],['deleteRef','refs'],['updateRefs','refs'],['createRef','createRef'],['mergeBranch','mergeBranch'],
+]);
+const NAME_AT=new RegExp(`(?<![\\w$])(${[...MUTATIONS.keys()].join('|')})(?!\\w)`,'g');
+// The arguments of the field whose name ends at `at`: {raw (strings kept), bare (strings left out)}, '' for a field
+// without arguments, or null when they do not close. Their end is found in the bare document (a ) in a string is text).
+function argsAt(doc,b,at){
+ let i=at;while(/\s/.test(b[i]??''))i++;
+ if(b[i]!=='(')return {raw:'',bare:''};
+ let depth=0;
+ for(let j=i;j<b.length;j++){if(b[j]==='(')depth++;else if(b[j]===')'&&--depth===0)return {raw:doc.slice(i+1,j),bare:b.slice(i+1,j)};}
+ return null;
+}
+/**
+ * The value of an input key in a mutation call: {absent}, {value} (a literal string, or a variable's value read from the
+ * fields) or {unread}. raw: the call's arguments with the strings kept; bareArgs: the same without them.
+ */
+function inputValue(raw,bareArgs,key,vars){
+ // The whole input given by one variable (input: $in) is not read.
+ if(/(?<![\w$])input\s*:\s*\$/.test(bareArgs))return {unread:true};
+ const named=new RegExp(`(?<![\\w$])${key}\\s*:`);
+ if(!named.test(bareArgs))return {absent:true};
+ const m=new RegExp(`(?<![\\w$])${key}\\s*:\\s*(?:"((?:[^"\\\\\\n]|\\\\.)*)"|\\$([A-Za-z_]\\w*)|(true|false|null)(?!\\w))`).exec(raw);
+ if(!m)return {unread:true};
+ if(m[1]!==undefined)return /\\/.test(m[1])?{unread:true}:{value:m[1]};
+ if(m[3]!==undefined)return {value:m[3]};
+ return vars(m[2]);
+}
+// The branch a ref names: git and GitHub read heads/main and refs/heads/main as the branch main (the shim's branchOf).
+const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\//,'');
+// gh fills {owner}, {repo} and {branch} in the endpoint and in -F values from the repository of the directory: {branch}
+// is the current branch, which may be a default one.
+const PLACEHOLDER_BRANCH=/\{branch\}/;
+const isDefault=(ref,names)=>names.includes(branchOf(ref));
+// A force value given: only a literal false (typed, or the GraphQL word) or none is not a force.
+const forced=v=>v.absent?false:v.unread?null:!(v.value==='false'||v.value==='null');
+
+/** The GraphQL kind of the query documents of a call: a row, or null. fields: the fields read (fieldOf). */
+function graphqlShape(docs,fields,names){
+ const vars=name=>{
+  const given=fields.filter(f=>f.key===name&&!f.missing);
+  if(!given.length)return {absent:true};
+  if(given.length>1||given[0].value===null||PLACEHOLDER_BRANCH.test(given[0].value))return {unread:true};
+  return {value:given[0].value};
+ };
+ let found=null;
+ const worse=r=>{const order=['repoDelete','merge','force','default','refs','unread'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
+ for(const doc of docs){
+  const b=bare(doc);
+  // A document without a mutation operation only reads (query{…}, {…}).
+  if(!/(?:^|[\s{}),])mutation(?![\w$])/.test(b))continue;
+  NAME_AT.lastIndex=0;
+  for(let m;(m=NAME_AT.exec(b));){
+   const kind=MUTATIONS.get(m[1]),args=argsAt(doc,b,m.index+m[1].length);
+   if(['merge','repoDelete','refs'].includes(kind)){worse(kind);continue;}
+   // The arguments of a field that do not close are not read (the document is not valid GraphQL).
+   if(args===null){worse('unread');continue;}
+   if(kind==='updateRef'){const f=forced(inputValue(args.raw,args.bare,'force',vars));worse(f===false?'refs':f===null?'unread':'force');continue;}
+   const v=inputValue(args.raw,args.bare,kind==='createRef'?'name':'base',vars);
+   if(v.unread||v.absent&&kind==='mergeBranch'){worse('unread');continue;}
+   if(v.value!==undefined&&isDefault(v.value,names))worse('default');
+  }
+ }
+ return found;
+}
+// The route of a REST endpoint: {route: 'refs'|'ref'|'merge'|'merges'|'root'|'other'|'unknown', ref?, refKnown?}.
+// text: the endpoint as written; expand: the shell may change it (a variable is read as a name or an id, see above).
+const VARIABLE=/\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`|\$[A-Za-z_]\w*|\$[@*#?$!0-9-]/g;
+const VAR='\u0000';
+function routeOf(text,expand){
+ let t=text;
+ if(expand){t=t.replace(VARIABLE,VAR);if(/[$`]/.test(t))return {route:'unknown'};}
+ // A full URL (gh api https://api.github.com/repos/…, a GitHub Enterprise host with api/v3) is read by its path.
+ t=t.replace(/^[a-z][\w+.-]*:\/\/[^/]*/i,'').replace(/^\/+/,'').replace(/^api\/v3\//i,'');
+ t=t.replace(/[?#].*$/s,'');
+ let segs;
+ try{segs=t.split('/').filter(s=>s!=='').map(s=>s.includes(VAR)?VAR:decodeURIComponent(s));}catch{return {route:'unknown'};}
+ const lower=segs.map(s=>s.toLowerCase());
+ const vars=segs.filter(s=>s===VAR).length;
+ // No literal word besides repos: a variable may name any route.
+ if(vars&&lower.every(s=>s===VAR||s==='repos'))return {route:'unknown'};
+ const at=lower.findIndex((s,k)=>s==='git'&&lower[k+1]==='refs');
+ if(at>=0){
+  const ref=segs.slice(at+2);
+  if(!ref.length)return {route:'refs'};
+  const known=!ref.includes(VAR)&&!ref.some(s=>PLACEHOLDER_BRANCH.test(s));
+  return {route:'ref',ref:ref.join('/'),refKnown:known};
+ }
+ const last=lower.at(-1);
+ if(last==='merge'&&(lower.at(-3)==='pulls'||lower.slice(0,-1).includes(VAR)))return {route:'merge'};
+ if(last==='merges')return {route:'merges'};
+ // The repository itself: repos/<owner>/<repo>. A variable may stand for owner/repo or for one of them.
+ if(lower[0]==='repos'){
+  const rest=segs.slice(1),literal=rest.filter(s=>s!==VAR).length;
+  if(!vars&&rest.length===2||vars&&literal<=1&&rest.length<=3)return {route:'root'};
+ }
+ // A variable at the end of an endpoint with no route word may be a ref name only under git/refs (read above).
+ return {route:'other'};
+}
+
+/**
+ * The kind of one gh call: {row, what} (a key of WRITE_ROWS; what names the form), or null (not one of them, or the
+ * merge queue, which the merge guard judges). cw: the words from gh on. options.shell: per word, what the shell may do
+ * to it (as apiWords; none for argv); options.defaultBranches: more names of default branches (main and master always).
+ */
+export function ghWriteShape(cw,{shell=[],defaultBranches=[]}={}){
+ if(!Array.isArray(cw)||!cw.length||base(String(cw[0]))!=='gh')return null;
+ cw=cw.map(String);
+ const names=[...new Set([...DEFAULT_BRANCHES,...defaultBranches])];
+ const sync=repoSync(cw,shell);
+ if(sync)return sync;
+ const call=apiWords(cw,shell);
+ if(call?.unreadable)return {row:'unread',what:'gh api'};
+ if(!call||call.endpoint===null)return null;
+ // The method gh sends: the last -X (pflag keeps the last), else POST with a body, else GET.
+ const last=call.method.at(-1);
+ // A method that is not a word of HTTP gh knows is not read.
+ let method=call.unknown||last?.expand?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ if(!METHODS.has(method))method='?';
+ if(method==='GET'||method==='HEAD')return null;
+ const read=call.fields.map(fieldOf);
+ const keyUnread=read.some(f=>f===null);
+ const what=`gh api ${method==='?'?'-X <読めないmethod>':`-X ${method}`} ${call.endpoint.text}`;
+ // gh sends the query as written: a query read from a file (-F query=@f; -f query=@f is read so too, on the safe side),
+ // the body from --input, or a field whose key or value is not read may be any mutation.
+ const graphql=()=>{
+  if(call.input||call.unknown||keyUnread||read.some(f=>f.key==='query'&&!f.missing&&(f.value===null||f.value.startsWith('@'))))return 'unread';
+  return graphqlShape(read.filter(f=>f.key==='query'&&!f.missing).map(f=>f.value),read.filter(f=>f.key!=='query'),names);
+ };
+ if(!call.endpoint.expand&&GRAPHQL.test(call.endpoint.text)){const row=graphql();return row?{row,what:'gh api graphql'}:null;}
+ const body=key=>{
+  if(call.input||keyUnread)return {unread:true};
+  const given=read.filter(f=>f.key===key&&!f.missing);
+  if(!given.length)return {absent:true};
+  const v=given.at(-1);
+  return v.value===null||PLACEHOLDER_BRANCH.test(v.value)?{unread:true}:{value:v.value};
+ };
+ // The default branch named by a body key: a row, or null.
+ const named=key=>{const b=body(key);return b.unread?'unread':b.value!==undefined&&isDefault(b.value,names)?'default':null;};
+ const r=routeOf(call.endpoint.text,call.endpoint.expand);
+ if(r.route==='other')return null;
+ if(method==='?')return {row:'unread',what};
+ if(r.route==='unknown'){
+  // An endpoint not read may be any route: a POST is judged as each route GitHub takes a POST on (graphql, creating a
+  // ref, merging branches) by its body; PATCH, PUT and DELETE (updating or deleting a ref, merging a PR, deleting the
+  // repository) are not read.
+  if(method==='OPTIONS')return null;
+  if(method!=='POST')return {row:'unread',what};
+  const row=graphql()??named('ref')??named('base');
+  return row?{row,what}:null;
+ }
+ if(r.route==='root')return method==='DELETE'?{row:'repoDelete',what}:null;
+ if(r.route==='merge')return {row:'merge',what};
+ if(r.route==='merges'||r.route==='refs'){const row=named(r.route==='merges'?'base':'ref');return row?{row,what}:null;}
+ // r.route==='ref': delete as git push --delete (a default branch stops), any other write as an update.
+ if(method==='DELETE')return !r.refKnown?{row:'unread',what}:isDefault(r.ref,names)?{row:'default',what}:null;
+ const f=forced(body('force'));
+ if(f)return {row:'force',what};
+ if(f===null||!r.refKnown)return {row:'unread',what};
+ return isDefault(r.ref,names)?{row:'default',what}:null;
+}
+// gh repo sync --force: a hard reset of the destination's branch (row 3). A word the shell may change may be --force.
+function repoSync(cw,shell){
+ const pos=[];let force=false,changed=false;
+ for(let i=1;i<cw.length;i++){
+  const w=cw[i];
+  if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){changed=true;continue;}
+  if(w==='-h'||w==='--help')return null;
+  if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;continue;}
+  if(w==='--force'||/^--force=(?!false$)/.test(w))force=true;
+  else if(!w.startsWith('-'))pos.push(w);
+ }
+ if(pos[0]!=='repo'||pos[1]!=='sync')return null;
+ return force?{row:'force',what:'gh repo sync --force'}:changed?{row:'unread',what:'gh repo sync'}:null;
+}
