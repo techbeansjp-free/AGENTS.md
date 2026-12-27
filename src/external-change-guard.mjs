@@ -2691,8 +2691,8 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-// #2640: a write through a device (/dev/null, /dev/stdout, /dev/stderr …: a path under /dev once normalized, not ending in
-// a /: /dev/../tmp/x is /tmp/x, /dev/null/ is no device; NUL only on Windows, a file elsewhere) is not written content: no
+// #2640: a write through a device (the null device, /dev/stdout, /dev/stderr, once normalized and not ending in a /:
+// /dev/../tmp/x is /tmp/x, the null device with a / after it is no device; NUL only on Windows, a file elsewhere) is not written content: no
 // later command reads or runs it as a file, as a redirection to it. Each target alone (curl -o to it with -O u/x still writes x).
 // Only the programs that open the path and write through it (curl, wget, tee, dd, a redirection): the copiers (cp, mv,
 // ln, install, rsync, ditto, scp) may replace the path itself (with root; cp by many options), so their target counts
@@ -2701,7 +2701,7 @@ const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
 // (/dev/shm is a tmpfs). A stream is a file when an exec may have moved it (checkExternal), fail-closed.
 const nullSink=(bound,raw)=>{
  const p=P.normalize(raw);
- return p==='/dev/null'||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
+ return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
 };
 const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
