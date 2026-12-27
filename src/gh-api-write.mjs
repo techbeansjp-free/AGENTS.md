@@ -301,12 +301,16 @@ export function ghWriteShape(cw,options){
  if(!call||call.endpoint===null)return null;
  // The method gh sends: the last -X (pflag keeps the last), else POST with a body, else GET.
  const last=call.method.at(-1);
+ // Hole A (the decision on PR #2666, comment 8130094447): an unquoted variable in the endpoint may split into words that
+ // bring a method, a body and another endpoint (gh api repos/$R/pulls/1/comments with R='o/r -X DELETE --jq'): on any
+ // route, also a read, it is not read. Quoting it ("repos/$R/pulls/1/comments") keeps one word.
+ // A word that may split only by a glob (repos/o/r/issues/comments?since=…, kept as written when it names no file) is
+ // not this hole: its text is read as below.
+ VARIABLE.lastIndex=0;
+ if(call.endpoint.split&&VARIABLE.test(call.endpoint.text))return {row:'unread',what:`gh api ${call.endpoint.text}`};
  // A method that is not a word of HTTP gh knows is not read.
- // An unquoted variable in the endpoint may split into words that bring a method (gh api $URL with
- // URL='repos/o/r -X DELETE', gh api repos/o/r/git/refs/heads/$B with B='main -X DELETE'): where the literal route is
- // one of the table's (or not read), the method is not read either. Another route (repos/$R/pulls/$N) still passes.
  const r=routeOf(call.endpoint.text,call.endpoint.expand);
- let method=call.unknown||last?.expand||call.endpoint.split&&r.route!=='other'?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ let method=call.unknown||last?.expand?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
  if(!METHODS.has(method))method='?';
  if(method==='GET'||method==='HEAD')return null;
  const read=call.fields.map(fieldOf);
@@ -328,6 +332,22 @@ export function ghWriteShape(cw,options){
  };
  // The default branch named by a body key: a row, or null.
  const named=key=>{const b=body(key);return b.unread?'unread':b.value!==undefined&&isDefault(b.value,names)?'default':null;};
+ const row=routed();
+ if(row!==null||!call.endpoint.expand)return row;
+ // Hole B (the same decision): a quoted variable may still hold a route (R='o/r/git/refs/heads/main', a # or ? that
+ // ends the path), so a write whose route the literal text does not name is judged by its method: DELETE, PATCH and PUT
+ // are not read; a POST is stopped only when it may reach a route of the table that takes a POST (creating a ref,
+ // merging branches, GraphQL), which needs a ref, base or query key, or when its body cannot be read (--input, a key
+ // not read, a value read from a file). An ordinary POST (repos/o/r/issues/$N/comments -f body=…) passes.
+ if(method==='OPTIONS')return null;
+ if(method!=='POST')return {row:'unread',what};
+ const bodyUnread=call.input||call.unknown||keyUnread||read.some(f=>f.typed&&!f.missing&&typeof f.value==='string'&&f.value.startsWith('@'))||call.fields.some(f=>f.typed&&/^[^=]*=@/.test(f.text));
+ // The keys are read as on the routes they reach: a query that is no mutation of the table, a ref or base that is not a
+ // default branch, pass (a feature branch is created and merged into as git push does).
+ if(bodyUnread)return {row:graphql()??named('ref')??named('base')??'unread',what};
+ const reach=read.some(f=>['ref','base','query'].includes(f.key))?graphql()??named('ref')??named('base'):null;
+ return reach?{row:reach,what}:null;
+ function routed(){
  if(r.route==='other')return null;
  if(method==='?')return {row:'unread',what};
  if(r.route==='unknown'){
@@ -349,6 +369,7 @@ export function ghWriteShape(cw,options){
  if(f)return {row:'force',what};
  if(f===null||!r.refKnown)return {row:'unread',what};
  return isDefault(r.ref,names)?{row:'default',what}:null;
+ }
 }
 // gh repo sync --force: a hard reset of the destination's branch (row 3). A word the shell may change may be --force.
 function repoSync(cw,shell){

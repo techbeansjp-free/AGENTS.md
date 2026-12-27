@@ -341,7 +341,50 @@ function ghVisit(command,depth,judge,clue,first){
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
 export function writeCalls(command,depth=0){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
- return ghVisit(command,depth,(cw,tokens,code)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code))}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+ return ghVisit(command,depth,(cw,tokens,code)=>{const safe=loopLiterals(code);return ghWriteShape(cw,{shell:tokens.map(t=>literalLoopWord(shellOf(t,code),t,code,safe))});},WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+}
+/* The decision on PR #2666 (comment 8130263201): the variable of a `for V in <list>` whose list is only unquoted literal
+ * words without a glob, brace, quote or expansion holds one of those words, which cannot split: where the same code
+ * assigns neither V nor IFS anywhere else (V=…, read/mapfile/getopts/printf -v/unset/let/declare… V, ${V=…}, ((V…), and
+ * every `for V` of the code has such a list, $V and ${V} split into no more words than the word they are in. A list
+ * from $(…), a `for V; do` (the arguments), a `while read V` and any other assignment keep the variable as splitting. */
+const LOOP_HEAD=/(?:^|[\s;&|(){}`])for\s+([A-Za-z_]\w*)(\s+in\s+([^;\n&|]*?))?\s*(?:;|\n)\s*do(?![\w-])/g;
+const LITERAL_WORD=/^[A-Za-z0-9_.,:@%+=\/-]+$/;
+// The safe loop variables of a code: name → the ranges of their loop bodies (after `do` up to the matching `done`). A use
+// outside the body reads the variable as the environment gives it.
+function loopLiterals(code){
+ const safe=new Map(),bad=new Set();
+ if(typeof code!=='string')return safe;
+ for(const m of code.matchAll(LOOP_HEAD)){
+  const list=m[2]?m[3].trim().split(/\s+/).filter(Boolean):null;
+  if(!(list&&list.length&&list.every(w=>LITERAL_WORD.test(w)))){bad.add(m[1]);continue;}
+  const from=m.index+m[0].length,word=/(?<![\w-])(do|done)(?![\w-])/g;
+  word.lastIndex=from;let depth=1,to=null;
+  for(let w;(w=word.exec(code));){depth+=w[1]==='do'?1:-1;if(depth===0){to=w.index;break;}}
+  if(to===null){bad.add(m[1]);continue;}
+  safe.set(m[1],[...(safe.get(m[1])??[]),[from,to]]);
+ }
+ for(const name of [...safe.keys()]){
+  const n=name.replace(/[$]/g,'\\$&');
+  const assigned=[
+   new RegExp(`(?:^|[\\s;&|(){}\`])${n}\\+?=`),
+   new RegExp(`\\b(?:read|mapfile|readarray|getopts|unset|let|declare|typeset|local|export|readonly)\\b[^;&|\\n]*(?<![\\w$-])${n}(?!\\w)`),
+   new RegExp(`\\bprintf\\s+(?:-\\S+\\s+)*-v\\s*${n}\\b`),
+   new RegExp(`\\$\\{${n}:?[=]`),
+   new RegExp(`\\(\\(\\s*${n}\\b`),
+  ].some(r=>r.test(code));
+  if(bad.has(name)||assigned||/(?<![\w$])IFS(?![\w])/.test(code.replace(/\$\{?IFS\}?/g,'')))safe.delete(name);
+ }
+ return safe;
+}
+// A word whose only expansions are $V or ${V} of such loop variables (no other expansion, $@, brace or glob) does not split.
+function literalLoopWord(desc,token,code,safe){
+ const inside=n=>safe.get(n)?.some(([a,b])=>token.start>=a&&token.adjacent<=b);
+ if(!desc.split||desc.brace||desc.globs||!safe.size||typeof code!=='string'||!Number.isInteger(token?.start)||!Number.isInteger(token?.adjacent))return desc;
+ const raw=code.slice(token.start,token.adjacent);
+ if(/[`]|\$\(|\$[@*#?$!0-9-]|\$'/.test(raw))return desc;
+ const names=[...raw.matchAll(/\$(?:\{([^}]*)\}|([A-Za-z_]\w*))/g)].map(m=>m[1]??m[2]);
+ return names.length&&names.every(inside)?{...desc,split:false}:desc;
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's

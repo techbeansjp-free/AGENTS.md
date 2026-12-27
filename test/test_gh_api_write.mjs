@@ -149,7 +149,6 @@ test('criterion 2: reads, GraphQL queries, a feature branch update without force
   'gh api repos/o/r/issues/1/comments -f body=hi',
   'gh api repos/o/r/issues/1/comments --input f.json',
   'gh api -X DELETE repos/o/r/issues/comments/1',
-  'gh api -X DELETE "repos/o/r/issues/comments/$CID"',
   'gh api "repos/$R/pulls/1/comments/$C/replies" -f body=x',
   'gh api -X PATCH repos/o/r -f description=x',
   gql('mutation{resolveReviewThread(input:{threadId:"T"}){thread{id}}}'),
@@ -188,6 +187,19 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api -X POST repos/o/r/merges -f "base=$B" -f head=x','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "repos/o/r/git/refs/heads/$B"','ghapi.unread','新しく止まる'],
   ['gh api -X PATCH "$URL" -f a=b','ghapi.unread','新しく止まる'],
+  // The decision on PR #2666 (comment 8130094447), hole A: an unquoted variable in the endpoint, on any route, also a read.
+  ['gh api repos/o/r/pulls/$N','ghapi.unread','新しく止まる'],
+  ['gh api repos/$R/pulls/1/comments','ghapi.unread','新しく止まる'],
+  // Hole B: a quoted variable may hold a route (R='o/r/git/refs/heads/main', R='o/r#'). A DELETE, PATCH or PUT is not
+  // read; a POST only with a ref, base or query key, or a body that cannot be read.
+  ['gh api -X DELETE "repos/o/r/issues/comments/$CID"','ghapi.unread','新しく止まる'],
+  ['gh api -X DELETE "repos/o/$R/issues/1"','ghapi.unread','新しく止まる'],
+  ['gh api -X PATCH "repos/$R/issues/1" -f title=x','ghapi.unread','新しく止まる'],
+  ['gh api "repos/$R/issues/1/comments" -f ref=refs/heads/main -f sha=a','ghapi.default','新しく止まる'],
+  ['gh api "repos/$R/issues/1/comments" -f base=main -f head=y','ghapi.default','新しく止まる'],
+  ['gh api "repos/$R/x" -f query=\'mutation{deleteRef(input:{refId:"R"}){clientMutationId}}\'','ghapi.refs','新しく止まる'],
+  ['gh api "repos/$R/x" -f "ref=$REF" -f sha=a','ghapi.unread','新しく止まる'],
+  ['gh api "repos/$R/issues/1/comments" -F body=@msg.md','ghapi.unread','新しく止まる'],
   // A subcommand the shell may change, with a method after it (gh "$S" -X DELETE …, S=api).
   ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
   ['gh $S -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
@@ -212,7 +224,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
  }
  // Without -f, -F, --input and a method it is a GET: it passes, whatever the endpoint holds.
- for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api repos/o/r/pulls/$N','gh api repos/$R/pulls/1/comments','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
+ for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api "repos/o/r/pulls/$N"','gh api "repos/$R/pulls/1/comments"','gh api "repos/$R/pulls" -X GET -f state=open','gh api "repos/o/r/issues/$N/comments" -f body=hi','gh api "repos/o/r/issues/$N/comments" -f body="$MSG"','gh api "repos/$R/x" -f ref=refs/heads/feature-x -f sha=a','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
   assert.equal(decide(root,command),null,command);
 });
 
@@ -288,4 +300,42 @@ test('code below the depth read that may hold one of the calls is refused',t=>{
  const deep='sh -c "sh -c \\"sh -c \\\\\\"sh -c \'gh repo sync --force\'\\\\\\"\\""';
  assert.deepEqual(writeCalls(deep).map(w=>w.row),['unread']);
  assert.equal(decide(root,deep)?.decision,'deny');
+});
+
+test('the decision on PR #2666 (comment 8130263201): a literal for-loop variable in the endpoint passes; any other source of it does not',t=>{
+ const root=repo(t);
+ for(const command of [
+  'for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
+  'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done',
+  'for p in 1 2; do for c in x y; do gh api repos/o/r/pulls/$p/comments/$c; done; done',
+ ])assert.equal(decide(root,command),null,command);
+ // A write keeps the quoted-variable rules (hole B): a DELETE with a variable in the endpoint is not read.
+ assert.ok(kindsOf(decide(root,'for c in 1 2; do gh api -X DELETE repos/o/r/issues/comments/$c; done')).includes('ghapi.unread'));
+ for(const command of [
+  // the list is not only literal words: a substitution, a quote, a glob, a brace, an expansion
+  'for r in $(cat ids); do gh api repos/o/r/actions/runs/$r/jobs; done',
+  `for r in 'o/r -X DELETE'; do gh api repos/$r; done`,
+  'for r in *.json; do gh api repos/o/r/actions/runs/$r; done',
+  'for r in {1,2}; do gh api repos/o/r/actions/runs/$r; done',
+  'for r in $IDS; do gh api repos/o/r/actions/runs/$r; done',
+  // the arguments, a while read, the use outside the loop body
+  'for r; do gh api repos/o/r/actions/runs/$r; done',
+  'cat ids | while read r; do gh api repos/o/r/actions/runs/$r; done',
+  'gh api repos/$r/pulls/1/comments; for r in a b; do echo $r; done',
+  // another assignment to the variable or to IFS in the same command
+  'for r in 1 2; do r="o/r -X DELETE"; gh api repos/$r; done',
+  'for r in 1 2; do read r < f; gh api repos/o/r/actions/runs/$r; done',
+  'IFS=1; for r in a1b; do gh api repos/o/r/actions/runs/$r; done',
+  'for r in 1 2; do gh api repos/o/r/actions/runs/${r:=x}; done',
+  // another expansion in the same word
+  'for r in 1 2; do gh api repos/$R/actions/runs/$r; done',
+ ]){
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',command);
+  assert.ok(kindsOf(d).includes('ghapi.unread'),`${command}: ${kindsOf(d)}`);
+ }
+ // The way the refusal gives first: quoting the endpoint lets the call pass as it is.
+ const d=decide(root,'gh api repos/o/r/actions/runs/$ID/jobs');
+ assert.match(d.reason,/止めた。[^]*ため。endpointの変数は引用すれば/);
+ assert.equal(decide(root,'gh api "repos/o/r/actions/runs/$ID/jobs"'),null);
 });
