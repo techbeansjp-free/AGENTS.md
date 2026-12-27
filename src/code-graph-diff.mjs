@@ -1,7 +1,9 @@
 // The 「コードグラフの差」 section of review-run's request: the code graph of the base and of HEAD, made by the project's
 // own extractors, and what differs between them. A Reviewer has read-only tools and cannot ask the code graph itself, so
-// the difference is written into the request. It stops nothing: when it cannot be made, the reason is said (never "no
-// difference"). A project without .agent-skill-chain/code-graph.json (at the base and at HEAD) has no section, and
+// the difference is written into the request. It stops nothing: when it cannot be made, the reason is said, marked 未確認
+// (never "no difference"). The base is checked out clean, without the packages the project installed: when the base and
+// the work tree declare the same dependencies (package.json and the lockfiles), the base's extractor resolves them from
+// the work tree's node_modules (linked, nothing installed or fetched); when they differ, the base side is 未確認. A project without .agent-skill-chain/code-graph.json (at the base and at HEAD) has no section, and
 // node:sqlite is never loaded for it: the code graph's modules are imported only after a configuration is found.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -116,7 +118,48 @@ export function diffLines({diff,base,head,baseNote=null,max=DIFF_MAX}){
  return lines;
 }
 /** The one line of a section that could not be made. */
-export const failureLine=reason=>`- コードグラフの差を出せない（${oneLine(reason,400)}）。差が無いとは読まない。止めない`;
+export const UNCONFIRMED='- 未確認：';
+export const failureLine=reason=>`${UNCONFIRMED}コードグラフの差を出せない（${oneLine(reason,400)}）。差が無いとは読まない（差が分からない）。止めない`;
+/** Whether the section's lines say the difference is unknown (a failure, or the base side not made), not "no difference". */
+export const codeGraphUnconfirmed=lines=>lines.some(line=>line.startsWith(UNCONFIRMED));
+
+// ---- The dependencies the extractors may import: what the project declares, and the packages the work tree installed.
+/** The files that declare a project's dependencies (npm, Yarn, pnpm, Bun), at any depth outside node_modules. */
+const DEPENDENCY_FILES=new Set(['package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','pnpm-workspace.yaml','bun.lock','bun.lockb']);
+export const isDependencyDeclaration=file=>{const parts=file.split('/');return DEPENDENCY_FILES.has(parts.at(-1))&&!parts.includes('node_modules');};
+/** The declarations that differ between the base commit and the work tree's files (those its node_modules was installed
+ * for, committed or not), sorted. Throws when Git cannot say (that is not "the same"). */
+function dependencyDifference(worktree,base){
+ const tracked=gitOut(worktree,['diff','--no-renames','--name-only','-z',base,'--']);
+ const untracked=gitOut(worktree,['ls-files','-z','--others','--exclude-standard']);
+ if(tracked===null||untracked===null)throw Error(`base（${base}）と作業 tree の依存の宣言を比べられない（git diff・git ls-files が失敗した）`);
+ return [...new Set([...tracked.split('\0'),...untracked.split('\0')].filter(Boolean).filter(isDependencyDeclaration))].sort(compare);
+}
+const lexists=file=>{try{fs.lstatSync(file);return true;}catch{return false;}};
+/**
+ * Links each node_modules of the work tree, beside a package.json the base declares, into the clean checkout of the base
+ * (only after the checkout was verified clean; its own .git/info/exclude hides the links from the file listing). Only
+ * when the declarations are the same: the packages are then the ones the base declares. {declared, linked}: the
+ * directories with a package.json, and those linked.
+ */
+function linkInstalledPackages(worktree,dir,base){
+ const listed=gitOut(worktree,['ls-tree','-r','-z','--name-only',base]);
+ if(listed===null)throw Error(`git ls-tree ${base} が失敗した`);
+ const declared=[...new Set(listed.split('\0').filter(f=>isDependencyDeclaration(f)&&f.split('/').at(-1)==='package.json').map(f=>path.posix.dirname(f)))].sort(compare);
+ const linked=[];
+ for(const at of declared){
+  const source=path.join(worktree,at,'node_modules'),target=path.join(dir,at,'node_modules');
+  let real;try{real=fs.realpathSync(source);if(!fs.statSync(real).isDirectory())continue;}catch{continue;}
+  if(lexists(target)||!fs.existsSync(path.dirname(target)))continue;
+  fs.symlinkSync(real,target,process.platform==='win32'?'junction':'dir');
+  linked.push(at);
+ }
+ if(linked.length){
+  fs.mkdirSync(path.join(dir,'.git','info'),{recursive:true});
+  fs.appendFileSync(path.join(dir,'.git','info','exclude'),'node_modules\n');
+ }
+ return {declared,linked};
+}
 
 // ---- Making the two graphs.
 function gitOut(cwd,args){
@@ -170,12 +213,22 @@ async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>
  }catch(error){return [heading,failureLine(`HEAD のコードグラフを作れない: ${error?.message??error}`)];}
  if(inBase){
   const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-code-graph-base-'));
+  let packages=null;
   try{
+   const differ=dependencyDifference(worktree,base);
+   if(differ.length){
+    // Packages other than the base declares could make another graph: no graph of the base, never a wrong difference.
+    const unknown=`${UNCONFIRMED}base 側の差（依存の宣言が違う: ${oneLine(differ.join('、'),300)}）。作業 tree に入れた package で base の抽出器が正しく動くとは言えないので、動かしていない。差が無いとは読まない（差が分からない）。止めない`;
+    return inHead?[heading,`- HEAD: ${counted(headSide.graph)}。base: 未確認`,unknown]:[heading,removedLine,unknown];
+   }
    const dir=path.join(root,'checkout');fs.mkdirSync(dir);
    cleanCheckout(worktree,dir,base,'code-graph diff');
+   packages=linkInstalledPackages(worktree,dir,base);
    baseSide=await side(dir,decide,modules);
   }catch(error){
-   const failed=failureLine(`base（${base}）のコードグラフを作れない: ${error?.message??error}`);
+   // A project that declares packages none of which the work tree installed: said, so that installing them is the next step.
+   const none=packages?.declared.length&&!packages.linked.length?'。作業 tree に node_modules が無いので、base の抽出器は package を使えなかった（依存を入れてから同じ命令で作り直す）':'';
+   const failed=failureLine(`base（${base}）のコードグラフを作れない: ${error?.message??error}${none}`);
    // A configuration removed at HEAD is said first, whether or not the base's graph could be made.
    return inHead?[heading,failed]:[heading,removedLine,failed];
   }
