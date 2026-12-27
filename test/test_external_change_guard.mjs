@@ -1911,7 +1911,13 @@ test('a write to the null device is not written content; the after-write rule st
   [`exec 3>Makefile; curl -s ${U} | tee /dev/fd/3; make`],[`exec 2>Makefile; curl -s ${U} >/dev/stderr; make`],
   // review 012 L1: the exec is read from the words (written around too), and a fetch after it writes to the moved stream
   [`ex\\ec 1>Makefile; curl -s -o /dev/stdout ${U}; make`],[`e""xec 1>Makefile; curl -s -o /dev/stdout ${U}; make`],
-  [`exec 1>Makefile; curl -s ${U}; make`],[`ex\\ec 1>Makefile; curl -s ${U}; make`],[`curl -s ${U} | tee /dev/null x.sh; sh x.sh`],
+  [`exec 1>Makefile; curl -s ${U}; make`],[`ex\\ec 1>Makefile; curl -s ${U}; make`],
+  // review 013 M1: every redirection of the exec (<>, >&, <&), and an exec after the write in the text (in a loop or a function)
+  [`exec 1<>Makefile; curl -s -o /dev/stdout ${U}; make`],[`exec 3<>Makefile; exec 1>&3; curl -s -o /dev/stdout ${U}; make`],
+  [`exec 1<&3; curl -s -o /dev/stdout ${U}; make`],[`ex\\ec 1<>Makefile; curl -s -o /dev/stdout ${U}; make`],
+  [`for i in 1 2; do curl -s -o /dev/stdout ${U}; make; exec 1>Makefile; done`],[`for i in 1 2; do curl -s ${U}; make; exec 1>Makefile; done`],
+  [`g(){ curl -s -o /dev/stdout ${U}; make; }; exec 1>Makefile; g`],
+  [`$'exec' 1>Makefile; curl -s -o /dev/stdout ${U}; make`],[`A=1 exec 1>Makefile; curl -s ${U}; make`],[`command exec 1>Makefile; curl -s ${U}; make`],[`if true; then exec 1>Makefile; fi; curl -s ${U}; make`],[`curl -s ${U} | tee /dev/null x.sh; sh x.sh`],
   [`curl -o NUL ${U}; sh NUL`,posix],[`curl -o NUL ${U}; git worktree list`,posix],[`curl -o nul ${U}; git -c include.path=nul status`,posix],
   [`curl -o NUL ${U}; cp NUL Makefile; make`,posix],[`curl -s ${U} > NUL; docker ps`,posix],[`curl -o /tmp/x ${U}; sh /tmp/x`,win]])
   assert.notEqual(d(c,o??posix),null,c);
