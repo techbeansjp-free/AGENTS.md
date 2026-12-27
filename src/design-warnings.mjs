@@ -38,8 +38,11 @@ export function scanScript(source,file){
  for(const parser of parsers){
   try{const {scriptParsers}=requireParser('../vendor/design-parser.mjs');const candidate=scriptParsers[parser].parse(text,{filepath:file});ast=candidate;if(!candidate.errors.length)break;}catch{/* try the other syntax when the caller supplied no filename */}
  }
- if(!ast)return {code:text,regexes,imports,complete:false};
+ if(!ast)return {code:text,regexes,imports,complete:false,importsComplete:false};
  let complete=ast.errors.length===0;
+ // #2640 (CodeRabbit): whether every import was read, apart from the regular expressions (a RegExp with flags that are not
+ // a literal leaves the imports read); an import whose specifier is not a literal is not read
+ let importsComplete=complete;
  // Git hunks number LF-delimited physical lines. Babel also counts CR, U+2028 and U+2029 as line breaks.
  // Its UTF-16 offsets refer to the original source, so map those offsets to Git lines for both checks.
  const lineStarts=[0];
@@ -56,7 +59,7 @@ export function scanScript(source,file){
  const recordImport=(node,spec)=>{
   if(typeof spec!=='string'||!/^\.{1,2}\/[^\n]+$/.test(spec))return;
   const line=lineAt(node.start);
-  if(line!==null)imports.push({spec,line});
+  if(line!==null)imports.push({spec,line});else importsComplete=false;
  };
  const recordRegex=(node,pattern,flags)=>{
   const line=lineAt(node.start),endLine=lineAt(node.end-1);
@@ -76,6 +79,7 @@ export function scanScript(source,file){
   const source=node.type==='TSImportType'?node.argument:node.source; // Babel 7 records a type import's literal in argument.
   if(['ImportDeclaration','ExportNamedDeclaration','ExportAllDeclaration','ImportExpression','TSImportType'].includes(node.type)&&source?.type==='StringLiteral')recordImport(node,source.value);
   if(node.type==='CallExpression'&&node.callee.type==='Import'&&node.arguments[0]?.type==='StringLiteral')recordImport(node,node.arguments[0].value);
+  if(node.type==='ImportExpression'&&source?.type!=='StringLiteral'||node.type==='CallExpression'&&node.callee.type==='Import'&&node.arguments[0]?.type!=='StringLiteral')importsComplete=false;
   // AST edges only, excluding comment attachments and position metadata. Iterative to bound the JS call stack.
   const children=[];
   for(const [name,value] of Object.entries(node)){
@@ -91,7 +95,7 @@ export function scanScript(source,file){
   code.push(text.slice(at,start),text.slice(start,end).replace(/[^\n\r]/g,' '));at=end;
  }
  code.push(text.slice(at));
- return {code:code.join(''),regexes,imports,complete};
+ return {code:code.join(''),regexes,imports,complete,importsComplete};
 }
 
 let regexParser;

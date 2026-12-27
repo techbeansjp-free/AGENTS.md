@@ -2682,7 +2682,7 @@ function wrote(bound,key,texts,raw){
   w.unknown=true;bound.writtenUnknown=true;bound.known?.delete(key);
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
-  if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
+  if(bound.fetched){bound.outside=true;if(tracing)traceWrote=true;if(!bound.cloning)bound.gitRead=true;}
   // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
   // t.py)
   else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0&&MODULE_EXT.test(key.slice(d)))(bound.unknownModules??=new Set()).add(key.slice(0,d));}
@@ -2699,7 +2699,10 @@ const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
 // as before.
 // #2640 (review 011 H1): only the null device and the standard streams hold no file; any other path under /dev may be one
 // (/dev/shm is a tmpfs). A stream is a file when an exec may have moved it (checkExternal), fail-closed.
+// CodeRabbit: only a target written as it is, with no expansion or glob ("/tmp/$D/../.." before the device's name may be a
+// file) and no .. (it follows a symbolic link before it: /tmp/l/.. before the device's name), is read as a device.
 const nullSink=(bound,raw)=>{
+ if(/[$`*?[\]{}]/.test(raw)||/(?:^|\/)\.\.(?:\/|$)/.test(raw))return false;
  const p=P.normalize(raw);
  return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
 };
@@ -2726,7 +2729,7 @@ const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容
 const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
 // #2640: git (its own rule in writtenUse) and the reserved words of the shell that are read as a command (for x in …,
 // select, case x in, done, fi, esac: they read no file; the command after if, while, until or { is read as itself)
-const AFTER_WRITE_SAFE=new Set(('for select case done fi esac git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
+const AFTER_WRITE_SAFE=new Set(('git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
  'host say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
  'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
 const LOADS=new Map([['curl',/^(?:--engine|--config|-[^-]*K)/],['wget',/^(?:--use-askpass|--config|--execute|-[^-]*e)/],['zip',/^(?:-TT|--unzip-command)/],
@@ -2770,8 +2773,12 @@ function writtenUse(cmd,v,bound,text){
  // #2640 (the decision on alternative 2, PR #2641 comment 8127860151): git asks after any content from outside, a clone
  // too (main passed git after a clone: a cloned file may be read as git's config by an assignment, -c, -C or a cd)
  if(n==='git'&&!fn&&(bound.gitRead||bound.outside))return WRITTEN_USE;
- if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
- if(bound.outside)tracing?.push({consumer:n,why:CLOSERS.has(cw[0])||Object.hasOwn(OPENERS,cw[0])?'shell-word':'data-program'});
+ // #2640: a reserved word of the shell that is read as a command (for, select, case, done, fi, esac) reads no file. Only
+ // as written, unquoted, where the command starts (CodeRabbit: "for", \for, command for or A=1 for run a program named
+ // for: they are judged as one)
+ const w0=cmd.words[0],reserved=/^(?:for|select|case|done|fi|esac)$/.test(cw[0])&&w0!==undefined&&word(w0)===cw[0]&&w0.adjacent-w0.start===cw[0].length;
+ if(bound.outside&&!reserved&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ if(bound.outside)tracing?.push({consumer:n,why:reserved?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
  // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
@@ -4137,7 +4144,7 @@ export function externalChangeDecision(input,options={}){
  let bound=fresh(false),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start
- if(bound.streamsMoved){if(tracing)tracing.length=0;bound=fresh(true);op=checkExternal(command,{cwd},0,bound);}
+ if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=fresh(true);op=checkExternal(command,{cwd},0,bound);}
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
@@ -4152,15 +4159,17 @@ export function externalChangeDecision(input,options={}){
 // #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was
 // written, the program and why it does not ask (a data program, or a reserved word of the shell); with no such command,
 // no content from outside was written.
-let tracing=null;
+let tracing=null,traceWrote=false;
 export function replayTrace(input,options={}){
- tracing=[];
+ tracing=[];traceWrote=false;
  try{
   externalChangeDecision(input,options);
-  // each command after the write with its reason, in order (consumer and why have the same number of words)
-  const all=k=>tracing.map(x=>x[k]).join(' ');
-  return tracing.length?{writer:'outside-write',consumer:all('consumer'),why:all('why')}:{writer:null,consumer:null,why:'no-outside-write'};
- }finally{tracing=null;}
+  // CodeRabbit: whether content from outside was written is kept apart from the commands after it (a write with no
+  // command after it, or one that asks before it is traced, is still a write). Each command after the write with its
+  // reason, in order: consumer is a list of program names (each redacted alone), why has as many words
+  if(!traceWrote&&!tracing.length)return {writer:null,consumer:null,why:'no-outside-write'};
+  return {writer:'outside-write',consumer:tracing.map(x=>x.consumer),why:tracing.length?tracing.map(x=>x.why).join(' '):null};
+ }finally{tracing=null;traceWrote=false;}
 }
 
 // #2560: the reasons that a reading gives for code that is all the text of files given to it (recordRuns: fed): its
