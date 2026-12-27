@@ -9,6 +9,7 @@ import {startedCommandDecision} from './edit-context.mjs';
 import {chainVerification} from './review-record.mjs';
 import {maskedFailure,noopTest} from './review-run.mjs';
 import {testSlotLease} from './test-slots.mjs';
+import {groupSpawnSync} from './test-process-group.mjs';
 import {GIT_NULL_DEVICE,LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
@@ -97,7 +98,9 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
    for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
    const fd=fs.openSync(log,'wx',0o600);
    started=Date.now();
-   try{p=argv?spawnSync(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000}):spawnSync(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000,shell:true});}
+   // In a process group of its own (as review-run's test): at the limit the whole group ends, no member is left after it,
+   // and local-check killed outright ends it too, since its slot is then freed for the next run.
+   try{p=argv?groupSpawnSync(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000}):groupSpawnSync(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000,shell:true});}
    finally{fs.closeSync(fd);}
   }finally{lease.release();}
   const testMs=Date.now()-started;

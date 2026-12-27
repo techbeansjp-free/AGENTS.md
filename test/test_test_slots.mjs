@@ -2,7 +2,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';import {setTimeout} from 'node:timers';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {testSlotLease,slotLock,slotSettings,slotDirectory,defaultSlots,concurrencyFor,processIdentity,HELD_ENV,CONCURRENCY_ENV} from '../src/test-slots.mjs';
+import {testSlotLease,slotLock,slotSettings,slotDirectory,defaultSlots,processIdentity,HELD_ENV} from '../src/test-slots.mjs';
 import {runVerification} from '../src/review-run.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
@@ -24,8 +24,6 @@ test('settings: the default is a quarter of the CPUs (at least 1); a value set a
  assert.equal(slotSettings({CI:'true'},8).slots,0);assert.equal(slotSettings({CI:'1',ASC_TEST_SLOTS:'2'},8).slots,2);for(const off of ['false','FALSE','0',''])assert.equal(slotSettings({CI:off},8).slots,2,`CI=${off}`);
  for(const bad of [{ASC_TEST_SLOTS:'-1'},{ASC_TEST_SLOTS:'two'},{ASC_TEST_SLOTS:'257'},{ASC_TEST_SLOT_WAIT_MS:'10'},{ASC_TEST_SLOT_WAIT_MS:'1.5'}])
   assert.throws(()=>slotSettings(bad,8),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/環境変数ASC_TEST_SLOT/.test(e.message),JSON.stringify(bad));
- // The CPUs but one, shared by the runs testing at once.
- assert.equal(concurrencyFor(1,8),7);assert.equal(concurrencyFor(2,8),3);assert.equal(concurrencyFor(3,8),2);assert.equal(concurrencyFor(9,8),1);assert.equal(concurrencyFor(1,1),1);
 });
 
 test('a run inside a slot, inside node:test, or with the slots off takes none and waits for none',t=>{
@@ -63,13 +61,13 @@ test('a held file that cannot be read counts as held; an old one that is not JSO
  assert.equal(fs.existsSync(unreadable),false);
 });
 
-test('a held slot gives the test command the slot and its parallelism, and is freed on release',t=>{
+test('a held slot gives the test command the slot (and no parallelism: no runner reads one), and is freed on release',t=>{
  const dir=scratch(t),lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'2'}),cpus:8});
  const info=lease.hold();
- assert.equal(info.skipped,null);assert.equal(info.slots,2);assert.equal(info.active,1);assert.equal(info.ahead,0);assert.equal(info.concurrency,7);
- const env=lease.env();assert.ok(fs.existsSync(env[HELD_ENV]));assert.equal(env[CONCURRENCY_ENV],'7');
+ assert.equal(info.skipped,null);assert.equal(info.slots,2);assert.equal(info.active,1);assert.equal(info.ahead,0);assert.equal('concurrency' in info,false);
+ const env=lease.env();assert.ok(fs.existsSync(env[HELD_ENV]));assert.deepEqual(Object.keys(env),[HELD_ENV]);
  const second=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'2'}),cpus:8}).hold();
- assert.equal(second.active,2);assert.equal(second.concurrency,3,'the second run testing at once gets half');
+ assert.equal(second.active,2);
  lease.release();assert.equal(fs.existsSync(env[HELD_ENV]),false);
  if(process.platform!=='win32')assert.equal(fs.statSync(path.join(dir,'slots')).mode&0o777,0o700);
 });
@@ -156,8 +154,8 @@ test('review-run runs its test inside a slot: the test gets the slot, the report
  const run=(command,io)=>{seen.push(io.env);fs.writeSync(io.stdio[1],'ℹ tests 1\nℹ pass 1\nℹ fail 0\n');return {status:0,signal:null};};
  const v=runVerification({worktree:r.dir,base:'HEAD',head:r.head,o:{testCommand:'node --test'},config:null,run,decide:()=>null,slot:lease});
  assert.equal(v.ok,true,v.message);
- assert.equal(seen.length,1);assert.ok(seen[0][HELD_ENV]);assert.equal(seen[0][CONCURRENCY_ENV],'7');
- assert.match(v.request[0],/成功（exit 0。ℹ tests 1、ℹ pass 1、ℹ fail 0。log: .*。試験\d+分\d+秒、試験の枠の待ち\d+分\d+秒（同時に流す数2、試験の開始時に1本、並列数の目安7）/);
+ assert.equal(seen.length,1);assert.ok(seen[0][HELD_ENV]);assert.equal(seen[0].ASC_TEST_CONCURRENCY,undefined);
+ assert.match(v.request[0],/成功（exit 0。ℹ tests 1、ℹ pass 1、ℹ fail 0。log: .*。試験\d+分\d+秒、試験の枠の待ち\d+分\d+秒（同時に流す数2、試験の開始時に1本）/);
  assert.match(v.shown,/^ASC review-run: test 成功（node --test。ℹ tests 1、ℹ pass 1、ℹ fail 0。試験\d+分\d+秒、試験の枠の待ち/);
  assert.ok(Number.isInteger(v.timing.slotWaitMs)&&v.timing.slotWaitMs>=0);assert.equal(v.timing.slots,2);assert.ok(Number.isInteger(v.timing.testMs));
  assert.deepEqual(files(path.join(slots,'slots','held')),[],'the slot is freed after the test');
@@ -202,7 +200,7 @@ process.stdout.write(JSON.stringify({ok:v.ok,message:v.message??null,timing:v.ti
  const waiting=ids.find(id=>!started().includes(id)),child=children[ids.indexOf(waiting)];
  await until(()=>/ASC: 試験の枠を待っている（同じ機械で同時に試験を流す数2を、2本が使っている。/.test(child.err),()=>`the waiting line of the third (stderr: ${child.err})`);
  assert.equal(started().length,2,'no third test while two hold the slots');
- for(const id of started()){const seen=JSON.parse(fs.readFileSync(path.join(log,`start-${id}`),'utf8'));assert.ok(seen.held,'the test runs with the slot it is in');assert.match(seen.concurrency,/^[1-9]\d*$/);}
+ for(const id of started()){const seen=JSON.parse(fs.readFileSync(path.join(log,`start-${id}`),'utf8'));assert.ok(seen.held,'the test runs with the slot it is in');assert.equal(seen.concurrency,null);}
  const first=started()[0];fs.writeFileSync(`${release}-${first}`,'');
  await until(()=>started().includes(waiting),'the third test starts once a slot is freed');
  assert.ok(fs.existsSync(path.join(log,`end-${first}`)));
@@ -265,7 +263,7 @@ test('local-check runs its test inside a slot (the test gets it; the record has 
  const lease=testSlotLease({env:machine(slots,{ASC_TEST_SLOTS:'2'}),cpus:8});
  const result=localCheck(r.dir,{head:r.head,base:r.head,decide:()=>null,slot:lease});
  assert.equal(result.passed,true,JSON.stringify(result));
- const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,'7');
+ const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,null);
  assert.ok(Number.isInteger(result.slotWaitMs)&&result.slotWaitMs>=0);assert.ok(Number.isInteger(result.testMs)&&result.testMs>=0);
  const record=JSON.parse(fs.readFileSync(result.evidence,'utf8'));assert.equal(record.slotWaitMs,result.slotWaitMs);assert.equal(record.testMs,result.testMs);
  assert.deepEqual(files(path.join(slots,'slots','held')),[],'the slot is freed');
@@ -274,11 +272,25 @@ test('local-check runs its test inside a slot (the test gets it; the record has 
  assert.equal(fs.existsSync(out),false,'the test did not run');
 });
 
+// local-check runs its test in a process group of its own (src/test-process-group.mjs): a process the test leaves behind
+// does not go on beside the next run's test once local-check has ended and its slot is free.
+test('local-check ends the processes its test leaves behind',{skip:process.platform==='win32'&&'no process groups'},t=>{
+ const work=scratch(t),pidFile=path.join(work,'left.pid'),script=path.join(work,'leaves.mjs');
+ fs.writeFileSync(script,`import fs from 'node:fs';import {spawn} from 'node:child_process';
+const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});c.unref();fs.writeFileSync(${JSON.stringify(pidFile)},String(c.pid));console.log('ℹ tests 1');`);
+ const r=declaredRepo(t,[process.execPath,script]);
+ const result=localCheck(r.dir,{head:r.head,base:r.head,decide:()=>null,slot:testSlotLease({env:machine(scratch(t),{ASC_TEST_SLOTS:'0'})})});
+ const left=Number(fs.readFileSync(pidFile,'utf8'));t.after(()=>{try{process.kill(left,'SIGKILL');}catch{/* ended */}});
+ assert.equal(result.passed,true,JSON.stringify(result));
+ let alive=true;try{process.kill(left,0);}catch{alive=false;}
+ assert.equal(alive,false,`the process the test left (${left}) must have ended with local-check's test`);
+});
+
 test("host-session's re-check gate runs the declared test inside a slot, and past the wait stops before it without using the re-check",async t=>{
  const out=path.join(scratch(t),'seen.json'),r=declaredRepo(t,[process.execPath,probeScript(t,out)]),slots=scratch(t);
  const lease=testSlotLease({env:machine(slots,{ASC_TEST_SLOTS:'2'}),cpus:8});
  const ran=await recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:lease});
- assert.equal(ran.ran,true);assert.ok(Number.isInteger(ran.timing.testMs)&&Number.isInteger(ran.timing.slotWaitMs));assert.equal(ran.timing.slots,2);assert.equal(ran.timing.activeAtStart,1);const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,'7');
+ assert.equal(ran.ran,true);assert.ok(Number.isInteger(ran.timing.testMs)&&Number.isInteger(ran.timing.slotWaitMs));assert.equal(ran.timing.slots,2);assert.equal(ran.timing.activeAtStart,1);const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,null);
  assert.deepEqual(files(path.join(slots,'slots','held')),[],'the slot is freed');
  fs.rmSync(out);
  await assert.rejects(recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:pastWait(t)}),/再確認を起動していない。宣言されたtest（.*）を始めていない。試験の枠を0分1秒待っても取れなかった.*再確認の回数は消費していない。/);

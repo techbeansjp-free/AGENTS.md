@@ -25,9 +25,7 @@
  * - ASC_TEST_SLOT_WAIT_MS: the longest wait for a slot (milliseconds, 1000..86400000; default two hours). Past it the
  *   run stops with the reason, and no test has run.
  * - ASC_TEST_SLOT_DIR: another directory for the slots (all runs of the machine must name the same one).
- * The test command gets ASC_TEST_CONCURRENCY: the CPUs but one, divided by the runs testing at that moment (at least 1).
- * A runner that cannot read it from the environment (node --test refuses --test-concurrency in NODE_OPTIONS) can be
- * given it in the project's test script.
+ * A slot limits how many runs test at once, not how many workers each run starts: the runner keeps its own default.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,15 +35,13 @@ import {spawnSync} from 'node:child_process';
 import {setTimeout} from 'node:timers';
 import {endedState,readStat,runningStart} from './proc-stat.mjs';
 
-export const HELD_ENV='ASC_TEST_SLOT_HELD',SLOTS_ENV='ASC_TEST_SLOTS',WAIT_ENV='ASC_TEST_SLOT_WAIT_MS',DIR_ENV='ASC_TEST_SLOT_DIR',CONCURRENCY_ENV='ASC_TEST_CONCURRENCY';
+export const HELD_ENV='ASC_TEST_SLOT_HELD',SLOTS_ENV='ASC_TEST_SLOTS',WAIT_ENV='ASC_TEST_SLOT_WAIT_MS',DIR_ENV='ASC_TEST_SLOT_DIR';
 export const DEFAULT_WAIT_MS=2*60*60*1000,MAX_SLOTS=256;
 const POLL_MS=1000,REPORT_EVERY_MS=60*1000,IDENTITY_TTL_MS=30*1000,LOCK_STALE_MS=60*1000,PROBE_TIMEOUT_MS=15000;
 
 const cpuCount=()=>typeof os.availableParallelism==='function'?os.availableParallelism():os.cpus().length;
 /** The default number of slots: a quarter of the CPUs, at least 1 (each run already uses about all of them). */
 export const defaultSlots=(cpus=cpuCount())=>Math.max(1,Math.floor(cpus/4));
-/** The parallelism a run gets while `active` runs (itself included) test: the CPUs but one, shared, at least 1. */
-export const concurrencyFor=(active,cpus=cpuCount())=>Math.max(1,Math.floor((cpus-1)/Math.max(1,active)));
 
 const settingError=message=>Object.assign(Error(message),{code:'ASC_TEST_SLOT_SETTING'});
 /** {slots, waitMs} from the environment; throws ASC_TEST_SLOT_SETTING on a value that is set and not valid. */
@@ -143,7 +139,7 @@ const remove=file=>{try{fs.unlinkSync(file);}catch{/* gone already */}};
 
 /**
  * A lease of one slot for the test of this run. hold() (synchronous) or holdAsync() waits for a slot and returns the
- * slot's facts: {skipped, slots, active, waitedMs, ahead, concurrency} (skipped: 'nested', 'node-test' or 'off', and
+ * slot's facts: {skipped, slots, active, waitedMs, ahead} (skipped: 'nested', 'node-test' or 'off', and
  * then no wait). env(): the variables the test command gets. release(): frees the slot (also when the process exits).
  * A wait past the limit throws ASC_TEST_SLOT_WAIT, with the reason. Options are for tests: env, dir, cpus, pid, identity,
  * now, sleep, report (where the waiting lines go: stderr by default), pollMs.
@@ -214,7 +210,7 @@ export function testSlotLease(options={}){
      fs.writeFileSync(file,JSON.stringify(s.record),{flag:'wx',mode:0o600});
      heldFile=file;remove(ticket);ticket=null;
      const waitedMs=now()-s.began,active=count+1;
-     info={skipped:null,slots:s.settings.slots,active,waitedMs,ahead:s.firstAhead,concurrency:concurrencyFor(active,cpus),dir};
+     info={skipped:null,slots:s.settings.slots,active,waitedMs,ahead:s.firstAhead,dir};
      if(s.lastReport!==null)report(`ASC: 試験の枠を取った（${seconds(waitedMs)}待った。同時に流す数${s.settings.slots}、いま${active}本）。`);
      return {done:true};
     }
@@ -239,7 +235,7 @@ export function testSlotLease(options={}){
  return {
   hold(){const s=start();if(s.done)return info;for(;;){try{if(attempt(s).done)return info;}catch(error){release();throw error;}(sleep??sleepSync)(pollMs);}},
   async holdAsync(){const s=start();if(s.done)return info;for(;;){try{if(attempt(s).done)return info;}catch(error){release();throw error;}await (sleep??sleepAsync)(pollMs);}},
-  env(){if(!info||info.skipped)return {};return {[HELD_ENV]:heldFile,[CONCURRENCY_ENV]:String(info.concurrency)};},
+  env(){if(!info||info.skipped)return {};return {[HELD_ENV]:heldFile};},
   get info(){return info;},
   release,
  };
@@ -248,5 +244,5 @@ export function testSlotLease(options={}){
 /** One line on the slot for a report: how long the run waited and how many tested at once (empty when none was taken). */
 export function slotNote(info){
  if(!info||info.skipped)return '';
- return `試験の枠の待ち${seconds(info.waitedMs)}（同時に流す数${info.slots}、試験の開始時に${info.active}本、並列数の目安${info.concurrency}）`;
+ return `試験の枠の待ち${seconds(info.waitedMs)}（同時に流す数${info.slots}、試験の開始時に${info.active}本）`;
 }
