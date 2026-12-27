@@ -215,8 +215,12 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  assert.equal(run.exit,0);
  // Every V8 range is kept, not only the functions': the block of a branch that did not run is there with count 0.
  const blocks=JSON.parse(fs.readFileSync(run.blocks,'utf8'));
- assert(blocks['src/math.mjs'].length>blocks['src/math.mjs'].filter(([s])=>s===0).length);
- assert(blocks['bin/cli.mjs'].some(([,,count])=>count>0),'the CLI the test started is kept too');
+ assert.equal(blocks.schema,'fn-test-graph-blocks/v2');
+ // Per process and per function, the function's own range first: not summed by range across processes.
+ const ranges=file=>blocks.files[file].flat(2);
+ assert(blocks.files['src/math.mjs'].every(p=>p.every(fn=>fn.length>=1)));
+ assert(ranges('src/math.mjs').length>ranges('src/math.mjs').filter(([s])=>s===0).length);
+ assert(ranges('bin/cli.mjs').some(([,,count])=>count>0),'the CLI the test started is kept too');
  const executed=new Map(run.executed);
  for(const id of [F('add'),F('twice'),F('viaCallback'),F('inc'),F('boxSize'),F('Box.size')])assert(executed.has(id),id);
  assert(!executed.has(F('unused')));

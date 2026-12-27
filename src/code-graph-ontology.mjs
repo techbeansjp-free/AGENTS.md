@@ -28,6 +28,8 @@ export const nodeKinds={
  step:'シナリオの 1 つの手順。BDD では Given、When、Then の 1 行',
  function:'ソースの関数。module の上の段（読み込んだ時に動く所）を含む。role は、その file の役割',
  helper:'試験だけが使う補助の関数。step の定義、試験の前後の処理、試験の file の中の関数を含む',
+ branch:'関数の中の分かれ目（if、switch、三項、短絡、optional chaining、引数の既定値、ループ、try）。条件は source のまま持ち、値は読まない',
+ arm:'分かれ目の枝の 1 つ。reachable は、関数の制御の流れ（code path）で届くか。字句の定数で届かない枝は false',
 };
 
 /**
@@ -43,6 +45,8 @@ export const requiredProps={
  process:{live:'boolean'},
  function:{role:'string',hash:'string'},
  helper:{role:'string',hash:'string'},
+ branch:{role:'string',branch:'string',condition:'string',hash:'string'},
+ arm:{role:'string',label:'string',reachable:'boolean'},
  port:{host:'string',loopback:'boolean'},
 };
 /** Further properties of a state whose held is stored. */
@@ -57,7 +61,13 @@ export const edgeKinds={
  guarded_by:edge(['operation'],['condition'],'処理の前に、共通の検査を必ず通る。何を断るかは読んでいない'),
  may_reach:edge(['operation','tool','function','test','helper'],['permission','condition','process','function','helper'],'呼び先を 1 つに決められない呼び出しの先で、確かめるか、動かすかもしれない'),
  calls:edge(['function','test','helper'],['function','helper'],'本文に、この関数を呼ぶ式があり、呼び先が 1 つに決まる。その式を通るかは読んでいない'),
- executed:edge(['test','scenario'],['function','helper'],'試験を動かした時に、この関数が 1 回以上実行された（V8 の coverage）。確かめた（assert）とは限らない'),
+ executed:edge(['test','scenario'],['function','helper','arm'],'試験を動かした時に、この関数か枝が 1 回以上実行された（V8 の coverage）。確かめた（assert）とは限らない'),
+ has_branch:edge(['function','test','helper'],['branch'],'関数の中に、この分かれ目がある'),
+ goes_to:edge(['branch'],['arm'],'分かれ目に来れば、必ずこの枝へ進む。他の枝が届かないか、finally'),
+ may_go_to:edge(['branch'],['arm'],'条件の値によって、この枝へ進むかもしれない'),
+ flows_to:edge(['function','test','helper','arm'],['branch'],'関数が始まるか枝に入ると、他の分かれ目も投げ得る所も通らずに、次にこの分かれ目へ着く'),
+ may_flow_to:edge(['function','test','helper','arm'],['branch'],'次にこの分かれ目へ着くかもしれない。途中で投げ得る所か、他の分かれ方がある'),
+ may_throw_to:edge(['function','test','helper','arm'],['arm'],'ここで投げた例外が、この catch か finally へ来るかもしれない'),
  granted_to:edge(['permission'],['role'],'役割に許す'),
  exposes:edge(['tool'],['operation'],'同じ操作を道具に出す'),
  excludes:edge(['exclusion'],['operation'],'道具に出さないと決めている'),

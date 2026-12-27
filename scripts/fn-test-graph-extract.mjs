@@ -229,6 +229,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
       const local=patternNames(p.value)[0];
       if(local)declare(unit,local,{import:{source:load.literal,name:keyName(p.key)}},whole);
      }
+     visit(node.id,node,'id',unit,cls);
      visit(init,node,'init',unit,cls);
      return;
     }
@@ -248,6 +249,8 @@ export function extractFile(file,text,role,{onNode=null}={}){
     }
     if(node.id.type==='Identifier'&&(init?.type==='ClassExpression'))return visitClass(init,node.id.name,unit);
     shadow(unit,patternNames(node.id),whole);
+    // A pattern's defaults are code too (a function in `const {f=()=>1}=x` is a unit).
+    if(node.id.type!=='Identifier')visit(node.id,node,'id',unit,cls);
     const call=init?.type==='AwaitExpression'?init.argument:init;
     if(call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:patternNames(node.id),callStart:call.start,at:node.start});
     visit(init,node,'init',unit,cls);
