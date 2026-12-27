@@ -26,7 +26,9 @@ import {fileURLToPath} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {MODULE} from './fn-test-graph-extract.mjs';
-import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,readConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
+import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
+
+const {TEST_SIDE}=roleSets();
 
 const fail=message=>{throw new BuildError(`fn-test-graph: ${message}`);};
 const compare=(a,b)=>a<b?-1:a>b?1:0;
@@ -40,7 +42,7 @@ function git(root,...args){const p=spawnSync('git',args,{cwd:root,encoding:'utf8
 function rangeIndex(graph){
  const index=new Map();
  for(const rec of graph.recs.values()){
-  const m=new Map(),testSide=['test','test-helper'].includes(graph.roleOf.get(rec.file));
+  const m=new Map(),testSide=TEST_SIDE.has(graph.roleOf.get(rec.file));
   rec.units.forEach((u,i)=>m.set(`${u.start}:${u.end}`,{id:rec.ids[i],hash:u.hash,module:i===0,testSide}));
   index.set(rec.file,m);
  }

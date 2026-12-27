@@ -338,6 +338,17 @@ test('a test is run alone only when Node can match its name to it alone; a bin i
 
 test('the role sets are the file graph\'s: a role changed there changes the function graph too',()=>{
  const sets=roleSets();
+ // No file of the function graph writes one of the file graph's role sets out again: each takes it from there.
+ const roles=new Set(['source','entry','vendor','test','test-helper','fixture','script','harness','doc','config']);
+ const same=(a,b)=>a.size===b.size&&[...a].every(x=>b.has(x));
+ const fileSets=[FILE_PARSED,FILE_RUNNABLE,FILE_TEST_SIDE,sets.PARSED,sets.TEST_SIDE];
+ for(const file of ['scripts/fn-test-graph.mjs','scripts/fn-test-graph-measure.mjs','scripts/fn-test-graph-extract.mjs']){
+  for(const [literal] of fs.readFileSync(path.join(ROOT,file),'utf8').matchAll(/\[\s*'[a-z-]+'(?:\s*,\s*'[a-z-]+')+\s*\]/g)){
+   const names=new Set([...literal.matchAll(/'([a-z-]+)'/g)].map(m=>m[1]));
+   if(![...names].every(n=>roles.has(n)))continue;
+   assert(!fileSets.some(set=>same(set,names)),`${file} writes the role set ${literal} again`);
+  }
+ }
  assert.equal(sets.RUNNABLE,FILE_RUNNABLE);
  assert.equal(sets.CODE,FILE_CODE);
  assert.deepEqual([...sets.PARSED].sort(),[...FILE_PARSED].filter(r=>r!=='vendor').sort());
