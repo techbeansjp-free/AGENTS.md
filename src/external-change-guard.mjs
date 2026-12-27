@@ -2940,7 +2940,7 @@ function recordWrites(cmd,vs,bound,text,piped){
    continue;
   }
   // gh, aws, gcloud and the like may write what they get from their service under a name not known (aws s3 cp, gh pr checkout)
-  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&positionals(cw.slice(1)).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
+  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&!ghNoFiles(n,cw,positionals(cw.slice(1)))&&positionals(cw.slice(1)).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
   // an archive or a patch after a fetch may unpack it from its standard input (curl … | tar xz)
   if(bound.fetched&&UNPACKER.test(n)){wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
@@ -2960,8 +2960,15 @@ function clones(n,cw){
  const ps=positionals(cw.slice(1));
  const copier=REMOTE_PATH_FETCHERS.test(n)||cw.slice(1).some(w=>REMOTE_PATH_FETCHERS.test(base(w)));
  return /^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
-  !operandsData(n,cw)&&ps.some(x=>URL_ARG.test(x)||USER_HOST_PATH.test(x)||copier&&REMOTE.test(x));
+  !operandsData(n,cw)&&!ghNoFiles(n,cw,ps)&&ps.some(x=>URL_ARG.test(x)||USER_HOST_PATH.test(x)||copier&&REMOTE.test(x));
 }
+// #2640: a URL that gh is given in a command group that writes no local file names an Issue, a PR or a project item
+// (gh issue view URL, gh project item-add --url URL), not a clone: its output is still from outside (fetches). The group is
+// its first positional word (an option value before it, gh --repo o/r issue, is not read: as before); checkout and
+// download (gh pr checkout, gh run download, gh release download) write files, and the other groups (repo, gist,
+// extension …) may clone or install code.
+const GH_NO_FILES=/^(?:issue|pr|project|label|search|browse|status|api|workflow|run|release|cache|secret|variable|ruleset)$/;
+const ghNoFiles=(n,cw,ps)=>n==='gh'&&!cw[0].includes('/')&&GH_NO_FILES.test(ps[0]??'')&&!ps.some(x=>/^(?:checkout|download)$/.test(x));
 // A command that fetches from another host (the above, curl, wget, ssh, a copy of a remote file): what is written after
 // it in the Bash command may come from there (writtenUse).
 const UNPACKER=/^(?:(?:g|bsd)?tar|unzip|7za?|unrar|cpio|g?patch)$/;
