@@ -30,13 +30,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {setTimeout,clearTimeout} from 'node:timers';
+import {setTimeout,clearTimeout,setInterval,clearInterval} from 'node:timers';
 import {endedState,readStat} from './proc-stat.mjs';
 
 /** How long the group has after SIGTERM, before SIGKILL. */
 export const TERM_GRACE_MS=10000;
 // After SIGKILL the group is waited on for at most this long; the members are then being reaped.
-const KILL_WAIT_MS=5000,POLL_MS=50;
+const KILL_WAIT_MS=5000,POLL_MS=50,PARENT_POLL_MS=500;
 const SELF=fileURLToPath(import.meta.url);
 
 /**
@@ -56,17 +56,20 @@ export function groupSpawnSync(command,args,options){
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-'))),resultFile=path.join(dir,'result.json');
  let r,text=null;
  try{
-  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile}),
+  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile,caller:process.pid}),
    // The helper's own stdout is not read (a preload may print there); its stderr is kept for a helper that fails.
    stdio:['pipe','ignore','pipe',...passed],encoding:'utf8',maxBuffer:1024*1024,
    // A last bound only: the helper itself ends the group at the limit and after the grace period.
    ...(timeout&&{timeout:timeout+graceMs+KILL_WAIT_MS+30000})});
   try{text=fs.readFileSync(resultFile,'utf8');}catch{/* no result */}
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
- if(r.error)return {status:null,signal:r.signal??null,error:r.error};
+ // A run cut at the limit names the signal sent there (SIGTERM), as spawnSync does: the leader may have ended before its
+ // exit was seen (a group already empty, Linux), or the helper itself was cut by its own bound and ended on that signal.
+ const cutSignal=(code,signal)=>signal??(code==='ETIMEDOUT'?'SIGTERM':null);
+ if(r.error)return {status:null,signal:cutSignal(r.error.code,r.signal),error:r.error};
  let out;try{out=JSON.parse(text);}catch{out=null;}
  if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
- return {pid:out.pid,status:out.status,signal:out.signal,...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+ return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
 }
 
 /**
@@ -91,7 +94,7 @@ export function liveMembers(pgid,procDir='/proc'){
 
 /** The helper: reads its order on stdin, writes one JSON result to the file the order names. */
 function main(){
- const {command,args,shell,timeout,graceMs,slots,resultFile}=JSON.parse(fs.readFileSync(0,'utf8'));
+ const {command,args,shell,timeout,graceMs,slots,resultFile,caller}=JSON.parse(fs.readFileSync(0,'utf8'));
  const report=result=>fs.writeFileSync(resultFile,JSON.stringify(result),{flag:'wx',mode:0o600});
  let child;
  try{child=spawn(command,args,{shell,stdio:slots,detached:true});}
@@ -109,13 +112,18 @@ function main(){
  const waitGone=(ms,done)=>{const until=Date.now()+ms;const check=()=>{if(!groupAlive()||Date.now()>=until)return done();later(POLL_MS,check);};check();};
  // A signal to the helper ends the group and waits for it, bounded, as the other paths do; a second signal adds nothing.
  const onSignal=signal=>{
-  if(stopping)return;stopping=true;finished=true;for(const t of timers)clearTimeout(t);timers.clear();
+  if(stopping)return;stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
   signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>process.exit(signal==='SIGINT'?130:signal==='SIGHUP'?129:143));
  };
  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
+ // #2606: the caller (review-run) killed outright (SIGKILL sends no signal here) leaves the helper with another parent.
+ // The test then ends with it, as on a signal: its slot of the machine-wide test slots (src/test-slots.mjs) is freed when
+ // the caller is gone, so its test must not go on beside the next one. The caller names its own pid in the order: a
+ // caller killed before the helper first reads its parent is seen too (the parent is then already another process).
+ const parent=Number.isSafeInteger(caller)?caller:process.ppid,watch=setInterval(()=>{if(process.ppid!==parent)onSignal('SIGTERM');},PARENT_POLL_MS);
  // groupLeft: the group still had members when the wait after SIGKILL ended (its stop is not confirmed).
  const finish=extra=>{
-  if(finished)return;finished=true;for(const t of timers)clearTimeout(t);
+  if(finished)return;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);
   for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.off(name,onSignal);
   report({pid:child.pid,status:exit?.code??null,signal:exit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
   // The result is written: a direct child still there (groupLeft) must not hold the helper to the outer limit.

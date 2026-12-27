@@ -16,6 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
+import {testSlotLease,slotNote} from './test-slots.mjs';
 import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
@@ -1687,7 +1688,7 @@ const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
  * (the in-process option recheckTestBound, for tests only). */
-export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound}){
+export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound,slot=null}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
@@ -1699,19 +1700,28 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
   timeoutMs=limit.ms;
  }
- const started=Date.now();
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
- // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
- const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,...bound?{bound}:{}});
+ // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
+ const lease=slot??testSlotLease({label:root});let run,slotInfo,started;
+ try{
+  try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
+  started=Date.now();
+  // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
+  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{}});
+ }finally{lease.release();}
+ // The time the test took and its wait for the slot, apart (a record for the report; nothing decides on it).
+ const timing={testMs:Date.now()-started,slotWaitMs:slotInfo?.waitedMs??null,slots:slotInfo?.slots??null,activeAtStart:slotInfo?.active??null};
+ const note=slotNote(slotInfo);
+ process.stderr.write(`ASC: 再確認の前のtest（${shown}）: 試験${Math.round(timing.testMs/1000)}秒${note?`、${note}`:''}。\n`);
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
-  return {ran:false,unconfirmed:`起動できない（${run.error}）`};
+  return {ran:false,unconfirmed:`起動できない（${run.error}）`,timing};
  }
  const after=state();
  if(!run.timedOut&&run.code!==0){
@@ -1729,9 +1739,9 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
   const extend=timeoutMs<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`;
   process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
-  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
+  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
  }
- return {ran:true};
+ return {ran:true,timing};
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
@@ -1819,7 +1829,8 @@ export async function runHostSession(options){
  // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
  // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
  const headNote=rules=>host==='codex'?`Use absolute paths (or git -C targetDirectory). ${rules} Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.`:`Use absolute paths. ${rules} Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.`;
- const prompt=fs.readFileSync(options.promptFile,'utf8');
+ // #2611 (5): the digest of the bytes read here is the request this review was asked with (status.json promptSha256).
+ const promptBytes=fs.readFileSync(options.promptFile),prompt=promptBytes.toString('utf8'),promptSha256=createHash('sha256').update(promptBytes).digest('hex');
  // #2179: a parent passed the null device (an empty request) as the request file.
  if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
@@ -1972,7 +1983,7 @@ export async function runHostSession(options){
  // the size of its request, for the cost of splitting.
  if(part){state.split={root:part.root,index:part.index,count:part.count,name:part.name};state.requestBytes=Buffer.byteLength(request);}
  // The request file of this run, for the next re-check command in the result (remediationNote).
- if(review)state.promptFile=path.resolve(options.promptFile);
+ if(review){state.promptFile=path.resolve(options.promptFile);state.promptSha256=promptSha256;}
  // (CodeRabbit 5th on cddaf73c3) The Git directory of the reviewed worktree, so merge-check reads the record of that
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
  if(targetHead){const gitDir=gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']));try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}

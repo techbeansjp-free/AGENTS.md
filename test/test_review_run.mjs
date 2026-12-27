@@ -87,7 +87,11 @@ test('HEAD unchanged: no launch, the last result again; a fix commit makes the n
  assert(reviewStatusLists(recheck.stdout).some(w=>w[0]?.endsWith('/001/review/status.json')&&w[1]?.endsWith('/002/review/status.json')),'the chain in order for merge-check');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix M1 again');
  const second=await f.run([]);assert.equal(f.launches().length,3);assert.equal(second.exitCode,0);
- assert.match(second.stdout,/次: 2回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する/);
+ assert.match(second.stdout,/次: 2回目の再確認でもHigh・Mediumが残った。残った指摘を判断者へ報告する/);
+ // #2611 (4): the way on after the limit is --restart after the fix commit, which checks its conditions itself.
+ assert.match(second.stdout,/同じ命令に--restart（[^）]*）を付けて実行する/);
+ // #2611 (4): the line names --restart as the way on after the fix commit (the decision owner allowing), but no command to
+ // run now: nothing re-checks this HEAD again.
  assert(!second.stdout.split('\n').find(l=>l.startsWith('次: ')).includes('review-run'),'no command to run again');
  assert.equal(second.stdout.split('\n').at(-1),'ASC review-run: 未解決: M1。完了ではない。次の1つ: 残った指摘を判断者へ報告する（再確認はもう起動しない）');
  assert(!second.stdout.includes('成立しない'),'no dispute path after the last re-check');
@@ -290,7 +294,8 @@ test('#2348 convergence: a verified same-kind new finding routes host-session an
  fs.appendFileSync(path.join(f.repo,'lib/calc.mjs'),'// design candidate\n');
  const pre=await runReviewRun([f.repo,'--pre-commit','--base','main'],f.deps);
  assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/設計の見直しに切り替え/);
- assert.equal(f.testRuns(),beforeTests);assert.equal(f.launches().length,beforeLaunch);
+ // #2611 (2): --pre-commit runs and records the test there, and still stops before the commit and the Reviewer.
+ assert.equal(f.testRuns(),beforeTests+1);assert.equal(f.launches().length,beforeLaunch);
  assert.equal((await f.run(['--restart'])).exitCode,2,'cannot erase the open chain by restarting');
 });
 

@@ -1904,7 +1904,8 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  // (CodeRabbit 3rd on 970122229) The gate's result reaches the in-process caller (review-run records it).
  const gates=[];
  const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300,onRecheckTest:gate=>gates.push(gate)}));
- assert.deepEqual(gates,[{ran:true,unconfirmed:'300 msで終わらない'}]);
+ // #2606: the gate also gives its test time and slot wait (no slot inside node:test).
+ assert.deepEqual(gates.map(g=>({ran:g.ran,unconfirmed:g.unconfirmed})),[{ran:true,unconfirmed:'300 msで終わらない'}]);assert.ok(gates.every(g=>Number.isInteger(g.timing?.testMs)));
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('（300 ms）で終わらず止めた')&&line.includes('経過')&&line.includes('testTimeoutMs')&&line.includes('未確認')),errors.join(''));
  // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
@@ -1916,7 +1917,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const sGates=[],wrote=boundAt(()=>s.runLines().includes('wrote'));
  const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300,recheckTestBound:wrote.bound,onRecheckTest:gate=>sGates.push(gate)}));
  assert(wrote.atEvent(),`the run did not leave report.out within the ${WAIT_BOUND_MS} ms bound for a stuck run (not the result under test)`);
- assert.deepEqual(sGates,[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
+ assert.deepEqual(sGates.map(g=>({ran:g.ran,unconfirmed:g.unconfirmed})),[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
  assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
  assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
  // #2179 review M1: a command that cannot start stops (linux, darwin) with no output and no round used; on Windows (npm's
