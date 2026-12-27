@@ -137,8 +137,13 @@ test('the stub reaches every import form of node:fs; a source that loads fs/prom
   assert.equal(stubReaches(src),true,src);
  for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')"])assert.equal(stubReaches(src),false,src);
  // a function copied out of node:fs when a module is loaded, or fs.promises, is not reached by the stub: refused
- for(const src of ['const {statSync}=fs;','let st = fs.statSync;','fs.promises.stat(p);',"const {statSync}=require('fs');","const { readFileSync } = require(\"node:fs\");","import {promises} from 'node:fs';","import fs,{promises as p} from 'fs';"])assert.equal(stubReaches(src),false,src);
- assert.equal(stubReaches('const st=fs.statSync(p);'),true);
+ for(const src of ["import fs from 'fs';const {statSync}=fs;","import fs from 'fs';let st = fs.statSync;","import fs from 'fs';fs.promises.stat(p);","const {statSync}=require('fs');","const { readFileSync } = require(\"node:fs\");","import {promises} from 'node:fs';","import fs,{promises as p} from 'fs';",
+  // the counterexamples of review 005: another name, a namespace, require without a binding, import() (the allowlist refuses the whole class)
+  "import nodeFs from 'node:fs'; const {statSync}=nodeFs;","import * as F from 'fs'; const st=F.statSync;","const st=require('fs').statSync;","const p=require('fs').promises;","const {statSync}=await import('node:fs');",
+  "import fs from 'fs'; use(fs);","import fs from 'fs'; fs['statSync'](p);","import {statSync} from 'fs'; const s=statSync;","import fs from 'fs'; fs.statSync.call(null,p);","export {statSync} from 'fs';",
+  "const m=require(name);","await import(name);","import fs from 'fs'; fs.promises.stat(p);","import fs from 'node:fs'; const x={fs};","import fs from 'node:fs'; (("])assert.equal(stubReaches(src),false,src);
+ for(const src of ["import fs from 'node:fs'; const x={fs:1}; x.fs; fs.statSync(p); fs?.readFileSync(p);","import {statSync as st} from 'fs'; st(p);","const fs=require('node:fs'); fs.lstatSync(p);","import path from 'node:path'; path.join(a);"])assert.equal(stubReaches(src),true,src);
+ assert.equal(stubReaches("import fs from 'fs';const st=fs.statSync(p);"),true);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
  for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
  for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);

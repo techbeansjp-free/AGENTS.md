@@ -92,12 +92,70 @@ export function withFs(stub,f){
 }
 
 // --- decisions ---
-// The stub reaches every form that loads node:fs (withFs) at the time of a call. It does not reach another module of
-// the file system (fs/promises, fs.promises; the guard reads synchronously) nor a function copied out of node:fs when
-// a module is loaded (const {statSync}=fs or =require('fs'), const st=fs.statSync, import {promises}): a module that does
-// either is refused, so the replay stays deterministic.
+// The stub reaches node:fs (withFs) only where a function of it is looked up at the time of a call. stubReaches is an
+// allowlist on the AST, fail-closed: a binding of node:fs (import default, namespace or named, or const x=require('fs'))
+// may only be called (fs.statSync(p), statSync(p)); every other use of it (destructuring, a read that is not a call,
+// .promises, passing it on), fs/promises or another subpath, a require or import() of fs in any other form, an import()
+// or require whose name is not a literal, and a source that does not parse are refused, so the replay stays
+// deterministic.
+const FS_NAME=/^(?:node:)?fs$/,FS_ANY=/^(?:node:)?fs(?:\/|$)/;
+const isRequire=n=>n?.type==='CallExpression'&&n.callee.type==='Identifier'&&n.callee.name==='require';
+const literalArg=n=>n.arguments.length===1&&n.arguments[0].type==='StringLiteral'?n.arguments[0].value:null;
 export function stubReaches(src){
- return !/['"](?:node:)?fs\/[^'"]*['"]|\bfs\.promises\b|\b(?:const|let|var)[ \t]*\{[^}]*\}[ \t]*=[ \t]*(?:fs\b|require[ \t]*\([ \t]*['"](?:node:)?fs['"])|=[ \t]*fs\.[A-Za-z]+\b(?![ \t]*\()|\{[^}]*\bpromises\b[^}]*\}[ \t]*from[ \t]*['"](?:node:)?fs['"]/.test(src);
+ let ast;
+ try{ast=parse(src,{sourceType:'module',allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true});}catch{return false;}
+ const objects=new Set(),functions=new Set(),declared=new Set();
+ let ok=true;
+ const visit=(n,f,parent=null,key=null)=>{
+  if(!n||typeof n.type!=='string')return;
+  f(n,parent,key);
+  for(const k of Object.keys(n)){
+   if(k==='loc'||k==='start'||k==='end'||k==='leadingComments'||k==='trailingComments'||k==='innerComments'||k==='extra')continue;
+   const c=n[k];
+   if(Array.isArray(c))for(const x of c)visit(x,f,n,k);else if(c&&typeof c==='object')visit(c,f,n,k);
+  }
+ };
+ // 1: the bindings of node:fs, and the forms that are refused wherever they are
+ visit(ast.program,(n,parent)=>{
+  if((n.type==='ImportDeclaration'||n.type==='ExportNamedDeclaration'||n.type==='ExportAllDeclaration')&&n.source&&FS_ANY.test(n.source.value)){
+   if(n.type!=='ImportDeclaration'||!FS_NAME.test(n.source.value)){ok=false;return;}
+   for(const sp of n.specifiers){
+    if(sp.type==='ImportSpecifier'){const name=sp.imported.type==='Identifier'?sp.imported.name:sp.imported.value;if(name==='promises'||name==='default'){ok=false;return;}functions.add(sp.local.name);}
+    else objects.add(sp.local.name);
+    declared.add(sp.local);
+   }
+  }
+  if(n.type==='ImportExpression'||n.type==='CallExpression'&&n.callee.type==='Import'){const a=n.source??n.arguments?.[0];if(a?.type!=='StringLiteral'||FS_ANY.test(a.value))ok=false;}
+  if(isRequire(n)){
+   const name=literalArg(n);
+   if(name===null)ok=false;
+   else if(FS_ANY.test(name)){
+    if(FS_NAME.test(name)&&parent?.type==='VariableDeclarator'&&parent.init===n&&parent.id.type==='Identifier'){objects.add(parent.id.name);declared.add(parent.id);}
+    else ok=false;
+   }
+  }
+ });
+ if(!ok)return false;
+ // 2: every reference to a binding is a call (or a call of one of its functions)
+ visit(ast.program,(n,parent,key)=>{
+  if(n.type!=='Identifier'||declared.has(n)||!(objects.has(n.name)||functions.has(n.name)))return;
+  // a name that is not a reference: a property, a key, a label, or the name an import gives
+  if(parent&&(parent.type==='MemberExpression'||parent.type==='OptionalMemberExpression')&&key==='property'&&!parent.computed)return;
+  if(parent&&(parent.type==='ObjectProperty'||parent.type==='ObjectMethod'||parent.type==='ClassMethod'||parent.type==='ClassProperty')&&key==='key'&&!parent.computed&&!(parent.shorthand&&parent.type==='ObjectProperty'))return;
+  if(parent&&(parent.type==='ImportSpecifier'||parent.type==='ExportSpecifier')&&key!=='local')return;
+  if(parent&&(parent.type==='LabeledStatement'||parent.type==='BreakStatement'||parent.type==='ContinueStatement'))return;
+  const callee=parent&&(parent.type==='CallExpression'||parent.type==='OptionalCallExpression')&&key==='callee';
+  if(functions.has(n.name)){if(!callee)ok=false;return;}
+  // fs.<name> is checked as a member: it must be a call
+  if(parent&&(parent.type==='MemberExpression'||parent.type==='OptionalMemberExpression')&&key==='object')return;
+  ok=false;
+ });
+ visit(ast.program,(n,parent,key)=>{
+  if(!(n.type==='MemberExpression'||n.type==='OptionalMemberExpression')||n.object.type!=='Identifier'||!objects.has(n.object.name))return;
+  const callee=parent&&(parent.type==='CallExpression'||parent.type==='OptionalCallExpression')&&key==='callee';
+  if(n.computed||n.property.type!=='Identifier'||n.property.name==='promises'||!callee)ok=false;
+ });
+ return ok;
 }
 /** The local modules that file loads, itself included (static and dynamic imports of a relative path), transitively. */
 export function localImports(file){
@@ -119,7 +177,8 @@ export async function loadGuard(root,{realFs=false}={}){
  FRAGMENTS.set(mod,reasonFragments(localImports(entry)));
  return mod;
 }
-/** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}. */
+/** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}; on an exception reason is
+ * null and error is the class name of the exception (its message is dropped). */
 export function decide(mod,row,{realFs=false}={}){
  const input={tool_name:row.tool??'Bash',tool_input:{command:row.command},cwd:row.cwd??undefined};
  const run=()=>{
