@@ -380,7 +380,7 @@ export function fileBranches(rec,facts,babel){
  };
  // An arm is taken by the edges from the segments its condition is read in into the segments it starts in.
  const armEdges=(b,a)=>{const region=new Set(b.region??b.decision),out=new Set();for(const s of a.segments)for(const p of prevOf.get(s)??[])if(region.has(p))out.add(`${p}>${s}`);return out;};
- // The calls whose callee is not read (not an operation of the label set): any of them may check (stage 3 reads them).
+ // The calls whose callee is not read (not an operation of the label set) may each check; stage 3 reads them.
  const callsByPath=new Map();
  for(const c of facts.occurrences)if(c.class==='call'&&!c.op&&reachable(c.segments)){if(!callsByPath.has(c.path))callsByPath.set(c.path,[]);callsByPath.get(c.path).push(c);}
  /**
