@@ -49,7 +49,10 @@ function project(t,{installed=true}={}){
 test('the base extractor imports a package the work tree installed when both declare the same dependencies',async t=>{
  const s=project(t);
  s.write('graph.json',JSON.stringify(graph(['operation:send','operation:refund'])));const head=s.commit();
- // In a temporary directory of its own: only this run's checkout of the base counts, not another test's in use.
+ // In a temporary directory of its own: only this run's checkout of the base counts, not another test's in use. A
+ // non-empty checkout of another run, in the machine's temporary directory meanwhile, does not count.
+ const other=tempDir('asc-code-graph-base-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(other,'checkout'));fs.writeFileSync(path.join(other,'checkout','in-use'),'x');
  const {lines,left}=await withOwnTmp(async tmp=>{
   const made=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
   return {lines:made,left:fs.readdirSync(tmp).filter(n=>n.startsWith('asc-code-graph-base-'))};
