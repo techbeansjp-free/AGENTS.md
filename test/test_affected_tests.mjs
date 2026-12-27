@@ -23,8 +23,8 @@ const FILES={
  'test/test_add.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {add} from '../src/a.mjs';\ntest('adds',()=>{assert.equal(add(1,2),3);});\n",
  'test/test_limit.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {LIMIT} from '../src/b.mjs';\ntest('limit',()=>{assert.equal(LIMIT,3);});\n",
  'test/test_over.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {over} from '../src/b.mjs';\ntest('over',()=>{assert.equal(over(4),true);});\n",
- // Starts the CLI by a computed path: its static reach is incomplete, only a measurement says what it runs.
- 'test/test_spawn.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';\nconst cli=['src','cli.mjs'].join('/');\ntest('cli',()=>{assert.equal(spawnSync(process.execPath,[cli,'3'],{encoding:'utf8'}).stdout.trim(),'2');});\n",
+ // Starts the CLI by a computed path that no string names (a named path is read as data): its static reach is incomplete, only a measurement says what it runs.
+ 'test/test_spawn.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';\nconst cli=String.fromCharCode(115,114,99)+'/cli.mjs';\ntest('cli',()=>{assert.equal(spawnSync(process.execPath,[cli,'3'],{encoding:'utf8'}).stdout.trim(),'2');});\n",
  'test/test_e2e_pack.mjs':"import test from 'node:test';\ntest('pack',()=>{});\n",
  'test/helpers/h.mjs':'export const h=1;\n',
  'test/native/n.mjs':'export const n=1;\n',
@@ -354,4 +354,41 @@ test('a test file npm test does not run itself (a step definition) that the chan
  fs.writeFileSync(none,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit:base,dirty:false,runs:runs.map(x=>({...x,executed:[]}))}));
  assert.match(select(root,{env,measurement:none}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
  assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
+});
+
+test('a test that reads the repository\'s own files as data, not by an edge of the graph, is chosen when they change',t=>{
+ const files={...FILES,
+  // Takes the repository's directory and reads every source file: chosen for any changed code file.
+  'test/test_scan.mjs':"import test from 'node:test';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';\nconst root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');\ntest('scan',()=>{for(const f of fs.readdirSync(path.join(root,'s'+'rc')))fs.readFileSync(path.join(root,'s'+'rc',f));});\n",
+  // The same through the current directory (npm test runs at the root) and through a call on '.'.
+  'test/test_cwd.mjs':"import test from 'node:test';import fs from 'node:fs';\ntest('cwd',()=>{fs.readdirSync(process.cwd());});\n",
+  'test/test_dot.mjs':"import test from 'node:test';const check=dir=>dir;\ntest('dot',()=>{check('.');'a.b'.split('.');});\n",
+  // Names one file: chosen when that file changes, not for another.
+  'test/test_names.mjs':"import test from 'node:test';import fs from 'node:fs';\nconst file='src/a.mjs';\ntest('names',()=>{fs.readFileSync(file,'utf8');});\n",
+  'test/test_url.mjs':"import test from 'node:test';import fs from 'node:fs';\ntest('url',()=>{fs.readFileSync(new URL('../src/a.mjs',import.meta.url),'utf8');});\n",
+  // A helper that takes the directory: every test file that imports it.
+  'test/helpers/root.mjs':"import path from 'node:path';\nexport const ROOT=path.resolve(import.meta.dirname,'..','..');\n",
+  'test/test_via_helper.mjs':"import test from 'node:test';import {ROOT} from './helpers/root.mjs';\ntest('via',()=>{void ROOT;});\n",
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const r=select(root,{env});
+ assert.deepEqual(r.fallback,[]);
+ for(const f of ['test/test_scan.mjs','test/test_cwd.mjs','test/test_dot.mjs','test/test_via_helper.mjs'])assert(whyOf(r,f).some(w=>w.startsWith('リポジトリの file を読む')),f);
+ assert(whyOf(r,'test/test_via_helper.mjs').some(w=>w.includes('test/helpers/root.mjs')));
+ for(const f of ['test/test_names.mjs','test/test_url.mjs','test/test_add.mjs'])assert(!chosen(r).includes(f),`${f} reads only src/a.mjs`);
+ write(root,'src/b.mjs',files['src/b.mjs']);
+ write(root,'src/a.mjs',files['src/a.mjs'].replace('a-b','-b+a'));
+ const a=select(root,{env});
+ for(const f of ['test/test_names.mjs','test/test_url.mjs'])assert.deepEqual(whyOf(a,f),['リポジトリの file を読む（'+f+' が src/a.mjs を名指す）'],f);
+});
+
+test('a step definition that reads the repository is run through its runner: from the measurement, or every test file',t=>{
+ const files={...FILES,
+  'test/steps/read.mjs':"import fs from 'node:fs';\nexport function step(){return fs.readdirSync(process.cwd());}\n",
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs','test/native/*.mjs','test/steps/**'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/read\.mjs）/);
 });

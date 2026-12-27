@@ -15,6 +15,10 @@
  * - the test files a known miss (.agent-skill-chain/fn-test-graph.json, check missed-function) lists for a changed
  *   function;
  * - the changed test files;
+ * - the test files that read the repository's own files as data (repositoryReaders): a test, or a helper or step it
+ *   imports, that takes the repository's directory from where it is (import.meta, __dirname, process.cwd(), a call on
+ *   '.') is chosen for every changed code file; one that names a path of the repository in a string (a tracked file or
+ *   directory, or new URL('<path>', import.meta.url)) is chosen when a changed file is that path or under it;
  * - always: the test files the configuration lists (.agent-skill-chain/affected-tests.json, always: the ones that run the
  *   package as a user would), and the test files whose static reach is incomplete (a process started or a module loaded
  *   by a computed name, eval) and that have no usable run in the measurement, or whose body changed since it.
@@ -148,6 +152,58 @@ function incompleteTests(graph,testFiles){
  return new Set([...reach(graph.unread.map(u=>u.node),reverse)].map(id=>fileOf.get(id)).filter(f=>testFiles.has(f)));
 }
 
+/** Forms by which a file takes the repository's own directory, whatever it then reads from it. */
+const ROOT_ANCHOR=/\bimport\.meta\.(?:url|dirname|filename)\b|\b__dirname\b|\b__filename\b|\bprocess\.cwd\s*\(/;
+const URL_OF=/new URL\(\s*(['"`])([^'"`$]*)\1\s*,\s*import\.meta\.url\s*\)/g;
+const QUOTED=/(['"`])([^'"`\s$\\]+)\1/g;
+/** A call whose first argument is the current directory (the repository when npm test runs), string methods aside. */
+const DOT_ARG=/([A-Za-z_$][\w$]*)\s*\(\s*(['"`])\.\/?\2\s*[,)]/g;
+const STRING_METHODS=new Set(['split','join','startsWith','endsWith','includes','indexOf','lastIndexOf','replace','replaceAll','padStart','padEnd','at','concat','search','match','matchAll']);
+/**
+ * The test files and helpers that read the repository's own files as data, not by importing or running them (a check
+ * of every source file, a test that parses a document): no edge of the graph reaches them from a changed file.
+ * Read from the text, on the safe side: `root` when the file takes the repository's directory in any form (it may read
+ * anything under it), and the paths it names in strings (a tracked file or directory; new URL('<path>',
+ * import.meta.url), which names one path and is not counted as taking the directory). A comment counts too: reading
+ * more is safe, reading less is a miss.
+ */
+export function repositoryReaders(root,files,graph){
+ const tracked=new Set(files),dirs=new Set();
+ for(const f of files){const parts=f.split('/');for(let i=1;i<parts.length;i++)dirs.add(parts.slice(0,i).join('/'));}
+ const readers=new Map();
+ for(const file of files){
+  const role=graph.roleOf.get(file);
+  if((role!=='test'&&role!=='test-helper')||!CODE.test(file))continue;
+  let text;
+  try{text=fs.readFileSync(path.join(root,file),'utf8');}catch{continue;}
+  let rootDir=false;
+  const paths=new Set();
+  const rest=text.replace(URL_OF,(_,_q,rel)=>{
+   const at=path.posix.normalize(path.posix.join(path.posix.dirname(file),rel||'.'));
+   if(at==='.'||at==='./'||at.startsWith('..'))rootDir=true;else paths.add(at.replace(/\/$/,''));
+   return '';
+  });
+  if(ROOT_ANCHOR.test(rest))rootDir=true;
+  for(const m of rest.matchAll(DOT_ARG))if(!STRING_METHODS.has(m[1]))rootDir=true;
+  for(const m of rest.matchAll(QUOTED)){const name=m[2].replace(/^\.\//,'').replace(/\/$/,'');if(tracked.has(name)||dirs.has(name))paths.add(name);}
+  if(rootDir||paths.size)readers.set(file,{root:rootDir,paths});
+ }
+ return readers;
+}
+/** Whether a reader reads a changed file. */
+const reads=(reader,file)=>reader.root||[...reader.paths].some(p=>file===p||file.startsWith(`${p}/`));
+/** Every file that imports one of the given files, through any number of files, the given files included. */
+function importersOf(graph,start){
+ const parsed=new Set(graph.recs.keys()),back=new Map();
+ for(const rec of graph.recs.values()){
+  const sources=[...rec.imports.map(i=>i.source),...rec.stars,...[...rec.exports.values()].flatMap(e=>[e.import?.source,e.ns].filter(Boolean))];
+  for(const source of sources){const to=resolveSource(source,rec.file,parsed);if(!to)continue;if(!back.has(to))back.set(to,new Set());back.get(to).add(rec.file);}
+ }
+ const seen=new Set(start),queue=[...start];
+ while(queue.length)for(const from of back.get(queue.pop())??[])if(!seen.has(from)){seen.add(from);queue.push(from);}
+ return seen;
+}
+
 /**
  * The measurement, checked against the base and the tree: made at the base, with nothing uncommitted, and every
  * recorded body of a file the change did not touch the same now. Returns the fallback reason, or the runs to use.
@@ -197,13 +253,14 @@ export function select(root,{measurement=null,env=process.env}={}){
   // An always entry that matches no test file of npm test (renamed, removed, misspelt) would drop that test silently.
   for(const a of config.always)if(!result.all.some(f=>a.test(f)))fallBack(`${CONFIG_FILE} の always の ${a.glob} に当たる試験の file が無い（改名・削除・書き誤り）。直すまで絞らない`);
   const selector=selectorFiles(graph);
-  const targets=new Set(),changedTests=new Set();
+  const targets=new Set(),changedTests=new Set(),changedCode=[];
   for(const file of change.files){
    const role=graph.roleOf.get(file);
    if(selector.has(file)){fallBack(`選び方の道具かグラフの設定が変わった: ${file}`);continue;}
    if(!CODE.test(file)){fallBack(`JS 以外の file が変わった: ${file}`);continue;}
    if(role==='test-helper'||role==='fixture'){fallBack(`試験の helper・fixture が変わった: ${file}`);continue;}
    if(!fs.existsSync(path.join(root,file))||!graph.recs.has(file)){fallBack(`グラフに無い path が変わった: ${file}（${fs.existsSync(path.join(root,file))?`役割 ${role??'無し'}`:'消えた'}）`);continue;}
+   changedCode.push(file);
    if(role==='test'){
     if(allSet.has(file))changedTests.add(file);
     else fallBack(`npm test が流さない試験の file が変わった: ${file}`);
@@ -228,6 +285,17 @@ export function select(root,{measurement=null,env=process.env}={}){
   const unnamed=new Map();
   for(const id of reached){const f=fileOf.get(id);if(graph.roleOf.get(f)==='test'&&!allSet.has(f)){if(!unnamed.has(f))unnamed.set(f,[]);unnamed.get(f).push(id);}}
   for(const [f,ids] of unnamed){if(![...reach(ids,reverse)].some(id=>allSet.has(fileOf.get(id))))continue;unnamed.delete(f);}
+  // Read as data: a test or helper that reads a changed file of the repository, and every test file that imports it. A
+  // step definition among them is run by a file npm test runs, read from the measurement as above.
+  for(const [reader,r] of repositoryReaders(root,files,graph)){
+   const read=changedCode.filter(c=>reads(r,c));
+   if(!read.length)continue;
+   const reason=r.root?`リポジトリの file を読む（${reader} が置き場所から読む）`:`リポジトリの file を読む（${reader} が ${read.join('、')} を名指す）`;
+   for(const f of importersOf(graph,[reader])){
+    if(allSet.has(f))add(f,reason);
+    else if(graph.roleOf.get(f)==='test'&&!unnamed.has(f))unnamed.set(f,[]);
+   }
+  }
   for(const k of graphConfig.known)if(k.check===MISSED_FUNCTION&&targets.has(k.node))for(const file of k.tests)add(file,`known の見落とし（${k.node}）`);
   for(const file of result.all)if(config.always.some(a=>a.test(file)))add(file,'always（integration・e2e）');
   // Measured: the runs of the measurement, when it describes the base.
