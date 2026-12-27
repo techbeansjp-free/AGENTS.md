@@ -16,9 +16,10 @@
  *   function;
  * - the changed test files;
  * - the test files that read the repository's own files as data (repositoryReaders): a test, or a helper or step it
- *   imports, that takes the repository's directory from where it is (import.meta, __dirname, process.cwd(), a call on
- *   '.') is chosen for every changed code file; one that names a path of the repository in a string (a tracked file or
- *   directory, or new URL('<path>', import.meta.url)) is chosen when a changed file is that path or under it;
+ *   imports, that takes the repository's directory from where it is (import.meta, so every new URL(…, import.meta.url)
+ *   whatever it names; __dirname, process.cwd(), a call on '.') is chosen for every changed code file; one that names a
+ *   path of the repository in a string (a tracked file or directory) is chosen when a changed file is that path or
+ *   under it;
  * - always: the test files the configuration lists (.agent-skill-chain/affected-tests.json, always: the ones that run the
  *   package as a user would), and the test files whose static reach is incomplete (a process started or a module loaded
  *   by a computed name, eval) and that have no usable run in the measurement, or whose body changed since it.
@@ -154,7 +155,6 @@ function incompleteTests(graph,testFiles){
 
 /** Forms by which a file takes the repository's own directory, whatever it then reads from it. */
 const ROOT_ANCHOR=/\bimport\.meta\.(?:url|dirname|filename)\b|\b__dirname\b|\b__filename\b|\bprocess\.cwd\s*\(/;
-const URL_OF=/new URL\(\s*(['"`])([^'"`$]*)\1\s*,\s*import\.meta\.url\s*\)/g;
 const QUOTED=/(['"`])([^'"`\s$\\]+)\1/g;
 /** A call whose first argument is the current directory (the repository when npm test runs), string methods aside. */
 const DOT_ARG=/([A-Za-z_$][\w$]*)\s*\(\s*(['"`])\.\/?\2\s*[,)]/g;
@@ -163,9 +163,10 @@ const STRING_METHODS=new Set(['split','join','startsWith','endsWith','includes',
  * The test files and helpers that read the repository's own files as data, not by importing or running them (a check
  * of every source file, a test that parses a document): no edge of the graph reaches them from a changed file.
  * Read from the text, on the safe side: `root` when the file takes the repository's directory in any form (it may read
- * anything under it), and the paths it names in strings (a tracked file or directory; new URL('<path>',
- * import.meta.url) with a file, which names one path and is not counted as taking the directory; with a directory it is). A comment counts too: reading
- * more is safe, reading less is a miss.
+ * anything under it), and the paths it names in strings (a tracked file or directory). Every new URL(…, import.meta.url)
+ * takes the directory, whatever it names: from a URL, a directory and then any path can be reached, and telling a file
+ * from a directory by the shape of the string misses forms. A comment counts too: reading more is safe, reading less is
+ * a miss.
  */
 export function repositoryReaders(root,files,graph){
  const tracked=new Set(files),dirs=new Set();
@@ -178,15 +179,9 @@ export function repositoryReaders(root,files,graph){
   try{text=fs.readFileSync(path.join(root,file),'utf8');}catch{continue;}
   let rootDir=false;
   const paths=new Set();
-  const rest=text.replace(URL_OF,(_,_q,rel)=>{
-   // A directory (its own, '.', a path ending in '/') may be walked up from with any string after it: the root.
-   const at=path.posix.normalize(path.posix.join(path.posix.dirname(file),rel||'.'));
-   if(rel===''||/(^|\/)\.{0,2}$/.test(rel)||rel.endsWith('/')||at==='.'||at.startsWith('..'))rootDir=true;else paths.add(at);
-   return '';
-  });
-  if(ROOT_ANCHOR.test(rest))rootDir=true;
-  for(const m of rest.matchAll(DOT_ARG))if(!STRING_METHODS.has(m[1]))rootDir=true;
-  for(const m of rest.matchAll(QUOTED)){const name=m[2].replace(/^\.\//,'').replace(/\/$/,'');if(tracked.has(name)||dirs.has(name))paths.add(name);}
+  if(ROOT_ANCHOR.test(text))rootDir=true;
+  for(const m of text.matchAll(DOT_ARG))if(!STRING_METHODS.has(m[1]))rootDir=true;
+  for(const m of text.matchAll(QUOTED)){const name=m[2].replace(/^\.\//,'').replace(/\/$/,'');if(tracked.has(name)||dirs.has(name))paths.add(name);}
   if(rootDir||paths.size)readers.set(file,{root:rootDir,paths});
  }
  return readers;
