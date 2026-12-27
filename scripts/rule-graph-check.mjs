@@ -372,7 +372,8 @@ function refProblem(root,{kind,file,name}){
  if(!fs.existsSync(full))return `${file} does not exist`;
  const text=fs.readFileSync(full,'utf8');
  if(kind==='doc')return docSection(root,file,name)===null?`${file} has no heading 「${name}」`:null;
- if(kind==='test')return ['\'','"','`'].some(q=>text.includes(`test(${q}${name}${q}`))?null:`${file} has no test named ${JSON.stringify(name)}`;
+ // A node:test file names its test `test('…'`; a step file moved by scripts/bdd-codemod.mjs keeps it as `nodeTest('…'`.
+ if(kind==='test')return ['\'','"','`'].some(q=>text.includes(`test(${q}${name}${q}`)||text.includes(`nodeTest(${q}${name}${q}`))?null:`${file} has no test named ${JSON.stringify(name)}`;
  const declared=new RegExp(`(?:function\\*?\\s+|(?:const|let|var|class)\\s+)${escape(name)}\\b`).test(text);
  return declared?null:`${file} declares no ${name}`;
 }

@@ -1711,7 +1711,8 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  try{
   try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
   started=Date.now();
-  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,env:lease.env(),...bound?{bound}:{}});
+  // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
+  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{}});
  }finally{lease.release();}
  // The time the test took and its wait for the slot, apart (a record for the report; nothing decides on it).
  const timing={testMs:Date.now()-started,slotWaitMs:slotInfo?.waitedMs??null,slots:slotInfo?.slots??null,activeAtStart:slotInfo?.active??null};
