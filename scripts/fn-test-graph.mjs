@@ -533,9 +533,11 @@ const NAMED_REQ=/(?<![A-Za-z0-9-])REQ-[A-Za-z0-9-]*/g;
 const namedRequirements=node=>node.kind==='test'&&node.props.level==='case'?[...new Set(node.id.slice(node.id.indexOf('#')+1).match(NAMED_REQ)??[])]:[];
 export function requirementFindings(root,files,file,graph){
  if(!file)return [];
- if(!files.includes(file))fail(`${CONFIG_FILE} の requirements.file（${file}）が Git の管理する file に無い。正本を消したなら、設定からも消す`);
+ // A list that is gone or has no row is a problem of the check, not of the graph: the graph (extract, query) still builds.
+ const list={node:`requirements:${file}`,file:CONFIG_FILE,line:1};
+ if(!files.includes(file))return [{check:'requirement-list-missing',...list,detail:`${CONFIG_FILE} の requirements.file（${file}）が Git の管理する file に無い。正本を消したなら、設定からも消す`}];
  const rows=readRequirements(fs.readFileSync(path.join(root,file),'utf8'));
- if(!rows.length)fail(`${file} に要件の行が無い（見出しに 要件ID と 状態 のある表が要る）。0 行では検査できない`);
+ if(!rows.length)return [{check:'requirement-list-empty',...list,file,detail:`${file} に要件の行が無い（見出しに 要件ID と 状態 のある表が要る）。0 行では検査できない`}];
  const findings=[],byId=new Map();
  for(const row of rows){
   const node=`requirement:${row.id}`;

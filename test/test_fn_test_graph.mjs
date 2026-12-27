@@ -243,13 +243,17 @@ test('requirements: the list against the scenario tags and test names; counterex
  assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':TAGGED.replace('the result is 3','the result is 4')})),requirementFindings(requirementRepo(t)));
 });
 
-test('requirements: without requirements in the config nothing is reported; a named list that is gone or has no row fails the build',t=>{
+test('requirements: without requirements in the config nothing is reported; a named list that is gone or has no row is a problem, and the graph still builds',t=>{
  // The exempt case: a repository that does not name a list gets no new output, even with REQ tags and a list file.
  assert.deepEqual(requirementFindings(repo(t,{...FILES,'features/math.feature':TAGGED.replace('@REQ-MATH-001','@REQ-NOPE-001'),[REQ_LIST]:reqTable(['REQ-1','x'])})),[]);
  assert.deepEqual(requirementFindings(repo(t)),[]);
- // Named but deleted, or named with no table: fail, never a silent "no requirement, no gap".
- assert.throws(()=>build(requirementRepo(t,{[REQ_LIST]:undefined})),/requirements\.file/);
- assert.throws(()=>build(requirementRepo(t,{[REQ_LIST]:'# 要件一覧\n\nまだ無い。\n'})),/要件の行が無い/);
+ // Named but deleted, or named with no table: a problem (the build exits 2), never a silent "no requirement, no gap";
+ // the graph itself still builds, so extract and query keep working.
+ const gone=build(requirementRepo(t,{[REQ_LIST]:undefined}));
+ assert.deepEqual(gone.findings.filter(f=>f.check.startsWith('requirement')).map(f=>`${f.status} ${f.check}`),['problem requirement-list-missing']);
+ assert(gone.graph.nodes.some(n=>n.id==='scenario:SCN-001'));
+ const empty=build(requirementRepo(t,{[REQ_LIST]:'# 要件一覧\n\nまだ無い。\n'}));
+ assert.deepEqual(empty.findings.filter(f=>f.check.startsWith('requirement')).map(f=>`${f.status} ${f.check} ${f.node}`),[`problem requirement-list-empty requirements:${REQ_LIST}`]);
  assert.throws(()=>build(requirementRepo(t,{'.agent-skill-chain/fn-test-graph.json':JSON.stringify({schema:'fn-test-graph/v1',requirements:'docs/x.md'})})),/requirements は/);
 });
 
