@@ -660,6 +660,39 @@ LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/li
 - 結果の `code-graph.json`（1行1件、並びを揃えたJSON。同じ入力からは同じbyte）と `code-graph.sqlite` は、`--output-dir` の新しいdirectory（既定はOSの一時directory）に書く。この命令はrepoの中に書かない（抽出器が書かないことは保証しない）。
 - problemが無ければexit 0、あればexit 2（結果を書いた後）、調べられなければexit 1。problemがあるときは、結果の行と各problemの行の先頭に`✖`を付ける。試験の失敗の行だけを示す呼出し元（`review-run --pre-commit`が示す最初の5行）でも、problemの件数とproblemが出る。`testCommand`が直接`code-graph check`を呼ぶときは、1行目が件数になる。入口の中で先に落ちた試験があれば、その失敗の行が先に出て、件数の行が5行に入らないことがある（全文はlogにある）。「一致」は抽出器が取り出した範囲で矛盾が無いというだけで、変更が正しい証拠にはならない。
 
+### 種類と検査を足す
+
+組み込みに無い点・線の種類と検査は、`code-graph.json`に足せる。組み込みの種類・検査は変えない。
+
+```json
+{
+  "prefix": "app",
+  "kinds": {
+    "nodes": { "app_job": { "means": "非同期の仕事", "props": { "queue": "string" } } },
+    "edges": { "app_enqueues": { "from": ["operation"], "to": ["app_job"], "means": "仕事を積む" } }
+  },
+  "checks": {
+    "app_unqueued-job": {
+      "means": "どの操作も積まない仕事", "result": "欠落",
+      "subjects": "SELECT id FROM nodes WHERE kind = 'app_job'",
+      "sql": "SELECT id AS node, '積む操作が無い' AS detail FROM nodes n WHERE kind = 'app_job' AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.kind = 'app_enqueues' AND e.\"to\" = n.id)"
+    }
+  }
+}
+```
+
+- `prefix`は英小文字だけ。足す種類と検査の名前は`<prefix>_`で始める。組み込みの名前の頭（`may`・`has`等）は`prefix`にできない。
+- 点の種類は`props`に必ず要る性質を宣言する（`string`・`boolean`・`number`か、取りうる値の配列。無ければ`{}`）。性質が無い点は、検査の前にexit 1で止まる。線の種類の`from`・`to`は、組み込みか宣言した点の種類にする。足した線はいつも確かな線として数える（`may_`のように「かもしれない」とは読まれない）。
+- 検査は`means`・`result`（`欠落`か`矛盾`）・`subjects`（照合する対象のID。`id`の列）・`sql`（問題。`node`と`detail`の列）を持ち、`unsure`（決められない物。`node`と`detail`の列）は任意。`subjects`の無い検査は受け付けない。SQLは1つの`SELECT`（`WITH`で始めてよい）だけで、2つ目の文は受け付けない。足した検査は組み込みの検査の後に、読取り専用（`PRAGMA query_only`）で動く。SQLの誤り、書込み、要る列の無い結果はexit 1。例外（`code-graph-allow`・`code-graph-gap`）にも、足した検査の名前を書ける。
+
+### 抜けのIssueが閉じたかを確かめる
+
+`asc-v05 code-graph gaps <repo>`は、`annotated`のfileの`code-graph-gap`が理由に書いたIssue（`#番号`か`owner/repo#番号`）が開いているかを、`gh issue view`で確かめる。code-graphの命令で通信するのはこれだけで、`code-graph check`と`query`はIssueを見ない。全部開いていればexit 0（gapが0件でも）、閉じたIssueがあればexit 2（抜けを直したかを確かめ、直したら例外を消す）、設定が無い・誤り、番号の無いgap、repoのGitHubのrepositoryやIssueを読めなければexit 1（開いているとは読まない）。
+
+### レビューの依頼に入る差
+
+`code-graph.json`がmerge-baseかHEADにあるprojectでは、`review-run`が初回と再確認の依頼に「コードグラフの差」の節を足す。HEADのコードグラフはworktreeで、merge-baseのコードグラフはそのcommitのまっさらなcheckoutで、それぞれの側の設定と抽出器で作る。比べるのは、点（IDごと。種類と性質の変化を含む）、線（種類・始点・終点ごと）、読めない所、例外、設定と抽出器のfileの変化で、fileと行だけが動いた物は数えない。設定と例外の変化を先に、次に許可・秘密の値・削除に関わる物から順に並べ、上限を超えた分は「ほか N 件」と数だけ出す。抽出器が失敗した・ASCの確認が抽出器の起動を止めた等で差を出せなければ、理由を書き、差が無いとは書かない。どちらの場合も`review-run`は止めない（抽出器がworktreeのfileを書き換えたときだけは、検証していない内容をレビューしないため、今までどおり起動の前に止まる）。merge-baseのcheckoutには依存もbuildの結果も無いので、buildの要る抽出器はmerge-baseの側で失敗し、その理由が書かれる。
+
 ### 導入の手順
 
 コードグラフの検査は、projectの通常の検証の入口（`light-path.json`の`testCommand`）から呼ぶ。そうすれば、commitの前の`review-run --pre-commit`、必須checkが無いrepoの`local-check`、CIが同じ検査で止まる。`start`・`worktree-create`・`merge-check`はコードグラフを作らず、呼ばない。
