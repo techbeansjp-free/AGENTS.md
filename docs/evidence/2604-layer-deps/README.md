@@ -1,4 +1,4 @@
-<!-- evidence-summary: ASC の配るコード 98 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）。規則の層を module と名前の単位で禁じる検査に変えて数え直し 16 件（11 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 146） -->
+<!-- evidence-summary: ASC の配るコード 98 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）。規則の層を module と名前の単位で禁じる検査に変えて数え直し 16 件（11 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 146）。main 70858bac の取込みで増えた 4 file にもラベルを付け、102 file で違反 0・候補 23 -->
 # #2604 層と領域の依存：この repo での実行結果
 
 ## 求め
@@ -7,7 +7,7 @@ Issue #2604 の「今ある違反は、数と file・行を記録してから、
 
 ## 作り方
 
-main `a22d4e3c2`（#2598 の merge）から分けた作業木にこの PR の変更を載せ、main `d081a8956` を merge した後の作業木で、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。report.md は、規則の層の検査を module と名前の単位の禁止に変えた後、同じ作業木で流し直したものである（終了値 0）。
+main `a22d4e3c2`（#2598 の merge）から分けた作業木にこの PR の変更を載せ、main `d081a8956` を merge した後の作業木で、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。report.md は、規則の層の検査を module と名前の単位の禁止に変えた後、main `70858bac7` を merge した作業木で流し直したものである（終了値 0）。下の「main の取込み」を除き、この記録の数は main `d081a8956` の時点のものである。
 
 ```sh
 node scripts/layer-check.mjs
@@ -66,6 +66,19 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 | src/wait-loop.mjs:215 | process | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
 
 新しい違反が落ちることは、`test/test_layer_check.mjs` で確かめた。一時の Git repo で、child_process を使う規則の層の file を足すと終了値 2、ラベルの無い file を足すと 2、表の行が欠けた設定は 1。この repo の表で、規則の層の file が child_process と process を使うと違反になる。規則の層の禁止は、禁じた module の綴り（node: の有無・subpath・package）と取り込み方（import の各形・export … from・import()・require()）の表と、禁じた名前の参照の形の表で確かめた。例外のある file で同じ使い方を 1 か所増やすと、例外では隠れずに違反になる。
+
+### main の取込み（`70858bac7`）
+
+main が増やした配るコードの 4 file に、責務からラベルを付けた。どれも新しい違反・例外を足さない。
+
+| file | 層 | 領域 | 理由 |
+| --- | --- | --- | --- |
+| src/clean-checkout.mjs | io | shared | Git と file で一時の checkout を作る部品。local-check と code-graph-diff が使う |
+| src/code-graph-diff.mjs | command | graph | review-run の依頼の節を作る。命令の処理の層の code-graph-check を読み込む |
+| src/code-graph-gaps.mjs | command | graph | `code-graph gaps` 命令の本体 |
+| src/memory-write.mjs | process | guard | 記録への書き込みの案内と判定を作り、file の場所を読む。hook（edit-context）と project-assets が使う |
+
+取込み後は 102 file で、違反 0・問題 0・例外で許した違反 16・候補 23（大きい・依存が多い file に `src/delegation-check.mjs` の fan-in 7 が加わり 22 件）・未確認 7（書き先を読めない書き込み 147）。
 
 ### 候補（落とさない）
 

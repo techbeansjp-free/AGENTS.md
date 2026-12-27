@@ -1,29 +1,29 @@
 # 層と領域の依存（file-layers/v1）
 
-違反 0・問題 0・例外で許した違反 16・候補 22・未確認 7（ほかに書き先を読めない書き込み 146）
+違反 0・問題 0・例外で許した違反 16・候補 23・未確認 7（ほかに書き先を読めない書き込み 147）
 
 未確認が 0 でない限り、違反 0 件は「読めた範囲に違反が無い」というだけで、安全の証拠ではない。
 
 ## 層（file の数）
-- command: 18
+- command: 20
 - entry: 3
 - hook: 8
-- io: 22
-- process: 34
+- io: 23
+- process: 35
 - rule: 11
 - vendor: 2
 
 ## 領域（file の数）
 - cli: 3
 - goal: 21
-- graph: 5
-- guard: 14
+- graph: 7
+- guard: 15
 - guidance: 6
 - host: 16
 - merge: 6
 - project: 8
 - review: 14
-- shared: 3
+- shared: 4
 - vendor: 2
 
 ## 違反（言い切って落とす）: 0
@@ -51,30 +51,31 @@
 ## 候補：複数の領域が書く状態の file: 1
 - result.json（goal、review）: src/adaptive-run.mjs:99、src/goal-propose.mjs:85、src/goal-propose.mjs:86、src/goal-restart.mjs:90、src/goal-run.mjs:105、src/issue-run.mjs:40、src/test-process-group.mjs:95、src/workflow.mjs:81
 
-## 候補：大きい・依存が多い file: 21
+## 候補：大きい・依存が多い file: 22
 
 基準：fan-in 6・fan-out 8・行 750 を超える。2026-12-27 の main（source と entry のコード 96 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（22%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す
-分布（中央値／90 百分位／最大）：fan-in 2／6／34、fan-out 2／8／40、行 124／751／4147
+分布（中央値／90 百分位／最大）：fan-in 2／7／35、fan-out 2／8／42、行 124／751／4147
 
 | file | 層 | 領域 | 行 | fan-in | fan-out | 超えた基準 |
 |---|---|---|---:|---:|---:|---|
-| src/edit-context.mjs | hook | guard | 1165 | 9 | 13 | fan-in、fan-out、lines |
+| src/edit-context.mjs | hook | guard | 1167 | 9 | 14 | fan-in、fan-out、lines |
 | src/external-change-guard.mjs | rule | guard | 4147 | 9 | 1 | fan-in、lines |
 | src/host-session.mjs | command | host | 2195 | 2 | 20 | fan-out、lines |
-| src/review-evidence.mjs | process | review | 2169 | 12 | 3 | fan-in、lines |
-| src/review-run.mjs | command | review | 2140 | 4 | 15 | fan-out、lines |
-| src/merge-check.mjs | command | merge | 1202 | 1 | 11 | fan-out、lines |
-| src/review-ledger.mjs | process | review | 1527 | 4 | 4 | lines |
-| src/project-assets.mjs | process | project | 1029 | 5 | 5 | lines |
+| src/review-evidence.mjs | process | review | 2171 | 12 | 3 | fan-in、lines |
+| src/review-run.mjs | command | review | 2148 | 4 | 16 | fan-out、lines |
+| src/merge-check.mjs | command | merge | 1204 | 1 | 11 | fan-out、lines |
+| src/review-ledger.mjs | process | review | 1532 | 4 | 4 | lines |
+| src/project-assets.mjs | process | project | 1039 | 5 | 6 | lines |
 | src/merge-guard.mjs | process | merge | 827 | 2 | 7 | lines |
 | src/delete-guard.mjs | rule | guard | 751 | 1 | 1 | lines |
-| bin/asc-v05.mjs | entry | cli | 533 | 0 | 40 | fan-out |
+| bin/asc-v05.mjs | entry | cli | 544 | 0 | 42 | fan-out |
 | src/guidance-section.mjs | process | guidance | 417 | 16 | 1 | fan-in |
 | src/risk-check.mjs | command | review | 397 | 8 | 5 | fan-in |
+| src/delegation-check.mjs | process | guard | 363 | 7 | 3 | fan-in |
 | src/controller.mjs | process | goal | 319 | 15 | 4 | fan-in |
 | src/resume-context.mjs | process | guard | 295 | 7 | 4 | fan-in |
 | src/workflow.mjs | process | goal | 271 | 5 | 12 | fan-out |
-| src/source-limits.mjs | io | shared | 251 | 34 | 0 | fan-in |
+| src/source-limits.mjs | io | shared | 251 | 35 | 0 | fan-in |
 | src/delegation-stop.mjs | hook | guard | 244 | 1 | 10 | fan-out |
 | src/goal-run.mjs | command | goal | 207 | 4 | 14 | fan-out |
 | src/goal-restart.mjs | command | goal | 109 | 1 | 10 | fan-out |
@@ -91,13 +92,15 @@
 - src/project-launcher.mjs:50 import()（MemberExpression）
 - src/project-launcher.mjs:51 import()（MemberExpression）
 
-## 未確認（書き先の file の名前を読めない書き込み）: 146
+## 未確認（書き先の file の名前を読めない書き込み）: 147
 
 複数の領域が書く状態の file の候補から漏れ得る。file ごとの数：
 - bin/asc-codex-host.mjs: 1
 - bin/asc-v05.mjs: 4
 - src/base-merge.mjs: 1
 - src/candidate.mjs: 3
+- src/clean-checkout.mjs: 1
+- src/code-graph-diff.mjs: 1
 - src/controller.mjs: 6
 - src/design-warnings.mjs: 4
 - src/edit-context.mjs: 8
@@ -105,7 +108,7 @@
 - src/goal-restart.mjs: 1
 - src/goal-run.mjs: 1
 - src/host-session.mjs: 2
-- src/local-check.mjs: 3
+- src/local-check.mjs: 2
 - src/merge-evidence.mjs: 15
 - src/migration.mjs: 12
 - src/native-probe.mjs: 4

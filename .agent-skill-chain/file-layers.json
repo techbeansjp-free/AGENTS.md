@@ -48,7 +48,8 @@
     "src/unit-thread.mjs",
     "src/verification-git.mjs",
     "src/verification-output.mjs",
-    "src/verification-resources.mjs"
+    "src/verification-resources.mjs",
+    "src/clean-checkout.mjs"
    ]
   },
   "process": {
@@ -87,7 +88,8 @@
     "src/unit-candidate.mjs",
     "src/verification-assets.mjs",
     "src/workflow.mjs",
-    "src/worktree-execution.mjs"
+    "src/worktree-execution.mjs",
+    "src/memory-write.mjs"
    ]
   },
   "hook": {
@@ -123,7 +125,9 @@
     "src/probe.mjs",
     "src/review-run.mjs",
     "src/risk-check.mjs",
-    "src/spec-check.mjs"
+    "src/spec-check.mjs",
+    "src/code-graph-gaps.mjs",
+    "src/code-graph-diff.mjs"
    ]
   },
   "entry": {
@@ -307,7 +311,8 @@
     "src/prompt-context.mjs",
     "src/resume-context.mjs",
     "src/secret-guard.mjs",
-    "src/wait-loop.mjs"
+    "src/wait-loop.mjs",
+    "src/memory-write.mjs"
    ]
   },
   "guidance": {
@@ -375,7 +380,8 @@
    "files": [
     "src/source-limits.mjs",
     "src/github.mjs",
-    "src/proc-stat.mjs"
+    "src/proc-stat.mjs",
+    "src/clean-checkout.mjs"
    ]
   },
   "cli": {
