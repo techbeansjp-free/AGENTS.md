@@ -1064,16 +1064,16 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 
 ### `gh api`でのrefの書換え・merge・repositoryの削除を止める
 
-同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。起動時のshimも同じ表を使う前提で作ってある。
+同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。起動時のshim（まだ入っていない）も同じ表を使えるように作ってある。
 
 - mergeの経路：RESTの`pulls/<番号>/merge`への書込み、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`。合格した`merge-check`の記録と確認済みHEADを照合できないため、常に拒否する。ASCのmergeは`gh pr merge … --match-head-commit <完全SHA>`か、`merge-check`の`next`の`enqueuePullRequest`で行う（`enqueuePullRequest`は前の節のとおり記録と照合し、記録があれば通す）。`ASC_MERGE_GUARD=0`で、この項目だけ外れる。
 - force：RESTの`git/refs/<ref>`の`force`（`-F force=false`と無い場合を除く。`-f force=…`の文字列もforceとみなす）、GraphQLの`updateRef`の`force: true`、`gh repo sync --force`。作業用のbranchでも拒否する（`git push --force`と同じ扱い）。
 - 既定のbranch（`main`・`master`）：RESTの`git/refs/<ref>`の更新・削除、`git/refs`での作成（`ref`の値）、`merges`へのmerge（`base`の値）、GraphQLの`createRef`（`name`）・`mergeBranch`（`base`）。`heads/main`・`refs/heads/main`も同じbranchとして読む。作業用のbranchのforceなしの更新・作成・削除と、tagの作成は通す。
 - repositoryの削除：RESTの`DELETE repos/<owner>/<repo>`、GraphQLの`deleteRepository`（`gh repo delete`は今までどおり確認にする）。
 - GraphQLでrefをidで指すもの：`updateRef`（forceなし）・`deleteRef`・`updateRefs`。どのbranchかを命令の文字から読めないため拒否する。refは`git push`か、RESTで作業用のbranchを字句で書いて書き換える。
-- 読めない形：method（`-X "$M"`・知らないmethod）、本文（`--input`、`@file`の値、shellが変え得る値）、GraphQLのquery（`-f query=@file`も、安全の側で読めないとみなす）、置換・変数だけのendpoint（`"$URL"`・`repos/$R`）。endpointの字句で上のどれにも当たらないと分かるもの（`repos/$R/pulls/<番号>/comments`のように、変数を名前・番号として読んだ上で別の資源を指すもの。置換・変数だけのendpointでも、POSTはGraphQLのquery・`ref`・`base`の値で判定する）は止めない。`-f`・`-F`・`--input`・`-X`の無い呼出しはGETなので、endpointが変数でも通す。
+- 読めない形：method（`-X "$M"`・知らないmethod）、本文（`--input`、`@file`の値、shellが変え得る値）、GraphQLのquery（`-f query=@file`も、安全の側で読めないとみなす）、置換・変数だけのendpoint（`"$URL"`・`repos/$R`）、repositoryの下の資源の位置が変数のendpoint（`repos/o/r/$RESOURCE`）。引用しない変数だけのendpoint（`gh api $URL`）は、語が増えて`-X`を足し得るので、`-X`が無くても読めない形とする。endpointの字句で上のどれにも当たらないと分かるもの（`repos/$R/pulls/<番号>/comments`のように、変数を名前・番号として読んだ上で別の資源を指すもの。置換・変数だけのendpointでも、POSTはGraphQLのquery・`ref`・`base`の値で判定する）は止めない。`-f`・`-F`・`--input`・`-X`の無い呼出しはGETなので、endpointが変数でも通す。
 
-GETの読取り、GraphQLのquery（mutationでない文書）、上に無いmutation（`addComment`・`resolveReviewThread`等）と、ref・repository以外のRESTの書込み・削除（issue・commentの作成・削除等）は止めない。`{branch}`（ghが今のbranchで埋める）を含むref・値は、既定のbranchになり得るため読めない形とする。hookはGitを読まないので、既定のbranchは`main`・`master`だけで、remoteのHEADが別の名前を指すrepositoryではその名前のbranchを見分けない。前置き・`bash -c`・`eval`・`$(…)`の中も前の節と同じく読み、入れ子の深さを超えたコードに`gh`と`api`・`sync`等の語があれば拒否する。`git push`そのもののforce・既定のbranchへのpushは、このhookでは判定しない（Hostの許可設定と、起動時のshimが扱う）。次のものは同じ効果になり得るが、まだ判定しない：RESTの`contents/<path>`への書込み、GraphQLの`createCommitOnBranch`、`merge-upstream`、branchの改名、`PATCH repos/<owner>/<repo>`での既定のbranchの変更。
+GETの読取り、GraphQLのquery（mutationでない文書）、上に無いmutation（`addComment`・`resolveReviewThread`等。operation名・aliasに上の名前を使っても、実行するfieldで読む）と、ref・repository以外のRESTの書込み・削除（issue・commentの作成・削除等）は止めない。`{branch}`（ghが今のbranchで埋める）を含むref・値は、既定のbranchになり得るため読めない形とする。hookはGitを読まないので、既定のbranchは`main`・`master`だけで、remoteのHEADが別の名前を指すrepositoryではその名前のbranchを見分けない。前置き・`bash -c`・`eval`・`$(…)`の中も前の節と同じく読み、入れ子の深さを超えたコードに`gh`と`api`・`sync`等の語があれば拒否する。`git push`そのもののforce・既定のbranchへのpushは、このhookでは判定しない（今はHostの許可設定が扱う。起動時のshimで扱う予定だが、そのshimはまだ入っていない）。次のものは同じ効果になり得るが、まだ判定しない：RESTの`contents/<path>`への書込み、GraphQLの`createCommitOnBranch`、`merge-upstream`、branchの改名、`PATCH repos/<owner>/<repo>`での既定のbranchの変更。
 
 ### PRの作成と独立レビューの起動に規則を差し込む
 

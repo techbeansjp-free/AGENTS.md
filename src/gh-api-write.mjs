@@ -21,7 +21,8 @@
  *   do not show, where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
  *   and passes. A variable in the endpoint is read as standing for a name or an id (repos/$R/pulls/1/comments is a
  *   comment): the route words (git/refs, merge, merges) and the repository root are read from the literal text; an
- *   endpoint whose literal text names no route that rules them out is not read.
+ *   endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE) is not read, and when it
+ *   may split into words (gh api $URL) neither is its method.
  * The default branches are main, master and those the caller passes (the shim reads the remote's HEAD; the hook reads
  * no Git).
  */
@@ -33,13 +34,15 @@ export const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--host
 export const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
 export const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i;
 export const MAY_BE_API=w=>w==='api'||GRAPHQL.test(w)||w.includes(ENQUEUE)||/^(?:-[fF]|--(?:field|raw-field|input)(?:=|$))/.test(w)||/^-[^-]*[fF]/.test(w);
+// A clue of a gh api call that writes without a body: a method option (-X DELETE, --method=PATCH, -iXPUT).
+const METHOD_CLUE=w=>/^(?:-[^-]*X|--method(?:=|$))/.test(w);
 const METHODS=new Set(['GET','HEAD','POST','PATCH','PUT','DELETE','OPTIONS','?']);
 export const DEFAULT_BRANCHES=Object.freeze(['main','master']);
 const base=v=>v.split('/').at(-1);
 
 /**
- * The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
- * or help), or {unreadable} (a subcommand the shell may change, see below). cw: the words from gh on. shell: per word,
+ * The words of a `gh api` call: {endpoint{text, expand, split}, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
+ * or help), or {unreadable, bodyless?} (a subcommand the shell may change, see below). cw: the words from gh on. shell: per word,
  * what the shell may still do to it ({expand, split, brace, glob, globs}; src/merge-guard.mjs shellOf reads it from the
  * Bash text); a word without one is literal (the argv the shim gets). A word the shell may change (an expansion, a brace,
  * and in a field or option value a glob) is not read.
@@ -66,7 +69,11 @@ export function apiWords(cw,shell=[]){
  // What the variable itself holds is a command built at run time.
  if(changed(i)||shifted){
   const k=cw.indexOf('api',i+1);
-  if(k<0)return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n))?{unreadable:true}:null;
+  // A method option without a body clue may be gh api that writes without a body (bodyless: it is no enqueue).
+  if(k<0){
+   const after=cw.slice(i+1);
+   return after.some((w,n)=>MAY_BE_API(w)||changed(i+1+n))?{unreadable:true}:after.some(METHOD_CLUE)?{unreadable:true,bodyless:true}:null;
+  }
   i=k;
  }
  else if(cw[i]!=='api')return null;
@@ -87,7 +94,7 @@ export function apiWords(cw,shell=[]){
   // glob there may name a file graphql). An option with a glob that names at most one file (--jq=.data[0]) keeps its
   // name; a later word that is not an option with any glob may name a file --input=q.json ([-]-input=q.json).
   const endpoint=call.endpoint===null&&!w.startsWith('-');
-  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true};else call.unknown=true;continue;}
+  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true,split:Boolean(splits(i))};else call.unknown=true;continue;}
   if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
   if(w==='--'){rest=true;continue;}
   if(w==='-h'||w==='--help')return null;
@@ -119,9 +126,9 @@ export const fieldOf=f=>{
  const eq=f.text.indexOf('='),key=eq<0?f.text:f.text.slice(0,eq);
  // A word the shell may change keeps its key only when the key is a plain name (no expansion, brace or glob in it).
  if(f.expand&&!/^[A-Za-z_]\w*$/.test(key))return null;
- if(eq<0)return {key,value:null,missing:true};
+ if(eq<0)return {key,value:null,missing:true,typed:f.typed};
  const value=f.text.slice(eq+1);
- return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value};
+ return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value,typed:f.typed};
 };
 
 // --- the table ---
@@ -196,9 +203,11 @@ function graphqlShape(docs,fields,names){
   if(given.length>1||given.length&&(given[0].value===null||PLACEHOLDER_BRANCH.test(given[0].value)))return {unread:true};
   if(given.length)return {value:given[0].value};
   const def=new RegExp(`\\$${name}\\s*:[^=,)]*=\\s*`,'g');
-  let r={absent:true};
-  for(let m;(m=def.exec(b));){const v=literalAt(doc.slice(m.index+m[0].length));if(!v||v.variable!==undefined)return {unread:true};r={value:v.value};}
-  return r;
+  // Each operation of the document may define the variable with its own default: which one applies is not read, so
+  // every default counts (two that differ are not read).
+  const defaults=new Set();
+  for(let m;(m=def.exec(b));){const v=literalAt(doc.slice(m.index+m[0].length));if(!v||v.variable!==undefined)return {unread:true};defaults.add(v.value);}
+  return defaults.size>1?{unread:true}:defaults.size?{value:[...defaults][0]}:{absent:true};
  };
  let found=null;
  const worse=r=>{const order=['repoDelete','merge','force','default','refs','unread'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
@@ -208,6 +217,9 @@ function graphqlShape(docs,fields,names){
   if(!/(?:^|[\s{}),])mutation(?![\w$])/.test(b))continue;
   NAME_AT.lastIndex=0;
   for(let m;(m=NAME_AT.exec(b));){
+   // An operation or fragment name (mutation deleteRef {…}), a fragment spread, an alias (deleteRef: addComment) or an
+   // input key names no field that runs; an alias given to a field (x: mergePullRequest) keeps the field's name.
+   if(/(?:(?<![\w$])(?:mutation|query|subscription|fragment)\s+|\.\.\.\s*)$/.test(b.slice(0,m.index))||/^\s*:/.test(b.slice(m.index+m[1].length)))continue;
    const kind=MUTATIONS.get(m[1]),args=argsAt(doc,b,m.index+m[1].length);
    if(['merge','repoDelete','refs'].includes(kind)){worse(kind);continue;}
    // The arguments of a field that do not close are not read (the document is not valid GraphQL).
@@ -253,8 +265,11 @@ function routeOf(text,expand){
  if(lower[0]==='repos'){
   const rest=segs.slice(1),literal=rest.filter(s=>s!==VAR).length;
   if(!vars&&rest.length===2||vars&&literal<=1&&rest.length<=3)return {route:'root'};
+  // The words that name the resource under the repository: after owner/repo, or after a variable that may stand for
+  // both. None of them literal (repos/o/r/$RESOURCE): the variable may name any route.
+  if(vars&&!(rest[0]===VAR?rest.slice(1):rest.slice(2)).some(s=>s!==VAR))return {route:'unknown'};
  }
- // A variable at the end of an endpoint with no route word may be a ref name only under git/refs (read above).
+ // A variable after a literal resource word (repos/o/r/issues/$N) is read as an id or a name (see above).
  return {route:'other'};
 }
 
@@ -280,7 +295,10 @@ export function ghWriteShape(cw,options){
  // The method gh sends: the last -X (pflag keeps the last), else POST with a body, else GET.
  const last=call.method.at(-1);
  // A method that is not a word of HTTP gh knows is not read.
- let method=call.unknown||last?.expand?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ // An endpoint that is only an unquoted variable (gh api $URL, URL='repos/o/r -X DELETE') may bring a method too; a
+ // variable with literal text around it (repos/$r) is read as a name, as above.
+ const r=routeOf(call.endpoint.text,call.endpoint.expand);
+ let method=call.unknown||last?.expand||call.endpoint.split&&r.route==='unknown'&&call.endpoint.text.replace(VARIABLE,'').replace(/["']/g,'')===''?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
  if(!METHODS.has(method))method='?';
  if(method==='GET'||method==='HEAD')return null;
  const read=call.fields.map(fieldOf);
@@ -298,11 +316,10 @@ export function ghWriteShape(cw,options){
   const given=read.filter(f=>f.key===key&&!f.missing);
   if(!given.length)return {absent:true};
   const v=given.at(-1);
-  return v.value===null||PLACEHOLDER_BRANCH.test(v.value)?{unread:true}:{value:v.value};
+  return v.value===null||PLACEHOLDER_BRANCH.test(v.value)?{unread:true}:{value:v.value,typed:v.typed};
  };
  // The default branch named by a body key: a row, or null.
  const named=key=>{const b=body(key);return b.unread?'unread':b.value!==undefined&&isDefault(b.value,names)?'default':null;};
- const r=routeOf(call.endpoint.text,call.endpoint.expand);
  if(r.route==='other')return null;
  if(method==='?')return {row:'unread',what};
  if(r.route==='unknown'){
@@ -319,7 +336,8 @@ export function ghWriteShape(cw,options){
  if(r.route==='merges'||r.route==='refs'){const row=named(r.route==='merges'?'base':'ref');return row?{row,what}:null;}
  // r.route==='ref': delete as git push --delete (a default branch stops), any other write as an update.
  if(method==='DELETE')return !r.refKnown?{row:'unread',what}:isDefault(r.ref,names)?{row:'default',what}:null;
- const given=body('force'),f=forced(given.value!==undefined?{values:[given.value]}:given);
+ // -f sends a string: "false" is not the typed false (only -F force=false and -F force=null are not a force).
+ const given=body('force'),f=given.value!==undefined?!given.typed||forced({values:[given.value]}):forced(given);
  if(f)return {row:'force',what};
  if(f===null||!r.refKnown)return {row:'unread',what};
  return isDefault(r.ref,names)?{row:'default',what}:null;
@@ -329,7 +347,9 @@ function repoSync(cw,shell){
  const pos=[];let force=false,changed=false;
  for(let i=1;i<cw.length;i++){
   const w=cw[i];
-  if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){changed=true;continue;}
+  const value=/^--(?:repo|branch|source|hostname)=/.test(w);
+  // A value joined to its option (--branch="$B") keeps the option's name unless it may split into more words.
+  if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){if(!value||shell[i]?.split||shell[i]?.brace||shell[i]?.globs)changed=true;continue;}
   if(w==='-h'||w==='--help')return null;
   if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;continue;}
   if(w==='--force'||/^--force=(?!false$)/.test(w))force=true;

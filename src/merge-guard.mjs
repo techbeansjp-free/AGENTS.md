@@ -279,7 +279,8 @@ function enqueueBinding(doc,fields){
 // The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
 function queueCall(cw,tokens,code){
  const call=apiWords(cw,tokens.map(t=>shellOf(t,code)));
- if(call?.unreadable)return {problem:'unreadable'};
+ // A call that may be gh api without a body (gh "$S" -X DELETE …) holds no query: the write table judges it.
+ if(call?.unreadable)return call.bodyless?null:{problem:'unreadable'};
  if(!call||call.endpoint===null)return null;
  const literalGet=call.method.length>0&&call.method.every(x=>!x.expand&&x.text.toUpperCase()==='GET');
  const graphql=call.endpoint.expand?!literalGet&&(call.method.length>0||call.fields.length>0||call.input):GRAPHQL.test(call.endpoint.text);

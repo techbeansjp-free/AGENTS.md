@@ -100,10 +100,17 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   [gql('mutation($n:String="refs/heads/main"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.default'],
   [gql('mutation($f:Boolean=true){updateRef(input:{refId:"R",oid:"a",force:$f}){clientMutationId}}'),'ghapi.force'],
   [gql('mutation($n:String=$m){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.unread'],
+  // Another operation's default for the same name does not hide the one that may apply.
+  [gql('mutation A($n:String="refs/heads/main"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}} mutation B($n:String="refs/heads/x"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.unread'],
+  [gql('query Q($n:String="refs/heads/x"){viewer{login}} mutation A($n:String="refs/heads/main"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.unread'],
   // GitHub takes repositories/<id> for repos/<owner>/<repo>.
   ['gh api -X DELETE repositories/123','ghapi.repo'],
   ['gh api -X DELETE "repositories/$ID"','ghapi.unread'],
   ['gh api -X DELETE repositories/123/git/refs/heads/main','ghapi.default'],
+  // -f sends the string "false": only the typed -F force=false is not a force.
+  ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -f sha=abc -f force=false','ghapi.force'],
+  // An alias keeps the field's name; another field after an operation named as a mutation is still read.
+  [gql('mutation addComment{x: mergePullRequest(input:{pullRequestId:"P"}){clientMutationId}}'),'ghapi.merge'],
   // Wrappers and nested shells are read as for the merge guard.
   ['env GH_DEBUG= gh api -X DELETE repos/o/r','ghapi.repo'],
   [`sh -c "gh api -X DELETE repos/o/r/git/refs/heads/main"`,'ghapi.default'],
@@ -141,6 +148,12 @@ test('criterion 2: reads, GraphQL queries, a feature branch update without force
   'gh api -X DELETE repositories/123/issues/comments/4',
   'gh repo sync',
   'gh repo sync o/fork --branch main',
+  // A quoted value joined to its option keeps the option's name.
+  'gh repo sync --branch="$BRANCH"',
+  'gh "$S" view 12',
+  // An operation name, an alias or an input key that is a name of the table names no field that runs.
+  gql('mutation mergePullRequest{addComment(input:{subjectId:"I",body:"x"}){clientMutationId}}'),
+  gql('mutation{deleteRef: addComment(input:{subjectId:"I",body:"x"}){clientMutationId}}'),
  ])assert.equal(decide(root,command),null,command);
  // The enqueue that ASC's merge procedure writes passes with the evidence of a passed merge-check.
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
@@ -162,6 +175,14 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api -X POST repos/o/r/merges -f "base=$B" -f head=x','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "repos/o/r/git/refs/heads/$B"','ghapi.unread','新しく止まる'],
   ['gh api -X PATCH "$URL" -f a=b','ghapi.unread','新しく止まる'],
+  // A subcommand the shell may change, with a method after it (gh "$S" -X DELETE …, S=api).
+  ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
+  // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
+  ['gh api $URL','ghapi.unread','新しく止まる'],
+  // A variable at the place of the resource under a repository may name any route (RESOURCE=git/refs/heads/main).
+  ['gh api -X PATCH "repos/o/r/$RESOURCE" -F sha=abc','ghapi.unread','新しく止まる'],
+  ['gh api -X DELETE "repos/$R/$RESOURCE"','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "$URL"','ghapi.unread','新しく止まる'],
   // An endpoint not read takes a POST as GraphQL, a ref's creation or a merge of branches: judged by the body.
   ['gh api "$URL" -f ref=refs/heads/main -f sha=abc','ghapi.default','新しく止まる'],
@@ -174,7 +195,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
  }
  // Without -f, -F, --input and a method it is a GET: it passes, whatever the endpoint holds.
- for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api repos/o/r/pulls/$N','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
+ for(const command of ['gh api "$URL"','gh api "repos/$R/git/refs/heads/main"','gh api repos/o/r/pulls/$N','gh api repos/$R/pulls/1/comments','gh api -X "$M" repos/o/r/issues/1/comments','gh api "$URL" -f body=x',`gh api "$URL" -f query=${q('{viewer{login}}')}`])
   assert.equal(decide(root,command),null,command);
 });
 
