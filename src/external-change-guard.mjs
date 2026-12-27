@@ -1109,9 +1109,12 @@ function chdirs(dir){
  };
 }
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
+// #2576 (CodeRabbit, review): a word the shell may expand to another name (a variable, a substitution, a glob, braces, ~)
+// is a directory not known, for env -C, git -C and a launcher's directory option alike (UNKNOWN_DIR)
+const UNKNOWN_DIR=/[$`*?[{]|^~/;
 function chdirTo(dir,dirs){
  const w=chdirs(dir);
- for(const v of dirs)if(/[$`]/.test(v)||v.startsWith('~'))w.lose();else w.step(v);
+ for(const v of dirs)if(UNKNOWN_DIR.test(v))w.lose();else w.step(v);
  return w.value();
 }
 // #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
@@ -1661,8 +1664,7 @@ function launchDirs(cw,k){
   }
   if(spec.value?.test(w))i++;
  }
- // CodeRabbit: a word the shell may expand to another name (a glob, braces, ~) is not known either
- return out.map(d=>/[$`*?[{]|^~/.test(d)?'$':d);
+ return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
 }
 function launchAt(cw){
  if(!cw.length)return [];
@@ -3847,7 +3849,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(n==='git'){
     let k=1;const w=chdirs(at);
     for(;k<cw.length&&cw[k].startsWith('-');k++){
-     if(cw[k]==='-C'){if(tok(k+1)?.expand)w.lose();else w.step(cw[k+1]??'.');k++;}
+     if(cw[k]==='-C'){if(tok(k+1)?.expand||UNKNOWN_DIR.test(cw[k+1]??''))w.lose();else w.step(cw[k+1]??'.');k++;}
      else if(cw[k]==='-c')k++;
      else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){w.lose();if(!cw[k].includes('='))k++;}
     }

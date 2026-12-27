@@ -2474,6 +2474,17 @@ test('#2576 (CodeRabbit 688c4fedc): perl comments, qx and constants; launchers u
  for(const c of [`find . -maxdepth 0 -exec mise exec --cd ${sq(work)} -- ./deploy.sh \\;`,`mise exec --cd ${path.join(dir,'b','wor*')} -- ./deploy.sh`])
   assert.notEqual(decide(c,wt)?.decision??null,null,c);
 });
+// #2576 (review of the CodeRabbit fixes, M1): a folder that the shell may expand (a glob, braces, ~) is not known for
+// env -C and git -C either, as for a launcher's option: a reset there asks; the folder written out is read as before.
+test('#2576 (CodeRabbit fixes M1): env -C and git -C with a folder the shell may expand',t=>{
+ const dir=tempDir('asc-external-glob-dir-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt');
+ fs.mkdirSync(path.join(wt,'.git'),{recursive:true});fs.mkdirSync(path.join(wt,'vendor','repo','.git'),{recursive:true});
+ for(const c of ['env -C vendor/re* git reset --hard','git -C vendor/re* reset --hard','mise exec --cd vendor/re* -- git reset --hard',
+  'git -C vendor/{repo,x} reset --hard','env -C vendor/repo git reset --hard','git -C vendor/repo reset --hard'])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ assert.equal(decide('git reset --hard',wt),null);
+});
 // #2576 (CodeRabbit): a here-document in perl code leaves the text as it was (its bounds are not read); a method or a
 // name after spaces ($o-> s(…)) is not the operator; the value of a match, a substitution (s///r) or tr is not a constant
 // (it comes from the input), while q and qw are; a script under mise exec --cd is read in that folder.
