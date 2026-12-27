@@ -212,8 +212,12 @@ test('the failed test files of a node --test log: the place of a failed test, a 
   '✔ test/test_e2e_pack.mjs (5ms)',
   'ok 5 - test/test_e2e_pack.mjs',
  ].join('\n');
- assert.deepEqual(failedTestFiles(log),['test/test_add.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs']);
- assert.deepEqual(failedTestFiles('✔ all passed\n'),[]);
+ assert.deepEqual(failedTestFiles(log),{files:['test/test_add.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs'],failing:true});
+ assert.deepEqual(failedTestFiles('✔ all passed\nℹ fail 0\n'),{files:[],failing:false});
+ // A Windows job writes \ in its paths.
+ assert.deepEqual(failedTestFiles('test at D:\\a\\AGENTS.md\\AGENTS.md\\test\\test_host_execution.mjs:10:3\n').files,['test/test_host_execution.mjs']);
+ // Failures reported, no file named: failing, with no file (audit refuses it).
+ assert.deepEqual(failedTestFiles('ℹ tests 9\nℹ fail 3\n'),{files:[],failing:true});
 });
 
 test('audit: a test file CI failed that the selection did not choose is recorded as a miss, and then it stops narrowing',t=>{
@@ -243,6 +247,8 @@ test('audit: a test file CI failed that the selection did not choose is recorded
  // A selection that fell back chose everything: nothing it missed.
  const all=audit(committed.root,{env:committed.env,log:'test at /w/test/test_over.mjs:2:1\n'});
  assert.deepEqual(all.misses,[]);
+ // A log that reports failures but names no file cannot be audited: it is refused, never read as "no miss".
+ assert.throws(()=>audit(root,{env,log:'ℹ tests 9\nℹ fail 3\n'}),/失敗を示すが、落ちた試験の file を読めない/);
 });
 
 test('the CLI: the count line always, --run runs only the chosen files and passes on their exit code, audit exits 2 on a miss',t=>{
@@ -267,6 +273,19 @@ test('the CLI: the count line always, --run runs only the chosen files and passe
  const a=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env});
  assert.equal(a.status,2,a.stdout+a.stderr);
  assert.match(a.stdout,/選び漏れ）: test\/test_add\.mjs/);
+ const again=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env,input:''});
+ fs.writeFileSync(log,'ℹ fail 2\n');
+ const unread=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env});
+ assert.equal(unread.status,1,unread.stdout+unread.stderr);
+ assert.equal(again.status,0,'the miss is already recorded: the selection falls back, nothing more is missed');
+ // No list of every test file (npm test not node --test <glob>): nothing chosen is no pass, with or without --run.
+ const other=repo(t,{...FILES,'package.json':JSON.stringify({type:'module',scripts:{test:"node --test 'test/test_*.mjs'"}})});
+ for(const args of [[],['--run']]){
+  const r=spawnSync(process.execPath,[SCRIPT,'--root',other.root,...args],{encoding:'utf8',env:{...process.env,ASC_FN_TEST_BASE:other.base}});
+  assert.equal(r.status,1,args.join(' ')+r.stdout+r.stderr);
+  assert.match(r.stderr,/全部の試験を決められない/);
+  assert.match(r.stdout,/選んだ 0 件 \/ 全 \? 件、全部は未実行/);
+ }
  assert.equal(main(['--bogus'],{stdout:{write(){}},stderr:{write(){}}}),1);
  assert.equal(main(['audit'],{stdout:{write(){}},stderr:{write(){}}}),1,'audit needs a log');
 });
@@ -274,4 +293,41 @@ test('the CLI: the count line always, --run runs only the chosen files and passe
 test('the test files of npm test are the globs of node --test',t=>{
  const {root}=repo(t);
  assert.deepEqual(npmTestFiles(root,[...Object.keys(FILES)].sort()),ALL);
+});
+
+test('the code of the selection is the selector and all it imports: a change to a file it imports through others falls back',t=>{
+ const files={...FILES,
+  'scripts/affected-tests.mjs':"import {dep} from '../src/dep.mjs';\nexport const run=()=>dep();\n",
+  'src/dep.mjs':"export {deep as dep} from './deep.mjs';\n",
+  'src/deep.mjs':'export function deep(){return 1;}\n',
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],script:['scripts/**'],test:['test/test_*.mjs','test/native/*.mjs'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/deep.mjs','export function deep(){return 2;}\n');
+ assert.match(select(root,{env}).fallback.join(),/選び方の道具かグラフの設定が変わった: src\/deep\.mjs/);
+ // A source the selection does not import narrows.
+ const other=repo(t,files);
+ write(other.root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ assert.deepEqual(select(other.root,{env:other.env}).fallback,[]);
+});
+
+test('an always entry that matches no test file of npm test falls back: a renamed e2e test is never dropped silently',t=>{
+ const {root,env}=repo(t,{...FILES,[CONFIG_FILE]:JSON.stringify({...CONFIG,always:[...CONFIG.always,{glob:'test/test_package.mjs',reason:'改名された'}]})});
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env});
+ assert.match(r.fallback.join(),/always の test\/test_package\.mjs に当たる試験の file が無い/);
+ assert.deepEqual(chosen(r),ALL);
+});
+
+test('Git is read in the repository given, whatever GIT_DIR and GIT_INDEX_FILE say (a hook sets them)',t=>{
+ const {root,env}=repo(t);
+ const other=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const saved={GIT_DIR:process.env.GIT_DIR,GIT_INDEX_FILE:process.env.GIT_INDEX_FILE};
+ process.env.GIT_DIR=path.join(other.root,'.git');process.env.GIT_INDEX_FILE=path.join(other.root,'.git','index');
+ try{
+  const r=select(root,{env});
+  assert.deepEqual(r.fallback,[]);
+  assert.deepEqual(r.targets,['function:src/a.mjs#add'],'the base of this repository, not the other one');
+ }finally{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });

@@ -24,7 +24,8 @@
  *
  * It falls back to every test file (and says why) when it cannot narrow safely: a changed file that is not JavaScript
  * (documents, package.json, JSON, workflows), a test helper or fixture, a file of the selection itself (this file, the
- * graph's tools and configuration, the file roles), a test file npm test does not run, a changed path the graph does
+ * code this file imports, through any number of files, the measure, the configuration of the selection and of the graph,
+ * the file roles), a test file npm test does not run, an always entry that matches no test file, a changed path the graph does
  * not have (deleted, no role, not parsed); a measurement made at another commit than the base, with uncommitted
  * changes, or whose recorded body hash differs from a function of a file the change did not touch; a selection miss
  * recorded in the configuration (misses); and any failure to judge.
@@ -36,7 +37,8 @@
  * same tree. A failed test file the selection would not have chosen is a selection miss: it is written into the
  * configuration's misses (exit 2), and from then on every selection falls back to every test file until the cause (the
  * graph, the extractor, this selection) is fixed and the entry removed in a reviewed change.
- * Exit 0: chosen (with --run: the chosen tests passed); 1: could not run; 2 (audit): a selection miss was recorded.
+ * Exit 0: chosen (with --run: the chosen tests passed); 1: could not choose or run (no list of every test file, a
+ * chosen test failed, a log that reports failures but names no file); 2 (audit): a selection miss was recorded.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +46,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {globMatcher} from '../src/code-graph-check.mjs';
-import {extractFile} from './fn-test-graph-extract.mjs';
+import {extractFile,resolveSource} from './fn-test-graph-extract.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {CONFIG_FILE as GRAPH_CONFIG_FILE,MISSED_FUNCTION,changedFiles,idOf,readConfig as readGraphConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 import {CODE,CONFIG_FILE as ROLES_FILE} from './file-graph-check.mjs';
 
@@ -52,8 +55,27 @@ const HERE=path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT=path.resolve(HERE,'..');
 export const CONFIG_FILE='.agent-skill-chain/affected-tests.json';
 export const CONFIG_SCHEMA='affected-tests/v1';
-/** The files of the selection: a change to one of them changes what is chosen, so it never narrows itself. */
-export const SELECTOR_FILES=['scripts/affected-tests.mjs','scripts/fn-test-graph.mjs','scripts/fn-test-graph-extract.mjs','scripts/fn-test-graph-measure.mjs','scripts/file-graph-check.mjs','src/code-graph-check.mjs',CONFIG_FILE,GRAPH_CONFIG_FILE,ROLES_FILE];
+/**
+ * The files of the selection that are not code it imports: a change to one of them changes what is chosen, so it never
+ * narrows itself. The code of the selection is this file and everything it imports (selectorFiles), read from the graph,
+ * so a new import cannot be forgotten here. The measure is listed: it makes the records the selection reads.
+ */
+export const SELECTOR_CONFIG=[CONFIG_FILE,GRAPH_CONFIG_FILE,ROLES_FILE,'scripts/fn-test-graph-measure.mjs'];
+export const SELECTOR_ENTRY='scripts/affected-tests.mjs';
+/** This file and every file it imports, statically, through any number of files (imports, re-exports), and the configuration. */
+export function selectorFiles(graph){
+ const parsed=new Set(graph.recs.keys());
+ const seen=new Set([SELECTOR_ENTRY,...SELECTOR_CONFIG]),queue=[SELECTOR_ENTRY];
+ // A repository without this file (the selection run on another one with --root): none of its code is the selection's.
+ while(queue.length){
+  const rec=graph.recs.get(queue.pop());
+  if(!rec)continue;
+  const sources=[...rec.imports.map(i=>i.source),...rec.stars,...[...rec.exports.values()].flatMap(e=>[e.import?.source,e.ns].filter(Boolean))];
+  for(const source of sources){const to=resolveSource(source,rec.file,parsed);if(to&&!seen.has(to)){seen.add(to);queue.push(to);}}
+ }
+ return seen;
+}
+const git=(root,args)=>spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd:root,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:256*1024*1024});
 /** The edges a test reaches a unit by, read backwards from the changed units. */
 const STATIC=new Set(['calls','may_reach','covers']);
 const compare=(a,b)=>a<b?-1:a>b?1:0;
@@ -103,7 +125,7 @@ function skeleton(text,rec){
 export function changedUnits(root,graph,base,file){
  const rec=graph.recs.get(file);
  const all=rec.ids.slice();
- const p=spawnSync('git',['show',`${base}:${file}`],{cwd:root,encoding:'utf8',maxBuffer:256*1024*1024});
+ const p=git(root,['show',`${base}:${file}`]);
  if(p.status!==0)return {ids:all,whole:'base に無い file'};
  let prior;
  try{prior=extractFile(file,p.stdout,rec.role);}catch{return {ids:all,whole:'base の file を読めない'};}
@@ -172,10 +194,13 @@ export function select(root,{measurement=null,env=process.env}={}){
   result.changed=change.files;
   const graph=staticGraph(root,{files});
   const allSet=new Set(result.all);
+  // An always entry that matches no test file of npm test (renamed, removed, misspelt) would drop that test silently.
+  for(const a of config.always)if(!result.all.some(f=>a.test(f)))fallBack(`${CONFIG_FILE} の always の ${a.glob} に当たる試験の file が無い（改名・削除・書き誤り）。直すまで絞らない`);
+  const selector=selectorFiles(graph);
   const targets=new Set(),changedTests=new Set();
   for(const file of change.files){
    const role=graph.roleOf.get(file);
-   if(SELECTOR_FILES.includes(file)){fallBack(`選び方の道具かグラフの設定が変わった: ${file}`);continue;}
+   if(selector.has(file)){fallBack(`選び方の道具かグラフの設定が変わった: ${file}`);continue;}
    if(!CODE.test(file)){fallBack(`JS 以外の file が変わった: ${file}`);continue;}
    if(role==='test-helper'||role==='fixture'){fallBack(`試験の helper・fixture が変わった: ${file}`);continue;}
    if(!fs.existsSync(path.join(root,file))||!graph.recs.has(file)){fallBack(`グラフに無い path が変わった: ${file}（${fs.existsSync(path.join(root,file))?`役割 ${role??'無し'}`:'消えた'}）`);continue;}
@@ -237,27 +262,36 @@ export function report(result){
  return lines.join('\n')+'\n';
 }
 
-/** The test files a log of node --test names as failing: the place of a failed test, or a file that failed as a whole. */
+/**
+ * The test files a log of node --test names as failing: the place of a failed test, or a file that failed as a whole.
+ * Windows paths are read with / for \. `failing` says whether the log reports a failure at all (a failed count above 0,
+ * a failure line, the failing tests' list): a log that reports failures but names no file cannot be audited.
+ */
 export function failedTestFiles(log){
  const files=new Set();
- for(const line of log.split(/\r?\n/)){
+ let failing=false;
+ for(const raw of log.split(/\r?\n/)){
+  const line=raw.replace(/\\/g,'/');
+  if(/(?:ℹ|#) fail [1-9]|✖ failing tests|(?:^|\s)not ok \d+/.test(line))failing=true;
   for(const m of line.matchAll(/test at (?:file:\/\/)?(?:\S*\/)?(test\/test_[^\s:/]+\.mjs):\d+(?::\d+)?/g))files.add(m[1]);
   const whole=/[✖]\s+(?:\S*\/)?(test\/test_[^\s/]+\.mjs)\b/.exec(line)??/^(?:.*\s)?not ok \d+ - (?:\S*\/)?(test\/test_[^\s/]+\.mjs)\b/.exec(line);
   if(whole)files.add(whole[1]);
  }
- return [...files].sort(compare);
+ return {files:[...files].sort(compare),failing};
 }
 
 /** audit: the failed test files against the selection of the same tree; the misses are written into the configuration. */
 export function audit(root,{log,measurement=null,env=process.env,now=new Date()}={}){
- const failed=failedTestFiles(log);
+ const parsed=failedTestFiles(log);
+ if(parsed.failing&&!parsed.files.length)fail('CI の log は失敗を示すが、落ちた試験の file を読めない（形の違う log か、途中で切れた log）。log を確かめる');
+ const failed=parsed.files;
  const result=select(root,{measurement,env});
  const chosen=new Set(result.selected.map(s=>s.file));
  const misses=result.fallback.length?[]:failed.filter(f=>!chosen.has(f));
  if(misses.length){
   const file=path.join(root,CONFIG_FILE);
   const config=JSON.parse(fs.readFileSync(file,'utf8'));
-  const head=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout.trim();
+  const head=git(root,['rev-parse','HEAD']).stdout?.trim()||null;
   for(const miss of misses)config.misses.push({file:miss,commit:head,base:result.base?.commit??null,found:new Date(now.getTime()+9*3600e3).toISOString().replace('T',' ').replace(/\.\d+Z$/,' JST'),
    reason:'全部を流した CI で落ちたが、この選び方は選ばなかった（選び漏れ）。原因（グラフ・抽出器・選び方）を直してから消す'});
   fs.writeFileSync(file,JSON.stringify(config,null,1)+'\n');
@@ -290,7 +324,8 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  if(o.command==='audit'){
   let log;
   try{log=fs.readFileSync(o.log,'utf8');}catch(error){stderr.write(`affected-tests: CI の log を読めない（${error.code??error.message}）\n`);return 1;}
-  const r=audit(o.root,{log,measurement:o.measurement,env});
+  let r;
+  try{r=audit(o.root,{log,measurement:o.measurement,env});}catch(error){stderr.write(`${error.message}\n`);return 1;}
   if(o.json)stdout.write(JSON.stringify({failed:r.failed,misses:r.misses,fallback:r.selection.fallback},null,1)+'\n');
   else stdout.write([`CI で落ちた試験の file: ${r.failed.length?r.failed.join('、'):'無し'}`,
    r.selection.fallback.length?'この tree の選び方は全部の試験に倒すので、選び漏れは無い':`そのうち選ばなかった file（選び漏れ）: ${r.misses.length?r.misses.join('、'):'無し'}`,
@@ -298,8 +333,10 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
   return r.misses.length?2:0;
  }
  const result=select(o.root,{measurement:o.measurement,env});
- if(o.json){stdout.write(JSON.stringify({...result,count:countLine(result)},null,1)+'\n');if(!o.run)return 0;}
+ if(o.json)stdout.write(JSON.stringify({...result,count:countLine(result)},null,1)+'\n');
  else stdout.write(report(result));
+ // No list of every test file (npm test unreadable, no Git): nothing can be chosen or run, which is no pass.
+ if(!result.all.length){stderr.write(`affected-tests: 全部の試験を決められないので、選べない・流せない（${result.fallback.join(' / ')}）\n`);return 1;}
  if(!o.run)return 0;
  const files=result.selected.map(s=>s.file);
  if(!files.length){stdout.write(`流す試験が無い。${countLine(result)}\n`);return 0;}
