@@ -458,13 +458,25 @@ export function originalCheck(original,identified,session){
  return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
+// A warning Node prints while a test runs ("(node:123) ExperimentalWarning: …", "(node:123) [DEP0040] DeprecationWarning:
+// …"; "# " before it where node:test passes a child's stderr on), and the hint line Node prints right after it. Neither
+// says why a test failed; on Node 22 node:sqlite prints one, after or before the reason as the run happens to order them.
+const NODE_WARNING=/^(?:# )?\(node:\d+\) (?:\[[A-Z0-9_]+\] )?\S*Warning: /,NODE_WARNING_HINT=/^(?:# )?\(Use `node --trace-(?:warnings|deprecation)\b/;
+/** The lines of a test log without colours, trimmed, without Node's warning lines (a hint only right after a warning). */
+function testLogLines(log){
+ const lines=[];let warned=false;
+ for(const l of String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim())){
+  const hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
+  if(!warned&&!hint)lines.push(l);
+ }
+ return lines;
+}
 /** Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each. */
-const failedLines=log=>[...new Set(String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim())
- .filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
-/** Lines of a test log that name a failure, at most 5; the last lines if none. */
+const failedLines=log=>[...new Set(testLogLines(log).filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
+/** Lines of a test log that name a failure, at most 5; the last 2 lines if none (Node's warning lines are never shown). */
 export function failedTests(log){
  const hits=failedLines(log);
- return hits.length?hits.slice(0,5).map(l=>oneLine(l,150)):String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(Boolean).slice(-2).map(l=>oneLine(l,150));
+ return (hits.length?hits.slice(0,5):testLogLines(log).filter(Boolean).slice(-2)).map(l=>oneLine(l,150));
 }
 /**
  * The forms of a count line review-run reads, an example of each with its runner: shown when a log has none, and in
