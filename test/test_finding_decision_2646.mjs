@@ -51,6 +51,11 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
  const later=t=>({created_at:t,updated_at:t});
  assert.deepEqual(read([decide(id,'対象外 #9'),{...decide(id,'対象内'),id:2,...later('2099-01-02T00:00:00Z')}]),[[],[]]);
  assert.deepEqual(read([decide(id,'対象外 #9'),{...comment(2,`asc-finding-decision ${id} 対象内`),...later('2099-01-02T00:00:00Z')}]),[[],[]],'a revocation needs no quote');
+ // (review M1 of the new first review) A newer line of the decider that does not hold also takes the settlement away:
+ // 対象内 naming the PR, an unknown Issue or a valid one, a form not read, or a 対象外 without its Issue.
+ for(const rest of ['対象内 #7','対象内 #8','対象内 #9','対象内です','対象外','対象外 #7'])assert.deepEqual(read([decide(id,'対象外 #9'),{...decide(id,rest),id:2,...later('2099-01-02T00:00:00Z')}]),[[],[]],rest);
+ // A passer-by's newer line takes nothing away.
+ assert.deepEqual(read([decide(id,'対象外 #9'),{...decide(id,'対象内',{as:'NONE'}),id:2,...later('2099-01-02T00:00:00Z')}]),[[id],[id]]);
  assert.deepEqual(read([decide(id,'対象内'),{...decide(id,'対象外 #9'),id:2,...later('2099-01-02T00:00:00Z')}]),[[id],[id]]);
  // The reasons are named (merge-check shows them as the lines not taken).
  const {gh}=github(()=>[decide(id,'対象外'),{...decide(id,'対象外 #7'),id:2}]);

@@ -37,7 +37,8 @@ export const DECISIONS=['対象内','対象外','保留'];
  * A High or Medium finding bound to no question is decided by the decision owner directly, by one line in a new PR
  * comment: "asc-finding-decision <finding full id> 対象外 #<Issue>" (not fixed in this PR: the Issue of the same repository
  * fixes it) or "... 保留 #<Issue>" (the decision stays open in that Issue), with the decision owner's words quoted on a
- * ">" line. "... 対象内" in a newer comment revokes an earlier one (the finding is fixed; no quote needed). It is read with the checks of asc-question-decision
+ * ">" line. "... 対象内" in a newer comment revokes an earlier one (the finding is fixed; no quote needed), and so does any
+ * newer line of a decider on the finding that does not hold (fail closed). It is read with the checks of asc-question-decision
  * (decider, the newest per finding by the update time, a conflict at the same time settles nothing) and those of
  * asc-question-finding (a quote, a comment made after the review that raised the finding), plus the Issue, read on GitHub:
  * an Issue (not a PR) of the same repository. The unresolved answer of a reached question is that question's: only the
@@ -285,21 +286,23 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    }
   }
   for(const rest of own){
-   const match=/^(\S+)\s+(対象内|対象外|保留)(?:\s+#([1-9]\d{0,9}))?$/.exec(rest),issue=match?.[3]?Number(match[3]):null;
-   if(who.why)ignored.push({where,kind:'finding',why:who.why});
-   else if(!match||own.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,kind:'finding',why:`not "${FINDING_DECISION_FORM}", once per finding`});
-   else if(!findings.has(match[1]))ignored.push({where,kind:'finding',why:`${match[1]} is not an open High or Medium finding of these reviews`});
-   else if(findingQuestion(match[1]))ignored.push({where,kind:'finding',why:`${match[1]} is the unresolved answer of ${findingQuestion(match[1])}: the decision on that question settles it (${QUESTION_DECISION_LINE}), not a ${FINDING_DECISION_LINE} line`});
-   else if(match[2]!=='対象内'&&issue===null)ignored.push({where,kind:'finding',why:`${match[1]} ${match[2]} names no Issue that takes it ("#<Issue>")`});
-   // A revocation (対象内) only takes a settlement away, so it needs no quote (as a newer asc-question-decision 対象内).
-   else if(match[2]!=='対象内'&&!quotesOwner(c.body))ignored.push({where,kind:'finding',why:'the comment quotes no words of the decision owner (a ">" line)'});
-   else if(!(who.created>reviewTimestamp(findings.get(match[1]).raisedAt)))ignored.push({where,kind:'finding',why:'the comment could not be dated after the review that raised this finding'});
-   else{
-    const problem=issue===null?null:targetIssueProblem(gh,repo,issue,issues);
-    if(problem){ignored.push({where,kind:'finding',why:problem});continue;}
-    if(!direct.has(match[1]))direct.set(match[1],[]);
-    direct.get(match[1]).push({id:match[1],question:null,issue,decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});
-   }
+   const match=/^(\S+)\s+(対象内|対象外|保留)(?:\s+#([1-9]\d{0,9}))?$/.exec(rest),named=rest.split(/\s+/)[0],issue=match?.[3]?Number(match[3]):null;
+   if(who.why){ignored.push({where,kind:'finding',why:who.why});continue;}
+   if(!findings.has(named)){ignored.push({where,kind:'finding',why:`${named.slice(0,80)} is not an open High or Medium finding of these reviews`});continue;}
+   if(findingQuestion(named)){ignored.push({where,kind:'finding',why:`${named} is the unresolved answer of ${findingQuestion(named)}: the decision on that question settles it (${QUESTION_DECISION_LINE}), not a ${FINDING_DECISION_LINE} line`});continue;}
+   // (review M1 of the new first review) Only a record that holds settles. Any other line of a decider on this finding
+   // (対象内 with or without an Issue, a form not read, a 対象外 or 保留 that fails a check) is kept as a record that settles
+   // nothing, so as the newest it takes an earlier settlement away (fail closed), the way a newer 対象内 does.
+   const why=!match||own.filter(line=>line.split(/\s+/)[0]===named).length!==1?`not "${FINDING_DECISION_FORM}", once per finding`
+    :match[2]==='対象内'?null
+    :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
+    :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
+    :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'
+    :targetIssueProblem(gh,repo,issue,issues);
+   if(why)ignored.push({where,kind:'finding',why:`${why}; it settles nothing and, as the newest record of ${named}, takes an earlier one away`});
+   const settling=!why&&match[2]!=='対象内';
+   if(!direct.has(named))direct.set(named,[]);
+   direct.get(named).push({id:named,question:null,issue:settling?issue:null,decision:settling?match[2]:'対象内',by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,where});
   }
  }
  const linked=new Map(),answers=new Map();
