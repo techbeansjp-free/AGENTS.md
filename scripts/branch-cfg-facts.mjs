@@ -271,7 +271,7 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
   const label=v.decided.label??(v.decided.case>=0?b.arms[v.decided.case].label:'none');
   b.decided={value:v.decided.value,label};
  });
- values.calls.forEach((c,i)=>{callOccurrences[i].callee=c.callee;if(c.op)callOccurrences[i].op=c.op;});
+ values.calls.forEach((c,i)=>{callOccurrences[i].callee=c.callee;if(c.op)callOccurrences[i].op=c.op;if(c.builtin)callOccurrences[i].builtin=true;});
  return {
   defs:values.defs,operations:values.operations,
   paths:paths.map(p=>({id:p.id,origin:p.origin,start:ownerRange(p.node)[0],end:ownerRange(p.node)[1],function:isFunctionNode(p.node),initial:p.codePath.initialSegment.id,upper:p.upper,at:p.at,atOffset:p.atOffset,hoisted:p.hoisted,

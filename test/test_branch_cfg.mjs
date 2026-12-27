@@ -697,3 +697,32 @@ test('a file no run has counts of is one no test ran only when it is as at the m
  fs.appendFileSync(path.join(root,'src/b.mjs'),'// changed\n');
  assert.deepEqual(states({runs:[run],commit,dirty:false}),['unmeasured']);
 });
+
+test('a call that is certainly a built-in (a node: module through its binding, an ECMAScript global) is known: neither a check nor a call that may check',t=>{
+ const report=(text,files={})=>guardReport(build(repo(t,{'src/x.mjs':`import fs from 'node:fs';\n${text}`,...files})),{runs:[],findings:[],edges:[]});
+ const one=(text,files)=>{const o=report(text,files).operations.at(-1);return [o.check,o.calls];};
+ const pre="import path from 'node:path';\nimport os from 'node:os';\n";
+ // Built-ins before the operation and in its arguments: the way there has no check and no unread call.
+ // (The member is written fs['mkdtempSync'] only so test_temp_dir's text check does not take this fixture for a test.)
+ assert.deepEqual(one(`${pre}export function a(){ const d=fs['mkdtempSync'](path.join(os.tmpdir(),'x-')); fs.rmSync(d); }`),['unchecked',[]]);
+ assert.deepEqual(one(`${pre}export function a(d){ fs.readFileSync(path.join(d,'x')); fs.rmSync(d); }`),['unchecked',[]]);
+ assert.deepEqual(one(`${pre}export function a(d){ fs.rmSync(path.join(d,'x')); }`),['unchecked',[]]);
+ assert.deepEqual(one("import {join as j} from 'node:path';\nimport * as p from 'node:path';\nexport function a(d){ const {resolve}=p; const x=JSON.parse(JSON.stringify(Object.entries({d}))); fs.rmSync(j(resolve(d),String(Math.max(1,x.length)),['a','b'].join('/'))); }"),['unchecked',[]]);
+ assert.deepEqual(one("export async function a(d){ await Promise.all([fs.promises.readFile(d)]); new Map(); fs.rmSync(d); }"),['unchecked',[]]);
+ // Not certainly a built-in: a function of the file or another module named join, a parameter named path, a method
+ // of a value whose type is not read, a global the language does not define, a built-in given a function.
+ assert.deepEqual(one('export function a(d){ join(d); fs.rmSync(d); }\nfunction join(){}'),['unsure',['join']]);
+ assert.deepEqual(one("import {join} from './path.mjs';\nexport function a(d){ join(d); fs.rmSync(d); }",{'src/path.mjs':'export function join(){}\n'}),['unsure',['join']]);
+ assert.deepEqual(one('export function a(path,d){ path.join(d); fs.rmSync(d); }'),['unsure',['path.join']]);
+ assert.deepEqual(one("export function a(x,d){ x.join(','); fs.rmSync(d); }"),['unsure',['x.join']]);
+ assert.deepEqual(one('export function a(d){ demand(d); console.log(d); fs.rmSync(d); }'),['unsure',['console.log','demand']]);
+ assert.deepEqual(one('export async function a(d,ok){ await new Promise(r=>{ if(!ok) throw Error(); r(); }); fs.rmSync(d); }'),['unsure',['Promise']]);
+ assert.deepEqual(one('export function a(d){ [d].forEach(check); fs.rmSync(d); }\nfunction check(){}'),['unsure',['[d].forEach']]);
+ assert.deepEqual(one('export function a(d){ eval(d); fs.rmSync(d); }'),['unsure',['eval']]);
+ // A call that throws to check is not known: assert, and fs's access (a permission check). Never matched either.
+ assert.deepEqual(one("import assert from 'node:assert';\nexport function a(d){ assert(d); fs.rmSync(d); }"),['unsure',['assert']]);
+ assert.deepEqual(one("import {strict} from 'node:assert';\nexport function a(d){ strict.ok(d); fs.rmSync(d); }"),['unsure',['strict.ok']]);
+ assert.deepEqual(one("export function a(d){ fs.accessSync(d,fs.constants.W_OK); fs.rmSync(d); }"),['unsure',['fs.accessSync']]);
+ // node:test is a built-in only with its prefix; a module that is not a built-in is not one.
+ assert.deepEqual(one("import os from 'os';\nimport x from 'nodex';\nexport function a(d){ os.tmpdir(); x.join(d); fs.rmSync(d); }"),['unsure',['x.join']]);
+});

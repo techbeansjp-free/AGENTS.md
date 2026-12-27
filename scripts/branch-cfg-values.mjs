@@ -21,6 +21,8 @@
  * destructuring or a loop, a caught error, ++ or +=). A read from another function than the definition's is capture.
  */
 
+import {isBuiltin} from 'node:module';
+
 /** The definition types of ESLint's scope manager and typescript-eslint's; any other fails the file (nothing skipped). */
 export const DEF_TYPES=new Set(['Parameter','ImportBinding','FunctionName','ClassName','CatchClause','Variable','Type','TSEnumName','TSModuleName','ImplicitGlobalVariable']);
 export const SOURCES=['param','import','function','literal','call','local'];
@@ -51,6 +53,21 @@ const opIn=(module,name)=>{
  for(const [op,names] of Object.entries(row))if(names.includes(name))return op;
  return null;
 };
+
+/**
+ * The calls known not to check (the guard report counts them neither as a check nor as an unread call that may check):
+ * a call that resolves, through its binding (never by the name as written), to a Node built-in module imported by its
+ * specifier, or to one of these ECMAScript globals. Not here, so still unread: eval, Function, Reflect and Proxy (they
+ * run other code); the modules that assert, run code or load it; fs's access (it throws when a permission is missing,
+ * so it is a check); host globals that are neither (console, process, Buffer, URL, timers); a method of a value whose
+ * type is not read (x.join); and a built-in given a function (a callback, an executor) whose body may check.
+ */
+export const BUILTIN_GLOBALS=new Set(['Object','Array','String','Number','Boolean','Symbol','BigInt','Math','JSON','Date','RegExp','Promise','Map','Set','WeakMap','WeakSet','WeakRef','Error','TypeError','RangeError','SyntaxError','ReferenceError','EvalError','URIError','AggregateError','ArrayBuffer','SharedArrayBuffer','DataView','Int8Array','Uint8Array','Uint8ClampedArray','Int16Array','Uint16Array','Int32Array','Uint32Array','Float32Array','Float64Array','BigInt64Array','BigUint64Array','Atomics','Intl','parseInt','parseFloat','isNaN','isFinite','encodeURI','encodeURIComponent','decodeURI','decodeURIComponent']);
+export const BUILTIN_MODULES_NOT_KNOWN=new Set(['assert','assert/strict','test','vm','module','worker_threads','cluster','repl','inspector','inspector/promises','wasi','child_process']);
+const BUILTIN_NAMES_NOT_KNOWN=table({fs:['access','accessSync'],'fs/promises':['access']});
+/** A module specifier that is certainly a Node built-in whose calls are known (node:test only with its prefix). */
+const knownModule=source=>typeof source==='string'&&isBuiltin(source)&&!BUILTIN_MODULES_NOT_KNOWN.has(moduleName(source));
+const knownName=(module,name)=>!(BUILTIN_NAMES_NOT_KNOWN[module]??[]).includes(name);
 
 const WRAPPERS=new Set(['TSAsExpression','TSSatisfiesExpression','TSNonNullExpression','TSTypeAssertion','TSInstantiationExpression']);
 const unwrap=node=>{let n=node;while(n&&(WRAPPERS.has(n.type)||n.type==='ChainExpression'))n=n.expression;return n;};
@@ -261,7 +278,7 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
 
  // ---- The operations: each call the label set names, and the uses of those modules that cannot be read.
  // fs's promises, imported or taken apart by name, is the module fs/promises.
- const promises=b=>b?.module==='fs'&&b.name==='promises'?{module:'fs/promises',whole:true}:b;
+ const promises=b=>b?.module==='fs'&&b.name==='promises'?{module:'fs/promises',whole:true,builtin:b.builtin}:b;
  const bindingOf=id=>promises(bindingOf1(id));
  // A variable whose value is read while it is being read (const {x}=x, in code that never runs) binds nothing.
  const resolving=new Set();
@@ -278,13 +295,13 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
   const d=v.defs[0];
   if(v.defs.length!==1)return null;
   if(d.type==='ImportBinding'){
-   const module=moduleName(d.parent.source.value);
+   const module=moduleName(d.parent.source.value),builtin=knownModule(d.parent.source.value);
    if(d.node.type==='ImportSpecifier'){
     const name=d.node.imported.type==='Identifier'?d.node.imported.name:d.node.imported.value;
     // import {default as fs} is the default import.
-    return name==='default'?{module,whole:true}:{module,name};
+    return name==='default'?{module,whole:true,builtin}:{module,name,builtin};
    }
-   return {module,whole:true};
+   return {module,whole:true,builtin};
   }
   // const {rmSync: rm} = fs, and const fsp = fs.promises
   if(d.type==='Variable'&&d.parent.kind==='const'&&d.node.init){
@@ -292,11 +309,11 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
    const prop=d.name.parent;
    if(d.node.id.type==='ObjectPattern'&&prop?.type==='Property'&&prop.value===d.name&&!prop.computed&&prop.parent===d.node.id&&init?.type==='Identifier'){
     const whole=bindingOf(init);
-    if(whole?.whole)return {module:whole.module,name:prop.key.type==='Identifier'?prop.key.name:prop.key.value};
+    if(whole?.whole)return {module:whole.module,name:prop.key.type==='Identifier'?prop.key.name:prop.key.value,builtin:whole.builtin};
    }
    if(d.node.id===d.name&&init?.type==='MemberExpression'&&memberName(init)==='promises'&&unwrap(init.object)?.type==='Identifier'){
     const whole=bindingOf(unwrap(init.object));
-    if(whole?.whole&&whole.module==='fs')return {module:'fs/promises',whole:true};
+    if(whole?.whole&&whole.module==='fs')return {module:'fs/promises',whole:true,builtin:whole.builtin};
    }
   }
   return null;
@@ -318,6 +335,39 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
  // An operation runs after its arguments: it is placed where its call ends (a call in an argument is on the way to it).
  // A use that is not a call is placed where it is read.
  const place=node=>({start:node.range[0],end:node.range[1],line:node.loc.start.line,path:pathOf.get(node),segments:(node.type==='CallExpression'||node.type==='NewExpression'?exit.get(node):null)??enter.get(node)});
+ /**
+  * Whether a call's callee is certainly a built-in whose call is known (BUILTIN_GLOBALS, knownModule): a name bound to
+  * one, or a chain of named members from one (path.posix.join, fs.promises.readFile, Object.prototype.hasOwnProperty.call)
+  * or from a literal (a string, a regular expression, an array or a template). The module's name under the binding is
+  * the first member (fs.accessSync); no function may be among the arguments.
+  */
+ const builtinCallee=callee=>{
+  const names=[];
+  let o=callee;
+  while(o?.type==='MemberExpression'){const n=memberName(o);if(n===null)return false;names.unshift(n);o=unwrap(o.object);}
+  if(!o)return false;
+  if(o.type==='Literal'||o.type==='TemplateLiteral'||o.type==='ArrayExpression')return names.length>0;
+  if(o.type!=='Identifier')return false;
+  const b=bindingOf(o);
+  if(!b)return false;
+  if(b.global)return BUILTIN_GLOBALS.has(b.global);
+  if(!b.builtin)return false;
+  if(b.whole)return names.length===0||knownName(b.module,names[0]);
+  return knownName(b.module,b.name)&&!(b.module==='fs'&&b.name==='promises'&&names[0]==='access');
+ };
+ /**
+  * A function given to a call: written there, a spread (what it holds is not read), or a name bound to a function or to
+  * a const function value. A function passed through a parameter or another value is not read.
+  */
+ const FUNCTION_VALUES=new Set(['ArrowFunctionExpression','FunctionExpression','ClassExpression']);
+ const functionArgument=arg=>{
+  if(arg.type==='SpreadElement')return true;
+  const a=unwrap(arg);
+  if(FUNCTION_VALUES.has(a?.type))return true;
+  if(a?.type!=='Identifier')return false;
+  const v=refOf.get(a)?.resolved;
+  return !!v?.defs.some(d=>d.type==='FunctionName'||d.type==='ClassName'||(d.type==='Variable'&&FUNCTION_VALUES.has(unwrap(d.node.init)?.type)));
+ };
  const calls=callNodes.map(node=>{
   if(node.type==='ImportExpression'){
    const source=node.source.type==='Literal'?moduleName(node.source.value):null;
@@ -346,7 +396,8 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
    if(module){const name=memberName(callee);op=name===null?null:opOfMember(module,name);}
   }
   if(op)operations.push({...place(node),status:'matched',op,detail:calleeText(callee)});
-  return {start:node.range[0],callee:callee?calleeText(callee):'',op};
+  const builtin=!op&&node.type!=='TaggedTemplateExpression'&&builtinCallee(callee)&&!node.arguments.some(functionArgument);
+  return {start:node.range[0],callee:callee?calleeText(callee):'',op,...(builtin?{builtin}:{})};
  });
  /** A use of a global object that has operations (process): a member named in the table not called, a member chosen by
   a computation, a destructuring that takes one, or the object passed as a value, is unsure. */
