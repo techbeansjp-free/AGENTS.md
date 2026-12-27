@@ -64,7 +64,7 @@
 | 自己監査 | lock依存と全実体build-stage/実行imageのOS・言語依存、対象OSの支持期限、SBOMとlicense。開発端末管理は製品ゲートから分け、本番/CI基盤は所有範囲を定義。scanner/DB時刻・digest/image ID・raw hashを保存。ビルド中の旧imageやstaleレポートを最終対象の合格に流用しない |
 | 環境とimage派生 | 環境別依存とtarget/overlay（例：PRD最小runtime→STG/プレビュー→DEV）。秘密・data・project名/volume/portを分離し、無目的な追加package、PRDへの開発tool混入、逆方向COPYを防ぐ。全targetをbuild/監査し、PRDには実行依存だけがあることを検証する |
 | 実行の防御 | 最小権限、image既定USERと配備設定の実効UID/GID、非root方針と初期化権限の必要性、rootfs/capability、公開port、TLS、秘密注入、依存接続、health/readiness、resource制限。rootless daemonと非root imageを区別し、通常initのroot依存を避け、新規volume copy-up/既存所有者不一致時の明示移行を検査して、doctorと実プロトコルの成功を区別する |
-| ログと監査 | 運用ログ/security event/業務監査/host eventを区別。構造化schema、correlation・発生時刻、許可fieldと秘密/個人情報除外、改ざん耐性/権限分離、監査失敗時の扱いを決める |
+| ログと監査 | 運用ログ/security event/業務監査/host eventを区別。構造化schema、correlation・発生時刻、許可fieldと秘密/個人情報除外、改ざん耐性/権限分離、監査失敗時の扱いを決める。機能ごとに残すログとAIの使用量は[ログを決めるとき](../../asc/references/implementation.md#ログを決めるとき)に従う |
 | 回転と欠落 | file/stdout・転送queue・検索基盤の容量/世代/retention、checkpoint・元時刻・重複、停止中backupの再取得、disk full/queue overflow/長期停止、独立した欠落/容量監視。日数保持はvolume quotaではない |
 | 異常検知と対応 | アプリ信号とhost/network IDSの対象・権限、閾値、陽性/陰性・古いログ・既存alertの誤合格、外部通知先/当番/抑止、確認/封じ込め/証拠保全/復旧。auditだけで侵入検知済みとしない |
 | Portabilityと費用 | 標準protocol/形式、業務portとprovider Adapter、provider固有機能の必要性・代替・出口コスト、export/restore/切戻し。単一providerの成功と第二環境への移行を区別し、特定cloudや有償サービスを暗黙に必須化しない |
