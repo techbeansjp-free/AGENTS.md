@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {staticCheck,listFeatures,stepsFor} from './bdd-check.mjs';
+import {staticReport,listFeatures,stepsFor} from './bdd-check.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const CUCUMBER=path.join(ROOT,'node_modules/@cucumber/cucumber/bin/cucumber.js');
@@ -100,9 +100,10 @@ function runFeature(feature,dir){
  });
 }
 
-/** Run features in a pool. Returns {features:[...], problems:[...]} (problems empty when every scenario counts). */
+/** Run features in a pool. Returns {features:[...], problems:[...], warnings:[...]} (problems empty when every scenario counts;
+ * warnings are the static check's, printed and not failing). */
 export async function runAll(features=listFeatures(),{concurrency=Math.max(1,os.availableParallelism()-1)}={}){
- const problems=staticCheck();
+ const {problems,warnings}=staticReport();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bdd-'));
  const results=[];let next=0;
  const worker=async()=>{while(next<features.length){const f=features[next++];results.push(await runFeature(f,dir));}};
@@ -118,7 +119,7 @@ export async function runAll(features=listFeatures(),{concurrency=Math.max(1,os.
  if(!total)problems.push('no scenario ran: test/features has no runnable scenario');
  const all=listFeatures();
  problems.push(...stepUsageProblems(results,{wholeSuite:all.length===features.length&&all.every(f=>features.includes(f))}));
- return {features:results,problems,total};
+ return {features:results,problems,warnings,total};
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
@@ -131,6 +132,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const by=s=>r.features.flatMap(f=>f.scenarios).filter(x=>x.status===s).length;
  if(json)fs.writeFileSync(json,JSON.stringify(r,null,1));
  for(const p of r.problems)console.error(`✖ ${p}`);
+ for(const w of r.warnings)console.error(`⚠ ${w}`);
  console.log(`bdd-run: features ${r.features.length} scenarios ${r.total} passed ${by('PASSED')} skipped ${by('SKIPPED')} problems ${r.problems.length} (${Date.now()-started} ms)`);
  process.exitCode=r.problems.length?1:0;
 }

@@ -4,9 +4,12 @@
 // - every scenario has a SCN ID `SCN-<UNIT|INT|E2E>-<AREA>-<NNN>` matching its layer, unique across the suite;
 // - every feature has its step file test/steps/<layer>/<stem>.steps.mjs and every step file has its feature;
 // - step files do not run node:test; no file with a forbidden test suffix exists under test/;
-// - drift ratchet: every remaining node:test file is listed in a group file under test/bdd-migration/, no listed file is missing,
-//   (test/bdd-migration/<group>.json), and no file exists both as node:test and as a feature (a moved file is deleted in the same change).
-//   node scripts/bdd-check.mjs   → prints problems, exit 1 when any
+// - drift ratchet: no listed file is missing, no file is listed in two groups (test/bdd-migration/<group>.json), and no file exists
+//   both as node:test and as a feature (a moved file is deleted in the same change);
+// - a node:test file listed in no group is a warning counted in the later group while test/bdd-migration/later.json says
+//   "unlistedNodeTest": "later" (so a PR that adds one does not break the PRs queued beside it), and a problem when it says
+//   "fail" (the final migration PR flips it) or when the field or later.json is missing.
+//   node scripts/bdd-check.mjs   → prints problems and warnings, exit 1 when any problem
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -36,8 +39,15 @@ export function stepsFor(feature,root=ROOT){
  return [path.join(root,'test/steps',layer,`${stem}.steps.mjs`),...common.sort()];
 }
 
-export function staticCheck(root=ROOT){
- const problems=[];const dev=declared(root);
+/** The problems that fail the suite. */
+export function staticCheck(root=ROOT){return staticReport(root).problems;}
+
+/** Unlisted node:test files: 'later' counts them in the later group with a warning, 'fail' makes each a problem. */
+export const UNLISTED_MODES=['later','fail'];
+
+/** {problems, warnings, unlisted, unlistedMode}: problems fail the suite, warnings are printed and do not. */
+export function staticReport(root=ROOT){
+ const problems=[],warnings=[];const dev=declared(root);
  if(dev.testRunner!=='cucumber-js')problems.push(`development.json declares testRunner ${dev.testRunner}; this suite runs cucumber-js`);
  const layers=new Set(dev.testLayers??[]);const dialect=dev.gherkinDialect??'en';
  for(const d of ls(path.join(root,'test/features')))if(!d.isDirectory()||!layers.has(d.name))problems.push(`test/features/${d.name}: not a declared test layer (${[...layers].join(', ')})`);
@@ -72,24 +82,32 @@ export function staticCheck(root=ROOT){
  for(const f of walk(path.join(root,'test')))for(const s of dev.forbiddenTestFileSuffixes??[])if(f.endsWith(s))problems.push(`${path.relative(root,f)}: forbidden test file suffix ${s}`);
  // Drift ratchet between the declaration (cucumber-js) and the node:test files still waiting to move.
  // One list per migration group (test/bdd-migration/<group>.json), so parallel moves edit different files.
- const listed=new Set();
+ const listed=new Set();let unlistedMode='fail';
  for(const f of ls(path.join(root,'test/bdd-migration')).filter(f=>f.name.endsWith('.json'))){
-  for(const name of JSON.parse(fs.readFileSync(path.join(root,'test/bdd-migration',f.name),'utf8')).nodeTestRemaining){
+  const data=JSON.parse(fs.readFileSync(path.join(root,'test/bdd-migration',f.name),'utf8'));
+  for(const name of data.nodeTestRemaining){
    if(listed.has(name))problems.push(`test/bdd-migration/${f.name}: ${name} is listed in more than one group`);
    listed.add(name);
   }
+  if(!('unlistedNodeTest' in data))continue;
+  if(f.name!=='later.json')problems.push(`test/bdd-migration/${f.name}: unlistedNodeTest belongs only in later.json`);
+  else if(!UNLISTED_MODES.includes(data.unlistedNodeTest))problems.push(`test/bdd-migration/later.json: unlistedNodeTest is ${JSON.stringify(data.unlistedNodeTest)}, expected one of ${UNLISTED_MODES.join(', ')}`);
+  else unlistedMode=data.unlistedNodeTest;
  }
  const actual=new Set(ls(path.join(root,'test')).filter(f=>f.isFile()&&/^test_.*\.mjs$/.test(f.name)&&!RUNNER_ITSELF.has(f.name)).map(f=>`test/${f.name}`));
- for(const f of actual)if(!listed.has(f))problems.push(`${f}: a node:test file not listed in test/bdd-migration/*.json; write new tests as scenarios (the declared runner is cucumber-js)`);
+ const unlisted=[...actual].filter(f=>!listed.has(f)).sort();
+ if(unlistedMode==='fail')for(const f of unlisted)problems.push(`${f}: a node:test file not listed in test/bdd-migration/*.json; write new tests as scenarios (the declared runner is cucumber-js)`);
+ else if(unlisted.length)warnings.push(`node:test files not listed in test/bdd-migration/*.json, counted in the later group: ${unlisted.join(', ')}; write new behaviour as scenarios (docs/bdd-migration.md)`);
  for(const f of listed)if(!actual.has(f))problems.push(`test/bdd-migration/*.json lists ${f}, which no longer exists: remove it from the list`);
  const stems=new Set(listFeatures(root).map(f=>path.basename(f,'.feature')));
  for(const f of actual)if(stems.has(path.basename(f,'.mjs')))problems.push(`${f}: moved to a feature but the node:test file is still there`);
- return problems;
+ return {problems,warnings,unlisted,unlistedMode};
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- const problems=staticCheck();
+ const {problems,warnings}=staticReport();
  for(const p of problems)console.error(`✖ ${p}`);
- console.log(`bdd-check: features ${listFeatures().length} problems ${problems.length}`);
+ for(const w of warnings)console.error(`⚠ ${w}`);
+ console.log(`bdd-check: features ${listFeatures().length} problems ${problems.length} warnings ${warnings.length}`);
  process.exitCode=problems.length?1:0;
 }

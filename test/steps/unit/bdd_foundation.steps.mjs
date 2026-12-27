@@ -6,7 +6,7 @@ import {Given,When,Then,After} from '@cucumber/cucumber';
 import {verdict,unusedStepDefinitions,stepUsageProblems} from '../../../scripts/bdd-run.mjs';
 import {nodeTest} from '../../support/node-test.mjs';
 import {plan,apply} from '../../../scripts/bdd-codemod.mjs';
-import {staticCheck} from '../../../scripts/bdd-check.mjs';
+import {staticReport} from '../../../scripts/bdd-check.mjs';
 import {stepNames} from '../../../scripts/bdd-proof.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
 
@@ -65,8 +65,42 @@ Given('a project whose unit feature uses {string} twice and {string} once',funct
  fs.mkdirSync(path.join(root,'test/bdd-migration'));fs.writeFileSync(path.join(root,'test/bdd-migration/G1.json'),JSON.stringify({nodeTestRemaining:[]}));
 });
 Given('a node:test file {string} that is not listed for migration',function(file){fs.writeFileSync(path.join(this.root,file),"import {test} from 'node:test';\n");});
-When('the static check runs',function(){this.problems=staticCheck(this.root);});
+Given('the later group says unlisted node:test files are {string}',function(mode){
+ fs.writeFileSync(path.join(this.root,'test/bdd-migration/later.json'),JSON.stringify({unlistedNodeTest:mode,nodeTestRemaining:[]}));
+});
+Given('the later group has no unlistedNodeTest field',function(){
+ fs.writeFileSync(path.join(this.root,'test/bdd-migration/later.json'),JSON.stringify({nodeTestRemaining:[]}));
+});
+Given('the group {string} lists {string}',function(group,file){
+ const p=path.join(this.root,'test/bdd-migration',group);
+ const data=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,'utf8')):{nodeTestRemaining:[]};
+ data.nodeTestRemaining.push(file);fs.writeFileSync(p,JSON.stringify(data));
+});
+Given('the group {string} also sets unlistedNodeTest to {string}',function(group,mode){
+ const p=path.join(this.root,'test/bdd-migration',group);
+ const data=JSON.parse(fs.readFileSync(p,'utf8'));data.unlistedNodeTest=mode;fs.writeFileSync(p,JSON.stringify(data));
+});
+When('the static check runs',function(){this.report=staticReport(this.root);this.problems=this.report.problems;});
 Then('it reports {string}',function(text){assert.ok(this.problems.some(p=>p.includes(text)),JSON.stringify(this.problems));});
+Then('no problem mentions {string}',function(text){assert.ok(!this.problems.some(p=>p.includes(text)),JSON.stringify(this.problems));});
+Then('it warns that {string} is counted in the later group',function(file){
+ assert.ok(this.report.warnings.some(w=>w.includes('counted in the later group')&&w.includes(file)),JSON.stringify(this.report.warnings));
+ assert.ok(this.report.unlisted.includes(file),JSON.stringify(this.report.unlisted));
+});
+Then('it gives no warning',function(){assert.deepEqual(this.report.warnings,[]);});
+
+Given('a node:test file {string} with one test under a platform condition and one without',function(file){
+ this.file=file;
+ this.src="import test from 'node:test';\nif(process.platform!=='win32')test('posix only',()=>{});\ntest('everywhere',()=>{});\n";
+});
+Given('a node:test file {string} whose condition is inside the test body',function(file){
+ this.file=file;
+ this.src="import test from 'node:test';\ntest('a',()=>{if(process.platform==='win32')return;});\n";
+});
+Then('the plan warns once that the test on line {int} is registered under a condition',function(line){
+ assert.deepEqual(this.plan.warnings,[`test registered under a condition (line ${line})`]);
+});
+Then('the plan has no warning',function(){assert.deepEqual(this.plan.warnings,[]);});
 
 Given('node:test reported the tests {string}, {string}, {string}, {string}',function(a,b,c,d){this.names=[a,b,c,d];});
 Then('their step texts are {string}, {string}, {string}, {string}',function(a,b,c,d){assert.deepEqual(stepNames(this.names),[a,b,c,d]);});

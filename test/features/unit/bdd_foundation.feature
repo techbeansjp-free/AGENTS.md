@@ -29,6 +29,7 @@ Feature: bdd_foundation
   Scenario: SCN-UNIT-BDD-FOUNDATION-004 SCN IDs are unique and match their layer, and the node:test drift ratchet holds
     Given a project whose unit feature uses "SCN-UNIT-X-001" twice and "SCN-INT-X-002" once
     And a node:test file "test/test_new.mjs" that is not listed for migration
+    And the later group says unlisted node:test files are "fail"
     When the static check runs
     Then it reports "SCN-UNIT-X-001 is also used at"
     And it reports "SCN-INT-X-002 is not a unit ID"
@@ -64,3 +65,49 @@ Feature: bdd_foundation
     Given runs of two features that both load the shared step "test/steps/common/shared.steps.mjs" and neither uses it
     Then the whole suite reports the shared step as used by no feature
     And a run of only some features does not report it
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-010 During the migration an unlisted node:test file is a warning counted in the later group, not a failure
+    Given a project whose unit feature uses "SCN-UNIT-X-001" twice and "SCN-INT-X-002" once
+    And a node:test file "test/test_new.mjs" that is not listed for migration
+    And the later group says unlisted node:test files are "later"
+    When the static check runs
+    Then no problem mentions "test/test_new.mjs"
+    And it warns that "test/test_new.mjs" is counted in the later group
+    And it reports "SCN-UNIT-X-001 is also used at"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-011 The later mode keeps failing on a listed file that is missing and on a file listed in two groups
+    Given a project whose unit feature uses "SCN-UNIT-A-001" twice and "SCN-UNIT-A-002" once
+    And the later group says unlisted node:test files are "later"
+    And a node:test file "test/test_twice.mjs" that is not listed for migration
+    And the group "G1.json" lists "test/test_twice.mjs"
+    And the group "later.json" lists "test/test_twice.mjs"
+    And the group "G1.json" lists "test/test_gone.mjs"
+    When the static check runs
+    Then it reports "test/test_twice.mjs is listed in more than one group"
+    And it reports "lists test/test_gone.mjs, which no longer exists"
+    And it gives no warning
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-012 The switch fails closed: no field, a wrong value or the field outside later.json is not the later mode
+    Given a project whose unit feature uses "SCN-UNIT-A-001" twice and "SCN-UNIT-A-002" once
+    And a node:test file "test/test_new.mjs" that is not listed for migration
+    And the later group has no unlistedNodeTest field
+    When the static check runs
+    Then it reports "test/test_new.mjs: a node:test file not listed"
+    Given the later group says unlisted node:test files are "warn"
+    When the static check runs
+    Then it reports "unlistedNodeTest is \"warn\", expected one of later, fail"
+    And it reports "test/test_new.mjs: a node:test file not listed"
+    Given the later group says unlisted node:test files are "later"
+    And the group "G1.json" also sets unlistedNodeTest to "later"
+    When the static check runs
+    Then it reports "G1.json: unlistedNodeTest belongs only in later.json"
+    And no problem mentions "test/test_new.mjs"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-013 A test registered under a condition outside any function is a codemod warning; a condition inside the body is not
+    Given a node:test file "test/test_sample.mjs" with one test under a platform condition and one without
+    When the codemod plans its move to "test/steps/unit"
+    Then the plan has no manual reason
+    And the plan warns once that the test on line 2 is registered under a condition
+    Given a node:test file "test/test_sample.mjs" whose condition is inside the test body
+    When the codemod plans its move to "test/steps/unit"
+    Then the plan has no warning

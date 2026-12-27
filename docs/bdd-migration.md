@@ -13,11 +13,31 @@
 | 静的な検査 | `node scripts/bdd-check.mjs` |
 | 変換 | `node scripts/bdd-codemod.mjs convert <test/test_x.mjs>` |
 | 変換と、減っていないことの証明 | `node scripts/bdd-proof.mjs <test/test_x.mjs…> --report <file>` |
-| まだ移していないnode:testのfile | `test/bdd-migration/<組>.json`（組ごとに1つ。減る一方で、足さない。並行するPRが同じfileを変えないよう組で分ける） |
+| まだ移していないnode:testのfile | `test/bdd-migration/<組>.json`（組ごとに1つ。減る一方で、足さない。並行するPRが同じfileを変えないよう組で分ける）。どの組にも無いfileの扱いは`later.json`の`unlistedNodeTest`で決まる（[一覧に無いnode:testのfile](#一覧に無いnodetestのfile)） |
 
 `npm test`（`node --test test/test_*.mjs`）は`test/test_bdd_suite.mjs`を通してGherkinの全シナリオも流します。シナリオが0件なら落ちます。
 
 featureごとに別のprocessで動かすのは、node:testがfileごとに別のprocessで動かすのと同じ隔離（moduleの状態・`process.env`・cwd）を保つためです。
+
+## 新しい試験の書き方
+
+**新しい振舞いの試験は、Gherkinのシナリオとして書きます。** `test/features/<層>/<語幹>.feature`にシナリオを、`test/steps/<層>/<語幹>.steps.mjs`にstepを置きます（[置き場所](#置き場所)）。既にあるnode:testのfileに試験を足すのは、そのfileがまだ移っていない間だけにします。新しいnode:testのfileは作りません。
+
+移行の間は、これを失敗では強制しません（次の節）。並行して進むPRの多くがnode:testのfileを足しており、失敗で強制すると、mainに入った順に他のPRがmerge queueで落ちるためです。
+
+## 一覧に無いnode:testのfile
+
+`bdd-check.mjs`は、`test/test_*.mjs`のうちどの組の一覧にも無いfileを、`test/bdd-migration/later.json`の`unlistedNodeTest`に従って扱います。
+
+| `unlistedNodeTest` | 一覧に無いfile |
+|---|---|
+| `"later"`（移行の間） | `later`の組に数え、file名を並べた警告（`⚠`）を出す。失敗にはしない。警告は`node scripts/bdd-check.mjs`・`node scripts/bdd-run.mjs`の標準エラーと、`npm test`の`test_bdd_suite.mjs`の診断に出る |
+| `"fail"`（移行の最後） | fileごとに問題として落とす |
+| 欄が無い・それ以外の値・`later.json`以外の組に書いた | `"fail"`と同じに落とし、値や置き場所の誤りも問題として出す |
+
+`"later"`でも、次の検査は今までどおり落とします。一覧にあるのに存在しないfile、2つの組に載ったfile、featureに移ったのにnode:testのfileが残っているもの、その他のSCN ID・層・stepの検査です。
+
+警告に出たfileは、`later`の組のfileと同じく、いずれ移す対象です。警告を見たら一覧に足すのではなく、移すか、新しい試験ならシナリオで書き直します。全ての組を移し終えたら、最後のPRで`unlistedNodeTest`を`"fail"`に替えます（[移行が終わった後](#移行が終わった後)）。
 
 ## 移し方（機械的に1対1）
 
@@ -28,6 +48,7 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
    - シナリオの題は`SCN-<層>-<領域>-<連番> <試験の名前>`、stepは`Then <試験の名前>`です。同じfileで同じ名前が繰り返されると、2件目から` [2]`・` [3]`…を付けます。loopで作る試験と名前に式を含む試験は、stepのfileを実際に読み込んで、展開した後の名前を順に集めます（`BDD_COLLECT=1`）。
    - 相対のimport、`import.meta.url`・`dirname`・`filename`・`resolve`は、元のfileの場所を基準にした値に置き換わります。fixtureのpathは元のまま解決されます。
    - `{skip: …}`・`t.skip()`を持ち得る試験には`@conditional-skip`の印を付けます。この印が無いシナリオがskipになると、検査が落ちます。
+   - 関数の外の`if`・`?:`・`&&`・`||`・`switch`の下で登録される試験（例：`if(process.platform!=='win32')test(...)`）は、変換を断らず、警告`test registered under a condition (line N)`を出します。`bdd-codemod.mjs convert`の出力の`warnings`、`bdd-proof.mjs`の報告の`warnings`と`⚠`の行に出ます。featureは変換した機械で登録された試験だけから作るので、他のOSでは登録されない試験のstepが未定義になり、登録される試験のシナリオが無いことがあります。警告が出たら、条件を試験の`{skip: …}`（または本体の`t.skip()`）に移して全てのOSで登録されるようにしてから変換するか、変換の後にCIの各OSでそのfeatureが全て成功することを確かめ、結果をPRに書きます。試験の本体の中の条件は警告しません。
 4. **scriptが変換を断るもの**（終了値2、理由を表示）は、手で直してから再び変換します。`describe`・`it`・`before`等のhook、`test.only`・`test.skip`・`test.todo`、`only`・`todo`の指定、引数の数が違う`test()`、計算したpathの`import()`、`process.argv[1]`を読む試験です。直すときも、確かめる内容（assert）は減らしません。
 5. **Gherkinとして読みやすくする作業と、stepを共通にする作業は、この移行に含めません。** 1対1の移行が終わってから、別の工程で行います。
 
@@ -68,4 +89,4 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 
 ## 移行が終わった後
 
-`test/bdd-migration/`のすべての一覧が空になり、node:testのfileが`test/test_bdd_suite.mjs`だけになったら、`package.json`の`test`をGherkinの実行に替えます（保護されたfileなので、登録のPR→適用のPR）。そのとき、`review-run`がcucumberの件数の行を読めるか、`src/probe.mjs`が扱うrunnerの種類も合わせて確かめます。v0.4から残る`.agent-skill-chain/project-policy.json`の`verification.targetedRunner`は、存在しない`cucumber.targeted.mjs`を指しています。v0.5では実行されませんが、同じ時にこの宣言も実態に合わせます。
+`test/bdd-migration/`のすべての一覧が空になり、node:testのfileが`test/test_bdd_suite.mjs`だけになったら、`later.json`の`unlistedNodeTest`を`"fail"`に替え（一覧に無いnode:testのfileを落とす）、`package.json`の`test`をGherkinの実行に替えます（保護されたfileなので、登録のPR→適用のPR）。そのとき、`review-run`がcucumberの件数の行を読めるか、`src/probe.mjs`が扱うrunnerの種類も合わせて確かめます。v0.4から残る`.agent-skill-chain/project-policy.json`の`verification.targetedRunner`は、存在しない`cucumber.targeted.mjs`を指しています。v0.5では実行されませんが、同じ時にこの宣言も実態に合わせます。

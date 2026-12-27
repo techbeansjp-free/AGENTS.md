@@ -94,9 +94,11 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const a=await after(c.feature,c.steps);
   const cmp=compare(b,a);
   if(a.problems.length)cmp.failures.push({kind:'run',problems:a.problems.map(p=>p.slice(0,2000))});
-  reports.push({file,converted:true,feature:c.feature,steps:c.steps,ok:!cmp.failures.length,...cmp});
+  reports.push({file,converted:true,feature:c.feature,steps:c.steps,warnings:c.warnings??[],ok:!cmp.failures.length,...cmp});
  }
  if(reportFile)fs.writeFileSync(reportFile,JSON.stringify(reports,null,1));
  for(const r of reports)console.log(`${r.ok?'✔':'✖'} ${r.file} → ${r.feature??'(not converted)'} ${JSON.stringify(r.counts??r.detail)}${r.failures?.length?` ${JSON.stringify(r.failures).slice(0,3000)}`:''}`);
+ // Warnings (a test registered under a condition) do not fail the proof: check the moved scenarios on the other platforms.
+ for(const r of reports)for(const w of r.warnings??[])console.log(`⚠ ${r.file}: ${w}; the feature lists only the tests this machine registered (docs/bdd-migration.md)`);
  process.exitCode=reports.every(r=>r.ok)?0:1;
 }

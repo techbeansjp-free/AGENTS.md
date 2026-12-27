@@ -4,10 +4,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runAll} from '../scripts/bdd-run.mjs';
-import {staticCheck} from '../scripts/bdd-check.mjs';
+import {staticReport} from '../scripts/bdd-check.mjs';
 
-test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet are consistent',()=>{
- assert.deepEqual(staticCheck(),[]);
+test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet are consistent',t=>{
+ const r=staticReport();
+ for(const w of r.warnings){t.diagnostic(`warning: ${w}`);console.error(`⚠ ${w}`);}
+ assert.deepEqual(r.problems,[]);
 });
 
 test('Gherkin suite: every scenario passes under cucumber-js',async t=>{
