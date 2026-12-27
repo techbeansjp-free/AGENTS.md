@@ -27,6 +27,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
+import {guided,howOf} from './write-guidance.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 /* #2437: a pass bound to its read has `format: FORMAT` and its expiry in `validUntil`. Its `expiresAt` is not a time, so a
@@ -309,8 +310,7 @@ function target(cw,command,env){
  else if(/^#?\d+$/.test(arg))pr=Number(arg.replace('#',''));
  return {repos,pr};
 }
-const COMMAND='`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）';
-const ADVICE=`このrepositoryのcheckout（worktreeでもよい）で${COMMAND}を実行し、exit 0を確かめてから、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
+const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
 const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
 
 /** The hook decision: a deny for a `gh pr merge` without passed merge-check evidence, else null. options.env, options.now
@@ -324,7 +324,7 @@ export function mergeEvidenceDecision(input,options={}){
  const targets=[];
  for(const c of mergeCalls(command,0,{detail:true})){
   if(c.head!=='ok')continue; // mergeDecision refuses it
-  if(!c.sha)return {decision:'deny',reason:REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く')};
+  if(!c.sha)return guided('deny','merge.evidence',REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く'));
   const {repos,pr}=target(c.cw,command,options.env??process.env);
   targets.push({sha:c.sha,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
    other:same=>`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`});
@@ -343,7 +343,7 @@ export function mergeEvidenceDecision(input,options={}){
   const live=bound.filter(({e})=>{const t=Date.parse(expiryOf(e)),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
   if(failed===null){
    try{failed=dir?failures(dir):[];}
-   catch(error){return {decision:'deny',reason:REASON(`merge-checkの失敗の記録（${path.join(dir,FAILURE_DIR)}）を読めず、合格がその後の失敗で失効したかを確かめられない（${error.message}）。読めない記録を直すか消してから、merge-checkを実行し直す`)};}
+   catch(error){return guided('deny','merge.evidence',REASON(`merge-checkの失敗の記録（${path.join(dir,FAILURE_DIR)}）を読めず、合格がその後の失敗で失効したかを確かめられない（${error.message}）。読めない記録を直すか消してから、merge-checkを実行し直す`));}
   }
   const usable=live.filter(({e})=>!bindingProblem(e)&&!stoppingFailure(e,failed));
   if(usable.length)continue;
@@ -354,7 +354,7 @@ export function mergeEvidenceDecision(input,options={}){
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>expiryOf(e)).join('、')}）を過ぎている`
    :same.length?c.other(same)
    :`HEAD ${c.sha}${c.name}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
-  return {decision:'deny',reason:REASON(detail)};
+  return guided('deny','merge.evidence',REASON(detail));
  }
  return null;
 }

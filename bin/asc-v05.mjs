@@ -11,7 +11,8 @@ import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
 import {resumeContext,hookDirectory,hookSource,readHookInput} from '../src/resume-context.mjs';
-import {claudeProjectsDir,MEMORY_WRITE_LINE} from '../src/memory-write.mjs';
+import {claudeProjectsDir} from '../src/memory-write.mjs';
+import {writeGuidanceIndex} from '../src/write-guidance.mjs';
 import {delegationCheck,formatDelegationCheck,hookDelegationCheck} from '../src/delegation-check.mjs';
 import {runEditContextHook,forgetGiven} from '../src/edit-context.mjs';
 import {runNotifyHook} from '../src/notify.mjs';
@@ -409,11 +410,15 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     try{const input=await readHookInput(process.stdin,{untilJson:true});
      // #2116: after compaction or /clear the sections given once in this session are given again when next needed.
      const source=hookSource(input);if(source==='compact'||source==='clear'){let sid;try{sid=JSON.parse(input)?.session_id;}catch{sid=undefined;}forgetGiven(sid);}
-     const text=resumeContext(hookDirectory(input),{source:hookSource(input),deadline:Math.max(1000,10000-(Date.now()-started)),check});
-     // #2593: a Claude Code session (its transcript under <config>/projects/) is told how to write the memory before its first command.
+     // #2593, #2594: a Claude Code session (its transcript under <config>/projects/) gets the short list of the ways to
+     // write with its Claude Code lines (the memory) after compaction or /clear. A new session gets it here too, unless
+     // the caller printed it already (ASC_WRITE_GUIDANCE_GIVEN=1: ASC's SessionStart shell and the Codex adapter set it),
+     // so an entry that starts this hook directly at startup (an older or hand-written one) still gets it.
      let transcript;try{transcript=JSON.parse(input)?.transcript_path;}catch{transcript=undefined;}
-     const memory=claudeProjectsDir(transcript)?MEMORY_WRITE_LINE:'';
-     const out=[text,memory].filter(Boolean).join('\n');if(out)console.log(out);}
+     const host=claudeProjectsDir(transcript)?'claude':'other';
+     const text=resumeContext(hookDirectory(input),{source:hookSource(input),deadline:Math.max(1000,10000-(Date.now()-started)),check,host});
+     const list=hookSource(input)==='startup'&&process.env.ASC_WRITE_GUIDANCE_GIVEN!=='1'?writeGuidanceIndex({host}):'';
+     const out=[list,text].filter(Boolean).join('\n');if(out)console.log(out);}
     catch(error){console.log(`ASC: 現在地を読めなかった（${String(error?.message??error).slice(0,200)}）。git worktree listとIssue・PRで確かめてから続ける。`);}
   } else if(command==='edit-context'&&args.length===1&&args[0]==='--hook'){
     await runEditContextHook(process.stdin);

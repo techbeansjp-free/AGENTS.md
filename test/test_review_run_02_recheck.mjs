@@ -56,7 +56,9 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // site): the fast-forward test of test_review_run_2489.mjs runs the command it prints, as printed. One more restart
  // site: the clean base merges with nothing open name --restart for a merge-check refusal of that kind (the clean merge
  // test of test_review_run_2489.mjs checks it).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,30,'the cmd(kind) sites');
+ // #2609: one more next, the stop of a re-check whose recorded command the guard stops, which names the --test-command the
+ // re-check takes in its place (test_review_run_2609.mjs runs it as printed, the placeholder filled in).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split

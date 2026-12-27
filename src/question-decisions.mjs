@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -7,7 +7,24 @@ import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion} fr
  * the decision owner already decided so that they are not raised again as findings. One validator for both.
  */
 export const OWNER=/^[A-Za-z0-9-]+$/;
-export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
+export const QUESTION_LINE='asc-question',QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
+/** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
+export function markedLines(text,marker){
+ const hits=[];
+ for(const line of questionRecordLines(text)){
+  // #2471: questionLines already keeps code blocks out, so any indent is a visible line here (a nested list item).
+  const match=/^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
+  if(match&&match[1]===marker)hits.push(trimMarks(match[2]).trim());
+ }
+ return hits;
+}
+// The emphasis, code marks and blanks at the end, taken off in one pass from the end (a /[…]+$/ is read again from each
+// start position, quadratic in a long run of these marks that is not at the end).
+function trimMarks(text){
+ let end=text.length;
+ while(end&&/[*_`\s]/.test(text[end-1]))end--;
+ return text.slice(0,end);
+}
 /**
  * #2510: a High or Medium finding with the same content as a question the decision owner decided (or raised from it) is
  * bound to that question by one line in a PR comment: "asc-question-finding <finding full id> <question id>". The finding
@@ -16,6 +33,69 @@ export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE
  */
 export const FINDING_QUESTION_LINE='asc-question-finding';
 export const DECISIONS=['対象内','対象外','保留'];
+/**
+ * The one rule by which a decision of the decision owner settles a question, or a finding bound to it: a 対象外 or 保留
+ * (settlingDecision) made after the review that left it open (decidedAfter: `openAt` is that review's end; undefined when
+ * no review left it open after it was raised). merge-check's questions and reviewEvidence and host-session's request all
+ * judge by it, so the checks cannot disagree on the same decision.
+ */
+export const settlingDecision=decision=>decision?.decision==='対象外'||decision?.decision==='保留';
+export const decidedAfter=(decision,openAt)=>Boolean(decision)&&decision.created>reviewTimestamp(openAt);
+export const settles=(decision,openAt=undefined)=>settlingDecision(decision)&&(openAt===undefined||decidedAfter(decision,openAt));
+/** The end of the last re-check that was asked about question `q` and left it open (askedBy), or undefined when none did. */
+export const questionOpenAt=q=>{const last=q?.askedBy?.at?.(-1);return last&&!last.clean?last.endedAt??null:undefined;};
+/**
+ * The status hash of the review that raised the question an unresolved answer (`fullId`, f-<re-check hash>-<question id>)
+ * answers: from the re-check's own review.inScopeQuestions, else from the carried id a later record bound it to
+ * (review.decidedFindings[].question, r0-<hash>-Q<n> with the same number). null when neither names it.
+ */
+export function answeredQuestionSource(fullId,{inScope=[],recorded=null}={}){
+ const local=findingQuestion(fullId);if(!local)return null;
+ const asked=Array.isArray(inScope)?inScope.find(q=>q?.id===local):null;
+ if(typeof asked?.statusSha256==='string'&&/^[a-f0-9]{64}$/.test(asked.statusSha256))return asked.statusSha256;
+ const carried=/^r0-([a-f0-9]{64})-Q(\d{1,4})$/.exec(String(recorded??''));
+ return carried&&carried[2]===/-Q(\d{1,4})$/.exec(local)[1]?carried[1]:null;
+}
+/**
+ * The one list of a chain's High and Medium findings that the decision owner's decisions are bound to. host-session (the
+ * request), review-run (its report) and merge-check (reviewEvidence) all build it here, so a finding has the same id,
+ * time and question in all three. `items` are the reviews whose open findings are listed ({status, statusSha256, result,
+ * file?}); `records` are the records whose review.decidedFindings (the findings an earlier request gave its Reviewer as
+ * settled) are listed after them, as given, unless already listed. Each finding: {id (full id), finding (its id in the
+ * review), statusSha256, raisedAt, given, file, dir, questionSource?}: questionSource, for the unresolved answer of a
+ * reached question, is the status hash of the review that raised that question (answeredQuestionSource). A review whose
+ * open findings cannot be told exactly is in `unread` ({file, why}) and a record id that is not a finding id in `malformed`
+ * ({file, id}): each reader decides what they mean for it (merge-check fails, review-run reads nothing, host-session asks).
+ */
+export function chainFindingList(items=[],records=[]){
+ const findings=[],seen=new Set(),unread=[],malformed=[];
+ const add=finding=>{if(!seen.has(finding.id)){seen.add(finding.id);findings.push(finding);}};
+ for(const item of items){
+  const {ids,why}=openFindingsDetail(item);
+  if(!ids){unread.push({file:item.file??null,why});continue;}
+  for(const id of ids){
+   const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status?.review?.inScopeQuestions});
+   add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{})});
+  }
+ }
+ for(const entry of records)for(const record of entry?.status?.review?.decidedFindings??[]){
+  const match=FINDING_FULL_ID.exec(typeof record?.id==='string'?record.id:'');
+  if(!match){malformed.push({file:entry.file??null,id:record?.id});continue;}
+  const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{})});
+ }
+ return {findings,unread,malformed};
+}
+// The question of byId an unresolved answer answers: its own id in the same chain; after a new first review carried that
+// question, the carried id of the same source and number (`finding.questionSource`, answeredQuestionSource). With the
+// source known, only a question of that source is the one answered: none, when neither id has it (another source's
+// question of the same id is not this one).
+function answeredQuestion(byId,fullId,finding){
+ const local=findingQuestion(fullId),source=finding?.questionSource;
+ if(!local||!source||byId.get(local)?.source===source)return local;
+ const carried=carriedQuestionId(source,Number(/-Q(\d{1,4})$/.exec(local)[1]));
+ return byId.get(carried)?.source===source?carried:null;
+}
 
 export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
  const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,...(env?{env}:{})});
@@ -118,6 +198,22 @@ function decider(c){
  return {login:c.user.login,userId:c.user.id,created,updated};
 }
 /**
+ * The question of byId a decision line names: the id itself when its source line matches; else the id a new first review
+ * carried that question to (r0-<source>-Q<n>). A question is identified by the status hash of the review that raised it
+ * and its number, so a decision on the original id (r0-Q1 with "asc-question-source r0-Q1 <hash>") goes on to hold for
+ * the carried id. A same-named question of a later review (another source) is not it. null when none is named.
+ */
+function questionOf(byId,named,sources){
+ if(byId.has(named)&&sourceMatches(sources,named,byId.get(named).source))return named;
+ const number=QUESTION_ID.test(named)?/-Q(\d{1,4})$/.exec(named)?.[1]:null;
+ const words=sources.map(line=>line.split(/\s+/)).filter(w=>w[0]===named);
+ if(number&&words.length===1&&words[0].length===2&&/^[a-f0-9]{64}$/.test(words[0][1])){
+  const carried=carriedQuestionId(words[0][1],Number(number));
+  if(carried!==named&&byId.get(carried)?.source===words[0][1])return carried;
+ }
+ return byId.has(named)?named:null;
+}
+/**
  * The decision owner's valid asc-question-decision lines in PR comments for the questions in byId: the newest per id,
  * ids with conflicting decisions at the same time, and the lines not taken (with why). With `findings` (full id ->
  * {raisedAt}: the open High and Medium findings of the reviews), also the asc-question-finding lines that bind one of
@@ -137,16 +233,16 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   if(!lines.length&&!links.length)continue;
   const sources=commentLines(c.body,QUESTION_SOURCE_LINE),who=decider(c);
   for(const rest of lines){
-   const match=/^(\S+)\s+(\S+)$/.exec(rest);
+   const match=/^(\S+)\s+(\S+)$/.exec(rest),id=match?questionOf(byId,match[1],sources):null;
    if(who.why)ignored.push({where,why:who.why});
    else if(!match||!DECISIONS.includes(match[2])||lines.filter(line=>line.split(/\s+/)[0]===match[1]).length!==1)ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
-   else if(!byId.has(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
-   else if(!sourceMatches(sources,match[1],byId.get(match[1]).source))ignored.push({where,why:'the decision names no matching question source'});
-   else if(!(who.created>reviewTimestamp(byId.get(match[1]).raisedAt)))ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
+   else if(!id)ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
+   else if(!sourceMatches(sources,match[1],byId.get(id).source))ignored.push({where,why:'the decision names no matching question source'});
+   else if(!(who.created>reviewTimestamp(byId.get(id).raisedAt)))ignored.push({where,why:'the comment could not be dated after the review that raised this question'});
    else{
-    const previous=decisions.get(match[1]);
-    if(!previous||who.updated>previous.time){decisions.set(match[1],{id:match[1],decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,created:who.created,where});conflicts.delete(match[1]);}
-    else if(who.updated===previous.time&&match[2]!==previous.decision)conflicts.add(match[1]);
+    const previous=decisions.get(id);
+    if(!previous||who.updated>previous.time){decisions.set(id,{id,decision:match[2],by:who.login,userId:who.userId,at:new Date(who.updated).toISOString(),time:who.updated,created:who.created,where,...(id!==match[1]?{named:match[1]}:{})});conflicts.delete(id);}
+    else if(who.updated===previous.time&&match[2]!==previous.decision)conflicts.add(id);
    }
   }
   for(const rest of links){
@@ -164,7 +260,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    }
   }
  }
- const linked=new Map();
+ const linked=new Map(),answers=new Map();
  // (CodeRabbit on 2793ae7ac, Architecture) Only the GitHub user who decided the question binds a finding to it: another
  // participant with the same author association cannot choose which High or Medium a decision covers. The decision is
  // taken as it stands, also when it is older than the finding (#2510: the findings are raised after the decision).
@@ -175,9 +271,11 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  // bound to the question's decision now, when the decision was made after the re-check that left it unresolved (an
  // earlier one did not see it). No asc-question-finding line names it.
  for(const [id,finding] of findings){
-  const question=findingQuestion(id);if(!question)continue;
+  const question=answeredQuestion(byId,id,finding);if(!question)continue;
+  if(!answers.has(question))answers.set(question,[]);
+  answers.get(question).push(finding.raisedAt??null);
   const current=decisionOf(question);if(!current)continue;
-  if(!(current.created>reviewTimestamp(finding.raisedAt))){ignored.push({where:current.where,kind:'finding',why:`the decision on ${question} could not be dated after the re-check that left it unresolved (${id}); the decision owner records it again in a new comment`});continue;}
+  if(!decidedAfter(current,finding.raisedAt)){ignored.push({where:current.where,kind:'finding',why:`the decision on ${question} could not be dated after the re-check that left it unresolved (${id}); the decision owner records it again in a new comment`});continue;}
   linked.set(id,{id,question,by:current.by,userId:current.userId,at:current.at,time:current.time,where:current.where,decision:current.decision});
  }
  for(const [id,candidates] of bound){
@@ -190,10 +288,10 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   const link=latest.at(-1),current=decisionOf(link.question);
   linked.set(id,{...link,decision:current&&current.userId===link.userId?current.decision:null});
  }
- return {decisions,conflicts,ignored,findings:linked};
+ return {decisions,conflicts,ignored,findings:linked,answers};
 }
 /** The bound findings whose question is decided 対象外 or 保留 now: only these are settled. */
-export const settledFindings=findings=>new Map([...findings].filter(([,f])=>f.decision==='対象外'||f.decision==='保留'));
+export const settledFindings=findings=>new Map([...findings].filter(([,f])=>settlingDecision(f)));
 
 /**
  * The decisions that settle a question for the Reviewer: 対象外 (not fixed) and 保留 (merged with the decision open), for
@@ -201,16 +299,55 @@ export const settledFindings=findings=>new Map([...findings].filter(([,f])=>f.de
  * 対象内 is not one (it is a Medium to fix and re-check), and neither is a conflicting pair. Never throws: anything not
  * read leaves every question undecided, so the Reviewer is asked about it as before; merge-check reads GitHub again.
  */
+/** The open PRs of `branch` whose head is in `repo` itself (a fork's same-named branch is not this work). */
+function openPullsOf(gh,repo,branch){
+ const owner=repo.split('/')[0];
+ const pulls=gh(['api',`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]);
+ return Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
+}
 export function settledQuestionDecisions(gh,repo,branch,questions,findings=[]){
  const none=note=>({decided:new Map(),findings:new Map(),note});
  if(!questions.length)return none(null);
  try{
-  const owner=repo.split('/')[0];
-  const pulls=gh(['api',`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]);
-  const found=Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
+  const found=openPullsOf(gh,repo,branch);
   // No PR yet (a review before the PR is made) is not worth a note.
   if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:null);
-  const {decisions,conflicts,findings:bound}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])),new Map(findings.map(f=>[f.id,f])));
-  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&(d.decision==='対象外'||d.decision==='保留'))),findings:settledFindings(bound),pr:found[0].number,note:null};
+  const byId=new Map(questions.map(q=>[q.id,q]));
+  const {decisions,conflicts,findings:bound,answers=new Map()}=questionDecisions(gh,repo,found[0].number,{},byId,new Map(findings.map(f=>[f.id,f])));
+  // The same rule as merge-check (settles): a decision made before a review that left the question open after it (a
+  // re-check asked about it, `openAt` of the question; or an unresolved answer of it among `findings`, also one a new
+  // first review carried) does not settle it, and the Reviewer is asked about it again.
+  const inForce=(id,d)=>[...(byId.get(id)?.openAt!==undefined?[byId.get(id).openAt]:[]),...(answers.get(id)??[])].every(at=>settles(d,at))&&settles(d);
+  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&inForce(id,d))),findings:settledFindings(bound),pr:found[0].number,note:null};
  }catch(error){return none(`the decisions were not read: ${String(error?.message??error).slice(0,200)}`);}
+}
+
+/** The longest reason given to the Reviewer; a longer one is cut there and marked, so the request stays bounded. */
+export const IN_SCOPE_REASON_MAX=2000;
+/**
+ * #2617: the parent's reason for each question it found reached, from its PR-body record "asc-question <id> 対象内: <reason>"
+ * (review.md「質問の処置」), for a re-check given those ids (--in-scope-question). The reason is the parent's own judgement:
+ * it goes to the Reviewer as that, never as a decision of the decision owner (asc-question-decision, in PR comments, is not
+ * read here) and never settles the question. An id recorded more than once, or with another disposition, gives no reason.
+ * Never throws: without a PR (a re-check before the PR is made) or a readable body, no reason is given and `note` says why.
+ */
+export function inScopeReasons(gh,repo,branch,ids){
+ const reasons=new Map();
+ if(!ids.length)return {reasons,note:null};
+ try{
+  const found=openPullsOf(gh,repo,branch);
+  if(found.length!==1)return {reasons,note:found.length?`${found.length} open PRs of ${branch} in ${repo}`:`no open PR of ${branch} in ${repo} yet`};
+  const body=found[0].body;
+  if(body!==null&&body!==undefined&&typeof body!=='string')return {reasons,pr:found[0].number,note:`the body of PR #${found[0].number} is not text`};
+  const lines=markedLines(body??'',QUESTION_LINE),skipped=[];
+  for(const id of ids){
+   const mine=lines.filter(rest=>rest.split(/\s+/)[0]===id);
+   if(mine.length!==1){if(mine.length>1)skipped.push(`${id} is recorded more than once`);continue;}
+   const match=/^\S+\s+対象内\s*[:：]\s*([\s\S]*\S)\s*$/.exec(mine[0]);
+   if(!match)continue;
+   const reason=match[1].replace(/\s+/g,' ');
+   reasons.set(id,reason.length>IN_SCOPE_REASON_MAX?`${reason.slice(0,IN_SCOPE_REASON_MAX)} …(cut at ${IN_SCOPE_REASON_MAX} characters)`:reason);
+  }
+  return {reasons,pr:found[0].number,note:skipped.length?skipped.join('; '):null};
+ }catch(error){return {reasons,note:`the PR body was not read: ${String(error?.message??error).slice(0,200)}`};}
 }

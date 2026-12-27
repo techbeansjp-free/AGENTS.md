@@ -369,8 +369,11 @@ test('one form of the commit: every printed commit command is commitChain (or th
   assert.doesNotMatch(line,/--pre-commit && git (?:add|commit)\b/,`${file}: a git add or commit without -C after --pre-commit`);
   if(/&& git -C \S+ commit -F/.test(line))sites.push(file);
  }
- assert.deepEqual(sites.sort(),['edit-context.mjs','review-run.mjs','review-run.mjs'],'the shape in review-run (usage, COMMIT_CHAIN_SHAPE) and the refusal of the hook (commitChainDecision); commitChain is checked below');
+ assert.deepEqual(sites.sort(),['edit-context.mjs','review-run.mjs','review-run.mjs','write-guidance.mjs'],'the shape in review-run (usage, COMMIT_CHAIN_SHAPE), the refusal of the hook (commitChainDecision) and the short list of the ways to write (GUIDANCE_GROUPS.commit, checked below); commitChain is checked below');
  const shape=/const COMMIT_CHAIN_SHAPE="([^"]+)"/.exec(fs.readFileSync(path.join(dir,'review-run.mjs'),'utf8'))[1];
+ // #2594: the short list writes the same chain with shorter placeholders
+ const {GUIDANCE_GROUPS}=await import('../src/write-guidance.mjs');
+ assert.ok(GUIDANCE_GROUPS.commit.replaceAll('<wt>','<worktree>').replace('<worktreeの外のfile>',"'<commit messageのfile（worktreeの外）>'").includes(shape),GUIDANCE_GROUPS.commit);
  assert.equal(commitChain('/c.mjs','/w',{platform:'linux'}).replaceAll('node /c.mjs review-run /w','review-run <worktree>').replaceAll('git -C /w ','git -C <worktree> '),shape,'the shape printed in stops is commitChain\'s');
  // #2313 (real Host, headless, 4 of 4 refused): no `cd` in the chain; #2326: none is needed, each git names the worktree.
  assert.equal(commitChain('/c.mjs','/w',{platform:'linux'}),"node /c.mjs review-run /w --pre-commit && git -C /w add -A && git -C /w commit -F '<commit messageのfile（worktreeの外）>' && node /c.mjs review-run /w");
