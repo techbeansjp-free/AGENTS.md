@@ -681,7 +681,7 @@ const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
-// null device).
+// device that DEVICE in bash-writes names: the null device, stdout, stderr, the tty, /dev/fd/N).
 const OUTPUT_REDIRS=new Set(['>','>>','>|','&>','&>>','<>','>&']);
 function simpleCommandsWithOps(command){
  const out=[];let cur=[],skip=false,writes=false,target=null;
