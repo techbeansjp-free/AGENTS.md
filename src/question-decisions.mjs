@@ -249,7 +249,7 @@ function targetIssueProblem(gh,repo,number,cache,decision){
  }
  const {why,state}=cache.get(number);
  if(why||decision!=='対象外'||state==='open')return why;
- return `#${number} is ${typeof state==='string'?state.slice(0,20):'not open'}: 対象外 needs an open Issue that takes the fix. Reopen #${number}, name a new open Issue in a new record, or fix the finding in this PR (a new record \"対象内\") and settle it with the evidence of the fix (a review that confirms it)`;
+ return `#${number} is ${typeof state==='string'?state.slice(0,20):'not open'}: 対象外 needs an open Issue that takes the fix. Reopen #${number}, name a new open Issue in a new record, or fix the finding in this PR (a new record 「対象内」) and settle it with the evidence of the fix (a review that confirms it)`;
 }
 export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),direct=new Map(),issues=new Map();
