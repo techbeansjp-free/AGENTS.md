@@ -15,6 +15,12 @@
  *   message-domain, vocabulary) and on the explored state space (all-paths-through, state-bound), which is written to
  *   the tables states and state_edges and read with recursive CTEs;
  * - that every code, doc and test ref resolves (the file exists and names the declaration, heading or test).
+ * - #2594, the ways to write (writeGuidance, against src/write-guidance.mjs): every kind of WRITE_GUIDANCE is listed in
+ *   the graph and every kind of the graph is in it (missing, orphan); every decision of the hook has a kind: each function
+ *   of DECISIONS (src/edit-context.mjs) is the code of a kind, each DENY_KINDS way of the external guard has its kind, and
+ *   each class of EXTERNAL_DECISION that asks is named by a kind (uncovered); a deny or ask is built only through guided()
+ *   (literal: no `decision:'deny'|'ask'` in src/ outside src/write-guidance.mjs); each kind names a line of the index and
+ *   the index is at most 10 lines (group).
  * A violation is keyed by its check and the ids of its elements, never by its message. The baseline
  * (rules/asc-rule-graph.baseline.json) pins the known ones with a label (B1…, C1…): the run fails on a violation not in it
  * and on a baseline entry no longer found (fixed: remove it), so the list only shrinks on purpose.
@@ -24,7 +30,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT=path.resolve(HERE,'..');
@@ -106,6 +112,7 @@ export async function buildDb(graph,dbPath=':memory:'){
  ins('INSERT INTO vocabulary VALUES(?,?,?,?,?,?,?)',graph.vocabulary.map(v=>[v.term,v.target,v.literal??null,v.effect??null,v.effectPhrase??null,v.basis??null,v.literalSource??null]));
  ins('INSERT INTO aliases VALUES(?,?)',graph.vocabulary.flatMap(v=>(v.aliases??[]).map(a=>[v.term,a])));
  ins('INSERT INTO refs VALUES(?,?,?,?,?)',graph.vocabulary.flatMap(v=>refRows('vocabulary',v.term,[v.doc])));
+ ins('INSERT INTO refs VALUES(?,?,?,?,?)',(graph.writeGuidance??[]).flatMap(w=>refRows('guidance',w.kind,[w.code])));
  ins('INSERT INTO examples VALUES(?,?,?,?,?,?,?)',graph.examples.map((x,i)=>[i,x.node,json(x.assign),x.command??null,x.repeat?json(x.repeat):null,x.files?json(x.files):null,x.expect]));
  return db;
 }
@@ -377,6 +384,35 @@ function refChecks(db,root,add){
    add({check:'ref',key:`${r.kind}:${r.file}#${r.name}`,basis:'derived',elements:owners,message:`${r.kind} ref ${r.file}#${r.name} (${owners.join(', ')}): ${problem}`});}
  }
 }
+export const INDEX_MAX_LINES=10;
+/** #2594: what the ways to write are checked against, read from the code under root (tests pass their own). */
+export async function guidanceSources(root){
+ const load=f=>import(pathToFileURL(path.join(root,f)).href);
+ const [wg,ec,ext]=await Promise.all([load('src/write-guidance.mjs'),load('src/edit-context.mjs'),load('src/external-change-guard.mjs')]);
+ const srcDir=path.join(root,'src'),files=Object.fromEntries(fs.readdirSync(srcDir).filter(f=>f.endsWith('.mjs')).sort().map(f=>[`src/${f}`,fs.readFileSync(path.join(srcDir,f),'utf8')]));
+ return {guidance:wg.WRITE_GUIDANCE,groups:wg.GUIDANCE_GROUPS,index:wg.writeGuidanceIndex(),unreadPrefix:wg.UNREAD_PREFIX,
+  decisions:ec.DECISIONS.map(f=>f.name),denyKinds:[...ext.DENY_KINDS],externalDecision:{...ext.EXTERNAL_DECISION},files};
+}
+// A comment line (// …, * … of a block comment) only describes the form.
+const COMMENT_LINE=/^\s*(?:\/\/|\/?\*)/;
+const LITERAL_DECISION=/\b(?:decision|permissionDecision)\s*:\s*(['"`])(?:deny|ask)\1/g;
+function guidanceChecks(graph,src,add){
+ const listed=new Map((graph.writeGuidance??[]).map(w=>[w.kind,w])),kinds=Object.keys(src.guidance);
+ for(const k of kinds)if(!listed.has(k))add({check:'guidance',key:`missing:${k}`,basis:'derived',elements:[k],message:`the way to write ${k} (src/write-guidance.mjs) is not in the graph's writeGuidance`});
+ for(const k of listed.keys())if(!Object.hasOwn(src.guidance,k))add({check:'guidance',key:`orphan:${k}`,basis:'derived',elements:[k],message:`writeGuidance ${k} has no way to write in src/write-guidance.mjs`});
+ const deciders=new Set([...listed.values()].map(w=>{try{return parseRef(w.code).name;}catch{return null;}}));
+ for(const f of src.decisions)if(!deciders.has(f))add({check:'guidance',key:`decider:${f}`,basis:'derived',elements:[f],message:`the hook decision ${f} (DECISIONS of src/edit-context.mjs) is the code of no kind in writeGuidance`});
+ for(const k of src.denyKinds)if(!Object.hasOwn(src.guidance,src.unreadPrefix+k))add({check:'guidance',key:`unread:${k}`,basis:'derived',elements:[k],message:`the way ${k} of the external guard (DENY_KINDS) has no kind ${src.unreadPrefix}${k}`});
+ const named=new Set(Object.values(src.guidance).flatMap(e=>e.classes??[]));
+ for(const [cls,to] of Object.entries(src.externalDecision))if(to==='ask'&&!named.has(cls))add({check:'guidance',key:`class:${cls}`,basis:'derived',elements:[cls],message:`the external class ${cls} asks, and no kind names it (classes)`});
+ for(const [k,e] of Object.entries(src.guidance))if(!Object.hasOwn(src.groups,e.group))add({check:'guidance',key:`group:${k}`,basis:'derived',elements:[k],message:`${k} names the index line ${e.group}, which is not in GUIDANCE_GROUPS`});
+ const lines=src.index.split('\n').length;
+ if(lines>INDEX_MAX_LINES)add({check:'guidance',key:'index',basis:'derived',elements:[],message:`the index of the ways to write has ${lines} lines (at most ${INDEX_MAX_LINES})`});
+ for(const [file,text] of Object.entries(src.files)){
+  if(file==='src/write-guidance.mjs')continue;
+  for(const m of text.matchAll(LITERAL_DECISION)){const line=text.slice(0,m.index).split('\n').length;if(COMMENT_LINE.test(text.split('\n')[line-1]))continue;add({check:'guidance',key:`literal:${file}:${line}`,basis:'derived',elements:[file],message:`${file}:${line} writes ${m[0]}: build a deny or ask with guided() of src/write-guidance.mjs, so its reason holds the way to write it`});}
+ }
+}
 function integrity(graph){
  const ids=new Set(graph.nodes.map(n=>n.id)),vars=new Map(graph.variables.map(v=>[v.id,v])),problems=[];
  const dup=(list,what)=>{const seen=new Set();for(const x of list){if(seen.has(x))problems.push(`${what} ${x} is defined twice`);seen.add(x);}};
@@ -400,13 +436,15 @@ function integrity(graph){
 }
 
 /** Every violation of the graph (an array of {check, key, basis, elements, message}) and the size of the explored space. */
-export async function runChecks(graph,{root=DEFAULT_ROOT,dbPath=':memory:'}={}){
+export async function runChecks(graph,{root=DEFAULT_ROOT,dbPath=':memory:',guidance}={}){
  const problems=integrity(graph);
  if(problems.length)throw Object.assign(Error(`the graph is not well formed:\n- ${problems.join('\n- ')}`),{code:'ASC_RULE_GRAPH_FORM'});
  const db=await buildDb(graph,dbPath),model=readModel(db),violations=[],keys=new Set();
  const add=v=>{const k=`${v.check}\0${v.key}`;if(keys.has(k))return;keys.add(k);violations.push(v);};
  try{
   refChecks(db,root,add);graphChecks(db,add);decisionChecks(model,add);
+  // #2594: a graph that lists the ways to write is checked against the code (the CLI requires the list)
+  if(Array.isArray(graph.writeGuidance))guidanceChecks(graph,guidance??await guidanceSources(root),add);
   const space=invariantChecks(model,db,root,add);
   violations.sort((a,b)=>a.check<b.check?-1:a.check>b.check?1:a.key<b.key?-1:a.key>b.key?1:0);
   return {violations,states:space.count,counts:{nodes:graph.nodes.length,edges:graph.edges.length,variables:graph.variables.length}};
@@ -443,6 +481,7 @@ async function main(argv){
  const graphFile=path.resolve(o.root,o.graph??DEFAULT_GRAPH),baselineFile=o.noBaseline?null:path.resolve(o.root,o.baseline??DEFAULT_BASELINE);
  if(o.db&&fs.existsSync(o.db))throw Error(`${o.db} exists; --db writes a new file`);
  const graph=JSON.parse(fs.readFileSync(graphFile,'utf8'));
+ if(!Array.isArray(graph.writeGuidance))throw Error(`${path.relative(o.root,graphFile)} has no writeGuidance list (#2594)`);
  const baseline=baselineFile?JSON.parse(fs.readFileSync(baselineFile,'utf8')):null;
  const checked=await runChecks(graph,{root:o.root,dbPath:o.db?path.resolve(o.db):':memory:'});
  const result={schema:'asc-rule-graph-check/v1',graph:path.relative(o.root,graphFile),...checked,...(baseline?compareBaseline(checked.violations,baseline):{})};

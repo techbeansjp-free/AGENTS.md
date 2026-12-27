@@ -76,6 +76,7 @@ test('Given the project launcher of a Claude Code install, When it runs a hook i
  fs.copyFileSync(fileURLToPath(new URL('../src/hook-trace.mjs',import.meta.url)),path.join(pkg,'src/hook-trace.mjs'));
  fs.copyFileSync(fileURLToPath(new URL('../src/external-change-guard.mjs',import.meta.url)),path.join(pkg,'src/external-change-guard.mjs'));
  fs.copyFileSync(fileURLToPath(new URL('../src/bash-writes.mjs',import.meta.url)),path.join(pkg,'src/bash-writes.mjs'));
+ fs.copyFileSync(fileURLToPath(new URL('../src/write-guidance.mjs',import.meta.url)),path.join(pkg,'src/write-guidance.mjs'));
  const broken=run([path.join(assets,'bin/asc.mjs'),'secret-guard','--hook'],prompt(`key ${KEY}`),{...env(root,file),ASC_CLI:path.join(pkg,'bin/asc-v05.mjs')});
  assert.equal(broken.status,0);assert.equal(broken.stdout,'');
  assert.equal(lines(file)[1].decision,'error');

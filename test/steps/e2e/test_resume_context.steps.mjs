@@ -46,7 +46,7 @@ Then(...nodeTest('outside Git it says so instead of failing',undefined,t=>{
 
 Then(...nodeTest('hook mode takes cwd from the Host input JSON and never fails the hook',undefined,t=>{
  const {work}=repository(t);
- const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'1'}});
+ const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'1',ASC_WRITE_GUIDANCE_GIVEN:'1'}});
  for(const source of ['compact','clear']){
   const r=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}));
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/docs\/42-sample/);
@@ -373,7 +373,7 @@ else process.exit(1);`);
  const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
   const started=Date.now(),before=calls().length,first=events().length;
   // #2427: the bound only keeps a regression from hanging the run, far above the hook's own 25 s budget
-  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:WAIT_BOUND_MS});
+  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,ASC_WRITE_GUIDANCE_GIVEN:'1',...extra},timeout:WAIT_BOUND_MS});
   assert.notEqual(r.error?.code,'ETIMEDOUT',`the hook did not end within the ${WAIT_BOUND_MS} ms bound for a hang (not the result under test)`);
   const seen=events().slice(first),ended=Date.now(),ms=ended-started,ran=what=>seen.some(line=>line.startsWith('git ')&&line.includes(what));
   return {...r,ms,gh:calls().length-before,events:seen.filter(line=>!line.startsWith('git-end')&&!line.startsWith('gh-end ')),
