@@ -2690,25 +2690,31 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-// #2640: whether a word names a path (a part between separators, after an option's letters, holding a / or a . or a
-// variable, a substitution or ~: git -c user.name=x names none). After a clone, git reads a cloned file only by such a
-// value: an assignment before it or a value of -c (GIT_CONFIG_GLOBAL=f git status, git -c include.path=f status).
-// #2640 (review 008 M2): whether git after a clone may read a file of the clone: a value of -c names a path, --config-env
-// gives one, an option points it at a git directory, a work tree or programs (--git-dir, --work-tree, --exec-path,
-// --namespace, --super-prefix), or -C or the directory it runs in is not where a clone ran or the top of a clone (a bare
-// repository committed into it, w/evil, is found by git -C w/evil or cd w/evil). The top of a clone is matched as
-// written (-C "$D" after git clone … "$D"); a cd to it (cdTop) is not known as a directory before the clone makes it.
+// #2640 (review 008 M2, 009 M2): whether git after a clone may read a file of the clone: a value of -c names a path
+// (namesPath), --config-env gives one, an option points it at a git directory, a work tree or programs (--git-dir,
+// --work-tree, --exec-path, --namespace, --super-prefix), there is more than one -C, or where it reads (-C resolved
+// where it runs, else where it runs) is not where a clone ran or the top of a clone (cloneRuns: a bare repository
+// committed into it, w/evil, is found by git -C w/evil or cd w/evil). A -C with a variable (-C "$D" after git clone …
+// "$D") matches the top as written, only where the clone ran. Where it runs is not known after a cd to a directory the
+// clone makes: then only right after a cd to the top as written (cdTop) and with no -C.
 function gitInClone(bound,v,at){
- const {cw}=v;
- const g=gitSettings(cw),dirs=[];
+ const {cw}=v,g=gitSettings(cw),dirs=[];
  if(g.pairs.some(p=>p.env||namesPath(p.value??'')))return true;
  for(let k=1;k<g.sub;k++){
   if(/^--(?:git-dir|work-tree|exec-path|namespace|super-prefix)(?:=|$)/.test(cw[k]))return true;
-  if(cw[k]==='-C')dirs.push((cw[++k]??'').replace(/(.)\/+$/,'$1'));
+  if(cw[k]==='-C')dirs.push(trimSlash(cw[++k]??''));
  }
- if(dirs.length>1||dirs.length&&!bound.cloneTops?.has(dirs[0]))return true;
- return typeof at==='string'?bound.cloneRuns?.has(at)!==true:!(at===null&&bound.cdTop===true&&v.item!==true);
+ if(dirs.length>1)return true;
+ if(typeof at==='string'){
+  if(dirs.length&&/[$`~*?[{]/.test(dirs[0]))return !bound.cloneTops?.has(dirs[0])||!bound.cloneAt?.has(at);
+  return bound.cloneRuns?.has(dirs.length?P.resolve(at,dirs[0]):at)!==true;
+ }
+ return at!==null||v.item===true||dirs.length>0||bound.cdTop!==true;
 }
+// the path without the slashes at its end (one pass; a path of only slashes keeps one)
+const trimSlash=p=>{let e=p.length;while(e>1&&p.charCodeAt(e-1)===47)e--;return p.slice(0,e);};
+// whether a word names a path (a part between separators, after an option's letters, holding a / or a . or a variable, a
+// substitution or ~: git -c user.name=x names none)
 const namesPath=w=>w.split(/[\s=:,;'"()]+/).some(t=>/[/.$`~]/.test(t.replace(/^-+[A-Za-z]*/,'')));
 // #2640: a write through a device (/dev/null, /dev/stdout, /dev/stderr …: a path under /dev once normalized, not ending in
 // a /: /dev/../tmp/x is /tmp/x, /dev/null/ is no device; NUL only on Windows, a file elsewhere) is not written content: no
@@ -2781,9 +2787,10 @@ function writtenUse(cmd,v,bound,text,words,run){
  const {cw}=v;
  if(!cw.length)return null;
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
- // #2640: after a clone, git reads a cloned file by an assignment that it gets (before it, or before in the Bash command:
- // setPath; any value, review 008 M1: HOME=w names w), or where it is pointed into the clone (gitInClone)
- if(n==='git'&&!fn&&(bound.gitRead||bound.outside&&(bound.setPath===true||words.slice(0,words.indexOf(cw[0])).some(w=>/^[A-Za-z_]\w*=./.test(w))||gitInClone(bound,v,'runAt' in v?v.runAt:run))))return WRITTEN_USE;
+ // #2640: after a clone, git passes only in a Bash command of clones, cd and git besides bare assignments of variables
+ // that are not in the environment (cloneDirty, review 009 P1: any other command may bind a variable that git gets:
+ // export, for, read, printf -v, set -a), with no assignment before it and not pointed into the clone (gitInClone)
+ if(n==='git'&&!fn&&(bound.gitRead||bound.outside&&(bound.cloneDirty===true||words.slice(0,words.indexOf(cw[0])).some(w=>/^[A-Za-z_]\w*=./.test(w))||gitInClone(bound,v,'runAt' in v?v.runAt:run))))return WRITTEN_USE;
  if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
  if(bound.outside)tracing?.push({consumer:n,why:CLOSERS.has(cw[0])||Object.hasOwn(OPENERS,cw[0])?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
@@ -2963,8 +2970,8 @@ function recordWrites(cmd,vs,bound,text,piped){
    bound.cloning=true;wrote(bound,'*');bound.cloning=false;
    // #2640 (review 008 M2): where a clone ran and its top as written (the operand after the URL, else the last part of
    // the URL without .git), for git after it (gitInClone)
-   const ps=operands(n,cw),c=ps.indexOf('clone'),top=(ps[c+2]??(ps[c+1]??'').replace(/\/+$/,'').split(/[/:]/).at(-1).replace(/\.git$/,'')).replace(/(.)\/+$/,'$1');
-   if(typeof v.runAt==='string'){(bound.cloneRuns??=new Set()).add(v.runAt);if(c>=0&&top&&!/[$`~*?[{]/.test(top))bound.cloneRuns.add(P.resolve(v.runAt,top));}
+   const ps=operands(n,cw),c=ps.indexOf('clone'),top=trimSlash(ps[c+2]??trimSlash(ps[c+1]??'').split(/[/:]/).at(-1).replace(/\.git$/,''));
+   if(typeof v.runAt==='string'){(bound.cloneAt??=new Set()).add(v.runAt);(bound.cloneRuns??=new Set()).add(v.runAt);if(c>=0&&top&&!/[$`~*?[{]/.test(top))bound.cloneRuns.add(P.resolve(v.runAt,top));}
    if(c>=0&&top)(bound.cloneTops??=new Set()).add(top);
    if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
    continue;
@@ -3936,27 +3943,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command,words,run);if(u)unsure(bound,u);}
-  // #2640: an assignment that a later git may get, for git after a clone (setPath; any value, review 008 M1): before a
-  // command or of export and the like, or a bare one of a variable that is exported: one of the environment (HOME=w;
-  // git status), one named by export, declare, typeset or local before or after it (X=d; export X), any after set -a,
-  // set -o allexport or a set whose options are not known (set -$f). The program is read as it runs (command export X,
-  // builtin set -a: review 008 N2). Only a bare one of another variable (D=/tmp/w; git clone … "$D") is not given to git.
-  for(const {cw} of views){
-   const p=cw.length?base(cw[0]):'',args=cw.slice(1);
-   if(p==='cd')bound.cdTop=args.length===1&&bound.cloneTops?.has(args[0].replace(/(.)\/+$/,'$1'))===true;
-   if(p==='set'&&args.some((w,i)=>/^[-+][A-Za-z]*a|[$`]/.test(w)||w==='allexport'&&/^[-+]o$/.test(args[i-1]??'')))bound.exportAll=true;
-   if(/^(?:export|declare|typeset|local|readonly)$/.test(p))for(const w of args){
-    const x=w.match(/^[A-Za-z_]\w*/)?.[0];
-    if(x){(bound.exported??=new Set()).add(x);if(bound.barePaths?.has(x))bound.setPath=true;}
-   }
+  // #2640 (review 009 P1): what a Bash command holds besides clones, cd and git (cloneDirty): any other command, a
+  // reading that the input fills (find -exec, xargs), or a bare assignment of a variable of the environment or one that
+  // adds to a value (HOME=w, X+=v). cdTop: the last cd went to the top of a clone as written.
+  for(const v of [...views,...items]){
+   const p=v.cw.length?base(v.cw[0]):'',args=v.cw.slice(1);
+   if(p==='cd')bound.cdTop=args.length===1&&bound.cloneTops?.has(trimSlash(args[0]))===true;
+   else if(v.item===true||p!==''&&p!=='git')bound.cloneDirty=true;
   }
-  const bare=words.every(w=>/^[A-Za-z_]\w*=/.test(w));
-  for(const w of words){
-   const x=w.match(/^([A-Za-z_]\w*)=./)?.[1];
-   if(!x)continue;
-   if(!bare||bound.exportAll===true||bound.envNames?.has(x)||bound.exported?.has(x))bound.setPath=true;
-   else (bound.barePaths??=new Set()).add(x);
-  }
+  if(words.every(w=>/^[A-Za-z_]\w*\+?=/.test(w))&&words.some(w=>/^[A-Za-z_]\w*\+=/.test(w)||bound.envNames?.has(w.slice(0,w.indexOf('=')))))bound.cloneDirty=true;
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files

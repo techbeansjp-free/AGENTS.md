@@ -1964,9 +1964,20 @@ test('after content from outside, a later command asks unless it is a data progr
   [`git clone ${U}/r.git w && git -C w/evil status`,'-C below the top'],[`git clone ${U}/r.git w && cd w/evil && git status`,'cd below the top'],
   [`git clone ${U}/r.git w && git --git-dir=w/evil status`,'--git-dir'],[`git clone ${U}/r.git w && git --exec-path=w lfs`,'--exec-path'],
   [`git clone ${U}/r.git w && git -C w -C evil status`,'two -C'],[`git clone ${U}/r.git w && git --config-env=core.fsmonitor=X status`,'--config-env'],
+  // review 009 M2: -C resolved where git runs; a cd before it where the directory is not known
+  [`git clone ${U}/r.git && cd r && git -C r status`,'-C below the top after a cd to it'],[`git clone ${U}/r.git w && cd w && git -C w status`,'cd and -C'],
+  [`git clone ${U}/r.git w && cd w && pushd evil && git status`,'pushd'],
+  // review 009 P1: any other command may bind a variable that git gets (for, export +=, printf -v, read)
+  [`git clone ${U}/r.git w; for HOME in w; do git status; done`,'for'],[`export XDG_CONFIG_HOME+=w; git clone ${U}/r.git w; git status`,'export +='],
+  [`export GIT_CONFIG_GLOBAL; git clone ${U}/r.git w; printf -v GIT_CONFIG_GLOBAL w/g.cfg; git status`,'printf -v'],
+  [`git clone ${U}/r.git w; read HOME < x; git status`,'read'],[`git clone ${U}/r.git w; X+=w; git status`,'a bare +='],
+  [`git clone ${U}/r.git w; echo hi; git status`,'any other command'],
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
  ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
+ // review 009 P2: a long run of slashes is read in linear time
+ assertLinear(c=>assert.equal(d(c),'ask'),n=>`git clone ${U}/r.git w && git -C w${'/'.repeat(n)}x status`,'slashes after -C');
+ assertLinear(c=>assert.equal(d(c),null),n=>`git clone ${U}/r.git w${'/'.repeat(n)} && cd w${'/'.repeat(n)} && git status`,'slashes after a clone and a cd');
  for(const c of [`${dl(`${W}/a.json`)} && jq . ${W}/a.json`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done`,
   `${dl(`${W}/x.json`)}; case x in x) echo y;; esac`,`gh issue view 1 --json body -q .body > ${W}/b.md; cat ${W}/b.md`,
   `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`,
