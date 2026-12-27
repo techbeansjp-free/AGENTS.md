@@ -162,8 +162,11 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   if(kind==='delegation-stop'&&!stopMayBlock(input,{env}))return;
   // #2594: a new Codex session gets the short list of the ways to write before its first command (Claude Code's
   // SessionStart shell prints the same text from src/write-guidance-index.txt).
-  if(kind==='resume-context'&&raw.source==='startup')write(`${(await import('./write-guidance.mjs')).writeGuidanceIndex({host:'codex'})}\n`);
-  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...(childEnv?{env}:{})});
+  // The child is told so (ASC_WRITE_GUIDANCE_GIVEN=1) and does not print it again.
+  const listed=kind==='resume-context'&&raw.source==='startup';
+  if(listed)write(`${(await import('./write-guidance.mjs')).writeGuidanceIndex({host:'codex'})}\n`);
+  const childOptions=childEnv||listed?{env:{...(childEnv?env:process.env),...(listed?{ASC_WRITE_GUIDANCE_GIVEN:'1'}:{})}}:{};
+  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...childOptions});
   if(child.status===0&&child.stdout)write(child.stdout);
   else if(child.status!==0)return 'error';
  }catch{

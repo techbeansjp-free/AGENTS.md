@@ -143,13 +143,18 @@ Then(...nodeTest('#2594: a new session gets the short list from the SessionStart
  // without the file (another layout, ASC_CLI) nothing is printed and the hook still exits 0
  fs.rmSync(file);
  assert.deepEqual([run('{"source": "startup"}').status,run('{"source": "startup"}').stdout],[0,'']);
- let out='';
- await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}))]),s=>{out+=s;},{spawn:()=>({status:0,stdout:''})});
+ // the shell tells Node it printed the list, so Node (started when a delegation record exists) does not print it again
+ assert.match(RESUME_HOOK_COMMAND,/2>\/dev\/null && export ASC_WRITE_GUIDANCE_GIVEN=1;/);
+ let out='';const childEnv=[];
+ const spawn=(args,options)=>{childEnv.push(options.env?.ASC_WRITE_GUIDANCE_GIVEN);return {status:0,stdout:''};};
+ await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}))]),s=>{out+=s;},{spawn});
  assert.equal(out,`${writeGuidanceIndex({host:'codex'})}\n`);
+ assert.deepEqual(childEnv,['1'],'the Codex adapter tells the child it printed the list');
  assert.ok(!out.includes(GUIDANCE_GROUPS.memory),'Codex has no Claude Code auto memory');
  out='';
- await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'compact',cwd:dir}))]),s=>{out+=s;},{spawn:()=>({status:0,stdout:''})});
+ await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'compact',cwd:dir}))]),s=>{out+=s;},{spawn});
  assert.equal(out,'');
+ assert.deepEqual(childEnv,['1',undefined],'after compaction the child prints it itself');
 },{mayskip:true}));
 
 Then(...nodeTest('#2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context',undefined,()=>{

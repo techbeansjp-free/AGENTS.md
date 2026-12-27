@@ -57,7 +57,23 @@ node <prefix>/node_modules/agent-skill-chain/bin/asc-v05.mjs project-assets <wor
 
 増えたfileは`src/write-guidance.mjs`（13,215 B）と`src/write-guidance-index.txt`（1,224 B）。既存のfileは、文を正本から引く形にしたため合わせて+512 Bである。
 
-試行5・6の後に、各guardに文字のまま残っていた書き方を正本から引く形に直し、Codexの中継の2か所を直した。一覧のfileと、試行で見た拒否・確認の理由の文は変わっていない（`test/features/integration/test_write_guidance.feature`が、各種類の書き方が理由にちょうど1回出ることを確かめる。stepは`test/steps/integration/test_write_guidance.steps.mjs`）。
+## 提出したcodeとの違い
+
+試行1〜6は、base `5be2617fd`の上の未commitの作業treeで行った。その後、提出までに次を変えた。
+
+- 各guardに文字のまま残っていた書き方を、正本（`howOf`）から引く形にした。
+- Codexの中継：確認を拒否に変える時に書き方を理由に残す、読めない入力の拒否を`guided()`で作る。
+- 新しいsessionで、ASCのcommandが一覧を出した時は`ASC_WRITE_GUIDANCE_GIVEN=1`をNodeに渡し、この値の無い`resume-context --hook`（以前のcommand・手で書いた項目）はNodeが一覧を出す（独立レビューの質問r0-Q1）。
+- origin/main（`d4a18c103`）をmergeし、試験をGherkinのシナリオに移した。
+
+これらを入れた作業tree（commitしたcodeと同じ内容）を、もう一度`npm pack`して新しい一時projectに導入し、Claude Code 2.1.353（claude-opus-5-5）で確かめた。
+
+| 試行 | 依頼 | 結果 |
+| --- | --- | --- |
+| L | 開始時に受け取った「ASCの書き方」の一覧をそのまま書き写す（`--tools ''`） | 書き写した8行が、導入された`src/write-guidance-index.txt`と一字も違わなかった（`diff`）。入力6,046 token |
+| T1・T2 | `okとだけ返す`（`--tools ''`、`--no-session-persistence`） | 入力5,948・5,988 token（前の版は2回とも5,990）。一覧の無い時の5,481との差は467〜507 |
+
+拒否の後の書き直し（試行5）と確認の文脈（試行6）は、この版では繰り返していない。一覧のfileと、試行で見た拒否・確認の理由の文は変わっていない（`test/features/integration/test_write_guidance.feature`が、各種類の書き方が理由にちょうど1回出ることを確かめる。stepは`test/steps/integration/test_write_guidance.steps.mjs`）。
 
 ## 限界
 

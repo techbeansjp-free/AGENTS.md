@@ -101,15 +101,20 @@ test('the PreToolUse hook output is a deny with the guidance, and Write/Edit int
 
 test('the SessionStart hook tells a Claude Code session how to write the memory, before its first command',t=>{
  const l=layout(t);
- const run=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:l.home,input:JSON.stringify(input)});
+ const run=(input,env={})=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:l.home,input:JSON.stringify(input),env:{...process.env,ASC_WRITE_GUIDANCE_GIVEN:'',...env}});
  // #2594: after compaction or /clear the short list (with its memory line) comes from Node, once
  for(const source of ['compact','clear']){
   const r=run({session_id:'s',hook_event_name:'SessionStart',source,cwd:l.home,transcript_path:l.transcript});
   assert.equal(r.status,0,r.stderr);
   assert.equal(r.stdout.split('\n').filter(x=>x===MEMORY_LINE).length,1,source);
  }
- // a new session gets it from the shell (below), not from Node: nothing here without a record
- assert.equal(run({session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:l.home,transcript_path:l.transcript}).stdout,'');
+ // a new session gets it from the shell (below), which tells Node so: nothing here without a record
+ const start={session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:l.home,transcript_path:l.transcript};
+ assert.equal(run(start,{ASC_WRITE_GUIDANCE_GIVEN:'1'}).stdout,'');
+ // an entry that starts Node directly at startup (an older or hand-written one) still gets the list, with its memory line
+ const direct=run(start);
+ assert.equal(direct.status,0,direct.stderr);
+ assert.equal(direct.stdout,`${writeGuidanceIndex()}\n`);
  // Not for another layout (Codex) or without a transcript: the list without the Claude Code line.
  for(const transcript_path of [undefined,path.join(l.home,'.codex','sessions','r.jsonl')]){
   const r=run({session_id:'s',hook_event_name:'SessionStart',source:'compact',cwd:l.home,transcript_path});
