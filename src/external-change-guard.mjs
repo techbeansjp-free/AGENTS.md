@@ -3395,7 +3395,13 @@ function forwardedReadings(t,args,made=[]){
   const len=own.reduce((n,w)=>n+w.raw.length+1,0)+own.filter(w=>w.ref).length*words.length;
   count+=lit.length?2:1;chars+=len+(lit.length?len+words.length:0);
  }
- if(count>MAX_READINGS||chars>MAX_READ_CHARS)return {commands:[],over:true};
+ if(count>MAX_READINGS||chars>MAX_READ_CHARS){
+  // review 007 N1: the commands the replaced "$@" made are exact readings (one for each "$@"): within the bound by
+  // themselves they are still judged, so lines that only read $1 (echo "arg: $1") do not take gh "$@" back to main's reading
+  const madeChars=made.reduce((n,c)=>n+c.length,0);
+  if(made.length&&made.length<=MAX_READINGS&&madeChars<=MAX_READ_CHARS)return {commands:[...new Set(made)],over:false};
+  return {commands:[],over:true};
+ }
  const out=[...made];
  const add=c=>{if(!out.includes(c))out.push(c);};
  for(const {own,lit,words} of found){

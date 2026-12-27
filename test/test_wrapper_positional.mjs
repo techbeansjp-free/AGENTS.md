@@ -225,6 +225,12 @@ test('the readings of a forwarding command are bounded before they are made: a l
  const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large}),null);
  assert.equal(large.length,0);
+ // review 007 N1: lines that only read $1 do not use up the bound of a "$@" replaced exactly: gh "$@" after 31 of them is
+ // still judged as gh pr merge 1, and cargo "$@" after them still passes
+ const echoes=Array.from({length:31},()=>'echo "arg: $1"').join('\n');
+ put('n1.sh',`#!/bin/bash\n${echoes}\ngh "$@"\n`);put('n1c.sh',`#!/bin/bash\n${echoes}\ncargo "$@"\n`);
+ {const d=decide('bash n1.sh pr merge 1',dir),plain=decide('gh pr merge 1',dir);assert.equal(d?.decision,plain.decision);assert(d.reason.includes(plain.reason));}
+ assert.equal(decide('bash n1c.sh test',dir),null);
  // review 006 r0-Q1: many forwarding commands with large words: the words are joined once, and the bound is met first
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();
