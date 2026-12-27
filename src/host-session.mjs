@@ -17,7 +17,7 @@ import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {localConfig,localAuthorizationPaths,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
+import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -1448,7 +1448,8 @@ function earlierOpenFindings(previous,carried){
 function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
  const none={questions:new Map(),findings:new Map()};
  // The cheap checks first: without a branch or a GitHub origin no decision can be read, so the chain is not read again.
- if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return none;
+ // A finding the decision owner decided directly (asc-finding-decision) needs no question, so findings alone are read too.
+ if(!validBranchName(branch)||!carriedQuestions.length&&!previous&&!findings.length)return none;
  const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
  if(found.host!=='github.com'||!found.repo)return none;
  // The short alias (C1, ...) a first review of the chain gave a carried question, which its result answers with: a
@@ -1472,13 +1473,13 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
  // A question asked again (--in-scope-question) is asked as before, not given as decided; a finding is still bound to it
  // as merge-check binds it (the questions are the same for both).
  const asked=new Set((previous?.inScope??[]).map(q=>q.id));
- if(!candidates.size)return none;
+ if(!candidates.size&&!findings.length)return none;
  const {decided:all,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
  const decided=new Map([...all].filter(([id])=>!asked.has(id)));
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
  const byId=new Map(findings.map(f=>[f.id,f]));
  return {questions:new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d])),
-  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
+  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
 }
 /**
  * #2617: the parent's reasons for the questions this re-check is given as reached (--in-scope-question), read from its
@@ -1951,8 +1952,9 @@ export async function runHostSession(options){
  // #2179 (M3 of the #2323 consultation): the paths risk-check finds by the text of the committed files at the reviewed
  // HEAD (a canDelete whose changed line names nothing), so the rules reach the Reviewer, and are recorded for the
  // remediation rules after the review. A part of a split review (--diff-path) reads its own paths only.
- const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
- const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier,inScopeReasons:reasons}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
+ // #2661: with how each was found, so the request names where (the path, the lines and the word), not only which.
+ const enclosedHits=diff?.record.mergeBase&&targetHead?localAuthorizationHits(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[],enclosedAuthorization=enclosedHits.map(h=>h.path);
+ const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedHits):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier,inScopeReasons:reasons}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

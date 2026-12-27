@@ -1156,6 +1156,20 @@
    ]
   },
   {
+   "id": "rf.comment-finding-decision",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-finding-decision + \">\" quote",
+    "place": "pr-comment"
+   },
+   "label": "asc-finding-decision + \">\" quote (pr-comment)",
+   "refs": [
+    "code:src/question-decisions.mjs#FINDING_DECISION_LINE",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
    "id": "msg.not-unconfirmed",
    "type": "message",
    "domain": "question",
@@ -3798,6 +3812,16 @@
   {
    "id": "carries.rf.comment-finding",
    "from": "rf.comment-finding",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },  {
+   "id": "carries.rf.comment-finding-decision",
+   "from": "rf.comment-finding-decision",
    "to": "q.disposition-record",
    "type": "carries",
    "priority": 0,

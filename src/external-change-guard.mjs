@@ -3190,10 +3190,23 @@ function writtenRuns(bound,ctx){
     // #2609 (C): a wrapper whose "$@" is the literal words of its call is read with them in its place (expandPositional);
     // the command they make is judged by every guard as if written directly (positional: src/edit-context.mjs)
     // only where the place it runs is known (r.dir): elsewhere the words would be judged where it does not run (cd "$D")
-    const shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args):null;
+    // #2631: and a "$@" that gives them to another command (gh "$@") makes that command (made), judged as written directly
+    const made=[],shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args,made):null;
+    // review 003 M2: an argument of the call that the reading above leaves as a value (gh $@, gh "${@:1}", shift; gh "$@",
+    // cd …; gh "$@", a=("$@"); gh "${a[@]}") may still make a merge: each command that holds one is also read
+    // (forwardedReadings). #2631 (decision 4): only readings that are made exactly are judged; where none can be (a shift
+    // not read) or they would be past the bound, the script is read as before this reading (#2609: expandPositionalCommand),
+    // so no wrapper is stopped that was not stopped before
+    const u=run.kind!=='interp'&&r.args?.length?forwardedReadings(t,r.args,shown!==null?made:[]):null;
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
-    if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
+    if(u&&!u.over&&!u.unread){
+     if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;}
+     if(u.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
+    }else{
+     const before=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositionalCommand(t,r.args):null;
+     if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
+    }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
@@ -3223,6 +3236,51 @@ const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`
 // not read here may change them), a here-document or a case (not followed by this reading), cd, pushd and popd (the words
 // would run elsewhere than where the guards judge them). A "$@" in single quotes, $'…', inside other double quotes or
 // joined to other text in one word is not replaced. A text whose quotes do not close is not replaced.
+// #2631: the words that start a command and are not its name (if gh "$@"; then …)
+const POSITIONAL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{']);
+const POSITIONAL_MARK='__ascpositional';
+// #2631: the commands of shell code s that hold a mark of "$@" as a word of their own, read with the shell's tokenizer
+// (lex: the same words, quotes, redirections and separators as the guards read): each command is its tokens between two
+// separators (;, &, |, &&, ||, a newline, ( and )); the code of a substitution in a word ($(…), `…`, <(…)) is read the same
+// way. Each command with a mark gets its marks (chosen) and its text (made: its words and redirections as written, the
+// control words before its name left out). false: a quote, substitution or parenthesis in s does not close.
+function positionalCommands(s,chosen,made){
+ const tokens=lex(s);let cur=[],depth=0;
+ const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
+ const isMark=w=>w?.t==='w'&&new RegExp(`^${POSITIONAL_MARK}\\d+_$`).test(raw(w));
+ const end=()=>{
+  let k=0;while(k<cur.length&&cur[k].t==='w'&&POSITIONAL_KEYWORDS.has(raw(cur[k])))k++;
+  const own=cur.slice(k);cur=[];
+  // a mark that is a redirection's target is not a word of the command
+  const marks=own.filter((w,j)=>isMark(w)&&own[j-1]?.t!=='redir');
+  if(!marks.length)return;
+  // review (#2631): a "$@" is replaced whatever else is in its command, and the command is judged whole, a substitution
+  // kept as written (gh pr "$@" $(true) as gh pr merge 1 $(true); "$@" merge 1 $(true) called with gh pr as
+  // gh pr merge 1 $(true)); a "$@" left in place, or words left out, would let a merge through that no guard reads.
+  for(const w of marks)chosen.add(raw(w));
+  const text=[];
+  for(let j=0;j<own.length;j++){
+   const w=own[j];
+   // a target that starts with < or > (a process substitution) stays apart from the operator (> >(tee l), not >>(tee l))
+   if(w.t==='redir'){const n=own[j+1]?.t==='w'?raw(own[j+1]):'';text.push(`${w.fd??''}${w.v}${/^[<>]/.test(n)?' ':''}${n}`);if(n)j++;continue;}
+   text.push(raw(w));
+  }
+  made.push(text.join(' '));
+ };
+ for(const t of tokens){
+  if(t.t==='w'&&t.open)return false;
+  if(t.t==='op'){if(t.v==='(')depth++;else if(t.v===')'&&--depth<0)return false;end();continue;}
+  cur.push(t);
+  if(t.t==='w')for(const code of t.subs??[])if(positionalCommands(code,chosen,made)===false)return false;
+ }
+ end();
+ return depth===0;
+}
+// made (when given) receives the command that each "$@" replaced makes, as the guards judge it written directly: the words
+// of the call where "$@" is the command; #2631: where "$@" is a word of another command (gh "$@", exec git "$@" -q,
+// gh >|log pr "$@"), that command with them, its other words, variables, quotes, substitutions and redirections kept as
+// written. Where the command starts and ends is read by the shell's tokenizer (lex), as the guards
+// read the command line: each "$@" is first marked by a word of its own, and the commands that hold a mark are taken.
 const POSITIONAL_HIDES=/(?:^|[\s;&|(){}`!])(?:function|shift|source|eval|alias|cd|pushd|popd|case|\.)(?=$|[\s;&|()])|[\w.:-]\s*\(\s*\)|<<(?!<)/m;
 function setChangesArgs(t){
  for(const m of t.matchAll(/(?:^|[\s;&|(){}`!])set(?=$|[\s;&|()])([^\n;&|)]*)/gm)){
@@ -3235,7 +3293,128 @@ function setChangesArgs(t){
  }
  return false;
 }
-export function expandPositional(t,args){
+// review 003 M2: a word that may hold the words of the call where the reading of "$@" does not replace them: $@, $*, $1…,
+// ${@…}, ${*…}, ${1…} and an array's ${a[@]} or ${a[*]} (it may be a copy of them), outside single quotes
+const POSITIONAL_REF=/\$(?:[@*1-9]|\{(?:[@*1-9]|#?\w+\[[@*]\]))/;
+// #2631 (decision 3): the bound of the readings of a wrapper's forwarding commands, counted before any is made: their number
+// (MAX_READINGS, the commands the replaced "$@" made included) and the characters of them all
+const MAX_READ_CHARS=256*1024;
+// #2631 (decision 3): the shift of shell code t that the readings follow, before the words of the call (n of them) are
+// read: none ({drop:0}); the one shift command of t when it is the literal shift or shift N with N at most n ({drop:N});
+// sure: it runs whenever the code after it runs (a command of its own at the top level, not after && or || or in a pipe,
+// an if, a group, a subshell or a substitution); one that may not run is read both ways. Any other shift (two or more, a
+// word that is not a number, past the words of the call, in a loop's body or in a script that defines a function: it may
+// run more than once) is not read: null.
+function literalShift(t,n){
+ if(!/\bshift\b/.test(t))return {drop:0,sure:true};
+ // #2631 review 006 M1: a function may run its shift any number of times
+ if(/(?:^|[\s;&|(){}])function(?=[\s])|[\w.:-]\s*\(\s*\)/m.test(t))return null;
+ const found=[];let depth=0,loop=0,prev=null,cur=[];
+ const OPEN=new Set(['if','while','until','for','case','select','{']),CLOSE=new Set(['fi','done','esac','}']),LOOP=new Set(['while','until','for','select']);
+ const nested=s=>{
+  let c=[];
+  const end=()=>{const ws=c.filter((w,j)=>w.t==='w'&&c[j-1]?.t!=='redir').map(w=>w.v);c=[];const k=ws.indexOf('shift');if(k>=0&&ws.slice(0,k).every(w=>POSITIONAL_KEYWORDS.has(w)))found.push({words:ws.slice(k+1),sure:false});};
+  for(const x of lex(s)){if(x.t==='op'){end();continue;}c.push(x);if(x.t==='w')for(const code of x.subs??[])nested(code);}
+  end();
+ };
+ const end=next=>{
+  const ws=cur.filter((w,j)=>w.t==='w'&&cur[j-1]?.t!=='redir').map(w=>w.v);cur=[];
+  let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(ws[k])){if(OPEN.has(ws[k]))depth++;if(LOOP.has(ws[k]))loop++;k++;}
+  if(ws[k]==='shift')found.push({words:ws.slice(k+1),loop:loop>0,sure:depth===0&&k===0&&![prev,next].some(o=>['&&','||','|','|&'].includes(o))});
+  else if(OPEN.has(ws[k])){depth++;if(LOOP.has(ws[k]))loop++;}
+  else if(CLOSE.has(ws[k])){depth=Math.max(0,depth-1);if(ws[k]==='done')loop=Math.max(0,loop-1);}
+ };
+ for(const x of lex(t)){
+  if(x.t==='op'){
+   end(x.v);
+   if(x.v==='(')depth++;else if(x.v===')')depth=Math.max(0,depth-1);
+   prev=x.v;continue;
+  }
+  cur.push(x);
+  if(x.t==='w')for(const code of x.subs??[])nested(code);
+ }
+ end(null);
+ if(found.length===0)return {drop:0,sure:true};
+ if(found.length>1||found[0].loop)return null;
+ const [{words,sure}]=found,drop=words.length===0?1:words.length===1&&/^\d+$/.test(words[0])?Number(words[0]):NaN;
+ return Number.isSafeInteger(drop)&&drop<=n?{drop,sure}:null;
+}
+// review 003 M2, #2631 (decision 3): the commands of shell code t that hold such a word (redirections and control words left
+// out), each read two ways and judged by every guard (toolDecision) as written directly: as written with the call's words
+// (args; after the literal shift (literalShift) in the order of the code, without the words it drops) in place of each such word (gh -R "$REPO" pr merge 1), and as its literal
+// words from its name to the first that is not one, followed by the call's words. A variable that a command of its own
+// sets to one word of the call (sub=$1) is that word in a later command that names it whole (sub=$1; shift; gh "$sub" "$@"
+// as gh pr merge 1).
+// The assignments before the name are words of their own (lex) and stay before it as written (GH_TOKEN="$T" gh pr merge 1:
+// the guards read the command after them). A command whose name is such a word ("$@" alone, after a cd) is left as before.
+// made (the commands the replaced "$@" made) comes first. over: the readings would be past the bound; none is made.
+function forwardedReadings(t,args,made=[]){
+ const shift=literalShift(t,args.length);
+ if(shift===null)return {commands:[],over:false,unread:true};
+ // the words before the shift and after it; a variable that only takes one word of the call (sub=$1, sub="${2}", in a
+ // command of its own) is that word where a forwarding command names it as a whole word ("$sub")
+ const before=args.map(shellWord),after=before.slice(shift.drop),found=[],vars=new Map();
+ // review 006 r0-Q1: the call's words are joined once (not once for each forwarding command)
+ const beforeWords=before.join(' '),afterWords=after.join(' ');
+ let shifted=false;
+ const read=s=>{
+  let cur=[];
+  const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
+  const end=()=>{
+   // the words of the command in order, a redirection and its target left out (review 004: gh 2>&1 pr "$@")
+   const ws=cur.filter((w,j)=>w.t==='w'&&cur[j-1]?.t!=='redir');cur=[];
+   let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(raw(ws[k])))k++;
+   const call=shifted?after:before;
+   if(ws[k]&&raw(ws[k])==='shift'){shifted=true;return;}
+   const own=ws.slice(k).map(w=>{
+    const r=raw(w),v=/^"?\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))"?$/.exec(r),name=v?.[1]??v?.[2];
+    if(name!==undefined&&vars.has(name))return {raw:vars.get(name),ref:false,literal:/^[\w@%+=:,./-]+$/.test(vars.get(name))};
+    return {raw:r,ref:w.expand&&POSITIONAL_REF.test(r),literal:!w.expand&&/^[\w@%+=:,./-]+$/.test(r)};
+   });
+   let n=0;while(n<own.length&&/^[A-Za-z_]\w*=/.test(own[n].raw))n++;
+   if(n===own.length){
+    for(const w of own){const m=/^([A-Za-z_]\w*)=(?:"?\$(\d)"?|"?\$\{(\d)\}"?)$/.exec(w.raw);if(m){const i=Number(m[2]??m[3])-1;if(i>=0&&i<call.length)vars.set(m[1],call[i]);else vars.delete(m[1]);}else vars.delete(w.raw.slice(0,w.raw.indexOf('=')));}
+    return;
+   }
+   if(!own.some(w=>w.ref))return;
+   if(own[n].ref)return;
+   const lit=[];for(const w of own.slice(n)){if(!w.literal)break;lit.push(w.raw);}
+   // a shift that may not run: the words both with and without it
+   for(const words of new Set([shifted?afterWords:beforeWords,...shifted&&!shift.sure?[beforeWords]:[]]))found.push({own,lit,words});
+  };
+  for(const x of lex(s)){
+   if(x.t==='op'){end();continue;}
+   cur.push(x);
+   if(x.t==='w')for(const code of x.subs??[])read(code);
+  }
+  end();
+ };
+ read(t);
+ // counted before they are made: at most two for each command, and the characters of each
+ let count=made.length,chars=made.reduce((n,c)=>n+c.length,0);
+ for(const {own,lit,words} of found){
+  const len=own.reduce((n,w)=>n+w.raw.length+1,0)+own.filter(w=>w.ref).length*words.length;
+  count+=lit.length?2:1;chars+=len+(lit.length?len+words.length:0);
+ }
+ if(count>MAX_READINGS||chars>MAX_READ_CHARS){
+  // review 007 N1: the commands the replaced "$@" made are exact readings (one for each "$@"): within the bound by
+  // themselves they are still judged, so lines that only read $1 (echo "arg: $1") do not take gh "$@" back to main's reading
+  // review 008 L1: the bound applies to the distinct readings that are judged, so repeated identical lines do not use it up
+  const distinct=[...new Set(made)],madeChars=distinct.reduce((n,c)=>n+c.length,0);
+  if(distinct.length&&distinct.length<=MAX_READINGS&&madeChars<=MAX_READ_CHARS)return {commands:distinct,over:false};
+  return {commands:[],over:true};
+ }
+ const out=[...made];
+ const add=c=>{if(!out.includes(c))out.push(c);};
+ for(const {own,lit,words} of found){
+  add(own.map(w=>w.ref?words:w.raw).join(' '));
+  if(lit.length)add(`${lit.join(' ')} ${words}`);
+ }
+ return {commands:out,over:false};
+}
+// #2609, kept as it was (#2631 decision 4): the reading of a "$@" that is the command only, for a script whose forwarding
+// commands are not read (a shift not read, or past the bound): such a script is read as before
+function expandPositionalCommand(t,args){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
  const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
  // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
@@ -3253,11 +3432,8 @@ export function expandPositional(t,args){
    if(c==='`'){stack.push('bq');out+=c;i++;continue;}
    out+=c;i++;continue;
   }
-  // unquoted (the script's top level, a substitution, a subshell, backquotes): the same arguments
   if(c==='"'){
    const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
-   // only as the command (at the start of a command, or after exec): as the words of another command (gh "$@") the
-   // guards would read the words apart from it
    if(m&&commandStart(out)&&(i+m[0].length>=L||END.test(t[i+m[0].length]))){out+=words;i+=m[0].length;any=true;continue;}
    stack.push('dq');out+=c;i++;continue;
   }
@@ -3271,6 +3447,17 @@ export function expandPositional(t,args){
   out+=c;i++;
  }
  return any&&!stack.length?out:null;
+}
+export function expandPositional(t,args,made){
+ if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t)||t.includes(POSITIONAL_MARK))return null;
+ const words=args.map(shellWord).join(' '),found=new Map();
+ // each "$@" (or "${@}") is marked by a word; a mark in quotes, in $'…' or joined to other text is not a word of its own
+ const marked=t.replace(/"\$(?:@|\{@\})"/g,m=>{const k=`${POSITIONAL_MARK}${found.size}_`;found.set(k,m);return k;});
+ const chosen=new Set(),texts=[];
+ if(!found.size||positionalCommands(marked,chosen,texts)===false||!chosen.size)return null;
+ const put=x=>x.replace(new RegExp(`${POSITIONAL_MARK}\\d+_`,'g'),k=>chosen.has(k)?words:found.get(k));
+ made?.push(...texts.map(put));
+ return put(marked);
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
 // an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not

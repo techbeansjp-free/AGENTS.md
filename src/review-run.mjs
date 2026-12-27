@@ -84,7 +84,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に。回数に数える）] [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に。回数に数える）] [--authorization-read（不要になった。受け付けて何もしない）] [--restart] [--host claude]';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
@@ -1130,7 +1130,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
   const v=last?.status.review.verdict;
-  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者が決めた質問に結び付けた指摘（asc-question-finding）だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
+  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
   return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);
@@ -1417,8 +1417,8 @@ export function reviewRunCommands({cli,worktree,args}){
   const plus=(line,flag,value)=>words.includes(flag)?line:`${line} ${flag}${value===undefined?'':` ${value}`}`;
   // #2179 (x2179i): fix, dispute and commit follow an edit: the chain of the test, the Host's own commit and this review.
   const own=words.slice(1).map(a=>shellArg(a)).join(' '),args1=own?` ${own}`:'';
-  const all={next:chain,fix:commitChain(cli,worktree,{args:nextArgs}),dispute:commitChain(cli,worktree,{args:nextArgs,after:`${nextArgs} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
-   restart:plus(line(fresh),'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
+  const all={next:chain,fix:commitChain(cli,worktree,{args:nextArgs}),dispute:commitChain(cli,worktree,{args:nextArgs,after:`${nextArgs} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,
+   restart:plus(line(fresh),'--restart'),commit:commitChain(cli,worktree,{args:args1}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`};
  const byKind=kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
  // #2518: the kinds, so a test runs each printed command through reviewRunArgs.
@@ -1465,7 +1465,8 @@ function questionReportLines(status,questions){
 }
 /**
  * #2510: the open High and Medium findings of the chain's last review (evidence: a verified chain) and those of them the
- * decision owner settled by binding them to a decided question (asc-question-finding), read with the validator merge-check
+ * decision owner settled by binding them to a decided question (asc-question-finding) or by deciding them directly
+ * (asc-finding-decision), read with the validator merge-check
  * and host-session use (question-decisions.mjs). {open: full ids, settled: Map, revoked: full ids} or null: nothing open
  * and nothing given as settled, the findings cannot be told exactly, or no GitHub origin (then nothing is settled and the
  * findings are fixed as before). (CodeRabbit on 2793ae7ac) `entries`, the records of the chain: the findings an earlier
@@ -1555,7 +1556,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  out.push(...notes);
  // #2179 (observed: trials ended with a Medium open and the parent reporting done): with High or Medium open, the last line says so and
  // names the one command to run next.
- if(settled.size)out.push(`ASC review-run: 判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>`${f.id} → ${f.question} ${f.decision}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
+ if(settled.size)out.push(`ASC review-run: 判断者の決定がある指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>f.question?`${f.id} → ${f.question} ${f.decision}`:`${f.id} ${f.decision} #${f.issue}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
  const unbound=(findingDecisions?.open??[]).filter(id=>!settled.has(id));
  // #2575: the unresolved answer of a reached question is settled by the decision on that question itself, not by a binding.
  const answers=unbound.filter(id=>findingQuestion(id)),toBind=unbound.filter(id=>!findingQuestion(id));
@@ -1595,8 +1596,11 @@ const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u
  * a failed launch, a result without a verdict, another base); 1 = stopped before the launch (arguments, the original text,
  * a re-check host-session refuses), from the CLI's error handler.
  */
-const SEEN_FILE='request-seen.json',AUTHZ_SHOWN='authorization-shown';
-const linesOf=file=>{try{return fs.readFileSync(file,'utf8').split('\n').map(l=>l.trim()).filter(Boolean);}catch{return [];}};
+const SEEN_FILE='request-seen.json';
+// #2661: a run directory whose call printed the authorization rules in full (the chain's later calls print one line).
+// AUTHZ_READ_MARK is the mark of the former stop (--authorization-read after the rules were shown): a chain that has it
+// was shown them too.
+const AUTHZ_SHOWN_MARK='authorization-shown',AUTHZ_READ_MARK='authorization-read';
 
 export async function runReviewRun(args,deps={}){
  const o=reviewRunArgs(args);
@@ -1943,14 +1947,6 @@ export async function runReviewRun(args,deps={}){
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
- // The authorization rules (risk-check's `authorization`) come before the Reviewer is started: the parent reads them and
- // checks the change first. --authorization-read says it did; the chain keeps that (a marker in the run directory).
- // #2179 (astra M1): the flag counts only after this command printed the rules for this worktree at HEAD or an ancestor
- // of it (AUTHZ_SHOWN: one HEAD per line); given before that, the rules are printed and the call stops as without it.
- // The chain's mark is taken from its completed runs only (a failed launch does not hand it on), for an ancestor of HEAD.
- const shown=linesOf(path.join(stateDir,AUTHZ_SHOWN)).some(h=>h===r.head||isAncestor(worktree,h,r.head));
- const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
- const authorizationRead=(o.authorizationRead&&shown)||kept;
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
   let open,questions,snapshots;
   try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
@@ -1969,10 +1965,24 @@ export async function runReviewRun(args,deps={}){
   return done(0);
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
- if(r.authorization&&!authorizationRead){
-  try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.appendFileSync(path.join(stateDir,AUTHZ_SHOWN),`${r.head}\n`,{mode:0o600});}catch{/* not marked: the rules come once more */}
-  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない${o.authorizationRead?'（--authorization-readは、この命令が規則を示した後の呼出しでだけ数える。今示した）':''}。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら、testの後にcommitする形で: ${cmd('authorized')}）: ${cmd('authorization')}`);
-  return done(2);
+ // #2661: the authorization rules (risk-check's `authorization`) do not stop the call. They go to the Reviewer in the
+ // request (host-session's reviewAuthorizationSection, with where the diff names authorization) and are printed to the
+ // implementer here, before the test and the launch (deps.emit writes them at once; without it they lead the output):
+ // in full once in a chain (a run directory of the chain has AUTHZ_SHOWN_MARK, or the former AUTHZ_READ_MARK), then one
+ // line. --authorization-read is accepted and does nothing (released versions and chains in progress still give it).
+ let authorizationShown=false;
+ if(r.authorization){
+  // (CodeRabbit on #2664) Only runs that completed count: a launch that failed after its call printed the rules sent no
+  // request, so the retry shows them in full again (as the former mark was taken from usable runs only).
+  const chainRuns=recheck?runs.slice(Math.max(0,chainStart)).filter(usable):[];
+  authorizationShown=chainRuns.some(run=>[AUTHZ_SHOWN_MARK,AUTHZ_READ_MARK].some(m=>fs.existsSync(path.join(run.dir,m))));
+  const paths=JSON.stringify(r.authorization.paths);
+  // (independent review M1) A re-check's request gets the section only when its fix diff names authorization (host-session
+  // reads the remediation diff), so its line says when, and never that this request carries them.
+  const later='再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。';
+  const lines=authorizationShown?[`ASC review-run: 認可の規則（${paths}）は、このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した。${later}止めずに進める。`]
+   :[r.authorization.note,...r.authorization.guidance,recheck?`ASC review-run: 上の認可の規則（${paths}）を示した。${later}止めずに進める（--authorization-readは不要）。`:`ASC review-run: 上の認可の規則を、該当した場所（${paths}）と一緒にReviewerへの依頼に入れる。止めずに進める（--authorization-readは不要）。`];
+  if(deps.emit){try{await deps.emit(lines);}catch{stdout.push(...lines);}}else stdout.push(...lines);
  }
  // The request. A first review: the file the parent names, the Issue, or (#2179, astra H7) the request this command takes
  // from the session's record itself, so the parent writes no file. A re-check: the request of the chain.
@@ -2318,7 +2328,7 @@ export async function runReviewRun(args,deps={}){
   promptFile=path.join(runDir,'request.md');
   fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?designReference(selfStart.members.at(-1).status):''),{flag:'wx',mode:0o600});
  }
- if(o.authorizationRead&&shown)fs.writeFileSync(path.join(runDir,'authorization-read'),`${r.head}\n`,{mode:0o600});
+ if(r.authorization&&!authorizationShown)fs.writeFileSync(path.join(runDir,AUTHZ_SHOWN_MARK),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});
  // #2611 (4): what the start after the limit applied, before the launch (the next start of this chain reads it: progress).
  if(selfStart){

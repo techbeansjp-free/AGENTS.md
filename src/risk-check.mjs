@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
+import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
@@ -223,7 +223,12 @@ function blobTexts(worktree,specs){
  * given. host-session gives them to the review request and records them, so the Reviewer and the remediation rules get
  * what risk-check said. A failure gives [] (the diff text is still read, as before). */
 export function localAuthorizationPaths(worktree,base,paths,ref='HEAD'){
- try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)));}catch{return [];}
+ return localAuthorizationHits(worktree,base,paths,ref).map(h=>h.path);
+}
+/** #2661: the same files as localAuthorizationPaths, each with how it was found (authorizationFinding: by its changed
+ * lines, its text with the word, or its path's name), for the locations of the review request. */
+export function localAuthorizationHits(worktree,base,paths,ref='HEAD'){
+ try{const only=paths?new Set(paths):null;return localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)).map(authorizationFinding).filter(Boolean).map(({path,by,word})=>({path,by,word}));}catch{return [];}
 }
 
 export function parseLightConfig(text){

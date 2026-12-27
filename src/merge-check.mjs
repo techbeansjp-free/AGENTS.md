@@ -14,7 +14,7 @@ import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
 
@@ -398,10 +398,10 @@ function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;re
 /**
  * #2510: the High and Medium findings the chain leaves open (those of its last review) and those an earlier request of the
  * chain gave its Reviewer as settled (review.decidedFindings), each settled only by the decision owner's decision on a
- * question it is bound to (asc-question-finding in a PR comment, question-decisions.mjs, as host-session and review-run
- * read it). Returns {problem} when one is not settled, else {note, findings}; nothing to settle gives {}.
+ * question it is bound to (asc-question-finding in a PR comment) or on the finding itself (asc-finding-decision: 対象外 or
+ * 保留 with the Issue that takes it), read in question-decisions.mjs as host-session and review-run read it. Returns {problem} when one is not settled, else {note, findings}; nothing to settle gives {}.
  */
-const FINDING_ASK=`a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes it only for a statement of the decision owner in this conversation; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
+const FINDING_ASK=`the decision owner decides a finding bound to no question with one line in a new PR comment: "${FINDING_DECISION_LINE} <finding id> 対象外 #<Issue>" (not fixed in this PR; the Issue of this repository fixes it) or "${FINDING_DECISION_LINE} <finding id> 保留 #<Issue>" (merge with the decision open in that Issue), with the decision owner's words quoted on a ">" line in the same comment (the record line first, or a blank line after the quote); "${FINDING_DECISION_LINE} <finding id> 対象内" in a newer comment revokes it. Or: a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes either line only for a statement of the decision owner in this conversation, never a decision the decision owner did not state; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
 function findingSettlement(chain,entries,settle){
  const open=chain.counts.high+chain.counts.medium;
  // The one list host-session and review-run bind the decisions to as well (chainFindingList).
@@ -422,8 +422,8 @@ function findingSettlement(chain,entries,settle){
   const answerAsk=answers.length?`; ${answers.map(id=>{const q=findingQuestion(id);return `${id} is the unresolved answer of the reached question ${q}: the decision owner settles it with "${QUESTION_DECISION_LINE} ${q} 対象外" or "${QUESTION_DECISION_LINE} ${q} 保留"`;}).join('; ')}, in a PR comment made after that re-check, with "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" of the review that raised the question (no ${FINDING_QUESTION_LINE} line; an Agent writes it only for a statement of the decision owner in this conversation)`:'';
   return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}. `:''}${left.length} High or Medium finding(s) are not settled by a decision of the decision owner (${left.join(', ')})${given.length?`; ${given.join(', ')} went to a later Reviewer as settled, and the decision is no longer in force: a later review of this chain did not check it, so fix it and run a new first review of the whole PR (host-session --diff-base <base>, without --previous-review), which carries the reviews that left it open`:''}${answerAsk}${why.length?`; lines not taken: ${why.slice(0,5).map(entry=>`${entry.where}: ${entry.why}`).join('; ')}`:''}. Otherwise ${FINDING_ASK}`};
  }
- const list=[...settled.values()].map(f=>`${f.id} -> ${f.question} ${f.decision}`),held=[...settled.values()].filter(f=>f.decision==='保留');
- return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decided questions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,decision,by,at,where})=>({id,question,decision,by,at,where}))};
+ const list=[...settled.values()].map(f=>f.question?`${f.id} -> ${f.question} ${f.decision}`:`${f.id} ${f.decision} #${f.issue} (${FINDING_DECISION_LINE})`),held=[...settled.values()].filter(f=>f.decision==='保留');
+ return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decisions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,issue,decision,by,at,where})=>({id,question,...(issue?{issue}:{}),decision,by,at,where}))};
 }
 function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null){
  const verify=settledFindings=>verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots,settledFindings});
