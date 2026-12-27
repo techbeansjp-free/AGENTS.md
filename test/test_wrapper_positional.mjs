@@ -19,7 +19,7 @@ const setupDir=t=>{
  put('eg.sh','#!/bin/bash\nif true; then exec gh "$@" --repo o/r; fi\n');put('v.sh','#!/bin/bash\n$T "$@"\n');put('qg.sh','#!/bin/bash\ngh "$@" "$R"\n');
  // a command continued over lines, and a redirection before "$@"
  put('g2.sh','#!/bin/bash\nexec gh \\\n  --repo o/r \\\n  "$@"\n');put('g3.sh','#!/bin/bash\nexec gh \\\n  -R o/r "$@"\n');put('g4.sh','#!/bin/bash\ngh 2>&1 pr "$@"\n');
- put('g5.sh','#!/bin/bash\ngh "$@" \\\n  --repo o/r\n');put('g6.sh','#!/bin/bash\ngh >|/tmp/log pr "$@"\n');put('c2.sh','#!/bin/bash\ncargo \\\n  "$@" \\\n  --locked\n');
+ put('g5.sh','#!/bin/bash\ngh "$@" \\\n  --repo o/r\n');put('g6.sh','#!/bin/bash\ngh >|/tmp/log pr "$@"\n');put('m.sh','#!/bin/bash\n"$@" merge 1 $(true)\n');put('m2.sh','#!/bin/bash\nexec "$@" merge $(true)\n');put('j.sh','#!/bin/bash\n"$@" --jobs $(nproc)\n');put('c2.sh','#!/bin/bash\ncargo \\\n  "$@" \\\n  --locked\n');
  put('shift.sh','#!/bin/bash\nshift\n"$@"\n');put('set.sh','#!/bin/bash\nset -- rm -rf /\n"$@"\n');put('one.sh','#!/bin/bash\n$1 "$@"\n');
  return dir;
 };
@@ -28,7 +28,7 @@ const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{comma
 test('a "$@" wrapper called with literal words passes when they are a test, as the words written directly do',t=>{
  const dir=setupDir(t);
  for(const c of ['cargo test','bash w.sh cargo test','bash x.sh cargo test','./w.sh cargo test','./x.sh cargo test --locked','mise exec -- bash db.sh cargo test --locked --test acceptance',
-  'bash w.sh node --test "a b.mjs"','bash c.sh test','bash c.sh build --release','./c.sh test','bash c2.sh test','bash g.sh pr view 1','bash git.sh status','bash rm.sh build'])
+  'bash w.sh node --test "a b.mjs"','bash c.sh test','bash c.sh build --release','./c.sh test','bash c2.sh test','bash j.sh cargo test','bash g.sh pr view 1','bash git.sh status','bash rm.sh build'])
   assert.equal(decide(c,dir),null,c);
 });
 
@@ -41,7 +41,7 @@ test('a "$@" wrapper called with a merge, a deletion or an external change is ju
   ['bash g.sh pr merge 1','gh pr merge 1'],['./g.sh pr merge 1 --merge','gh pr merge 1 --merge'],['bash eg.sh pr merge 1','gh pr merge 1 --repo o/r'],
   ['bash rm.sh /','rm -rf /'],['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],
   ['bash g2.sh pr merge 1','gh --repo o/r pr merge 1'],['bash g3.sh pr merge 1','gh -R o/r pr merge 1'],['bash g4.sh merge 1','gh 2>&1 pr merge 1'],
-  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash g6.sh merge 1','gh >|/tmp/log pr merge 1'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
+  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash g6.sh merge 1','gh >|/tmp/log pr merge 1'],['bash m.sh gh pr','gh pr merge 1 $(true)'],['bash m2.sh gh pr','gh pr merge $(true)'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
   const d=decide(wrapped,dir),plain=decide(direct,dir);
   assert(plain,direct);assert.equal(d?.decision,plain.decision,wrapped);
   assert(d.reason.includes(plain.reason),wrapped);
@@ -105,7 +105,7 @@ test('expandPositional takes the command that holds "$@" by the shell tokenizer:
   ['x="$(gh pr "$@")"',['gh pr merge 1']],['x=`gh pr "$@"`',['gh pr merge 1']],['diff <(gh pr "$@") f',['gh pr merge 1']],
   ['if gh pr "$@"; then :; fi',['gh pr merge 1']],['while true; do gh pr "$@"; done',['gh pr merge 1']],['! gh pr "$@"',['gh pr merge 1']],
   // as the command
-  ['"$@" 2>&1 | tee l',['pr merge 1 2>&1']],['exec "$@" >|log',['exec pr merge 1 >|log']],
+  ['"$@" 2>&1 | tee l',['pr merge 1 2>&1']],['"$@" merge 1 $(true)',['pr merge 1 merge 1 $(true)']],['exec "$@" >|log',['exec pr merge 1 >|log']],
  ];
  for(const [t,want] of cases){const made=[];assert.notEqual(expandPositional(t,['pr','merge','1'].slice(t.includes('gh')?1:0),made),null,t);assert.deepEqual(made,want,t);}
  // not replaced: a "$@" that is a redirection's target or quoted, or code that does not close

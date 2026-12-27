@@ -3241,13 +3241,9 @@ function positionalCommands(s,chosen,made){
   // a mark that is a redirection's target is not a word of the command
   const marks=own.filter((w,j)=>isMark(w)&&own[j-1]?.t!=='redir');
   if(!marks.length)return;
-  const first=own[0]?.t==='w'&&raw(own[0])==='exec'?1:0;
-  // as the command (at the start of a command, or after exec): the words are the command, as before
-  const command=isMark(own[first])&&own[first-1]?.t!=='redir';
-  // review (#2631): a "$@" given to another command is replaced whatever else is in it, and the command is judged with a
-  // substitution as written (gh pr "$@" $(true) as gh pr merge 1 $(true)); a "$@" left in place there would be a value
-  // not known that no guard reads as a merge. As the command, a substitution after it is left out, as before.
-  const sub=command&&own.some(w=>w.t==='w'&&w.subs?.length);
+  // review (#2631): a "$@" is replaced whatever else is in its command, and the command is judged whole, a substitution
+  // kept as written (gh pr "$@" $(true) as gh pr merge 1 $(true); "$@" merge 1 $(true) called with gh pr as
+  // gh pr merge 1 $(true)); a "$@" left in place, or words left out, would let a merge through that no guard reads.
   for(const w of marks)chosen.add(raw(w));
   const text=[];
   for(let j=0;j<own.length;j++){
@@ -3256,7 +3252,7 @@ function positionalCommands(s,chosen,made){
    if(w.t==='redir'){const n=own[j+1]?.t==='w'?raw(own[j+1]):'';text.push(`${w.fd??''}${w.v}${/^[<>]/.test(n)?' ':''}${n}`);if(n)j++;continue;}
    text.push(raw(w));
   }
-  made.push(sub?`${first?'exec ':''}${raw(own[first])}`:text.join(' '));
+  made.push(text.join(' '));
  };
  for(const t of tokens){
   if(t.t==='w'&&t.open)return false;
