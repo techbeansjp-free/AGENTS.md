@@ -81,7 +81,8 @@ test('#2518 (review L1): the prose of review-run that names a new first review s
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
  // A way to a new first review in prose is written with RESTART_FLAG: never a bare --restart followed by と・で・を付ける.
  assert.deepEqual(source.match(/--restart(と|で|を付ける|）。)/g),null);
- assert.equal([...source.matchAll(/\$\{RESTART_FLAG\}/g)].length,5,'the prose sites');
+ // #2611 (4): one more, the way on after the re-check limit (SELF_RESTART_WAY: the same command with --restart).
+ assert.equal([...source.matchAll(/\$\{RESTART_FLAG\}/g)].length,6,'the prose sites');
 });
 
 test('#2518: after a re-check call with --unreached-question, the printed --restart command runs as printed (a clean base merge)',async t=>{
