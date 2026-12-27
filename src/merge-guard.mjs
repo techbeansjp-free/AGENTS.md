@@ -348,36 +348,62 @@ export function writeCalls(command,depth=0){
  * assigns neither V nor IFS anywhere else (V=…, read/mapfile/getopts/printf -v/unset/let/declare… V, ${V=…}, ((V…), and
  * every `for V` of the code has such a list, $V and ${V} split into no more words than the word they are in. A list
  * from $(…), a `for V; do` (the arguments), a `while read V` and any other assignment keep the variable as splitting. */
-const LOOP_HEAD=/(?:^|[\s;&|(){}`])for\s+([A-Za-z_]\w*)(\s+in\s+([^;\n&|]*?))?\s*(?:;|\n)\s*do(?![\w-])/g;
+const LOOP_HEAD=/(?:^|[\s;&|(){}`])for\s+([A-Za-z_]\w*)(\s+in\s+([^;\n&|]*?))?\s*(?:;|\n)\s*do(?![\w-])/dg;
 const LITERAL_WORD=/^[A-Za-z0-9_.,:@%+=/-]+$/;
 // The safe loop variables of a code: name → the ranges of their loop bodies (after `do` up to the matching `done`). A use
 // outside the body reads the variable as the environment gives it.
+// It fails closed: a name is safe only when every other appearance of it as a word is a read ($V, ${V}); any other word V
+// (V=…, V[0]=…, read V, select V, wait -p V, trap "V=…", ${V:=…}, declare -n q=V) may assign it. The keywords are
+// read outside quotes, and a here-document (whose text the shell does not read as keywords) leaves no exception.
 function loopLiterals(code){
  const safe=new Map(),bad=new Set();
  if(typeof code!=='string')return safe;
- // eval・source・.は、読めない命令の文字で変数を書き換えられるので、例外を作らない。
- if(/(?:^|[\s;&|(){}`])(?:eval|source|\.)(?=\s)/.test(code))return safe;
- for(const m of code.matchAll(LOOP_HEAD)){
-  const list=m[2]?m[3].trim().split(/\s+/).filter(Boolean):null;
+ // eval・source・.・trapは、読めない命令の文字で変数を書き換えられるので、例外を作らない。here-documentも同じ。
+ if(code.includes('<<'))return safe;
+ const masked=blankQuotes(code),heads=[];
+ if(/(?:^|[\s;&|(){}`])(?:eval|source|trap|\.)(?=\s)/.test(masked))return safe;
+ for(const m of masked.matchAll(LOOP_HEAD)){
+  heads.push([m.index,m.index+m[0].length]);
+  // The list is read from the code itself: a quoted word in it is not literal.
+  // (up to the `;` or newline before `do`: the blanked quote may stand in the spaces there).
+  const list=m[2]?code.slice(m.indices[3][0],m.index+m[0].length).replace(/(?:;|\n)\s*do$/,'').trim().split(/\s+/).filter(Boolean):null;
   if(!(list&&list.length&&list.every(w=>LITERAL_WORD.test(w)))){bad.add(m[1]);continue;}
   const from=m.index+m[0].length,word=/(?<![\w-])(do|done)(?![\w-])/g;
   word.lastIndex=from;let depth=1,to=null;
-  for(let w;(w=word.exec(code));){depth+=w[1]==='do'?1:-1;if(depth===0){to=w.index;break;}}
+  for(let w;(w=word.exec(masked));){depth+=w[1]==='do'?1:-1;if(depth===0){to=w.index;break;}}
   if(to===null){bad.add(m[1]);continue;}
   safe.set(m[1],[...(safe.get(m[1])??[]),[from,to]]);
  }
+ // A single-quoted text is never read as shell words (only eval and trap would, and they leave no exception).
+ let rest=blankQuotes(code,{single:true});
+ for(const [x,y] of heads)rest=rest.slice(0,x)+' '.repeat(y-x)+rest.slice(y);
  for(const name of [...safe.keys()]){
-  const n=name.replace(/[$]/g,'\\$&');
-  const assigned=[
-   new RegExp(`(?:^|[\\s;&|(){}\`])${n}\\+?=`),
-   new RegExp(`\\b(?:read|mapfile|readarray|getopts|unset|let|declare|typeset|local|export|readonly)\\b[^;&|\\n]*(?<![\\w$-])${n}(?!\\w)`),
-   new RegExp(`\\bprintf\\s+(?:-\\S+\\s+)*-v\\s*${n}\\b`),
-   new RegExp(`\\$\\{${n}:?[=]`),
-   new RegExp(`\\(\\(\\s*${n}\\b`),
-  ].some(r=>r.test(code));
-  if(bad.has(name)||assigned||/(?<![\w$])IFS(?![\w])/.test(code.replace(/\$\{?IFS\}?/g,'')))safe.delete(name);
+  const other=rest.replace(new RegExp(`\\$(?:\\{${name}\\}|${name}(?!\\w))`,'g'),' ');
+  const written=new RegExp(`(?<![\\w/.$-])${name}(?![\\w/.-])`).test(other);
+  if(bad.has(name)||written||/(?<![\w$])IFS(?![\w])/.test(code.replace(/\$\{?IFS\}?/g,'')))safe.delete(name);
  }
  return safe;
+}
+// The code with the text inside quotes blanked (same length), so that only the shell's own words remain.
+function blankQuotes(code,{single=false}={}){
+ // single: blank only the single-quoted ($'…' too) text; a double-quoted text is kept as written.
+ let out='',q=null;
+ const blank=k=>code[k]==='\n'?'\n':' ';
+ for(let i=0;i<code.length;i++){
+  const c=code[i];
+  if(q===null){
+   if(c==='\\'){out+=c+(code[i+1]??'');i++;continue;}
+   if(c==='$'&&code[i+1]==="'"){q="$'";out+='  ';i++;continue;}
+   if(c==="'"){q=c;out+=' ';continue;}
+   if(c==='"'){q=c;out+=single?c:' ';continue;}
+   out+=c;continue;
+  }
+  const keep=single&&q==='"';
+  if(q!=="'"&&c==='\\'){out+=keep?c+(code[i+1]??''):' '+(i+1<code.length?blank(i+1):'');i++;continue;}
+  if(c==="'"&&q!=='"'||c==='"'&&q==='"'){q=null;out+=keep?c:' ';continue;}
+  out+=keep?c:blank(i);
+ }
+ return out;
 }
 // A word whose only expansions are $V or ${V} of such loop variables (no other expansion, $@, brace or glob) does not split.
 function literalLoopWord(desc,token,code,safe){

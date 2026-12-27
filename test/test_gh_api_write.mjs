@@ -190,6 +190,8 @@ test('criterion 3: a method, body or query that the words do not show is refused
   // The decision on PR #2666 (comment 8130094447), hole A: an unquoted variable in the endpoint, on any route, also a read.
   ['gh api repos/o/r/pulls/$N','ghapi.unread','新しく止まる'],
   ['gh api repos/$R/pulls/1/comments','ghapi.unread','新しく止まる'],
+  ['gh api {-XDELETE,repos/o/r}','ghapi.unread','新しく止まる'],
+  ['gh api {repos/o/r/git/refs/heads/main,-XDELETE}','ghapi.unread','新しく止まる'],
   // Hole B: a quoted variable may hold a route (R='o/r/git/refs/heads/main', R='o/r#'). A DELETE, PATCH or PUT is not
   // read; a POST only with a ref, base or query key, or a body that cannot be read.
   ['gh api -X DELETE "repos/o/r/issues/comments/$CID"','ghapi.unread','新しく止まる'],
@@ -308,6 +310,7 @@ test('the decision on PR #2666 (comment 8130263201): a literal for-loop variable
   'for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
   'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done',
   'for p in 1 2; do for c in x y; do gh api repos/o/r/pulls/$p/comments/$c; done; done',
+  `for r in 1 2; do gh api repos/o/r/actions/runs/$r --jq '.[] | select(.r)'; done`,
  ])assert.equal(decide(root,command),null,command);
  // A write keeps the quoted-variable rules (hole B): a DELETE with a variable in the endpoint is not read.
  assert.ok(kindsOf(decide(root,'for c in 1 2; do gh api -X DELETE repos/o/r/issues/comments/$c; done')).includes('ghapi.unread'));
@@ -331,6 +334,16 @@ test('the decision on PR #2666 (comment 8130263201): a literal for-loop variable
   'for r in 1 2; do source ./set.sh; gh api repos/o/r/actions/runs/$r; done',
   'for r in 1 2; do . ./set.sh; gh api repos/o/r/actions/runs/$r; done',
   'declare -n q=r; for r in 1 2; do q=x; gh api repos/o/r/actions/runs/$r; done',
+  // any other word r may assign it (fail-closed), and the keywords are read outside quotes
+  `for r in 1 2; do r[0]='o/r -X DELETE'; gh api repos/$r; done`,
+  `for x in 1; do select r in 'o/r -X DELETE'; do gh api repos/$r; done; done`,
+  'for r in 1 2; do wait -n -p r; gh api repos/$r; done',
+  `for r in 1 2; do trap 'r=x' DEBUG; gh api repos/$r; done`,
+  `for r in 1 2; do echo "it's"; r='o/r -X DELETE'; gh api repos/$r; done`,
+  `for r in 1 2; do trap "r='o/r -X DELETE'" DEBUG; gh api repos/$r; done`,
+  'echo "x for r in a; do"; gh api repos/$r; echo done',
+  `for r in 1 'o/r -X DELETE'; do gh api repos/$r; done`,
+  'for r in 1 2; do cat <<EOF\ndone\nEOF\ngh api repos/$r; done',
   // another expansion in the same word
   'for r in 1 2; do gh api repos/$R/actions/runs/$r; done',
  ]){

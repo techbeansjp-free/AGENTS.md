@@ -94,7 +94,7 @@ export function apiWords(cw,shell=[]){
   // glob there may name a file graphql). An option with a glob that names at most one file (--jq=.data[0]) keeps its
   // name; a later word that is not an option with any glob may name a file --input=q.json ([-]-input=q.json).
   const endpoint=call.endpoint===null&&!w.startsWith('-');
-  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true,split:Boolean(splits(i))};else call.unknown=true;continue;}
+  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true,split:Boolean(splits(i)),brace:Boolean(shell[i]?.brace)};else call.unknown=true;continue;}
   if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
   if(w==='--'){rest=true;continue;}
   if(w==='-h'||w==='--help')return null;
@@ -304,10 +304,11 @@ export function ghWriteShape(cw,options){
  // Hole A (the decision on PR #2666, comment 8130094447): an unquoted variable in the endpoint may split into words that
  // bring a method, a body and another endpoint (gh api repos/$R/pulls/1/comments with R='o/r -X DELETE --jq'): on any
  // route, also a read, it is not read. Quoting it ("repos/$R/pulls/1/comments") keeps one word.
+ // A brace splits it the same way ({-XDELETE,repos/o/r} runs gh api -XDELETE repos/o/r).
  // A word that may split only by a glob (repos/o/r/issues/comments?since=…, kept as written when it names no file) is
  // not this hole: its text is read as below.
  VARIABLE.lastIndex=0;
- if(call.endpoint.split&&VARIABLE.test(call.endpoint.text))return {row:'unread',what:`gh api ${call.endpoint.text}`};
+ if(call.endpoint.split&&(call.endpoint.brace||VARIABLE.test(call.endpoint.text)))return {row:'unread',what:`gh api ${call.endpoint.text}`};
  // A method that is not a word of HTTP gh knows is not read.
  const r=routeOf(call.endpoint.text,call.endpoint.expand);
  let method=call.unknown||last?.expand?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
