@@ -212,6 +212,9 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 // writes its code cells. Other languages outside CODE_EXT (.rego, .cedar, .lua, .dart...) are not read.
 export const isCodePath=p=>/\.ipynb$/i.test(p)||!isDocument(p)&&CODE_EXT.test(p);
 export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
+/** #2661: a test file by the same reading as the guidance (test directories and names, test data), for the order of the
+ * authorization locations in a review request (the code that decides comes before its tests). */
+export const isTestPath=p=>isTest(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // #2179: a migration of stored data and a calculation of money, by the path's name or by the edit's own text (ctx.body
 // of src/edit-context.mjs: the text an edit writes or replaces, without its path). The risk-check gate knew

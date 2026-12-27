@@ -513,20 +513,20 @@ test('light: risk-check says light, nothing is launched',async t=>{
  assert.deepEqual([light.head,light.base],[git(f.repo,'rev-parse','HEAD'),'main']);
 });
 
-test('authorization: the rules are printed and nothing is launched until --authorization-read; the chain keeps it',async t=>{
+test('authorization (#2661): the rules are printed and go to the Reviewer in one call; the re-check of the chain says it in one line',async t=>{
  const f=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
  fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
  assert.ok(riskCheck(f.repo,'main').authorization,'the fixture changes an authorization line');
- const stopped=await f.run(['--request-file',f.requestFile]);
- assert.equal(stopped.exitCode,2);assert.equal(f.launches().length,0);
- assert.match(stopped.stdout,/This change touches authorization/);assert.match(stopped.stdout,/Reviewerを起動していない。.*--authorization-read/);
- // The command the stop prints, word for word (it repeats this call's arguments, so the request and the test are kept).
- const launched=await runReviewRun(commandWords(stopped.stdout.split('\n').at(-1)),f.deps);
- assert.equal(launched.exitCode,0,launched.stdout);assert.equal(f.launches().length,1);
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,0,first.stdout);assert.equal(f.launches().length,1,'launched at once, no stop');
+ assert.match(first.stdout,/This change touches authorization/);assert.doesNotMatch(first.stdout,/Reviewerを起動していない/);
+ assert.match(f.launches()[0].input,/## ASC authorization review\n.*\["lib\/edit\.mjs"\]/);
  f.commit('lib/edit.mjs','export const canEdit=(user,doc)=>Boolean(user?.id)&&doc?.ownerId===user.id;\n','fix');
  f.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
  const recheck=await f.run([]);
- assert.equal(f.launches().length,2,'the re-check of a chain whose rules were read does not stop again');assert.equal(recheck.exitCode,0,recheck.stdout);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
+ assert.doesNotMatch(recheck.stdout,/This change touches authorization/,'the rules in full come once in a chain');
+ assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["lib\/edit\.mjs"\]）は、このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
 });
 
 test('without the original text, with uncommitted changes, or with bad arguments nothing is launched',async t=>{
@@ -636,9 +636,6 @@ test('every command the output prints is one review-run accepts, word for word; 
  const first=await f.run(['--request-file',f.requestFile]);
  const lines=first.stdout.split('\n'),last=lines.at(-1),dispute=lines.find(l=>l.includes('成立しない'));
  for(const line of [last,dispute]){for(const part of chainOf(line).filter(x=>x.startsWith('node '))){const words=commandWords(`: ${part}`);assert.equal(words[0],f.repo);assert.doesNotThrow(()=>reviewRunArgs(words),line);}}
- const g=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});fs.writeFileSync(g.requestFile,'原文');
- const authz=await g.run(['--request-file',g.requestFile]);
- assert.deepEqual(commandWords(authz.stdout.split('\n').at(-1)).slice(1),['--base','main','--request-file',g.requestFile,'--test-command',g.given,'--authorization-read'],'the stop repeats the call as given');
  // The dispute, as printed: a test that shows the basis, then the printed chain (test, the Host's commit, the re-check).
  fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// add keeps numbers\n');
  f.review('## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
