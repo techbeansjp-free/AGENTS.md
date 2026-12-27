@@ -19,7 +19,11 @@ Issue の完了の基準は「実測の時間と上限の比が、決めた余�
 
 - **閉じる時期**：このPR（#2608）の merge で #2567 を閉じる（PR の本文は `Closes #2567`）。
 - **2つ目の基準**（「列での時間切れで PR が外れないことを、続く merge で確かめる」）は、merge の後でなければ観察できない。続く merge で `linux (engines floor)` の時間切れによって PR が列から外れたら、**#2567 を開き直す**。
-- **時間切れの後の自動の流し直し**：しない。自動で流し直すのは、runner が割り当てられなかった job（step が1つも無いまま取り消された job。`.github/workflows/rerun-not-acquired.yml` が判定する）だけである。step が始まった後に取り消された job（手動、または時間の上限で）は流し直さない（`scripts/release.mjs` の113〜115行の comment と、その下の判定）。そのため、時間切れを防ぐのは上限の幅である。
+- **時間切れの後の自動の流し直し**：しない。
+  - **merge queue の run**（event `merge_group`）は、理由によらず自動では流し直さない（`.github/workflows/rerun-not-acquired.yml` の7行目の comment と、`if:` の event の条件）。必須 check が落ちた時点で PR は列から外れ、流し直しても列に戻らないため、列へ入れ直す（#2488）。
+  - **PR の run と default branch への push の run** でも、自動で流し直すのは runner が割り当てられなかった job（step が1つも無いまま取り消された job）だけである（同じ workflow が判定する）。
+  - **release** が待つ run でも、step が始まった後に取り消された job（手動、または時間の上限で）は流し直さず、失敗とする（`scripts/release.mjs` の113〜115行の comment と、その下の判定）。
+  - そのため、列での時間切れを防ぐのは上限の幅である。
 
 ## 対象
 
