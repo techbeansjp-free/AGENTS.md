@@ -4,7 +4,7 @@
 // - `nodeTest(name, opts, fn, meta)` returns [step text, cucumber options, step function] and gives `fn` a
 //   node:test-like context `t`: t.after (run in registration order after the body, also on failure, as node:test
 //   does), t.mock (a MockTracker restored after each scenario), t.skip/t.todo (the scenario ends as skipped),
-//   t.test (subtests run inline, in order), t.plan (counted through t.assert), t.name, t.signal, t.diagnostic.
+//   t.test (subtests run inline, in order; a subtest's skip ends only the subtest), t.plan (counted through t.assert), t.name, t.signal, t.diagnostic.
 import {mock as rootMock} from 'node:test';
 import assert from 'node:assert/strict';
 import * as cucumber from '@cucumber/cucumber';
@@ -43,8 +43,12 @@ function context(name,state){
   assert:new Proxy(assert,{get(target,key){const v=target[key];return typeof v==='function'?(...a)=>{asserted++;return v(...a);}:v;}}),
   async test(subName,opts,fn){
    if(typeof opts==='function'){fn=opts;opts={};}
-   opts??={};if(opts.skip||opts.todo)return;
-   await run(`${name} > ${subName}`,fn,state);
+   opts??={};const full=`${name} > ${subName}`;
+   if(opts.skip||opts.todo){state.diagnostics.push(`subtest skipped: ${full}`);return;}
+   // As in node:test, a subtest's skip/todo ends only the subtest; the parent scenario keeps its own result.
+   const sub={skipped:undefined,diagnostics:state.diagnostics};
+   await run(full,fn,sub);
+   if(sub.skipped!==undefined)state.diagnostics.push(`subtest skipped: ${full}`);
   },
  };
  return {t,async finish(error){

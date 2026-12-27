@@ -3,7 +3,8 @@
 // process per test file, so module state, process.env and cwd stay isolated per file), in a bounded pool.
 //   node scripts/bdd-run.mjs [feature ...] [--json <file>] [--concurrency N]
 // A scenario passes only as passed, or as skipped when it carries @conditional-skip (its node:test origin could skip
-// at run time). Undefined, ambiguous, pending, unexecuted scenarios and a run with no scenario fail.
+// at run time). Undefined, ambiguous, pending, unexecuted scenarios, a step definition of the feature's own step
+// file that no scenario uses, and a run with no scenario fail.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,19 @@ export function scenarioResults(ndjson){
  return [...pickles.values()].map(p=>({id:p.name.split(' ')[0],name:p.name,uri:p.uri,tags:p.tags.map(t=>t.name),status:status.get(p.id)?.status??'NOT_RUN',message:status.get(p.id)?.message}));
 }
 
+/** Step definitions of `ownSteps` (a step file path relative to the repository) that no scenario of the stream uses:
+ * a scenario removed from the feature while its step stays would otherwise stop running unnoticed. */
+export function unusedStepDefinitions(ndjson,ownSteps){
+ const defs=new Map(),used=new Set();
+ for(const line of ndjson.split('\n')){
+  if(!line.trim())continue;
+  const m=JSON.parse(line);
+  if(m.stepDefinition)defs.set(m.stepDefinition.id,m.stepDefinition);
+  if(m.testCase)for(const s of m.testCase.testSteps??[])for(const id of s.stepDefinitionIds??[])used.add(id);
+ }
+ return [...defs.values()].filter(d=>d.sourceReference?.uri===ownSteps&&!used.has(d.id)).map(d=>`${d.sourceReference.uri}:${d.sourceReference.location?.line}: ${d.pattern.source}`);
+}
+
 /** Why a scenario result does not count as passing, or undefined when it does. */
 export function verdict(s){
  if(s.status==='PASSED')return undefined;
@@ -59,8 +73,10 @@ function runFeature(feature,dir){
   const started=Date.now();
   child.on('close',code=>{
    clearTimeout(timer);
-   let scenarios=[];try{scenarios=scenarioResults(fs.readFileSync(out,'utf8'));}catch(e){log+=`\nbdd-run: cannot read messages: ${e.message}`;}
-   resolve({feature:path.relative(ROOT,feature),exitCode:code,ms:Date.now()-started,scenarios,log});
+   let scenarios=[],unused=[];
+   try{const text=fs.readFileSync(out,'utf8');scenarios=scenarioResults(text);unused=unusedStepDefinitions(text,path.relative(ROOT,stepsFor(feature)[0]).split(path.sep).join('/'));}
+   catch(e){log+=`\nbdd-run: cannot read messages: ${e.message}`;}
+   resolve({feature:path.relative(ROOT,feature),exitCode:code,ms:Date.now()-started,scenarios,unused,log});
   });
  });
 }
@@ -76,6 +92,7 @@ export async function runAll(features=listFeatures(),{concurrency=Math.max(1,os.
  results.sort((a,b)=>a.feature.localeCompare(b.feature));
  let total=0;
  for(const r of results){
+  for(const u of r.unused)problems.push(`${r.feature}: step definition used by no scenario (its test would stop running): ${u}`);
   if(!r.scenarios.length)problems.push(`${r.feature}: no scenario ran (exit ${r.exitCode})\n${r.log.slice(-3000)}`);
   for(const s of r.scenarios){total++;const why=verdict(s);if(why)problems.push(`${r.feature}: ${s.name}: ${why}${s.message?`\n${s.message.slice(0,3000)}`:''}`);}
   if(r.exitCode!==0&&r.scenarios.every(s=>!verdict(s)))problems.push(`${r.feature}: cucumber exited ${r.exitCode}\n${r.log.slice(-3000)}`);

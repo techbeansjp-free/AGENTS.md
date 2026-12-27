@@ -46,6 +46,8 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 2. **assertの数。** 構文木で数えた`assert`の呼出しの数が、元のfileとstepのfileで同じであること。
 3. **V8の関数の集合。** `NODE_V8_COVERAGE`で、`src/`・`bin/`・`scripts/`・`v05/`の実行された関数（起動した子processの分を含む）が、移す前の集合を含むこと。
 
+関数の単位で試験とソースのつながりを比べる仕組みが別に整ったら、3はその比較と突き合わせ、両者の食い違いを調べます。
+
 これに加えて、組ごとに数件、`src/`にわざと誤りを入れ、元のnode:testと移した後のシナリオが、同じ試験で、同じ理由で落ちることを確かめます。coverageが同じでも、assertが消えていれば通ってしまうためです。誤りは確かめた後に必ず戻します。
 
 ## 名前で選ばれている試験
@@ -62,4 +64,4 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 
 ## 移行が終わった後
 
-`test/bdd-migration/`のすべての一覧が空になり、node:testのfileが`test/test_bdd_suite.mjs`だけになったら、`package.json`の`test`をGherkinの実行に替えます（保護されたfileなので、登録のPR→適用のPR）。そのとき、`review-run`がcucumberの件数の行を読めるか、`src/probe.mjs`が扱うrunnerの種類も合わせて確かめます。
+`test/bdd-migration/`のすべての一覧が空になり、node:testのfileが`test/test_bdd_suite.mjs`だけになったら、`package.json`の`test`をGherkinの実行に替えます（保護されたfileなので、登録のPR→適用のPR）。そのとき、`review-run`がcucumberの件数の行を読めるか、`src/probe.mjs`が扱うrunnerの種類も合わせて確かめます。v0.4から残る`.agent-skill-chain/project-policy.json`の`verification.targetedRunner`は、存在しない`cucumber.targeted.mjs`を指しています。v0.5では実行されませんが、同じ時にこの宣言も実態に合わせます。

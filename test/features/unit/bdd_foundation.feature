@@ -43,3 +43,16 @@ Feature: bdd_foundation
     When the codemod plans its move to "test/steps/unit"
     Then the plan has no manual reason
     And the step file imports AfterAll and calls it in place of test.after
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-007 A subtest's skip ends only the subtest, as in node:test
+    Given a moved test whose subtest calls skip and whose own assertion passes
+    When its step runs
+    Then the step result is passed, not skipped
+    Given a moved test that calls skip in its own body
+    When its step runs
+    Then the step result is skipped
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-008 A step definition that no scenario uses fails the run
+    Given a message stream where "test/steps/unit/x.steps.mjs" defines two steps and a scenario uses only the first
+    Then the unused step definitions of "test/steps/unit/x.steps.mjs" are the second step only
+    And a step file of another feature is not reported

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Given,When,Then,After} from '@cucumber/cucumber';
-import {verdict} from '../../../scripts/bdd-run.mjs';
+import {verdict,unusedStepDefinitions} from '../../../scripts/bdd-run.mjs';
+import {nodeTest} from '../../support/node-test.mjs';
 import {plan,apply} from '../../../scripts/bdd-codemod.mjs';
 import {staticCheck} from '../../../scripts/bdd-check.mjs';
 import {stepNames} from '../../../scripts/bdd-proof.mjs';
@@ -80,3 +81,20 @@ Then('the step file imports AfterAll and calls it in place of test.after',functi
  assert.match(this.out,/;AfterAll\(\(\)=>\{dirs\.length=0;\}\);/);
  assert.doesNotMatch(this.out,/test\.after/);
 });
+
+Given('a moved test whose subtest calls skip and whose own assertion passes',function(){
+ this.moved=nodeTest('bdd foundation: subtest skip',undefined,async t=>{await t.test('sub',sub=>{sub.skip('not here');});assert.equal(1,1);});
+});
+Given('a moved test that calls skip in its own body',function(){
+ this.moved=nodeTest('bdd foundation: own skip',undefined,t=>{t.skip('not here');});
+});
+When('its step runs',async function(){this.stepResult=await this.moved[2].call({log(){}});});
+Then('the step result is passed, not skipped',function(){assert.equal(this.stepResult,undefined);});
+Then('the step result is skipped',function(){assert.equal(this.stepResult,'skipped');});
+
+Given('a message stream where {string} defines two steps and a scenario uses only the first',function(uri){
+ const def=(id,source)=>({stepDefinition:{id,pattern:{source,type:'CUCUMBER_EXPRESSION'},sourceReference:{uri,location:{line:id==='d1'?3:4}}}});
+ this.stream=[def('d1','first'),def('d2','second'),{stepDefinition:{id:'c1',pattern:{source:'shared'},sourceReference:{uri:'test/steps/common/shared.steps.mjs',location:{line:1}}}},{testCase:{id:'tc',pickleId:'p',testSteps:[{id:'s',stepDefinitionIds:['d1']}]}}].map(m=>JSON.stringify(m)).join('\n');
+});
+Then('the unused step definitions of {string} are the second step only',function(uri){assert.deepEqual(unusedStepDefinitions(this.stream,uri),[`${uri}:4: second`]);});
+Then('a step file of another feature is not reported',function(){assert.deepEqual(unusedStepDefinitions(this.stream,'test/steps/unit/y.steps.mjs'),[]);});
