@@ -7,7 +7,24 @@ import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion} fr
  * the decision owner already decided so that they are not raised again as findings. One validator for both.
  */
 export const OWNER=/^[A-Za-z0-9-]+$/;
-export const QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
+export const QUESTION_LINE='asc-question',QUESTION_DECISION_LINE='asc-question-decision',QUESTION_SOURCE_LINE='asc-question-source';
+/** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
+export function markedLines(text,marker){
+ const hits=[];
+ for(const line of questionRecordLines(text)){
+  // #2471: questionLines already keeps code blocks out, so any indent is a visible line here (a nested list item).
+  const match=/^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
+  if(match&&match[1]===marker)hits.push(trimMarks(match[2]).trim());
+ }
+ return hits;
+}
+// The emphasis, code marks and blanks at the end, taken off in one pass from the end (a /[…]+$/ is read again from each
+// start position, quadratic in a long run of these marks that is not at the end).
+function trimMarks(text){
+ let end=text.length;
+ while(end&&/[*_`\s]/.test(text[end-1]))end--;
+ return text.slice(0,end);
+}
 /**
  * #2510: a High or Medium finding with the same content as a question the decision owner decided (or raised from it) is
  * bound to that question by one line in a PR comment: "asc-question-finding <finding full id> <question id>". The finding
@@ -201,16 +218,50 @@ export const settledFindings=findings=>new Map([...findings].filter(([,f])=>f.de
  * 対象内 is not one (it is a Medium to fix and re-check), and neither is a conflicting pair. Never throws: anything not
  * read leaves every question undecided, so the Reviewer is asked about it as before; merge-check reads GitHub again.
  */
+/** The open PRs of `branch` whose head is in `repo` itself (a fork's same-named branch is not this work). */
+function openPullsOf(gh,repo,branch){
+ const owner=repo.split('/')[0];
+ const pulls=gh(['api',`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]);
+ return Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
+}
 export function settledQuestionDecisions(gh,repo,branch,questions,findings=[]){
  const none=note=>({decided:new Map(),findings:new Map(),note});
  if(!questions.length)return none(null);
  try{
-  const owner=repo.split('/')[0];
-  const pulls=gh(['api',`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]);
-  const found=Array.isArray(pulls)?pulls.filter(p=>p?.head?.ref===branch&&typeof p.head.repo?.full_name==='string'&&p.head.repo.full_name.toLowerCase()===repo.toLowerCase()&&Number.isSafeInteger(p.number)&&p.number>0):[];
+  const found=openPullsOf(gh,repo,branch);
   // No PR yet (a review before the PR is made) is not worth a note.
   if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:null);
   const {decisions,conflicts,findings:bound}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])),new Map(findings.map(f=>[f.id,f])));
   return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&(d.decision==='対象外'||d.decision==='保留'))),findings:settledFindings(bound),pr:found[0].number,note:null};
  }catch(error){return none(`the decisions were not read: ${String(error?.message??error).slice(0,200)}`);}
+}
+
+/** The longest reason given to the Reviewer; a longer one is cut there and marked, so the request stays bounded. */
+export const IN_SCOPE_REASON_MAX=2000;
+/**
+ * #2617: the parent's reason for each question it found reached, from its PR-body record "asc-question <id> 対象内: <reason>"
+ * (review.md「質問の処置」), for a re-check given those ids (--in-scope-question). The reason is the parent's own judgement:
+ * it goes to the Reviewer as that, never as a decision of the decision owner (asc-question-decision, in PR comments, is not
+ * read here) and never settles the question. An id recorded more than once, or with another disposition, gives no reason.
+ * Never throws: without a PR (a re-check before the PR is made) or a readable body, no reason is given and `note` says why.
+ */
+export function inScopeReasons(gh,repo,branch,ids){
+ const reasons=new Map();
+ if(!ids.length)return {reasons,note:null};
+ try{
+  const found=openPullsOf(gh,repo,branch);
+  if(found.length!==1)return {reasons,note:found.length?`${found.length} open PRs of ${branch} in ${repo}`:`no open PR of ${branch} in ${repo} yet`};
+  const body=found[0].body;
+  if(body!==null&&body!==undefined&&typeof body!=='string')return {reasons,pr:found[0].number,note:`the body of PR #${found[0].number} is not text`};
+  const lines=markedLines(body??'',QUESTION_LINE),skipped=[];
+  for(const id of ids){
+   const mine=lines.filter(rest=>rest.split(/\s+/)[0]===id);
+   if(mine.length!==1){if(mine.length>1)skipped.push(`${id} is recorded more than once`);continue;}
+   const match=/^\S+\s+対象内\s*[:：]\s*([\s\S]*\S)\s*$/.exec(mine[0]);
+   if(!match)continue;
+   const reason=match[1].replace(/\s+/g,' ');
+   reasons.set(id,reason.length>IN_SCOPE_REASON_MAX?`${reason.slice(0,IN_SCOPE_REASON_MAX)} …(cut at ${IN_SCOPE_REASON_MAX} characters)`:reason);
+  }
+  return {reasons,pr:found[0].number,note:skipped.length?skipped.join('; '):null};
+ }catch(error){return {reasons,note:`the PR body was not read: ${String(error?.message??error).slice(0,200)}`};}
 }

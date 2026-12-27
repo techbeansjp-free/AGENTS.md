@@ -61,3 +61,31 @@ test('the github.com runner gives GH_HOST=github.com to every gh it starts',()=>
  assert.deepEqual(seen.map(s=>s.args),[['pr','view','7'],['api','--hostname','github.com','repos/o/r']]);
  assert.deepEqual(seen.map(s=>[s.env.GH_HOST,s.env.KEEP]),[['github.com','1'],['github.com','1']]);
 });
+
+// #2617: the parent's reasons for in-scope questions, read from the PR body (never from asc-question-decision lines).
+test('#2617: inScopeReasons reads "asc-question <id> 対象内: <reason>" from the one open PR body of the branch',async()=>{
+ const {inScopeReasons,IN_SCOPE_REASON_MAX}=await import('../src/question-decisions.mjs');
+ const gh=(body,pulls)=>args=>{assert.match(args[1],/^repos\/o\/r\/pulls\?state=open&head=o%3Awork&/);return pulls??[{number:3,body,head:{ref:'work',repo:{full_name:'o/r'}}}];};
+ const read=(body,ids=['r0-Q1','r0-Q2'],pulls)=>inScopeReasons(gh(body,pulls),'o/r','work',ids);
+ const body=['asc-question r0-Q1 対象内: Issue が求めている','- asc-question r0-Q2 対象内','asc-question r0-Q3 対象内: 渡していない質問','`asc-question r0-Q4 対象内: 例の行`'].join('\n');
+ assert.deepEqual([...read(body,['r0-Q1','r0-Q2','r0-Q4']).reasons],[['r0-Q1','Issue が求めている']]);
+ assert.deepEqual([...read('asc-question r0-Q1 対象内： 全角のコロン').reasons],[['r0-Q1','全角のコロン']]);
+ // Not a reason: a decision-owner line, 未確認's places, a record given twice.
+ assert.equal(read('asc-question-decision r0-Q1 対象内: 判断者の行').reasons.size,0);
+ assert.equal(read('asc-question r0-Q1 未確認 探した場所: Issue').reasons.size,0);
+ const twice=read('asc-question r0-Q1 対象内: a\nasc-question r0-Q1 対象内: b');
+ assert.equal(twice.reasons.size,0);assert.match(twice.note,/r0-Q1 is recorded more than once/);
+ // Bounded length.
+ const long=read(`asc-question r0-Q1 対象内: ${'x'.repeat(IN_SCOPE_REASON_MAX+10)}`).reasons.get('r0-Q1');
+ assert(long.startsWith('x'.repeat(IN_SCOPE_REASON_MAX))&&long.endsWith(`(cut at ${IN_SCOPE_REASON_MAX} characters)`));
+ // No PR yet, two PRs, a null body, an unreadable PR: no reason, never a throw.
+ assert.match(read('',['r0-Q1'],[]).note,/no open PR of work in o\/r yet/);
+ const two=[{number:3,body:'',head:{ref:'work',repo:{full_name:'o/r'}}},{number:4,body:'',head:{ref:'work',repo:{full_name:'o/r'}}}];
+ assert.match(read('',['r0-Q1'],two).note,/2 open PRs/);
+ assert.deepEqual(read(null).reasons.size,0);
+ const fork=[{number:3,body:'asc-question r0-Q1 対象内: fork',head:{ref:'work',repo:{full_name:'x/r'}}}];
+ assert.equal(read('',['r0-Q1'],fork).reasons.size,0);
+ const failing=inScopeReasons(()=>{throw Error('offline');},'o/r','work',['r0-Q1']);
+ assert.equal(failing.reasons.size,0);assert.match(failing.note,/offline/);
+ assert.deepEqual(inScopeReasons(()=>{throw Error('not called');},'o/r','work',[]),{reasons:new Map(),note:null});
+});
