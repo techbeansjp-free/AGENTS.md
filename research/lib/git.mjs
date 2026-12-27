@@ -19,8 +19,10 @@ export class GitStoreError extends Error {
   }
 }
 
-// Variables kept from the parent: config isolation used by tests and CI, and prompts off.
-const KEEP_GIT_ENV = new Set(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']);
+// Variables kept from the parent: config isolation used by tests and CI, and the transport settings a user
+// needs to reach a remote (ssh command, askpass, CA file). GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT/KEY/VALUE
+// are dropped on purpose: they would let a parent override the hardening below or the repository location.
+const KEEP_GIT_ENV = new Set(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT', 'GIT_ASKPASS', 'GIT_SSL_CAINFO', 'GIT_SSL_CAPATH']);
 
 export function gitEnv(extra = {}) {
   const env = {};

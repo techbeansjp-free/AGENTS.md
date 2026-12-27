@@ -587,3 +587,46 @@ test('freeze records a moved submodule pointer in the patch and does not read it
   const fz = await freeze(s.store, experiment, 'mid', {codeRepo: s.repo, casRoot: s.cas});
   assert.match(readText(s.store, fz.commit, `${fz.freezePath}/uncommitted.patch`), new RegExp(`Subproject commit ${moved}`));
 });
+
+test('gitEnv drops repository redirection and config injection but keeps remote transport settings', () => {
+  const saved = {...process.env};
+  try {
+    Object.assign(process.env, {GIT_DIR: '/x', GIT_INDEX_FILE: '/x/index', GIT_CONFIG_PARAMETERS: "'core.fsync'='none'", GIT_SSH_COMMAND: 'ssh -i key', GIT_ASKPASS: '/bin/askpass'});
+    const env = gitEnv();
+    assert.equal(env.GIT_DIR, undefined);
+    assert.equal(env.GIT_INDEX_FILE, undefined);
+    assert.equal(env.GIT_CONFIG_PARAMETERS, undefined);
+    assert.equal(env.GIT_SSH_COMMAND, 'ssh -i key');
+    assert.equal(env.GIT_ASKPASS, '/bin/askpass');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
+
+test('index: the current correction is the one added last in history, not the largest UUIDv7; runs must sit under their research', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const {research, experiment} = seed(s.store);
+  const run = startRun(s.store, experiment, {conditions: {}});
+  const big = correct(s.store, research, {corrects: run.runId, reason: 'from a writer whose clock runs ahead', replacement: {v: 'big'}});
+  // a writer with a slower clock appends later, with a smaller id
+  const smallId = '01890a5d-ac96-774b-bcce-b302099a8060';
+  assert.ok(smallId < big.event.id);
+  const small = {schema: 'asc-research-event/v1', id: smallId, type: 'correction', recorded_at: new Date(NOW).toISOString(), research, corrects: run.runId, reason: 'later', replacement: {v: 'small'}};
+  rawCommit(s.repo, {[`records/R0001/corrections/${smallId}.json`]: JSON.stringify(small)});
+  const db = path.join(s.root, 'index.db');
+  await rebuildIndex(s.store, db, {casRoot: s.cas});
+  assert.equal(JSON.parse(logicalDump(db).current_correction[0]).correction_id, smallId);
+
+  // a run filed under another research's directory does not fit its path
+  const s2 = setup();
+  t.after(s2.done);
+  seed(s2.store);
+  const r2 = registerResearch(s2.store, {title: 'other'}).number;
+  const x2 = registerExperiment(s2.store, r2, {title: 'other'}).number;
+  const id = '01890a5d-ac96-774b-bcce-b302099a8061';
+  const start = {schema: 'asc-research-event/v1', id, type: 'run-start', recorded_at: new Date(NOW).toISOString(), run_id: id, experiment: x2, research: 'R0001', retry_of: null, conditions: {}};
+  rawCommit(s2.repo, {[`records/R0001/${x2}/runs/${id}/start.json`]: JSON.stringify(start)});
+  await assert.rejects(rebuildIndex(s2.store, path.join(s2.root, 'i.db'), {casRoot: s2.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'invalid-record' && p.path.includes(`R0001/${x2}/`)));
+});

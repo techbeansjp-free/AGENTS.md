@@ -63,6 +63,24 @@ function historyViolations(store, tipId) {
   return problems;
 }
 
+// records/<R>/<R.n>/…: the experiment directory must belong to the research directory above it
+const underResearch = (s) => isExperimentNumber(s[2]) && s[2].startsWith(`${s[1]}.`);
+
+// Order in which files were added to the branch (parents before children). The newest correction is the one
+// added last in history, not the one with the largest UUIDv7: clocks of different writers are not comparable.
+function additionOrder(store, tipId) {
+  const order = new Map();
+  const outText = git(store.repo, ['log', '--reverse', '--topo-order', '--no-renames', '--diff-filter=A', '--name-only', '--format=%x00', tipId, '--', 'records']).stdout;
+  let commitIndex = 0;
+  for (const chunk of outText.split('\0')) {
+    const names = chunk.split('\n').filter(Boolean);
+    if (!names.length) continue;
+    commitIndex++;
+    for (const n of names) if (!order.has(n)) order.set(n, commitIndex);
+  }
+  return order;
+}
+
 function parseJson(f, problems) {
   try {
     const v = JSON.parse(f.data.toString('utf8'));
@@ -123,8 +141,8 @@ export async function verifyStore(store, {casRoot = null} = {}) {
     let ok = false;
     if (s.length === 3 && s[2] === 'research.json') ok = e.type === 'research' && e.number === s[1] && isResearchNumber(s[1]);
     else if (s.length === 4 && s[3] === 'experiment.json') ok = e.type === 'experiment' && e.number === s[2] && e.research === s[1] && isExperimentNumber(s[2]) && s[2].startsWith(`${s[1]}.`);
-    else if (s.length === 6 && s[3] === 'runs' && s[5] === 'start.json') ok = e.type === 'run-start' && e.run_id === s[4] && e.id === s[4] && e.experiment === s[2] && e.research === s[1];
-    else if (s.length === 6 && s[3] === 'runs' && s[5] === 'end.json') ok = e.type === 'run-end' && e.run_id === s[4] && e.experiment === s[2] && e.research === s[1];
+    else if (s.length === 6 && s[3] === 'runs' && s[5] === 'start.json') ok = underResearch(s) && e.type === 'run-start' && e.run_id === s[4] && e.id === s[4] && e.experiment === s[2] && e.research === s[1];
+    else if (s.length === 6 && s[3] === 'runs' && s[5] === 'end.json') ok = underResearch(s) && e.type === 'run-end' && e.run_id === s[4] && e.experiment === s[2] && e.research === s[1];
     else if (s.length === 4 && s[2] === 'corrections') ok = e.type === 'correction' && `${e.id}.json` === s[3] && e.research === s[1];
     if (!ok) {
       bad(`type ${String(e.type)} does not fit its path`);
@@ -237,11 +255,16 @@ export async function verifyStore(store, {casRoot = null} = {}) {
     for (const a of Array.isArray(en?.e.artifacts) ? en.e.artifacts : []) model.artifact.push({event_id: en.e.id, sha256: a.sha256, size: a.size, source: a.source, role: a.role ?? null});
   }
   const latest = new Map();
+  const added = corrections.length ? additionOrder(store, tipId) : new Map();
+  const later = (a, b) => {
+    const da = added.get(a.path) ?? 0;
+    const db = added.get(b.path) ?? 0;
+    return da !== db ? da > db : a.e.id > b.e.id; // the id only breaks a tie inside one commit
+  };
   for (const c of corrections) {
     model.correction.push({id: c.e.id, corrects: c.e.corrects, reason: String(c.e.reason), replacement: JSON.stringify(c.e.replacement ?? {})});
     const prev = latest.get(c.e.corrects);
-    // newest correction wins: UUIDv7 order within the branch; ties cannot occur because ids are unique
-    if (!prev || prev.e.id < c.e.id) latest.set(c.e.corrects, c);
+    if (!prev || later(c, prev)) latest.set(c.e.corrects, c);
   }
   for (const [eventId, c] of latest) model.current_correction.push({event_id: eventId, correction_id: c.e.id});
   for (const [dir, fz] of freezes) model.freeze.push({path: dir, number: fz.number, stamp: String(fz.v.stamp), kind: String(fz.v.kind), code_sha: fz.v.code?.sha ?? null, patch_sha256: fz.v.code?.patch_sha256 ?? null});
