@@ -1971,7 +1971,9 @@ export async function runReviewRun(args,deps={}){
  // line. --authorization-read is accepted and does nothing (released versions and chains in progress still give it).
  let authorizationShown=false;
  if(r.authorization){
-  const chainRuns=recheck?runs.slice(Math.max(0,chainStart)):[];
+  // (CodeRabbit on #2664) Only runs that completed count: a launch that failed after its call printed the rules sent no
+  // request, so the retry shows them in full again (as the former mark was taken from usable runs only).
+  const chainRuns=recheck?runs.slice(Math.max(0,chainStart)).filter(usable):[];
   authorizationShown=chainRuns.some(run=>[AUTHZ_SHOWN_MARK,AUTHZ_READ_MARK].some(m=>fs.existsSync(path.join(run.dir,m))));
   const paths=JSON.stringify(r.authorization.paths);
   // (independent review M1) A re-check's request gets the section only when its fix diff names authorization (host-session

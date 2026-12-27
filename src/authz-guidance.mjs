@@ -98,36 +98,47 @@ const given=(sections,packageRoot)=>sections.map(s=>guidanceOf(s,packageRoot)).f
 
 /** #2661: the most locations a review request names (the paths are all named above them, whatever their number). */
 export const AUTHZ_LOCATION_MAX=20;
-const range=ns=>{const a=Math.min(...ns),b=Math.max(...ns);return a===b?String(a):`${a}–${b}`;};
-const sideRange=(f,side,block)=>{
- const at=side==='-'?f.removedAt:f.addedAt,blocks=side==='-'?f.removedBlock:f.addedBlock;
- const ns=(at??[]).filter((n,i)=>blocks?.[i]===block&&Number.isFinite(n));
- return ns.length?`${side==='-'?'−':'+'}${range(ns)}`:'';
-};
+// (CodeRabbit on #2664) Each side's range of every change block in one pass, by a loop (no spread of the numbers: a
+// block of 128,001 lines threw RangeError there and stopped the request).
+function blockRanges(at,blocks){
+ const out=new Map();
+ (at??[]).forEach((n,i)=>{if(!Number.isFinite(n))return;const k=blocks?.[i],r=out.get(k);if(!r)out.set(k,{a:n,b:n});else{if(n<r.a)r.a=n;if(n>r.b)r.b=n;}});
+ return out;
+}
+const rangeText=(sign,r)=>r?`${sign}${r.a===r.b?r.a:`${r.a}–${r.b}`}`:'';
 const quoted=w=>`「${w}」`;
+// (CodeRabbit on #2664) A path is the change's own data: one with a control character, a quote or a backslash (git
+// decodes \n in a quoted name), or leading or trailing space, is written as JSON so it stays on its one line.
+const shownPath=p=>/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\]|^\s|\s$/.test(p)?JSON.stringify(p):p;
 /** The locations of the files that touch authorization, one line each: a change block of a file found by its changed
  * lines (`path −42 +42–44（語: owner）`, the old and the new side's lines; the lines are in the diff, not copied), a file
- * found by its text or its path only. Files outside tests first, then tests, in the order of the diff. At most `max`
- * lines, then the number left out. */
+ * found by its text or its path only. Every file section of the diff counts (the same path twice, as a committed and an
+ * uncommitted diff, gives the blocks of both). Files outside tests first, then tests, in the order of the diff. At most
+ * `max` lines, then the number left out. */
 export function authorizationLocations(diffText,enclosed=[],max=AUTHZ_LOCATION_MAX){
- const files=numberedDiffFiles(diffText),byPath=new Map();
+ const files=numberedDiffFiles(diffText),entries=[],named=new Set();
  const given=new Map(enclosed.map(e=>[enclosedPath(e),typeof e==='string'?{path:e,by:'file'}:e]));
  // In the diff's order; a file the diff text alone does not find (its text or its name did) takes the enclosed hit there.
- for(const f of files){if(byPath.has(f.path))continue;const found=authorizationFinding(f);if(found)byPath.set(f.path,{found,file:f});else if(given.has(f.path))byPath.set(f.path,{found:given.get(f.path),file:null});}
- for(const [p,found] of given)if(!byPath.has(p))byPath.set(p,{found,file:null});
- const order=[...byPath.values()].sort((a,b)=>Number(isTestPath(a.found.path))-Number(isTestPath(b.found.path)));
+ for(const f of files){
+  const found=authorizationFinding(f);
+  if(found?.by==='line'){entries.push({found,file:f});named.add(f.path);}
+  else if(!named.has(f.path)&&(found||given.has(f.path))){entries.push({found:given.get(f.path)??found,file:null});named.add(f.path);}
+ }
+ for(const [p,found] of given)if(!named.has(p)){entries.push({found,file:null});named.add(p);}
+ const order=entries.sort((a,b)=>Number(isTestPath(a.found.path))-Number(isTestPath(b.found.path)));
  const out=[];
  for(const {found,file} of order){
+  const p=shownPath(found.path);
   if(found.by==='line'&&file){
-   const blocks=new Map();
+   const blocks=new Map(),removed=blockRanges(file.removedAt,file.removedBlock),added=blockRanges(file.addedAt,file.addedBlock);
    for(const h of found.lines){const k=h.block??`${h.side}${h.at}`;if(!blocks.has(k))blocks.set(k,{block:h.block,words:new Set(),hits:[]});blocks.get(k).words.add(h.word);blocks.get(k).hits.push(h);}
    for(const b of blocks.values()){
-    const where=b.block===undefined?b.hits.map(h=>Number.isFinite(h.at)?`${h.side==='-'?'−':'+'}${h.at}`:'').filter(Boolean).join(' '):[sideRange(file,'-',b.block),sideRange(file,'+',b.block)].filter(Boolean).join(' ');
-    out.push(`- ${found.path}${where?` ${where}`:''}（語: ${[...b.words].slice(0,3).join('、')}）`);
+    const where=b.block===undefined?b.hits.map(h=>Number.isFinite(h.at)?`${h.side==='-'?'−':'+'}${h.at}`:'').filter(Boolean).join(' '):[rangeText('−',removed.get(b.block)),rangeText('+',added.get(b.block))].filter(Boolean).join(' ');
+    out.push(`- ${p}${where?` ${where}`:''}（語: ${[...b.words].slice(0,3).join('、')}）`);
    }
-  }else if(found.by==='line')out.push(`- ${found.path}: 変えた行が${quoted(found.word)}を含む（行の位置は差分から読めない）`);
-  else if(found.by==='file')out.push(`- ${found.path}: 変えた行には無く、fileの文字が${found.word?quoted(found.word):'認可の語'}を含む`);
-  else out.push(`- ${found.path}: 変えた行・fileの文字には無く、pathの名前が認可を表す`);
+  }else if(found.by==='line')out.push(`- ${p}: 変えた行が${quoted(found.word)}を含む（行の位置は差分から読めない）`);
+  else if(found.by==='file')out.push(`- ${p}: 変えた行には無く、fileの文字が${found.word?quoted(found.word):'認可の語'}を含む`);
+  else out.push(`- ${p}: 変えた行・fileの文字には無く、pathの名前が認可を表す`);
  }
  return out.length>max?[...out.slice(0,max),`- ほか${out.length-max}か所を省いた（pathは上の一覧にすべてある）`]:out;
 }

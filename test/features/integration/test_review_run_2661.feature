@@ -40,3 +40,15 @@ Feature: test_review_run_2661
 
   Scenario: SCN-INT-REVIEW-RUN-2661-013 #2661 (re-check 1 L1): rules first shown by a re-check are named as shown by an earlier call of the chain, not by its first review
     Then #2661 (re-check 1 L1): rules first shown by a re-check are named as shown by an earlier call of the chain, not by its first review
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-014 #2661 (CodeRabbit): a change block of 128,001 lines gives its range without RangeError
+    Then #2661 (CodeRabbit): a change block of 128,001 lines gives its range without RangeError
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-015 #2661 (CodeRabbit): the same path in a later diff section (committed, then uncommitted) gives the blocks of both
+    Then #2661 (CodeRabbit): the same path in a later diff section (committed, then uncommitted) gives the blocks of both
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-016 #2661 (CodeRabbit): a path with a newline or a quote is written as JSON, so a location stays one line
+    Then #2661 (CodeRabbit): a path with a newline or a quote is written as JSON, so a location stays one line
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-017 #2661 (CodeRabbit): rules first printed by a re-check whose launch failed are printed in full again on the retry
+    Then #2661 (CodeRabbit): rules first printed by a re-check whose launch failed are printed in full again on the retry

@@ -10,6 +10,7 @@ import {riskCheck} from '../../../src/risk-check.mjs';
 import {authorizationHits,changesAuthorization,namesAuthorization} from '../../../src/authz-line.mjs';
 import {authorizationLocations,numberedDiffFiles,diffFiles,reviewAuthorizationSection,AUTHZ_LOCATION_MAX} from '../../../src/authz-guidance.mjs';
 import {git,setup,splitSetup,INITIAL,CLEAN,RESOLVED_ALL} from '../../helpers/review-run-fixtures.mjs';
+import {runHostSession} from '../../../src/host-session.mjs';
 
 const SECTION=/## ASC authorization review\n[\s\S]*?\n該当した場所（[^\n]*\n((?:- [^\n]*\n)+)/;
 /** The location lines of the authorization section of a request, or null when the request has no section. */
@@ -195,4 +196,33 @@ Then(...nodeTest('#2661 (re-check 1 L1): rules first shown by a re-check are nam
  assert.equal(two.exitCode,0,two.stdout);assert.equal(f.launches().length,3);
  const line=two.stdout.split('\n').find(l=>l.includes('認可の規則'));
  assert(line?.includes('このレビューの鎖の前の呼出しでReviewerへの依頼に入れ')&&!line.includes('初回'),line);
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (CodeRabbit): a change block of 128,001 lines gives its range without RangeError',undefined,()=>{
+ const n=128001,text=`diff --git a/src/a.mjs b/src/a.mjs\n--- a/src/a.mjs\n+++ b/src/a.mjs\n@@ -1 +1,${n} @@\n-const owner=1;\n${'+\n'.repeat(n-1)}+const owner=2;\n`;
+ assert.deepEqual(authorizationLocations(text),[`- src/a.mjs −1 +1–${n}（語: owner）`]);
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (CodeRabbit): the same path in a later diff section (committed, then uncommitted) gives the blocks of both',undefined,()=>{
+ const part=(at,word)=>`diff --git a/src/access.mjs b/src/access.mjs\n--- a/src/access.mjs\n+++ b/src/access.mjs\n@@ -${at} +${at} @@\n-const ${word}=1;\n+const ${word}=2;\n`;
+ assert.deepEqual(authorizationLocations(part(1,'owner')+part(30,'role')),['- src/access.mjs −1 +1（語: owner）','- src/access.mjs −30 +30（語: role）']);
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (CodeRabbit): a path with a newline or a quote is written as JSON, so a location stays one line',undefined,()=>{
+ const text='diff --git "a/src/a\\nb.mjs" "b/src/a\\nb.mjs"\n--- "a/src/a\\nb.mjs"\n+++ "b/src/a\\nb.mjs"\n@@ -1 +1 @@\n-const owner=1;\n+const owner=2;\n';
+ const where=authorizationLocations(text);
+ assert.deepEqual(where,['- "src/a\\nb.mjs" −1 +1（語: owner）']);assert(!where[0].includes('\n'));
+ assert.deepEqual(authorizationLocations(text.replaceAll('a\\nb','plain')),['- src/plain.mjs −1 +1（語: owner）'],'a plain path is written as is');
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (CodeRabbit): rules first printed by a re-check whose launch failed are printed in full again on the retry',undefined,async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('src/access.mjs',OWNER_NOW,'add an access check');
+ f.review('## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\n- L1 naming: resolved\nASC-REVIEW high=0 medium=1 low=0\n');
+ const failed=await f.run([],{runHostSession:o=>runHostSession({...o,executable:`${f.root}/no-such-claude`})});
+ assert.equal(failed.exitCode,2,failed.stdout);assert.match(failed.stdout,/This change touches authorization/);
+ const retry=await f.run([]);
+ assert.equal(retry.exitCode,0,retry.stdout);assert.match(retry.stdout,/This change touches authorization/,'the failed launch sent no request: the rules in full again');
+ assert.doesNotMatch(retry.stdout,/前の呼出しでReviewerへの依頼に入れ/);
 },{mayskip:false}));
