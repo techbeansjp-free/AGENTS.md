@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+/**
+ * #2640 (step 1): the replay of the external-change guard. It gives the commands of a corpus to externalChangeDecision
+ * of two source roots (a base and a head, e.g. main and a branch) and reports how the decisions move. Development only:
+ * not in the distributed package (package.json "files"). A command is never run: it is only given to the guard.
+ *
+ * Deterministic: the guard reads the file system (cd targets, script files, .git), so during the replay node:fs is
+ * stubbed (unless --real-fs): every path is an existing, empty directory (a cd succeeds; a script file holds nothing to
+ * read), except .git, which exists only as <cwd>/.git of each row (the hook runs in a repository; no .git elsewhere). The
+ * environment is fixed ({HOME: /home/user}). The same corpus and roots give the same report on any machine.
+ *
+ * The corpus stays outside the repository (it holds real commands): a JSON Lines file of {command, cwd?, count?} or a
+ * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs instead. The report
+ * holds counts and, for the rows that newly pass, the command with its identifiers redacted (redact()).
+ *
+ * Usage: node scripts/guard-replay.mjs --base <root> --head <root> (--corpus <file>... | --synthetic) [--real-fs]
+ *        [--out <report.json>] [--list <n>]
+ *        node scripts/guard-replay.mjs --metrics <file.mjs>   (the tables and branches of a source file)
+ * Exit 0: replayed; 1: a row went from pass to ask or deny, or from ask to deny (a regression); 2: bad input.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {parse} from '@babel/parser';
+import {rows as matrixRows} from './guard-matrix.mjs';
+
+export const ENV=Object.freeze({HOME:'/home/user'});
+const DECISIONS=['pass','ask','deny','error'];
+
+/** The rows of a corpus file, merged by command and cwd (counts added). */
+export function readCorpus(file){
+ const text=fs.readFileSync(file,'utf8');
+ const list=file.endsWith('.jsonl')?text.split('\n').filter(l=>l.trim()).map(l=>JSON.parse(l)):JSON.parse(text);
+ if(!Array.isArray(list))throw new Error(`${file}: not a list of rows`);
+ return mergeRows(list.map(r=>({command:r.command,cwd:typeof r.cwd==='string'?r.cwd:null,count:Number.isInteger(r.count)&&r.count>0?r.count:1,tool:r.tool??'Bash'})));
+}
+export function mergeRows(rows){
+ const m=new Map();
+ for(const r of rows){
+  if(typeof r.command!=='string')continue;
+  const k=JSON.stringify([r.tool,r.cwd,r.command]),o=m.get(k);
+  if(o)o.count+=r.count;else m.set(k,{...r});
+ }
+ return [...m.values()];
+}
+
+// --- the stubbed file system ---
+const enoent=p=>Object.assign(new Error(`ENOENT: no such file or directory (stub), '${p}'`),{code:'ENOENT',path:p});
+const dirStat=()=>{
+ const uid=process.getuid?.()??0,t=new Date(0);
+ return {isDirectory:()=>true,isFile:()=>false,isSymbolicLink:()=>false,isFIFO:()=>false,isSocket:()=>false,isCharacterDevice:()=>false,isBlockDevice:()=>false,
+  size:0,uid,gid:0,mode:0o40755,mtime:t,ctime:t,atime:t,birthtime:t,mtimeMs:0,ino:0,dev:0,nlink:2};
+};
+/** A stub of node:fs for one row (cwd: its directory, or null): every path is an empty directory, .git only at cwd. */
+export function stubFs(cwd){
+ const repo=cwd?path.join(path.resolve(cwd),'.git'):null;
+ const there=p=>{
+  const a=path.resolve(String(p));
+  if(!a.split('/').includes('.git'))return true;
+  return repo!==null&&(a===repo||a===path.join(repo,'worktrees'));
+ };
+ const stat=p=>{if(!there(p))throw enoent(p);return dirStat();};
+ const real=p=>{if(!there(p))throw enoent(p);return path.resolve(String(p));};
+ real.native=real;
+ return {
+  statSync:stat,lstatSync:stat,realpathSync:real,existsSync:p=>{try{return there(p);}catch{return false;}},
+  accessSync:p=>{if(!there(p))throw enoent(p);},
+  readdirSync:p=>{if(!there(p))throw enoent(p);return [];},
+  // every path is a directory: opening or reading one as a file fails as it would (EISDIR)
+  openSync:p=>{throw Object.assign(new Error(`EISDIR (stub), '${p}'`),{code:'EISDIR',path:p});},
+  readFileSync:p=>{if(!there(p))throw enoent(p);throw Object.assign(new Error(`EISDIR (stub), '${p}'`),{code:'EISDIR',path:p});},
+  readSync:()=>0,closeSync:()=>{},
+ };
+}
+/** Runs f with node:fs replaced by stub (the guard imports the same node:fs object); restores it after. */
+export function withFs(stub,f){
+ const saved={};
+ for(const k of Object.keys(stub)){saved[k]=fs[k];fs[k]=stub[k];}
+ try{return f();}finally{for(const k of Object.keys(saved))fs[k]=saved[k];}
+}
+
+// --- decisions ---
+export async function loadGuard(root){
+ const mod=await import(pathToFileURL(path.join(path.resolve(root),'src','external-change-guard.mjs')).href);
+ if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
+ return mod;
+}
+/** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}. */
+export function decide(mod,row,{realFs=false}={}){
+ const input={tool_name:row.tool??'Bash',tool_input:{command:row.command},cwd:row.cwd??undefined};
+ const run=()=>{
+  try{
+   const d=mod.externalChangeDecision(input,{env:{...ENV}});
+   // a head may say why a row passes (which write reaches which slot, or why none does)
+   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV}}):null;
+   return {decision:d?.decision??'pass',reason:d?.reason??null,trace};
+  }catch(e){return {decision:'error',reason:String(e?.message??e),trace:null};}
+ };
+ return realFs?run():withFs(stubFs(row.cwd),run);
+}
+/** The kind of a reason without the variable parts (names, values, guidance): the first parenthesised part. */
+export function reasonKey(reason){
+ if(!reason)return null;
+ const m=/読み切れなかった箇所：([^。]*?)(?:。|$)/.exec(reason)??/^ASCの外部変更の確認：(.*?)(?: は、|。|$)/.exec(reason);
+ let k=(m?m[1]:reason).replace(/：[^）]*）/g,'）').replace(/`[^`]*`/g,'`…`');
+ if(k.length>160)k=k.slice(0,160)+'…';
+ return k;
+}
+
+// --- redaction: the identifiers of a real command are not written to a report ---
+/** The command with its identifiers hidden: home and temporary directories, user and repository names in URLs, paths,
+ * --repo/--owner values and repos/<owner>/<repo>, hashes, numbers of 3 or more digits, e-mail addresses, tokens, quoted
+ * text and non-ASCII words. */
+export function redact(s,max=240){
+ let t=String(s)
+  .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[abp]-)[A-Za-z0-9_-]{8,}/g,'<secret>')
+  .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,'<email>')
+  .replace(/(\s(?:--repo|-R|--owner|--org|--user)[\s=])[^\s'"`;|&)]+/g,'$1<name>')
+  .replace(/\brepos\/[^\s/'"`;|&)]+\/[^\s/'"`;|&)]+/g,'repos/<name>/<name>')
+  .replace(/\b([a-z][\w+.-]*:\/\/)[^\s'"`)]+/gi,'$1<url>')
+  .replace(/(?:\/private)?\/(?:tmp|var\/folders)\/[^\s'"`;|&)]*/g,'<tmp>')
+  .replace(/(?:\/Users|\/home)\/[^/\s'"`;|&)]+/g,'~')
+  .replace(/~(?:\/[^\s'"`;|&)]+)+/g,m=>'~/'+'<path>/'+m.split('/').at(-1))
+  .replace(/(?:\/[^\s/'"`;|&)]+){3,}/g,m=>'<path>/'+m.split('/').at(-1))
+  .replace(/\b[0-9a-f]{7,64}\b/gi,'<hash>')
+  .replace(/\b\d{3,}\b/g,'<n>')
+  .replace(/'[^'\n]{24,}'/g,"'<text>'").replace(/"[^"\n]{24,}"/g,'"<text>"')
+  .replace(/[^\x00-\x7F]+/g,'<word>')
+  .replace(/\s+/g,' ');
+ if(t.length>max)t=t.slice(0,max)+'…';
+ return t;
+}
+
+/** Compares the decisions of base and head on rows. */
+export function compare(base,head,rows,opts={}){
+ const totals={base:Object.fromEntries(DECISIONS.map(d=>[d,0])),head:Object.fromEntries(DECISIONS.map(d=>[d,0]))};
+ const weighted={base:{...totals.base},head:{...totals.head}};
+ const transitions={},reasons=new Map(),stops={base:new Map(),head:new Map()},newlyPassing=[],regressions=[];
+ for(const r of rows){
+  const a=decide(base,r,opts),b=decide(head,r,opts);
+  totals.base[a.decision]++;totals.head[b.decision]++;weighted.base[a.decision]+=r.count;weighted.head[b.decision]+=r.count;
+  const t=`${a.decision}->${b.decision}`;transitions[t]=(transitions[t]??0)+1;
+  const ka=reasonKey(a.reason),kb=reasonKey(b.reason);
+  for(const [side,k,x] of [['base',ka,a],['head',kb,b]])if(x.decision==='ask'||x.decision==='deny'){const m=stops[side],kk=`${x.decision} ${k}`;m.set(kk,(m.get(kk)??0)+1);}
+  if(ka!==kb){const k=JSON.stringify([ka,kb]);reasons.set(k,(reasons.get(k)??0)+1);}
+  const row={command:redact(r.command),cwd:r.cwd?redact(r.cwd):null,count:r.count,base:a.decision,baseReason:ka,head:b.decision,headReason:kb,
+   writer:b.trace?.writer??null,consumer:b.trace?.consumer??null,why:b.trace?.why??null};
+  if(a.decision!=='pass'&&b.decision==='pass')newlyPassing.push(row);
+  if(a.decision==='pass'&&(b.decision==='ask'||b.decision==='deny')||a.decision==='ask'&&b.decision==='deny')regressions.push(row);
+ }
+ const byText=(x,y)=>x.command<y.command?-1:x.command>y.command?1:0;
+ return {
+  rows:rows.length,weightedRows:rows.reduce((n,r)=>n+r.count,0),totals,weighted,
+  transitions:Object.fromEntries(Object.entries(transitions).sort()),
+  reasonChanges:[...reasons].map(([k,count])=>{const [from,to]=JSON.parse(k);return {from,to,count};}).sort((x,y)=>y.count-x.count||String(x.from).localeCompare(String(y.from))),
+  stops:Object.fromEntries(Object.entries(stops).map(([s,m])=>[s,[...m].sort((x,y)=>y[1]-x[1]||(x[0]<y[0]?-1:1)).map(([reason,count])=>({reason,count}))])),
+  regressions:regressions.sort(byText),newlyPassing:newlyPassing.sort(byText),
+  traced:typeof head.replayTrace==='function',
+ };
+}
+
+// --- metrics: the tables and branches of a source file (#2550: their number is reported before and after a change) ---
+/** Tables: top-level constants that hold a regular expression, a Set, a Map, an array or an object literal. Branches: if,
+ * ?:, case (not default), and the logical operators &&, || and ??. */
+export function metrics(file){
+ const src=fs.readFileSync(file,'utf8');
+ const ast=parse(src,{sourceType:'module',errorRecovery:true});
+ const tables={regex:0,set:0,map:0,array:0,object:0},branches={if:0,ternary:0,case:0,logical:0};
+ for(const s of ast.program.body){
+  const d=s.type==='ExportNamedDeclaration'?s.declaration:s;
+  if(d?.type!=='VariableDeclaration')continue;
+  for(const v of d.declarations){
+   const i=v.init;
+   if(!i)continue;
+   if(i.type==='RegExpLiteral')tables.regex++;
+   else if(i.type==='NewExpression'&&i.callee.type==='Identifier'&&(i.callee.name==='Set'||i.callee.name==='Map'))tables[i.callee.name==='Set'?'set':'map']++;
+   else if(i.type==='ArrayExpression')tables.array++;
+   else if(i.type==='ObjectExpression')tables.object++;
+  }
+ }
+ const walk=n=>{
+  if(!n||typeof n.type!=='string')return;
+  if(n.type==='IfStatement')branches.if++;
+  else if(n.type==='ConditionalExpression')branches.ternary++;
+  else if(n.type==='SwitchCase'&&n.test)branches.case++;
+  else if(n.type==='LogicalExpression')branches.logical++;
+  for(const k of Object.keys(n)){
+   if(k==='loc'||k==='start'||k==='end'||k==='leadingComments'||k==='trailingComments'||k==='innerComments'||k==='extra')continue;
+   const c=n[k];
+   if(Array.isArray(c))for(const x of c)walk(x);else if(c&&typeof c==='object')walk(c);
+  }
+ };
+ walk(ast.program);
+ const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+ return {file:path.basename(file),lines:src.split('\n').length,tables:{...tables,total:sum(tables)},branches:{...branches,total:sum(branches)}};
+}
+
+function args(argv){
+ const o={corpus:[],synthetic:false,realFs:false,list:200};
+ for(let i=0;i<argv.length;i++){
+  const a=argv[i],v=()=>{if(i+1>=argv.length)throw new Error(`${a} needs a value`);return argv[++i];};
+  if(a==='--base')o.base=v();else if(a==='--head')o.head=v();else if(a==='--corpus')o.corpus.push(v());
+  else if(a==='--synthetic')o.synthetic=true;else if(a==='--real-fs')o.realFs=true;else if(a==='--out')o.out=v();
+  else if(a==='--list')o.list=Number(v());else if(a==='--metrics')o.metrics=v();
+  else throw new Error(`unknown argument ${a}`);
+ }
+ return o;
+}
+async function main(argv){
+ let o;
+ try{o=args(argv);}catch(e){process.stderr.write(`guard-replay: ${e.message}\n`);return 2;}
+ if(o.metrics){process.stdout.write(JSON.stringify(metrics(o.metrics))+'\n');return 0;}
+ if(!o.base||!o.head||(!o.corpus.length&&!o.synthetic)){process.stderr.write('guard-replay: --base, --head and --corpus or --synthetic are needed\n');return 2;}
+ let rows,base,head;
+ try{
+  rows=o.synthetic?matrixRows().map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
+  for(const f of o.corpus)rows.push(...readCorpus(f));
+  rows=mergeRows(rows);
+  [base,head]=await Promise.all([loadGuard(o.base),loadGuard(o.head)]);
+ }catch(e){process.stderr.write(`guard-replay: ${e.message}\n`);return 2;}
+ const r=compare(base,head,rows,{realFs:o.realFs});
+ const report={schema:'asc-guard-replay/v1',fs:o.realFs?'real':'stub',env:ENV,corpus:o.corpus.map(f=>path.basename(f)).concat(o.synthetic?['synthetic']:[]),...r,
+  newlyPassing:r.newlyPassing.slice(0,o.list),newlyPassingListed:Math.min(o.list,r.newlyPassing.length),newlyPassingCount:r.newlyPassing.length,regressionCount:r.regressions.length};
+ const text=JSON.stringify(report,null,1)+'\n';
+ if(o.out)fs.writeFileSync(o.out,text);
+ process.stdout.write(JSON.stringify({rows:report.rows,weightedRows:report.weightedRows,totals:report.totals,transitions:report.transitions,regressions:report.regressionCount,newlyPassing:report.newlyPassingCount})+'\n');
+ return report.regressionCount?1:0;
+}
+if(import.meta.url===pathToFileURL(process.argv[1]??'').href)process.exitCode=await main(process.argv.slice(2));
