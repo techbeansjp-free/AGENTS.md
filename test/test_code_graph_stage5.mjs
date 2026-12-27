@@ -319,3 +319,11 @@ test('stage 5: end to end, review-run makes the section with the real extractors
  assert.equal(dirty.exitCode,2,dirty.stdout);assert.match(dirty.stdout,/未commitの変更か未追跡のfileができた/);
  assert.equal(f.launches().length,1,'no second launch');
 });
+
+test('stage 5: with the default ASC check (no decide given), the base extractor starts in the clean checkout outside the worktree',async t=>{
+ const s=sample(t,{graph:graphOf()});
+ s.graph(graphOf({jobs:['mail','sms']}));const head=s.commit();
+ const text=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head})).join('\n');
+ assert.doesNotMatch(text,/コードグラフの差を出せない/,text);
+ assert.match(text,/- HEAD: 点 7・線 5・読めない所 0。base: 点 6・線 5・読めない所 0/);assert.match(text,/増えた点 app_job:sms/);
+});
