@@ -92,7 +92,7 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
   const lease=slot??testSlotLease({label:worktree});
   let p,slotInfo,started;
   try{
-   try{slotInfo=lease.hold();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`local-check: ${error.message}`);throw error;}
+   try{slotInfo=lease.hold();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`local-check: ${error.message}`,{cause:error});throw error;}
    const env={...process.env,...lease.env(),PWD:dir};
    for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
    const fd=fs.openSync(log,'wx',0o600);

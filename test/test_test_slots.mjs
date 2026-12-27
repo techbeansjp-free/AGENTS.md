@@ -1,6 +1,6 @@
 // #2606: the machine-wide slot a test run takes (src/test-slots.mjs), and review-run's test inside it.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';
+import {spawn,spawnSync} from 'node:child_process';import {setTimeout} from 'node:timers';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {testSlotLease,slotLock,slotSettings,slotDirectory,defaultSlots,concurrencyFor,processIdentity,HELD_ENV,CONCURRENCY_ENV} from '../src/test-slots.mjs';
 import {runVerification} from '../src/review-run.mjs';
@@ -21,7 +21,7 @@ test('settings: the default is a quarter of the CPUs (at least 1); a value set a
  assert.deepEqual(slotSettings({ASC_TEST_SLOTS:'3',ASC_TEST_SLOT_WAIT_MS:'5000'},8),{slots:3,waitMs:5000});
  assert.equal(slotSettings({ASC_TEST_SLOTS:'0'},8).slots,0);
  // A CI job has its machine to itself: no slots by default, the setting still wins.
- assert.equal(slotSettings({CI:'true'},8).slots,0);assert.equal(slotSettings({CI:'1',ASC_TEST_SLOTS:'2'},8).slots,2);assert.equal(slotSettings({CI:'false'},8).slots,2);
+ assert.equal(slotSettings({CI:'true'},8).slots,0);assert.equal(slotSettings({CI:'1',ASC_TEST_SLOTS:'2'},8).slots,2);for(const off of ['false','FALSE','0',''])assert.equal(slotSettings({CI:off},8).slots,2,`CI=${off}`);
  for(const bad of [{ASC_TEST_SLOTS:'-1'},{ASC_TEST_SLOTS:'two'},{ASC_TEST_SLOTS:'257'},{ASC_TEST_SLOT_WAIT_MS:'10'},{ASC_TEST_SLOT_WAIT_MS:'1.5'}])
   assert.throws(()=>slotSettings(bad,8),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/環境変数ASC_TEST_SLOT/.test(e.message),JSON.stringify(bad));
  // The CPUs but one, shared by the runs testing at once.
@@ -47,6 +47,20 @@ test('the slot directory is refused when it is a link or others can write it; a 
  }
  fs.chmodSync(open,0o750);assert.throws(()=>slotDirectory({ASC_TEST_SLOT_DIR:open}),e=>e.code==='ASC_TEST_SLOT_SETTING','a group that can read it is refused too');
  assert.equal(fs.readdirSync(open).length,0,'nothing is written into a refused directory');
+});
+
+// A held file that cannot be read (not gone) is not taken for a free slot; one that is not JSON counts while new only.
+test('a held file that cannot be read counts as held; an old one that is not JSON does not',{skip:(process.platform==='win32'||process.getuid?.()===0)&&'file modes do not stop reading here'},t=>{
+ const dir=scratch(t),held=path.join(dir,'slots','held');fs.mkdirSync(held,{recursive:true,mode:0o700});fs.chmodSync(path.join(dir,'slots'),0o700);
+ const unreadable=path.join(held,'unreadable.json');fs.writeFileSync(unreadable,'{}');fs.chmodSync(unreadable,0);
+ const old=new Date(Date.now()-120000);fs.utimesSync(unreadable,old,old);t.after(()=>{try{fs.chmodSync(unreadable,0o600);}catch{/* gone */}});
+ let clock=0;
+ const waiting=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>clock,sleep:ms=>{clock+=ms;},pollMs:600,report:()=>{}});
+ assert.throws(()=>waiting.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT','an unreadable held file holds its slot');
+ assert.ok(fs.existsSync(unreadable),'and it is not removed');
+ fs.chmodSync(unreadable,0o600);fs.writeFileSync(unreadable,'{"pid":');fs.utimesSync(unreadable,old,old);
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1'})});assert.equal(lease.hold().active,1,'an old file that is not JSON frees its slot');lease.release();
+ assert.equal(fs.existsSync(unreadable),false);
 });
 
 test('a held slot gives the test command the slot and its parallelism, and is freed on release',t=>{
@@ -212,10 +226,12 @@ test('the lock: only the judged lock is removed, by its owner or by a breaker',t
  // A lock of an ended owner is broken by the next try, and taken by the one after.
  fs.writeFileSync(lock,JSON.stringify({pid:2147483646,token:'dead'}));
  assert.equal(a.tryLock(),false);assert.equal(fs.existsSync(lock),false,'broken');assert.equal(a.tryLock(),true);a.unlock();
- // A breaker whose judged lock was replaced (another run broke it and a third took a new one) leaves the new one:
- // the clock makes the new lock look old to it, and its owner (this process) runs, so only the token tells them apart.
+ // A lock whose owner runs is never broken, however old (the owner may only be paused).
  const late=slotLock(dir,{pid:process.pid,now:()=>Date.now()+120000});
- fs.writeFileSync(lock,JSON.stringify({pid:process.pid,token:'new'}));
+ fs.writeFileSync(lock,JSON.stringify({pid:process.pid,token:'live'}));
+ assert.equal(late.tryLock(),false);assert.equal(JSON.parse(fs.readFileSync(lock,'utf8')).token,'live','an old lock of a running owner stays');
+ // A breaker whose judged lock (of an ended owner) was replaced by a newer one before it moved it leaves the newer one.
+ fs.writeFileSync(lock,JSON.stringify({pid:2147483646,token:'new'}));
  const real=fs.renameSync;let swapped=false;
  fs.renameSync=(from,to)=>{if(!swapped&&from===lock){swapped=true;real(from,to);/* between its read and its move, the judged lock was replaced by a newer one */fs.writeFileSync(to,JSON.stringify({pid:process.pid,token:'newer'}));return;}return real(from,to);};
  try{assert.equal(late.tryLock(),false);}finally{fs.renameSync=real;}
@@ -256,9 +272,29 @@ test("host-session's re-check gate runs the declared test inside a slot, and pas
  const out=path.join(scratch(t),'seen.json'),r=declaredRepo(t,[process.execPath,probeScript(t,out)]),slots=scratch(t);
  const lease=testSlotLease({env:machine(slots,{ASC_TEST_SLOTS:'2'}),cpus:8});
  const ran=await recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:lease});
- assert.equal(ran.ran,true);const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,'7');
+ assert.equal(ran.ran,true);assert.ok(Number.isInteger(ran.timing.testMs)&&Number.isInteger(ran.timing.slotWaitMs));assert.equal(ran.timing.slots,2);assert.equal(ran.timing.activeAtStart,1);const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,'7');
  assert.deepEqual(files(path.join(slots,'slots','held')),[],'the slot is freed');
  fs.rmSync(out);
  await assert.rejects(recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:pastWait(t)}),/再確認を起動していない。宣言されたtest（.*）を始めていない。試験の枠を0分1秒待っても取れなかった.*再確認の回数は消費していない。/);
  assert.equal(fs.existsSync(out),false,'the test did not run');
+});
+
+// A holder that ended and is not yet reaped (a zombie: kill(pid,0) still answers) holds no slot (Linux reads its state).
+test('the slot of a holder that ended but is not reaped yet is taken by the next run',{skip:process.platform!=='linux'&&'the state of an unreaped process is read from /proc'},async t=>{
+ const dir=scratch(t),holder=path.join(dir,'holder.mjs'),pidFile=path.join(dir,'pid');
+ fs.writeFileSync(holder,`import fs from 'node:fs';import {testSlotLease} from ${JSON.stringify(MODULE)};
+testSlotLease({env:{ASC_TEST_SLOT_DIR:process.env.ASC_TEST_SLOT_DIR,ASC_TEST_SLOTS:'1'}}).hold();
+fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));process.kill(process.pid,'SIGKILL');
+`);
+ // The holder's parent is a sleep (exec replaces the shell), which never reaps it.
+ const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('NODE_TEST')&&k!==HELD_ENV)),...machine(dir)};
+ const parent=spawn('sh',['-c',`${JSON.stringify(process.execPath)} ${JSON.stringify(holder)} & exec sleep 60`],{env,stdio:'ignore'});
+ t.after(()=>parent.kill('SIGKILL'));
+ await until(()=>fs.existsSync(pidFile)&&fs.readFileSync(pidFile,'utf8')!=='','the holder taking the slot');
+ const pid=Number(fs.readFileSync(pidFile,'utf8'));
+ await until(()=>{try{return /\)\s+[ZX]\s/.test(fs.readFileSync(`/proc/${pid}/stat`,'utf8'));}catch{return false;}},'the holder ended and unreaped');
+ assert.doesNotThrow(()=>process.kill(pid,0),'kill(pid,0) still answers for it');
+ const lines=[],lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'60000'}),pollMs:50,report:l=>lines.push(l)});
+ const info=lease.hold();t.after(()=>lease.release());
+ assert.equal(info.active,1);assert.deepEqual(lines,[],'it did not wait');
 });

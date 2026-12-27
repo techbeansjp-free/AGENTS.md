@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
-import {testSlotLease} from './test-slots.mjs';
+import {testSlotLease,slotNote} from './test-slots.mjs';
 import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
@@ -1683,15 +1683,20 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
  // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
- const lease=slot??testSlotLease({label:root});let run;
+ const lease=slot??testSlotLease({label:root});let run,slotInfo,started;
  try{
-  try{await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`);throw error;}
+  try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
+  started=Date.now();
   run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,env:lease.env(),...bound?{bound}:{}});
  }finally{lease.release();}
+ // The time the test took and its wait for the slot, apart (a record for the report; nothing decides on it).
+ const timing={testMs:Date.now()-started,slotWaitMs:slotInfo?.waitedMs??null,slots:slotInfo?.slots??null,activeAtStart:slotInfo?.active??null};
+ const note=slotNote(slotInfo);
+ process.stderr.write(`ASC: 再確認の前のtest（${shown}）: 試験${Math.round(timing.testMs/1000)}秒${note?`、${note}`:''}。\n`);
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
-  return {ran:false,unconfirmed:`起動できない（${run.error}）`};
+  return {ran:false,unconfirmed:`起動できない（${run.error}）`,timing};
  }
  const after=state();
  if(!run.timedOut&&run.code!==0){
@@ -1708,9 +1713,9 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(run.timedOut){
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）の結果が分からないまま再確認を起動する（${timeoutMs} msで止めた。provisional: #2179）。\n`);
-  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
+  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
  }
- return {ran:true};
+ return {ran:true,timing};
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */

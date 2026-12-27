@@ -34,7 +34,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {runningStart} from './proc-stat.mjs';
+import {setTimeout} from 'node:timers';
+import {endedState,readStat,runningStart} from './proc-stat.mjs';
 
 export const HELD_ENV='ASC_TEST_SLOT_HELD',SLOTS_ENV='ASC_TEST_SLOTS',WAIT_ENV='ASC_TEST_SLOT_WAIT_MS',DIR_ENV='ASC_TEST_SLOT_DIR',CONCURRENCY_ENV='ASC_TEST_CONCURRENCY';
 export const DEFAULT_WAIT_MS=2*60*60*1000,MAX_SLOTS=256;
@@ -85,16 +86,21 @@ export function processIdentity(pid,platform=process.platform){
  return run('ps',['-o','lstart=','-p',String(pid)]);
 }
 
-/** Whether pid is running: true, false (it is not there), on EPERM true (it is there). */
+/**
+ * Whether pid is running: false when it is not there, and on Linux when it has ended and is not yet reaped (a zombie,
+ * Z or X: kill(pid,0) still answers for it); on EPERM true (it is there).
+ */
 function pidAlive(pid){
  if(!Number.isSafeInteger(pid)||pid<1)return false;
- try{process.kill(pid,0);return true;}catch(error){return error.code==='EPERM';}
+ try{process.kill(pid,0);}catch(error){return error.code==='EPERM';}
+ if(process.platform==='linux'){const st=readStat(`/proc/${pid}/stat`);if(st&&endedState(st.state))return false;}
+ return true;
 }
 
 /**
  * The short lock of a slot directory (a file made with the exclusive flag), under which a run counts the holders and
- * takes a slot. tryLock(): true when taken. A lock whose owner ended, or one older than LOCK_STALE_MS, is broken and
- * false returned (the next attempt takes it). unlock(): removes the lock only while it is this run's own (its token).
+ * takes a slot. tryLock(): true when taken. A lock whose owner ended (or, with no readable owner, one older than
+ * LOCK_STALE_MS) is broken and false returned (the next attempt takes it). unlock(): removes the lock only while it is this run's own (its token).
  * Breaking and unlocking move the file aside first and read what they moved: a lock that is not the one judged (another
  * run took a new one in between) is put back with a hard link, which never replaces a lock that is there. What is left
  * is a lock taken, put aside and replaced between two file operations of another run, while its owner had died holding
@@ -115,8 +121,9 @@ export function slotLock(dir,{pid=process.pid,now=Date.now}={}){
    const mine=randomUUID();
    try{fs.writeFileSync(file,JSON.stringify({pid,token:mine}),{flag:'wx',mode:0o600});token=mine;return true;}catch(error){if(error.code!=='EEXIST')throw error;}
    const owner=readJson(file);let age;try{age=now()-fs.statSync(file).mtimeMs;}catch{return false;}
-   // A lock whose owner died, or one held far longer than the few file operations under it take, is broken.
-   if(owner?pidAlive(owner.pid)&&age<LOCK_STALE_MS:age<LOCK_STALE_MS)return false;
+   // A lock whose owner ended is broken; one whose owner runs is never (it may only be paused, and would go on under
+   // it). A lock without a readable owner (being written, or left by a crash between its two writes) after LOCK_STALE_MS.
+   if(owner?pidAlive(owner.pid):age<LOCK_STALE_MS)return false;
    removeIf(owner?.token??null);
    return false;
   },
@@ -152,9 +159,13 @@ export function testSlotLease(options={}){
   return seen.read===null||seen.read===record.start;
  };
  const live=sub=>listJson(path.join(dir,sub)).filter(name=>{
-  const file=path.join(dir,sub,name),record=readJson(file);
-  // A file being written has no JSON yet: it is not removed, and counts.
-  if(record===null){try{return now()-fs.statSync(file).mtimeMs<LOCK_STALE_MS||(remove(file),false);}catch{return false;}}
+  const file=path.join(dir,sub,name);
+  // A file that is gone counts no more; one that cannot be read (not ENOENT) counts, as its holder may be alive. Only a
+  // file read whole that is not JSON is one being written: it counts while new, and is removed once old (a crash between
+  // its creation and its write).
+  let text;try{text=fs.readFileSync(file,'utf8');}catch(error){return error.code!=='ENOENT';}
+  let record=null;try{record=JSON.parse(text);}catch{/* being written */}
+  if(record===null||typeof record!=='object'){try{return now()-fs.statSync(file).mtimeMs<LOCK_STALE_MS||(remove(file),false);}catch{return false;}}
   if(alive(record))return true;
   remove(file);return false;
  });
