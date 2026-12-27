@@ -10,7 +10,6 @@ import {projectLocation} from './project-location.mjs';
 import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
 import {READ_TRIGGER_MARK,launchesHookIn,OFF_VALUES,shellQuote,promptHookCommand} from './action-rules.mjs';
-import {MEMORY_WRITE_LINE} from './memory-write.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
 const hostNames=['.agents','.claude'];
 const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL\.md$/;
@@ -82,7 +81,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The one reading of /proc/<pid>/stat (ended = Z or X), shared by the process-group and verification checks, src/proc-stat.mjs: 374 (same reserve).
 // The code graph's single-point query (src/code-graph-query.mjs): 375 (same reserve).
 // The Claude Code memory write guidance, src/memory-write.mjs: 376 (same reserve).
-const maxAssets=376;
+// The ways to write what the hooks refuse or ask (src/write-guidance.mjs) and its short list read by the SessionStart
+// shell (src/write-guidance-index.txt): 378 (same reserve).
+const maxAssets=378;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
@@ -451,7 +452,7 @@ export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'co
 // "Where am I" after compaction or /clear: the same treatment as the edit-time hook (shown first, --no-resume-hook
 // declines it, recorded once, uninstall removes it), as a SessionStart entry in the same file. Its matcher is the
 // session source, not a tool name. On `startup` resume-context prints only the delegation record's marked issue-filing
-// lines and the memory line (#2593) and lists no worktrees, so a new session pays a few Git reads (#2104: a new session did
+// lines (the shell prints the short list of the ways to write, which holds the memory line, #2593) and lists no worktrees, so a new session pays a few Git reads (#2104: a new session did
 // not see the record otherwise). resume-context bounds itself (about 10 seconds) and exits 0; the
 // `2>/dev/null || :` also keeps a missing Node or a broken launcher from showing an error.
 // At startup the shell first asks Git whether the default branch holds a record at all (one `git cat-file -e`), and
@@ -459,14 +460,20 @@ export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'co
 // The source is matched as the JSON member ("source":"startup", with or without a space), not any "startup" in the input;
 // a miss only starts Node, which reads the source itself. `cat` relies on the Host closing stdin after writing the
 // input, as Claude Code does; a Host that kept it open would end the hook at its timeout (30 seconds) with no text.
-// A new session without a record still gets the one line on how to write the Claude Code memory (MEMORY_WRITE_LINE,
-// src/memory-write.mjs), printed by the shell without Node; with a record, resume-context adds it itself.
-if(MEMORY_WRITE_LINE.includes("'"))throw Error('MEMORY_WRITE_LINE must not hold a single quote');
-export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || { printf '%s\\n' '${MEMORY_WRITE_LINE}'; exit 0; };; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+// #2594: at startup the shell first prints the short list of the ways to write (src/write-guidance-index.txt, the text of
+// writeGuidanceIndex() of src/write-guidance.mjs, held equal by a test) from the managed runtime, with no Node: a new
+// session gets it before its first command. A missing file prints nothing. The list itself is not in this command, so a
+// change of its text needs no new entry here (PREVIOUS_RESUME_HOOK_COMMAND is the command before it, offered the update).
+export const WRITE_GUIDANCE_INDEX_FILE='src/write-guidance-index.txt';
+export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) cat "$CLAUDE_PROJECT_DIR/.agent-skill-chain/managed-runtime/${WRITE_GUIDANCE_INDEX_FILE}" 2>/dev/null; git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
 export const resumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
 // The entry of the releases before the memory line: an adopted project that holds it byte for byte is offered the update.
 const PREVIOUS_RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
 export const previousResumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:PREVIOUS_RESUME_HOOK_COMMAND,timeout:30}]});
+// The entry of the releases with the memory line printed by the shell (its text as released, not the current one): the
+// line is now in the short list of the ways to write; an adopted project that holds it byte for byte is offered the update.
+const MEMORY_RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || { printf '%s\\n' 'ASC: Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'; exit 0; };; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+export const memoryResumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:MEMORY_RESUME_HOOK_COMMAND,timeout:30}]});
 // The entry earlier releases added. An adopted project that still holds it byte for byte is offered the current entry
 // in its place (diff shown, applied with --apply like an addition); uninstall removes either.
 const LEGACY_RESUME_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :';
@@ -537,7 +544,7 @@ export const SETTINGS_HOOKS=Object.freeze({
  editHook:Object.freeze({id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],declinedUpgrade:{entry:legacyContinueEditHookEntry,legacy:[legacyEditHookEntry]},name:'edit-context',label:'edit',flag:'--no-edit-hook'}),
  specHook:Object.freeze({id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']}),
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
- resumeHook:Object.freeze({id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry,previousResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']}),
+ resumeHook:Object.freeze({id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry,previousResumeHookEntry,memoryResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']}),
  secretHook:Object.freeze({id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'}),
  // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.

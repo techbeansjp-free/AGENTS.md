@@ -5,6 +5,7 @@ import {GIT_NULL_DEVICE} from './source-limits.mjs';
 import {guidanceOf} from './guidance-section.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {noteHookInput} from './hook-trace.mjs';
+import {writeGuidanceIndex} from './write-guidance.mjs';
 
 /**
  * "Where am I" text for a Host SessionStart hook after compaction or a cleared context (#1755).
@@ -233,11 +234,15 @@ export function resendRules(packageRoot){
  * After compaction or /clear (source compact or clear) the re-sent entry rules follow (resendRules; not counted in the
  * 4000 characters of the state); ASC_RESUME_RULES=0 (or off, false, no) in env (default process.env) leaves them out.
  */
+// #2594: after compaction or /clear the short list of the ways to write (writeGuidanceIndex of src/write-guidance.mjs)
+// comes again, after the state and before the rules (also with ASC_RESUME_RULES=0, which turns off the rules only); a new
+// session gets it from the SessionStart shell (Claude Code) or from the Codex hook adapter (src/codex-hook.mjs), not from
+// here, so it is not given twice. options.host: 'claude' (the default) gives the Claude Code lines too (the memory).
 export function resumeContext(directory,options={}){
  const text=stateText(directory,options),{source,env=process.env,packageRoot}=options;
- if(!text||(source!=='compact'&&source!=='clear')||switchedOff(env.ASC_RESUME_RULES))return text;
- const rules=resendRules(packageRoot);
- return rules?`${text}\n${rules}`:text;
+ if(!text||(source!=='compact'&&source!=='clear'))return text;
+ const rules=switchedOff(env.ASC_RESUME_RULES)?'':resendRules(packageRoot);
+ return [text,writeGuidanceIndex({host:options.host}),rules].filter(Boolean).join('\n');
 }
 function stateText(directory,{git=defaultGit,now=Date.now,deadline=DEADLINE,source,check}={}){
  const end=now()+deadline;

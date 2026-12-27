@@ -12,6 +12,7 @@ import {spawnSync} from 'node:child_process';
 import {spawnBounded} from './helpers/load-bounds.mjs';
 import {fileURLToPath} from 'node:url';
 import {deleteDecision,judgePath,repositoryRoots} from '../src/delete-guard.mjs';
+import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {lex,substitutionsIn} from '../src/bash-writes.mjs';
 
@@ -409,14 +410,16 @@ test('#2271: an existing directory or local symlink can be replaced before delet
 });
 
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
-test('hook output: a deny or ask alone as permissionDecision; every other call is the edit-context output byte for byte',t=>{
+// #2594: an ask also gives the way to write it to the model (additionalContext): an ask's reason reaches the person only.
+test('hook output: a deny alone, an ask with its way to write; every other call is the edit-context output byte for byte',t=>{
  const o=state(t);
  const call=(command,sid)=>({session_id:sid,cwd:REPO,tool_name:'Bash',tool_input:{command}});
  const denied=JSON.parse(preToolUse(call('rm -rf "$TMPDIR"','s1'),o)).hookSpecificOutput;
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);
  assert.equal(denied.hookEventName,'PreToolUse');assert.equal(denied.permissionDecision,'deny');
  const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && rm -rf ~/x','s1'),o)).hookSpecificOutput;
- assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(asked.permissionDecision,'ask');
+ assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason','additionalContext']);assert.equal(asked.permissionDecision,'ask');
+ assert.ok(asked.additionalContext.includes(howOf('delete.ask')),asked.additionalContext);
  // A denied or asked call does not use up the guidance: the rewritten command gets it.
  assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s1'),o)).hookSpecificOutput.additionalContext,/ASCの案内/);
  const o2=state(t),o3=state(t);
@@ -432,7 +435,7 @@ test('#2271: a decision that throws asks without exposing the error',t=>{
   const out=preToolUse({session_id:'f',cwd:REPO,tool_name:'Bash',tool_input:{command:'echo x > src/a.mjs'}},o);
   const h=JSON.parse(out).hookSpecificOutput;
   assert.equal(h.permissionDecision,'ask');
-  assert.equal(h.permissionDecisionReason,'ASCの安全判定ができなかった。操作を確かめてから許可する');
+  assert.equal(h.permissionDecisionReason,'ASCの安全判定ができなかった。操作を確かめてから許可する\nAgentは、命令を短く分けて字句で書き直して再試行する');
  }finally{DECISIONS.pop();}
  assert.equal(deleteDecision({tool_name:'Bash',tool_input:{command:42}},options),null);
  assert.equal(deleteDecision(null,options),null);

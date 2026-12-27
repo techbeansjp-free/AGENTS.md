@@ -34,6 +34,7 @@ import {reviewChangesAuthorization,authorizationRemediationText} from './authz-g
 import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
 import {validNoticeContext} from './notice-delivery.mjs';
+import {guided,howOf} from './write-guidance.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -410,9 +411,9 @@ export function queueCalls(command,depth=0){
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={
- unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。queryと値は\`-f query='…'\`・\`-f <名前>=<値>\`で直接書き、他のoptionの変数は\`"$X"\`と引用する。`,
- unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、\`next\`の命令をそのまま実行する。`,
- deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、入れ子を浅くして直接書く。`,
+ unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
+ unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
+ deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
@@ -423,9 +424,9 @@ const DENY_REASON={
  live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
 // #2330: a merge in code below the depth read; the variable note does not apply to it.
-const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。入れ子を浅くし、\`gh pr merge\`を確認済みの完全なSHAつきで直接書く${SECTION_NOTE}。`;
+const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
-const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（${HEAD:?}の形を含む）では照合できず拒否する'+SECTION_NOTE+'。';
+const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
@@ -436,12 +437,12 @@ export function mergeDecision(input,options={}){
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
   const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return {decision:'deny',reason:unbound.head==='deep'?DEEP_REASON:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
-  if(calls.some(c=>c.admin))ask={decision:'ask',reason:ADMIN_REASON};
+  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
  const queued=queueCalls(input.tool_input.command).find(q=>q.problem);
- return queued?{decision:'deny',reason:QUEUE_REASON[queued.problem]}:ask;
+ return queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):ask;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:
@@ -673,9 +674,9 @@ export function modelGuidance(input,options={}){
 // the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
 const GATE={
  'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
-  lead:'ASC: この`gh pr merge`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、`merge-check`をまだ実行していなければ実行する。許可がある場合だけ同じ`gh pr merge`を再実行する（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。'},
+  lead:`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、\`merge-check\`をまだ実行していなければ実行する。${howOf('gate.merge-grant')}（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。`},
  'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
-  lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
+  lead:`ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の${howOf('gate.model-selection')}（再実行はこの理由では止めない）。`},
 };
 /** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
  * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
@@ -700,8 +701,8 @@ export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
 // runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
 // fable). It is refused too, with this short reason; the call of a later response runs.
 const SIBLING={
- 'merge-grant':'ASC: この`gh pr merge`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、許可がある場合だけ次の応答で同じ`gh pr merge`を再実行する（再実行は止めない）。',
- 'model-selection':'ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則に沿うように見直して、次の応答で起動し直す（再実行は止めない）。',
+ 'merge-grant':`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、次の応答で、${howOf('gate.merge-grant')}（再実行は止めない）。`,
+ 'model-selection':`ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。次の応答で、その結果の${howOf('gate.model-selection')}（再実行は止めない）。`,
 };
 /** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same
  * response as that one, or null. options.once: onceGiven of src/edit-context.mjs (marking; source(id) is the tool_use_id
@@ -711,7 +712,7 @@ export function ruleGate(input,options={}){
  const once=options.once;
  const needed=gatedRules(input,options);
  if(!needed.length)return null;
- if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return {decision:'ask',reason:needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。'};
+ if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return guided('ask','gate.unconfirmed',needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。');
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
  const shown=[],siblings=[],unconfirmed=[];
@@ -747,8 +748,8 @@ export function ruleGate(input,options={}){
   if(!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
- if(unconfirmed.length&&!shown.length&&!siblings.length)return {decision:'ask',reason:`ASC：規則の配達を確認できない。次の規則と今回の操作を確認してからHostの通常の確認で許可する。確認できなければ操作せず、会話記録が読めるsessionで再試行する。\n${unconfirmed.join('\n\n')}`};
- return shown.length||siblings.length||unconfirmed.length?{decision:'deny',reason:[...shown,...siblings,...unconfirmed].join('\n\n')}:null;
+ if(unconfirmed.length&&!shown.length&&!siblings.length)return guided('ask','gate.unconfirmed',`ASC：規則の配達を確認できない。次の規則と今回の操作を確認してからHostの通常の確認で許可する。確認できなければ操作せず、${howOf('gate.unconfirmed')}。\n${unconfirmed.join('\n\n')}`);
+ return shown.length||siblings.length||unconfirmed.length?guided('deny',[...needed.map(id=>`gate.${id}`),...(unconfirmed.length?['gate.unconfirmed']:[])],[...shown,...siblings,...unconfirmed].join('\n\n')):null;
 }
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---

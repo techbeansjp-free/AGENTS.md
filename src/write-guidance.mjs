@@ -1,0 +1,124 @@
+/**
+ * #2594: the one place that says how to write each operation the ASC hooks refuse (deny) or ask about (ask), so that the
+ * Agent is told the way that passes before it writes, not only after it is stopped (owner: 「承認ではなくAIに正しい書き方を
+ * 伝えるべきです」「全体的に正しい書き方を伝える手段がないのでは？」).
+ *
+ * - WRITE_GUIDANCE: one entry per kind of refusal or confirmation, with the way to write it (how) and the line of the index
+ *   that names it (group). The hooks build every deny and ask through guided(), which keeps the kind on the decision and
+ *   puts the same how into its reason (it is appended when the reason does not hold it already), so the text is written
+ *   once and cited where it applies.
+ * - writeGuidanceIndex(): the short list (at most 10 lines) a new session gets before its first command (SessionStart:
+ *   src/resume-context.mjs) and again after compaction or /clear. The full how comes with each refusal.
+ * - An ask's reason goes to the person, not to the model (Claude Code shows permissionDecisionReason of an ask to the
+ *   user only), so the hook gives the how of an ask's kinds to the model as context too (askGuidance; src/edit-context.mjs).
+ * rules/asc-rule-graph.json lists the kinds with the code that decides them; scripts/rule-graph-check.mjs fails when a
+ * kind is missing on either side, when a decision of the hook (DECISIONS, the external classes and ways) has none, and
+ * when a deny or ask is written outside guided(). This module imports nothing, so every guard can import it.
+ */
+
+// The lines of the index, in order. Each kind names one of them (group).
+export const GUIDANCE_GROUPS=Object.freeze({
+ delete:'再帰削除：自分が作ったものの明示の絶対pathだけ（`find -L`・ln・cp・mvと同じcommandにしない）',
+ unread:'命令：codeはWriteでfileに書き、次の別のBashで字句のpathで実行する。変数・pipe・`xargs`で命令を組み立てない。長い内容はfileに書いて分ける',
+ external:'外部の変更（push・deploy・公開・GitHub等）：plan・diff・`--dry-run`の結果を示して利用者に委ねる',
+ session:"別session：`host-session claude|codex …`（直接なら`claude -p -n '自動: …'`・`codex exec --ephemeral`）。レビューのsubagentは`host-session claude-subagent`で用意し`run_in_background: false`",
+ merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
+ commit:'commit：`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <worktreeの外のfile> && review-run <wt>`',
+ memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）',
+});
+// The lines that only a Claude Code session needs (Codex has no auto memory).
+const CLAUDE_ONLY=new Set(['memory']);
+const INDEX_HEAD='ASCの書き方（hookが拒否・確認する操作の通る書き方。詳しくは拒否の理由に出る。許可は広げない）:';
+
+// The ways for a command whose code is not read (src/external-change-guard.mjs: denyKinds), by kind.
+const UNREAD_WAYS={
+ written:'fileはWriteツールで作り、次の別のBashで実行する（同じBashの中で書いて実行しない）',
+ touched:'書庫の展開・作業treeを変えるgit・copy・移動は先の別のBashで行い、scriptは次のBashで実行する（実行する時の中身を読めるように）',
+ value:'変数・コマンド置換をやめ、実行する命令と値を字句で直接書く（`$CMD`・`$(cat f)`でなく`npm test`のように）',
+ stdin:'shell・interpreterへpipe・`<(…)`・標準入力でcodeを渡さず、codeはWriteツールでfileに書き、そのfileを字句のpathで実行する',
+ input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
+ cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
+ split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
+ file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd`し得るfileの`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない（`cd ~/x`・`cd "$PWD"`・`cd "$(git rev-parse --show-toplevel)"`の後は読める）。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
+ loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
+ other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
+};
+/** The prefix of the kinds of src/external-change-guard.mjs's DENY_KINDS. */
+export const UNREAD_PREFIX='external.unread.';
+
+const HOST_SESSION_CLAUDE="独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。";
+const HOST_SESSION_CODEX='独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name \'<Issue> <内容>\' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。';
+const HOST_SESSION_DEEP="入れ子を浅くして書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session claude|codex <対象directory> --name '<Issue> <内容>' …`で起動する（導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`claude -p -n '自動: <Issue> <内容>' …`か`codex exec --ephemeral …`と書く。";
+
+const entry=(group,how,extra={})=>Object.freeze({group,how,...extra});
+/** The kinds and their ways. A kind's how is the text the Agent follows; the reasons of its decisions hold it. */
+export const WRITE_GUIDANCE=Object.freeze({
+ 'delete.rewrite':entry('delete','自分が作ったものの明示の絶対pathで書き直して続ける（例：rm -rf /tmp/作業名。mktemp -dの値を同じcommandで変数に入れて使うのは可）。'),
+ 'delete.root':entry('delete','この対象そのものは消さない。消すのは自分が作った個別のdir（例：/tmp/作業名、worktreeの中のbuild）だけにし、明示の絶対pathで書き直す。それ以外が本当に必要なら利用者に委ねる。'),
+ 'delete.ask':entry('delete','Agentは、symlinkを辿るoption（`find -L`・`-follow`）とリンクを作る・置く命令（ln・cp・mv）を同じcommandに入れず、作業場所の中の自分が作ったものを明示の絶対pathで消す形に書き直すか、利用者に委ねる。'),
+ 'session.claude':entry('session',HOST_SESSION_CLAUDE),
+ 'session.codex':entry('session',HOST_SESSION_CODEX),
+ 'session.deep':entry('session',HOST_SESSION_DEEP),
+ 'merge.head':entry('merge','`merge-check`で照合した完全なSHAを直接書く'),
+ 'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
+ 'merge.admin':entry('merge','Agentは`--admin`を付けず、必須checkの合格と`merge-check`の合格を待って`--match-head-commit <完全SHA>`でmergeする。'),
+ 'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書き、他のoptionの変数は`"$X"`と引用する。'),
+ 'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),
+ 'merge.queue.deep':entry('merge','入れ子を浅くして直接書く。'),
+ 'merge.evidence':entry('merge','このrepositoryのcheckout（worktreeでもよい）で`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）を実行し、exit 0を確かめてから'),
+ 'gate.merge-grant':entry('merge','許可がある場合だけ同じ`gh pr merge`を再実行する'),
+ 'gate.model-selection':entry('session','規則に沿うようにモデル・起動の仕方を見直して起動し直す'),
+ 'gate.unconfirmed':entry('unread','会話記録が読めるsessionで再試行する'),
+ 'commit.chain':entry('commit','worktreeの絶対pathのまま書き直して続ける（変数・`cd`は使わない）'),
+ 'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
+ 'review.wait':entry('session','`run_in_background: false`を付けて起動し直す'),
+ 'review.prepare':entry('session','`host-session claude-subagent <対象directory> --name \'<Issue> <内容>\' --prompt-file <依頼file> --diff-base <base>`'),
+ 'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','runtime-code','unread-outside','unread-signed','cut-signed'])}),
+ ...Object.fromEntries(Object.entries(UNREAD_WAYS).map(([k,how])=>[UNREAD_PREFIX+k,entry('unread',how)])),
+ 'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'),
+ 'check.failed':entry('unread','Agentは、命令を短く分けて字句で書き直して再試行する'),
+ 'check.oversized':entry('unread','長い内容はfileに書いてcommandを短くするか、分けて実行する'),
+});
+
+/** The way of a kind (the text its reasons hold); throws for a kind that is not listed. */
+export function howOf(kind){
+ const e=Object.hasOwn(WRITE_GUIDANCE,kind)?WRITE_GUIDANCE[kind]:null;
+ if(!e)throw Error(`unknown write-guidance kind ${kind}`);
+ return e.how;
+}
+/** The way of a kind of src/external-change-guard.mjs's DENY_KINDS (written, value, …). */
+export const unreadWay=k=>howOf(UNREAD_PREFIX+k);
+/** The DENY_KINDS of src/external-change-guard.mjs, in the order of their ways. */
+export const UNREAD_KINDS=Object.freeze(Object.keys(UNREAD_WAYS));
+
+/**
+ * The only constructor of a hook's deny or ask: {decision, reason} with the kinds kept on it (a non-enumerable `kinds`, so
+ * the decision compares as before). The reason holds the how of each kind: the how of a kind that the reason does not
+ * hold already is appended. extra: more non-enumerable properties (unreadDeny).
+ */
+export function guided(decision,kinds,reason,extra={}){
+ if(decision!=='deny'&&decision!=='ask')throw Error(`a guided decision is deny or ask, not ${decision}`);
+ const list=[...new Set([kinds].flat())];
+ let text=String(reason);
+ for(const k of list){const how=howOf(k);if(!text.includes(how))text+=text.endsWith('\n')||!text?how:`\n${how}`;}
+ const d={decision,reason:text};
+ Object.defineProperty(d,'kinds',{value:Object.freeze(list)});
+ for(const [k,v] of Object.entries(extra))Object.defineProperty(d,k,{value:v});
+ return d;
+}
+/** The kinds a decision carries (none for a decision not made by guided). */
+export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
+
+/** For an ask: the ways of its kinds, as context for the model (the reason of an ask reaches only the person). */
+export function askGuidance(d){
+ if(d?.decision!=='ask')return '';
+ const hows=[...new Set(kindsOf(d).map(howOf))];
+ return hows.length?`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${hows.join('。')}`:'';
+}
+
+/** The short list a session gets before its first command: the head and one line per group (at most 10 lines). host:
+ * 'claude' (default; the text of src/write-guidance-index.txt) or another Host, which does not get the Claude Code lines. */
+export function writeGuidanceIndex({host='claude'}={}){
+ const groups=Object.entries(GUIDANCE_GROUPS).filter(([g])=>host==='claude'||!CLAUDE_ONLY.has(g));
+ return [INDEX_HEAD,...groups.map(([,line])=>`- ${line}`)].join('\n');
+}

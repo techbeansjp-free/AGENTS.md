@@ -32,6 +32,7 @@ import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs} f
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
+import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
@@ -593,8 +594,8 @@ export async function readStdin(stream=process.stdin,options){
 // (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
 const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。Agentツールに`run_in_background`が無い版（対話session等）ではこの条件を満たせず起動できない。その場合は設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え、レビューは`host-session claude`で行う。';
-const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'`run_in_background`がある版では、同じ依頼文のまま`run_in_background: false`を付けて起動し直す。';
-const REVIEW_PREPARE_REASON=`独立レビューのsubagent（経路2）は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使い、依頼は先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --diff-base <base>\`（再確認では\`--diff-base\`の代わりに経路1と同じ\`--previous-review <前回の出力先>\`。\`--output-dir\`は省けば新しいdirectoryを作る。導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
+const REVIEW_WAIT_REASON=`${REVIEW_WAIT_CORE}\`run_in_background\`がある版では、同じ依頼文のまま${howOf('review.wait')}。`;
+const REVIEW_PREPARE_REASON=`独立レビューのsubagent（経路2）は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使い、依頼は先にASCのCLIで用意する：${howOf('review.prepare')}（再確認では\`--diff-base\`の代わりに経路1と同じ\`--previous-review <前回の出力先>\`。\`--output-dir\`は省けば新しいdirectoryを作る。導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
 // character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
@@ -653,8 +654,8 @@ export function reviewWaitDecision(input,options={}){
  // Both conditions are checked before refusing, so one refusal names every fix (real runs refused twice in a row, #2116).
  const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
  if(foreground&&prepared)return null;
- if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
- return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
+ if(prepared)return guided('deny','review.wait',REVIEW_WAIT_REASON);
+ return foreground?guided('deny','review.prepare',REVIEW_PREPARE_REASON):guided('deny',['review.wait','review.prepare'],`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`);
 }
 /** #2326 (commitChainDecision): the hook's check of the chain after an edit (commitChain of src/guidance-section.mjs):
  * `review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <file> && review-run <wt>`.
@@ -707,7 +708,7 @@ const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
 // The refusal of a chain, with the chain to write.
 function chainDeny(wt,why,how){
  const q=shellArg(wt.v||'<worktree>');
- return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
+ return guided('deny','commit.chain',`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}${howOf('commit.chain')}: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`);
 }
 export function commitChainDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
@@ -799,11 +800,11 @@ export function commitRuleDecision(cwd,worktree,options={}){
    const hit=list.find(rule=>bashRuleMatches(rule,commands));
    if(!hit)continue;
    const reason=`ASCの鎖：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、鎖の\`git -C <worktree> commit\`には効かない。その規則のとおりに扱う`;
-   if(kind==='deny')return {decision:'deny',reason:`${reason}（commitしない）。`};
+   if(kind==='deny')return guided('deny','commit.rule',`${reason}（commitしない）。`);
    ask??=reason;
   }
  }
- return ask?{decision:'ask',reason:`${ask}。commitしてよいか確かめる。`}:null;
+ return ask?guided('ask','commit.rule',`${ask}。commitしてよいか確かめる。`):null;
 }
 
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
@@ -817,10 +818,10 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
 // #2593: memoryWriteDecision refuses a Bash write into the Claude Code memory with the Write/Edit guidance (src/memory-write.mjs).
 export const DECISIONS=[deleteDecision,memoryWriteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,commitChainDecision,externalChangeDecision];
-const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
+export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
-const OVERSIZED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。長い内容はfileに書いてcommandを短くするか、分けて実行する。そのまま行うなら操作を確かめてから許可する'};
+export const OVERSIZED_CHECK=guided('ask','check.oversized',`ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。${howOf('check.oversized')}。そのまま行うなら操作を確かめてから許可する`);
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
 // A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
@@ -847,7 +848,7 @@ export function toolDecision(input,options={}){
    if(d)asks.push(d);
   }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
  }
- return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
+ return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'));
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
@@ -858,7 +859,7 @@ export function toolDecision(input,options={}){
  */
 export function startedCommandDecision(command,cwd,decide=toolDecision){
  const text=Array.isArray(command)?command.map(x=>shellArg(String(x),'linux')).join(' '):String(command);
- try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return {decision:'ask',reason:'guardの判定に失敗した'};}
+ try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return guided('ask','check.failed','guardの判定に失敗した');}
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
@@ -1120,7 +1121,7 @@ export function repeatedDeny(input,d,stateDir=defaultStateDir(),storageReady=sto
  const key=createHash('sha256').update(String(input?.tool_input?.command??'').trim()).digest('hex');
  let seen=[];
  try{const j=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(j))seen=j.filter(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x)).slice(-DENY_KEEP);}catch{/* none yet, or not readable: not repeated */}
- if(seen.includes(key))return {decision:'deny',reason:`${d.reason}\n${REPEATED_DENY}`};
+ if(seen.includes(key))return guided('deny',kindsOf(d),`${d.reason}\n${REPEATED_DENY}`,{unreadDeny:d.unreadDeny});
  const tmp=`${file}.${randomUUID()}`;
  try{fs.writeFileSync(tmp,JSON.stringify([...seen,key].slice(-DENY_KEEP)),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file);}
  catch{/* not kept: a later repeat is refused as the first one */try{fs.rmSync(tmp,{force:true});}catch{/* gone */}}
@@ -1135,11 +1136,12 @@ export function preToolUse(input,options={}){
  let d0=toolDecision(input,options.decision);
  if(d0?.unreadDeny){const first=d0;try{d0=repeatedDeny(input,first,original.stateDir??defaultStateDir(),options.storageReady);}catch{d0=first;}}
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
- const d=gate?{decision:d0?.decision==='deny'?'deny':gate.decision,reason:d0?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
+ const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason):d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{
   const merge=operationText(input,options,!d);
-  if(d)return permissionOutput(d,merge);
+  // #2594: an ask's reason reaches the person only; the way to write it without the ask comes to the model as context.
+  if(d){const how=askGuidance(d);return permissionOutput(d,how&&merge?`${how}\n\n${merge}`:how||merge);}
   const output=editContext(input,options).output;
   if(!merge)return output;
   const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
@@ -1160,7 +1162,8 @@ export async function runEditContextHook(stream=process.stdin,options={},stdout=
  try{
   const {text,incomplete,oversized}=await readInput(stream);
   if(incomplete&&oversizedEdit(text))return;
-  output=incomplete?permissionOutput(oversized?OVERSIZED_CHECK:FAILED_CHECK):preToolUse(JSON.parse(text),options);
- }catch{output=permissionOutput(FAILED_CHECK);}
+  const failed=oversized?OVERSIZED_CHECK:FAILED_CHECK;
+  output=incomplete?permissionOutput(failed,askGuidance(failed)):preToolUse(JSON.parse(text),options);
+ }catch{output=permissionOutput(FAILED_CHECK,askGuidance(FAILED_CHECK));}
  if(output)stdout.write(output+'\n');
 }

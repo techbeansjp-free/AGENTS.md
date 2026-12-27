@@ -3,7 +3,8 @@
  * tools are exempt for that directory. So a memory update written with Bash (a heredoc, echo >>, tee, sed -i, cp, mv)
  * stops for the user's approval each time, and the Agent is told the right way only after it is asked.
  * memoryWriteDecision refuses such a command with that guidance (never ask, never allow: the user is not involved and no
- * permission widens), and MEMORY_WRITE_LINE gives the same text before the first command (the SessionStart hook).
+ * permission widens), and the memory line of the short list of the ways to write (GUIDANCE_GROUPS.memory of
+ * src/write-guidance.mjs, printed by the SessionStart hook) tells it before the first command.
  * Derived from the hook input's transcript_path (<config>/projects/<project>/<session>.jsonl) and cwd: the memory of the
  * transcript's <project>, of the working directory's and of its main checkout's (a session started in a worktree has
  * its own <project> while Claude Code keeps the memory under the repository's), and the autoMemoryDirectory of the user's
@@ -16,10 +17,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {readCommand,simpleCommands,lex,commandWords} from './bash-writes.mjs';
+import {guided,howOf} from './write-guidance.mjs';
 
 // One text for both the note before the first command and the refusal after it.
-export const MEMORY_WRITE_GUIDANCE='Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。';
-export const MEMORY_WRITE_LINE=`ASC: ${MEMORY_WRITE_GUIDANCE}`;
+// The text is the way to write of the kind memory.bash (src/write-guidance.mjs), cited by the refusal and the short list.
+export const MEMORY_WRITE_GUIDANCE=howOf('memory.bash');
 
 /** The Claude Code projects directory the session's transcript is in, or null (not that layout, or not readable). */
 export function claudeProjectsDir(transcriptPath){
@@ -127,6 +129,6 @@ export function memoryWriteDecision(input,{home=os.homedir()}={}){
   const inside=p=>within(p,dirs)||within(resolved(p),dirs);
   const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
   if(!hit||removesMemory(command,inside,cwd,home))return null;
-  return {decision:'deny',reason:`${MEMORY_WRITE_GUIDANCE}同じ内容をWrite（新しいfile・全体の書換え）かEdit（一部の書換え）で書き直す。`};
+  return guided('deny','memory.bash',`${MEMORY_WRITE_GUIDANCE}同じ内容をWrite（新しいfile・全体の書換え）かEdit（一部の書換え）で書き直す。`);
  }catch{return null;}
 }

@@ -1,6 +1,6 @@
 {
  "schema": "asc-rule-graph/v1",
- "about": "ASCの規則（レビューの鎖の遷移、merge-checkの項目と集計、mergeの関所、質問の処置、外部変更の確認の粗い型）を1つのグラフに起こした正本（#2550 第1段、#2551）。いまの振る舞いをそのまま写す（直すのは後の段）。scripts/rule-graph-check.mjs がnode:sqliteへ平らな表（variables・domain_values・nodes・edges・conditions・effects・feasible・invariants・refs・vocabulary・examples）として読み込み、グラフ（再帰CTE）と有限の定義域の総当たりで検査する。refは code:<file>#<宣言名>、doc:<file>#<見出し>、test:<file>#<test名> で、行番号は使わない。開発用で、配布物には含めない。",
+ "about": "ASCの規則（レビューの鎖の遷移、merge-checkの項目と集計、mergeの関所、質問の処置、外部変更の確認の粗い型）を1つのグラフに起こした正本（#2550 第1段、#2551）。いまの振る舞いをそのまま写す（直すのは後の段）。scripts/rule-graph-check.mjs がnode:sqliteへ平らな表（variables・domain_values・nodes・edges・conditions・effects・feasible・invariants・refs・vocabulary・examples）として読み込み、グラフ（再帰CTE）と有限の定義域の総当たりで検査する。refは code:<file>#<宣言名>、doc:<file>#<見出し>、test:<file>#<test名> で、行番号は使わない。開発用で、配布物には含めない。 writeGuidance（#2594）は、hookが拒否・確認する操作の種類ごとに、それを決めるcodeを示す（書き方の文の正本はsrc/write-guidance.mjs。種類の過不足、DECISIONS・外部変更の分類と通る書き方の対応、guided()を通らない拒否・確認をscripts/rule-graph-check.mjsが検査する）。",
  "constants": {
   "MAX_RECHECKS": {
    "value": 2,
@@ -4912,6 +4912,144 @@
     "suffix": " view"
    },
    "expect": "ext.ask"
+  }
+ ],
+ "writeGuidance": [
+  {
+   "kind": "delete.rewrite",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
+   "kind": "delete.root",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
+   "kind": "delete.ask",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
+   "kind": "session.claude",
+   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
+  },
+  {
+   "kind": "session.codex",
+   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
+  },
+  {
+   "kind": "session.deep",
+   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
+  },
+  {
+   "kind": "merge.head",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.deep",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.admin",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.queue.unreadable",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.queue.unbound",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.queue.deep",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.evidence",
+   "code": "code:src/merge-evidence.mjs#mergeEvidenceDecision"
+  },
+  {
+   "kind": "gate.merge-grant",
+   "code": "code:src/merge-guard.mjs#ruleGate"
+  },
+  {
+   "kind": "gate.model-selection",
+   "code": "code:src/merge-guard.mjs#ruleGate"
+  },
+  {
+   "kind": "gate.unconfirmed",
+   "code": "code:src/merge-guard.mjs#ruleGate"
+  },
+  {
+   "kind": "commit.chain",
+   "code": "code:src/edit-context.mjs#commitChainDecision"
+  },
+  {
+   "kind": "commit.rule",
+   "code": "code:src/edit-context.mjs#commitRuleDecision"
+  },
+  {
+   "kind": "review.wait",
+   "code": "code:src/edit-context.mjs#reviewWaitDecision"
+  },
+  {
+   "kind": "review.prepare",
+   "code": "code:src/edit-context.mjs#reviewWaitDecision"
+  },
+  {
+   "kind": "external.ask",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.written",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.touched",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.value",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.stdin",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.input",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.cut",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.split",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.file",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.loop",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.unread.other",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "memory.bash",
+   "code": "code:src/memory-write.mjs#memoryWriteDecision"
+  },
+  {
+   "kind": "check.failed",
+   "code": "code:src/edit-context.mjs#FAILED_CHECK"
+  },
+  {
+   "kind": "check.oversized",
+   "code": "code:src/edit-context.mjs#OVERSIZED_CHECK"
   }
  ]
 }
