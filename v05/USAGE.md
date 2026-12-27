@@ -1228,7 +1228,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - 読むだけと分かっている形（`git status`・`git log`・`git -C <dir> diff`・`gh pr view`など）は、Nodeを起動せずにそのまま本物を起動する。それ以外はすべて判定に回す。この形に付けてよい`-c`は、programを起動しない表示の設定（`core.quotepath`・`color.ui`等の決まった一覧）だけである。ほかの`-c`（commandを値に持つ`core.sshCommand`等と、一覧に無い設定）、`--config-env`、環境変数で渡した設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）があれば判定に回す。判定は、環境変数で渡した設定を同じ`-c`として読み、既定のhookと同じく判定する（読めなければ止める）。どの語に`push`・`merge`・`commit`・`api`・`delete`などがあっても判定に回す（`git -C x -c k=v push`のような前のoptionがあるため）。
 - `git`の別名（`alias.pf = push --force`）は、gitと同じように展開して判定する（20段まで。それより長い連鎖と輪は止める）。`git push`の長いoptionは、gitと同じく省略形（`--force-w`は`--force-with-lease`）も読む。
 - gitが自分で起動するprogramの中の`git`は、gitが自分のdirectory（exec-path）をPATHの先頭に置くので、この確認を通らない。そのため、次のように扱う。
-  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。本文は実行の前の状態で判定するので、最後の命令より前に状態を変える命令（読むだけの形でない`git`・`gh`、`cd`、fileへの書込み）がある別名と、外に`-c`以外の`-C`・`--git-dir`・`--work-tree`・`--config-env`等が付いた別名も止める。別名を読み取れないとき（`git config --get`の時間切れ等）は、判定の失敗として扱う。
+  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。本文は実行の前の状態で判定するので、命令が2つ以上ある別名（`&&`・`;`・`|`でつないだもの）と、外に`-c`以外の`-C`・`--git-dir`・`--work-tree`・`--config-env`等が付いた別名も止める。別名を読み取れないとき（`git config --get`の時間切れ等）は、判定の失敗として扱う。
   - 組込みでないsubcommand（`git <名前>`でgitが`git-<名前>`を起動するもの）は、PATHにあるもの（`git-lfs`を除く）を止める。git付属のもの（`git submodule`等）は、語に`push`が無ければ通す。
 - `gh`の別名（`gh alias set`）は、`gh alias list`の値で展開して判定する。`!`の別名と拡張（`gh-<名前>`）は、中の`gh`・`git`がこの確認を通る。
 - 判定に失敗したとき（判定の異常終了・15秒の時間切れ・Nodeが無い・`gh alias list`の失敗）は、1〜5に当たり得る操作（`push`を含む語・`send-pack`・`receive-pack`・`remote-<helper>`・`svn`・`p4`のある`git`と、組込みの一覧に無いsubcommand（別名かもしれない）の`git`、`merge`・`delete`・`api`・`--admin`の語のある`gh`と、知らない先頭の語の`gh`）を止め、それ以外は通して記録する。
@@ -1255,6 +1255,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - pushの行き先を決める設定は読むが、`remote.<名前>.receivepack`・`--receive-pack`等で受け手のprogramを替えた時、そのprogramが書き換えるrefは読まない。
 - 14日を超えて続き、その間に`gh`・`git`を一度も起動せず、再開・要約も無いsessionでは、shimのdirectoryが他のsessionの始めに消され、確認なしで本物が起動する。
 - `git branch -D`・`git clean -fdx`・`gh api -X DELETE`は止めない。
+- 命令が2つ以上ある`!`の別名は、前の命令がすべて読むだけでも止める。前の命令が、後の命令の動くbranch・設定・directory・fileを変えるかを、subcommandの名前からは決められない（`git log --output=<file>`は書く）ためである。中の`git`がshimを通らないので、実行の時に1つずつ判定することもできない。複数の命令は、別名にせず直接書く。
 - 上乗せの時間：読むだけの形は、shellの判定だけで済む。判定に回す呼び出しは、Nodeの起動と判定の読込みの分が掛かる（下の表）。
 
 **実測**（macOS、Intel Core i7（4 core）、Node 24.22.3、2026-12-27、load average 約15）：実際の作業のcommand 217件から、gh・gitの呼び出し93件を引数の形で取り出し、記録だけする偽の`gh`・`git`に向けてshimを通した。直接の起動は、同じ偽の`gh`・`git`をshimなしで起動した時間である。

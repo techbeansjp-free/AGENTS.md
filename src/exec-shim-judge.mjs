@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords,readOnlyGit,readOnlyGh} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -92,8 +92,6 @@ function resolveGit(words,depth=0){
  return resolveGit([...g.global,...split,...g.rest],depth+1);
 }
 const SHELL_GLOBAL=/^(?:-p|--paginate|-P|--no-pager|--no-replace-objects|--no-lazy-fetch|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-advice)$/;
-// A redirection that writes a file (not a copy of a descriptor, not the null device).
-const writesFile=r=>r.op.includes('>')&&!((r.op==='>&'||r.op==='<&')&&/^(?:\d+|-)$/.test(r.target?.v??''))&&r.target?.v!=='/dev/null';
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
 // The commands a ! alias may run besides git and gh: shell builtins and text filters with no option that starts a program
 // (sort is not one: --compress-program).
@@ -102,17 +100,16 @@ const INERT=new Set(['echo','printf','true','false',':','test','[','cd','cat','h
  * The row of a ! alias's shell text, or null. It passes only when every command in it is read: literal words (no
  * variable, substitution or function), each a git or gh command (judged by the table, a git alias in it expanded) or a
  * command of INERT. Anything else may start a git that does not pass the shim: refused.
- * Each command is judged in the state before the text runs, so a command before the last may not change that state:
- * it is a read-only git or gh command (the fast path's lists) or an INERT one other than cd, with no redirection that
- * writes a file. Otherwise a later git would run on another branch, configuration or directory than the one judged.
+ * The text is judged in the state before it runs, so it is one command: with a second one (a list, a pipeline), the
+ * first may change the branch, the configuration, the directory or a file the second runs on, and no name of a
+ * subcommand tells which do (git log --output=<file> writes). One rule for every form, not a list of read-only ones.
  */
 function shellShape(text,depth,config=[]){
  let commands;
  try{commands=simpleCommands(lex(text));}catch{return 'aliasUnread';}
- for(const [k,c] of commands.entries()){
+ if(commands.length>1)return 'aliasUnread';
+ for(const c of commands){
   if(c.words.some(w=>w.expand)||c.redirs.some(r=>r.target?.expand||r.heredoc!==undefined))return 'aliasUnread';
-  const before=k<commands.length-1;
-  if(before&&c.redirs.some(writesFile))return 'aliasUnread';
   if(!c.words.length)continue;
   // Every command by its bare name only: a bare git is the real git (git's exec-path is first), a bare gh the shim; a
   // path (./git, /tmp/echo) may be any program.
@@ -121,18 +118,14 @@ function shellShape(text,depth,config=[]){
    const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
    const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,gitContext(r.words)));
    if(shape)return shape;
-   if(before&&(r.shell!==undefined||!readOnlyGit(gitCall(r.words).sub)))return 'aliasUnread';
    continue;
   }
   // gh in the shell finds the shim (git puts only its own directory first).
   if(name==='gh'){
    const shape=shimShape('gh',rest);if(shape)return shape;
-   const g=ghCall(rest);
-   if(before&&!readOnlyGh(g.cmd,g.sub))return 'aliasUnread';
    continue;
   }
   if(!INERT.has(name))return 'programUnread';
-  if(before&&name==='cd')return 'aliasUnread';
  }
  return null;
 }

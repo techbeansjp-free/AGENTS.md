@@ -139,6 +139,10 @@ const STOPPED=[
  ['git','-c','alias.x=!cd .. && git push','x'],['git','-c','alias.x=!echo "[alias] pf = push --force" >> .git/config; git pf origin feat','x'],
  ['git','-c','alias.x=!gh pr checkout 1 && git push','x'],['git','-C','.','-c','alias.x=!git push','x'],
  ['git','--config-env=alias.pf=PATH','-c','alias.x=!git pf origin feat','x'],
+ // A ! alias of more than one command, whatever the first one is: a subcommand that reads may still write
+ // (git log --output=<file>), so no list of read-only forms is used.
+ ['git','-c','alias.l=!echo log && git log -1 | head -1','l'],['git','-c','alias.y=!git status --short && git log -1 >/dev/null 2>&1 && git push origin feat','y'],
+ ['git','-c','alias.x=!git log -1 --output=.git/HEAD && git push origin feat','x'],['git','-c','alias.x=!git status | head -1','x'],
 ];
 
 test('the table: rows 2–5 are read from the words (flags, clusters, values, refspecs, after --)',()=>{
@@ -223,7 +227,7 @@ const PASSED=[
  ['git','fetch','origin'],['git','reset','--hard','HEAD'],['git','branch','--show-current'],['git','-C','.','rev-parse','HEAD'],
  ['git','worktree','list'],['git','push','-o','-f','origin','feat'],['git','config','--get','user.name'],
  ['git','-c','alias.st=!git status --short','st'],['git','push','origin','refs/heads/feat*:refs/heads/feat*'],
- ['git','-c','alias.l=!echo log && git log -1 | head -1','l'],['git','push','--no-force','origin','feat'],['git','push','--rep','x','origin','feat'],
+ ['git','push','--no-force','origin','feat'],['git','push','--rep','x','origin','feat'],
  ['git','submodule','status'],['gh','co','12'],['gh','q','12'],['gh','ext1','x'],
  // What ASC's own merge-check, PR submission and delegation check start (src/merge-check.mjs, src/github.mjs).
  ['gh','api','graphql','-f','query={repository(owner:"o",name:"r"){autoMergeAllowed,pullRequest(number:12){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'],
@@ -236,8 +240,6 @@ const PASSED=[
  // A feature push by send-pack or http-push, and the send-pack child of an https push, as remote-curl starts it.
  ['git','send-pack','/nonexistent/r.git','x:feat'],['git','http-push','https://example.invalid/r.git','x:feat'],
  ['git','send-pack','--stateless-rpc','--helper-status','--thin','--no-progress','https://example.invalid/r.git','--stdin'],
- // A ! alias whose commands before the last only read.
- ['git','-c','alias.y=!git status --short && git log -1 >/dev/null 2>&1 && git push origin feat','y'],
 ];
 test('everything the static hook passes or asks for runs through the shim; the asks are logged',t=>{
  const s=setup(t);
