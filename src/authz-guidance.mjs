@@ -119,11 +119,13 @@ export function authorizationLocations(diffText,enclosed=[],max=AUTHZ_LOCATION_M
  const files=numberedDiffFiles(diffText),entries=[],named=new Set();
  const given=new Map(enclosed.map(e=>[enclosedPath(e),typeof e==='string'?{path:e,by:'file'}:e]));
  // In the diff's order; a file the diff text alone does not find (its text or its name did) takes the enclosed hit there.
- for(const f of files){
-  const found=authorizationFinding(f);
-  if(found?.by==='line'){entries.push({found,file:f});named.add(f.path);}
-  else if(!named.has(f.path)&&(found||given.has(f.path))){entries.push({found:given.get(f.path)??found,file:null});named.add(f.path);}
- }
+ // A path whose changed lines name authorization in any section gets its blocks only (no second line for its name or text).
+ const found=files.map(authorizationFinding),byLine=new Set(files.filter((f,i)=>found[i]?.by==='line').map(f=>f.path));
+ files.forEach((f,i)=>{
+  if(found[i]?.by==='line'){entries.push({found:found[i],file:f});named.add(f.path);}
+  else if(!byLine.has(f.path)&&!named.has(f.path)&&(found[i]||given.has(f.path))){entries.push({found:given.get(f.path)??found[i],file:null});named.add(f.path);}
+ });
+ for(const p of byLine)named.add(p);
  for(const [p,found] of given)if(!named.has(p)){entries.push({found,file:null});named.add(p);}
  const order=entries.sort((a,b)=>Number(isTestPath(a.found.path))-Number(isTestPath(b.found.path)));
  const out=[];

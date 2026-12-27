@@ -206,6 +206,10 @@ Then(...nodeTest('#2661 (CodeRabbit): a change block of 128,001 lines gives its 
 Then(...nodeTest('#2661 (CodeRabbit): the same path in a later diff section (committed, then uncommitted) gives the blocks of both',undefined,()=>{
  const part=(at,word)=>`diff --git a/src/access.mjs b/src/access.mjs\n--- a/src/access.mjs\n+++ b/src/access.mjs\n@@ -${at} +${at} @@\n-const ${word}=1;\n+const ${word}=2;\n`;
  assert.deepEqual(authorizationLocations(part(1,'owner')+part(30,'role')),['- src/access.mjs −1 +1（語: owner）','- src/access.mjs −30 +30（語: role）']);
+ // (re-check L1) A section of the same path that names nothing adds no line for the path's name beside its blocks.
+ const plain=`diff --git a/src/access.mjs b/src/access.mjs\n--- a/src/access.mjs\n+++ b/src/access.mjs\n@@ -1 +1 @@\n-const a=1;\n+const a=2;\n`;
+ assert.deepEqual(authorizationLocations(plain+part(30,'owner')),['- src/access.mjs −30 +30（語: owner）']);
+ assert.deepEqual(authorizationLocations(plain),['- src/access.mjs: 変えた行・fileの文字には無く、pathの名前が認可を表す'],'alone, the name still counts');
 },{mayskip:false}));
 
 Then(...nodeTest('#2661 (CodeRabbit): a path with a newline or a quote is written as JSON, so a location stays one line',undefined,()=>{
