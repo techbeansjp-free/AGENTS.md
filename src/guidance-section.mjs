@@ -264,7 +264,7 @@ export const SECTIONS=[
  {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
  {id:'decision',heading:'判定・照合・解析を変えるとき',match:(paths,texts,unknown,ctx)=>decides(paths,ctx)},
  // worktree-verify comes with its own command (the paragraph is about its result).
- {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
+ {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','commit前の確認の出力をpipe','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},
  // #2179 (C5): the three paragraphs that only some projects or edits need, each whole when it applies (ctx of
  // projectContext in src/edit-context.mjs; none is given where no ctx is passed, e.g. the start listing). An unreadable

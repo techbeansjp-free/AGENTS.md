@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_RUN_NAME,STATE_DIR,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
@@ -80,6 +81,50 @@ export const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([
 export const gitRun=(cwd,args,options={})=>readGitOnce(cwd,args,{reviewRun:true,...options},()=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:30000,env:gitEnv(),...options}));
 export const git=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?r.stdout.trim():null;};
 export const gitPath=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?gitPathOutput(r.stdout):null;};
+/**
+ * #2603: the record of `review-run <wt> --pre-commit` (PRE_COMMIT_FILE in the state directory) and the tree it is
+ * compared with. review-run writes it (a pass with its tree, or a failure); the review-run after the commit takes the
+ * tested test from it (preCommitTested of src/review-run.mjs), and the PreToolUse hook refuses a `git commit` of a tree
+ * the record did not pass (commitRecordDecision of src/edit-context.mjs), which reads it here without loading review-run.
+ */
+export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
+const OBJECT=/^[0-9a-f]{40,64}$/;
+/**
+ * The tree `git add -A` would commit from `worktree` now, written through a copy of its index `index` (the real index
+ * is not touched), or null.
+ */
+export function addAllTree(worktree,index,{timeout=120000}={}){
+ if(!index)return null;
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-')),copy=path.join(dir,'index');
+ try{
+  if(fs.existsSync(index))fs.copyFileSync(index,copy);
+  const env={...gitEnv(),GIT_INDEX_FILE:copy},run=args=>spawnSync('git',['-C',worktree,...args],{encoding:'utf8',timeout,env,maxBuffer:16*1024*1024});
+  if(run(['add','-A']).status!==0)return null;
+  const tree=run(['write-tree']);
+  return tree.status===0&&OBJECT.test(tree.stdout.trim())?tree.stdout.trim():null;
+ }catch{return null;}finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+/**
+ * What the record says of the tree a commit in `worktree` would hold now (`git add -A`): 'passed' (the last check passed
+ * on this tree), 'unchanged' (the tree is HEAD's: a message-only amend, or nothing to commit), or the reason it has no
+ * pass: 'failed' (the last check stopped), 'changed' (it passed on another tree), 'missing' (no check recorded), or
+ * 'unreadable' (the tree could not be read). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
+ * `timeout`: of each git call, so the hook ends inside its 10 s bound (editHookEntry of src/project-assets.mjs).
+ */
+export function preCommitState({worktree,stateDir,index,timeout=6000}){
+ let record=null;
+ try{record=JSON.parse(fs.readFileSync(path.join(stateDir,PRE_COMMIT_FILE),'utf8'));}catch{/* none, or not readable: missing */}
+ if(record?.schema!==PRE_COMMIT_SCHEMA)record=null;
+ const tree=addAllTree(worktree,index,{timeout});
+ if(!tree)return 'unreadable';
+ const head=spawnSync('git',['-C',worktree,'rev-parse','--verify','--quiet','HEAD^{tree}'],{encoding:'utf8',timeout,env:gitEnv()});
+ if(head.status===0&&head.stdout.trim()===tree)return 'unchanged';
+ if(!record)return 'missing';
+ // A record without a status is the pass of an earlier version (it was written only on a pass, with its test).
+ const passed=record.status==='passed'||record.status===undefined&&record.plan&&record.x;
+ if(!passed)return 'failed';
+ return record.tree===tree?'passed':'changed';
+}
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){
  const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);
