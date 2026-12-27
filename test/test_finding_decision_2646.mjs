@@ -67,6 +67,12 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
  // (review M1) Conflicting finding decisions at one time take the binding away too.
  const {gh:gh4}=github(()=>[comment(1,`asc-question-decision r0-Q1 対象外\nasc-question-source r0-Q1 ${source}\n\n> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`),{...decide(id,'対象外 #9'),id:2},{...decide(id,'保留 #9'),id:3}]);
  assert.equal(settledFindings(questionDecisions(gh4,'o/r',7,{},new Map([[q.id,q]]),new Map(findings.map(x=>[x.id,x]))).findings).size,0);
+ // (design review M2) Two bindings to different questions at one time (a conflict that binds neither) next to a finding
+ // decision: neither kind settles it.
+ const q2={id:'r0-Q2',source,raisedAt:'2026-12-01T00:00:00Z'},decided2=`asc-question-decision r0-Q1 対象外\nasc-question-source r0-Q1 ${source}\nasc-question-decision r0-Q2 対象外\nasc-question-source r0-Q2 ${source}`;
+ const {gh:gh5}=github(()=>[comment(1,decided2),comment(2,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`),comment(3,`> 対象外でよい\n\nasc-question-finding ${id} r0-Q2`),{...decide(id,'対象外 #9'),id:4}]);
+ const m2=questionDecisions(gh5,'o/r',7,{},new Map([[q.id,q],[q2.id,q2]]),new Map(findings.map(x=>[x.id,x])));
+ assert.equal(settledFindings(m2.findings).size,0);assert(m2.ignored.some(e=>/decided both by an asc-finding-decision record and through r0-Q1, r0-Q2/.test(e.why)),JSON.stringify(m2.ignored));
 });
 
 test('#2646: review-run and the next re-check take the decision; revoking it stops review-run again',async t=>{

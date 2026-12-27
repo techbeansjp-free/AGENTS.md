@@ -331,13 +331,17 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   linked.set(id,{...link,decision:current&&current.userId===link.userId?current.decision:null});
  }
  // The decision owner's own decision on a finding: the newest record by the update time (as for a question), and two
- // records of different content at that time settle nothing. A finding that is also bound to a question (or is the answer
- // of one) has two decisions: neither settles it until one of them is taken away.
+ // records of different content at that time settle nothing. (design review, option A) Whether a finding has both kinds
+ // of decision is told from the records read, before either kind's conflicts are resolved: a binding read for it (bound)
+ // or a decision bound to it through a question (linked) next to an asc-finding-decision record means neither settles it.
  for(const [id,records] of direct){
   const newest=Math.max(...records.map(r=>r.time)),latest=records.filter(r=>r.time===newest);
-  // (review M1) A conflict takes away a binding of the same finding as well: the finding has a record here either way.
-  if(new Set(latest.map(r=>`${r.decision} ${r.issue}`)).size>1){linked.delete(id);ignored.push({where:latest.map(r=>r.where).join(', '),kind:'finding',why:`${id} has conflicting ${FINDING_DECISION_LINE} records at the same update time; the decision owner records a newer unambiguous one`});continue;}
-  if(linked.has(id)){ignored.push({where:latest.at(-1).where,kind:'finding',why:`${id} is decided both by an ${FINDING_DECISION_LINE} record and through ${linked.get(id).question}; remove one of them`});linked.delete(id);continue;}
+  if(bound.has(id)||linked.has(id)){
+   const questions=[...new Set([...(bound.get(id)??[]).map(link=>link.question),...(linked.get(id)?.question?[linked.get(id).question]:[])])];
+   ignored.push({where:latest.at(-1).where,kind:'finding',why:`${id} is decided both by an ${FINDING_DECISION_LINE} record and through ${questions.length?questions.join(', '):'a question'}; remove one of them`});
+   linked.delete(id);continue;
+  }
+  if(new Set(latest.map(r=>`${r.decision} ${r.issue}`)).size>1){ignored.push({where:latest.map(r=>r.where).join(', '),kind:'finding',why:`${id} has conflicting ${FINDING_DECISION_LINE} records at the same update time; the decision owner records a newer unambiguous one`});continue;}
   linked.set(id,latest.at(-1));
  }
  return {decisions,conflicts,ignored,findings:linked,answers};
