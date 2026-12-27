@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {settles} from './question-decisions.mjs';
+import {settles,questionOpenAt,answeredQuestionSource} from './question-decisions.mjs';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
@@ -408,14 +408,15 @@ function findingSettlement(chain,entries,settle){
   for(const item of chain.last.items){
    const {ids,why}=openFindingsDetail(item);
    if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified: ${why}`};
-   for(const id of ids)findings.set(findingFullId(item.statusSha256,id),{id:findingFullId(item.statusSha256,id),raisedAt:reviewEndedAt(item.status),file:item.file});
+   for(const id of ids){const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status.review?.inScopeQuestions});findings.set(full,{id:full,raisedAt:reviewEndedAt(item.status),file:item.file,...(questionSource?{questionSource}:{})});}
   }
  }
  const known=new Set(entries.flatMap(entry=>[entry.statusSha256,...(entry.status.review.carried?.statusSha256??[])]));
  for(const entry of entries)for(const record of entry.status.review.decidedFindings??[]){
   const match=FINDING_FULL_ID.exec(record?.id??'');
   if(!match||!known.has(match[1]))return {problem:`${entry.file}: review.decidedFindings names ${String(record?.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
-  if(!findings.has(record.id))findings.set(record.id,{id:record.id,raisedAt:record.raisedAt??null,file:entry.file,given:true});
+  const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
+  if(!findings.has(record.id))findings.set(record.id,{id:record.id,raisedAt:record.raisedAt??null,file:entry.file,given:true,...(questionSource?{questionSource}:{})});
  }
  if(!findings.size)return {};
  const questions=new Map(identifiedQuestions(chain).map(q=>[q.id,q]));
@@ -562,7 +563,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  const confirmed=(id,after)=>{const a=byId.get(id).askedBy.at(-1);return Boolean(a?.clean&&(after===undefined||Date.parse(a.endedAt)>after));};
  // The decision owner's 対象外 or 保留 settles a question the parent recorded 対象内 as well, by the rule reviewEvidence
  // binds the unresolved answer of the same question with (settles): made after the last re-check that left it open.
- const ownerSettled=id=>{const a=byId.get(id).askedBy.at(-1);return records.get(id).disposition==='対象内'&&settles(of(id),a&&!a.clean?a.endedAt??null:undefined);};
+ const ownerSettled=id=>records.get(id).disposition==='対象内'&&settles(of(id),questionOpenAt(byId.get(id)));
  const unfixed=expected.filter(id=>{
   const decision=of(id);
   if(ownerSettled(id))return false;

@@ -42,6 +42,28 @@ export const DECISIONS=['対象内','対象外','保留'];
 export const settlingDecision=decision=>decision?.decision==='対象外'||decision?.decision==='保留';
 export const decidedAfter=(decision,openAt)=>Boolean(decision)&&decision.created>reviewTimestamp(openAt);
 export const settles=(decision,openAt=undefined)=>settlingDecision(decision)&&(openAt===undefined||decidedAfter(decision,openAt));
+/** The end of the last re-check that was asked about question `q` and left it open (askedBy), or undefined when none did. */
+export const questionOpenAt=q=>{const last=q?.askedBy?.at?.(-1);return last&&!last.clean?last.endedAt??null:undefined;};
+/**
+ * The status hash of the review that raised the question an unresolved answer (`fullId`, f-<re-check hash>-<question id>)
+ * answers: from the re-check's own review.inScopeQuestions, else from the carried id a later record bound it to
+ * (review.decidedFindings[].question, r0-<hash>-Q<n> with the same number). null when neither names it.
+ */
+export function answeredQuestionSource(fullId,{inScope=[],recorded=null}={}){
+ const local=findingQuestion(fullId);if(!local)return null;
+ const asked=Array.isArray(inScope)?inScope.find(q=>q?.id===local):null;
+ if(typeof asked?.statusSha256==='string'&&/^[a-f0-9]{64}$/.test(asked.statusSha256))return asked.statusSha256;
+ const carried=/^r0-([a-f0-9]{64})-Q(\d{1,4})$/.exec(String(recorded??''));
+ return carried&&carried[2]===/-Q(\d{1,4})$/.exec(local)[1]?carried[1]:null;
+}
+// The question of byId an unresolved answer answers: its own id in the same chain; after a new first review carried that
+// question, the carried id of the same source and number (`finding.questionSource`, answeredQuestionSource).
+function answeredQuestion(byId,fullId,finding){
+ const local=findingQuestion(fullId),source=finding?.questionSource;
+ if(!local||!source||byId.get(local)?.source===source)return local;
+ const carried=carriedQuestionId(source,Number(/-Q(\d{1,4})$/.exec(local)[1]));
+ return byId.get(carried)?.source===source?carried:local;
+}
 
 export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
  const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,...(env?{env}:{})});
@@ -206,7 +228,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    }
   }
  }
- const linked=new Map();
+ const linked=new Map(),answers=new Map();
  // (CodeRabbit on 2793ae7ac, Architecture) Only the GitHub user who decided the question binds a finding to it: another
  // participant with the same author association cannot choose which High or Medium a decision covers. The decision is
  // taken as it stands, also when it is older than the finding (#2510: the findings are raised after the decision).
@@ -217,7 +239,9 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  // bound to the question's decision now, when the decision was made after the re-check that left it unresolved (an
  // earlier one did not see it). No asc-question-finding line names it.
  for(const [id,finding] of findings){
-  const question=findingQuestion(id);if(!question)continue;
+  const question=answeredQuestion(byId,id,finding);if(!question)continue;
+  if(!answers.has(question))answers.set(question,[]);
+  answers.get(question).push(finding.raisedAt??null);
   const current=decisionOf(question);if(!current)continue;
   if(!decidedAfter(current,finding.raisedAt)){ignored.push({where:current.where,kind:'finding',why:`the decision on ${question} could not be dated after the re-check that left it unresolved (${id}); the decision owner records it again in a new comment`});continue;}
   linked.set(id,{id,question,by:current.by,userId:current.userId,at:current.at,time:current.time,where:current.where,decision:current.decision});
@@ -232,7 +256,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   const link=latest.at(-1),current=decisionOf(link.question);
   linked.set(id,{...link,decision:current&&current.userId===link.userId?current.decision:null});
  }
- return {decisions,conflicts,ignored,findings:linked};
+ return {decisions,conflicts,ignored,findings:linked,answers};
 }
 /** The bound findings whose question is decided 対象外 or 保留 now: only these are settled. */
 export const settledFindings=findings=>new Map([...findings].filter(([,f])=>settlingDecision(f)));
@@ -256,8 +280,13 @@ export function settledQuestionDecisions(gh,repo,branch,questions,findings=[]){
   const found=openPullsOf(gh,repo,branch);
   // No PR yet (a review before the PR is made) is not worth a note.
   if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:null);
-  const {decisions,conflicts,findings:bound}=questionDecisions(gh,repo,found[0].number,{},new Map(questions.map(q=>[q.id,q])),new Map(findings.map(f=>[f.id,f])));
-  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&settlingDecision(d))),findings:settledFindings(bound),pr:found[0].number,note:null};
+  const byId=new Map(questions.map(q=>[q.id,q]));
+  const {decisions,conflicts,findings:bound,answers=new Map()}=questionDecisions(gh,repo,found[0].number,{},byId,new Map(findings.map(f=>[f.id,f])));
+  // The same rule as merge-check (settles): a decision made before a review that left the question open after it (a
+  // re-check asked about it, `openAt` of the question; or an unresolved answer of it among `findings`, also one a new
+  // first review carried) does not settle it, and the Reviewer is asked about it again.
+  const inForce=(id,d)=>[...(byId.get(id)?.openAt!==undefined?[byId.get(id).openAt]:[]),...(answers.get(id)??[])].every(at=>settles(d,at))&&settles(d);
+  return {decided:new Map([...decisions].filter(([id,d])=>!conflicts.has(id)&&inForce(id,d))),findings:settledFindings(bound),pr:found[0].number,note:null};
  }catch(error){return none(`the decisions were not read: ${String(error?.message??error).slice(0,200)}`);}
 }
 

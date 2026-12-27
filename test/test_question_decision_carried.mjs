@@ -3,7 +3,7 @@
 // the status hash of the review that raised it and its number, not by the text of its id.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {settledQuestionDecisions,questionDecisions} from '../src/question-decisions.mjs';
+import {settledQuestionDecisions,questionDecisions,answeredQuestionSource,questionOpenAt} from '../src/question-decisions.mjs';
 
 const source='a'.repeat(64),other='b'.repeat(64),carried=`r0-${source}-Q1`;
 const at='2026-12-02T00:00:00Z';
@@ -57,4 +57,32 @@ test('counterexample: the two spellings of one question are one question (newest
  // host-session: a later 対象内 on either spelling leaves it undecided (the Reviewer is asked again).
  const r=settledQuestionDecisions(gh([comment(1,decide(carried,'対象外')),comment(2,decide('r0-Q1','対象内'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[carriedQuestion]);
  assert.equal(r.decided.size,0);
+});
+
+// The unresolved answer of a re-check (f-<re-check hash>-r0-Q1) that a new first review carried is the carried question's
+// (r0-<source>-Q1): the decision binds it after that re-check ended, as inside one chain, and not before.
+const recheck='c'.repeat(64),answer=`f-${recheck}-r0-Q1`,leftOpen='2026-12-02T12:00:00Z';
+test('an unresolved answer a new first review carried is bound to the carried question, by the same timing rule',()=>{
+ assert.equal(answeredQuestionSource(answer,{inScope:[{id:'r0-Q1',statusSha256:source,question:1}]}),source);
+ assert.equal(answeredQuestionSource(answer,{recorded:carried}),source,'a later record bound it to the carried id');
+ assert.equal(answeredQuestionSource(answer,{recorded:`r0-${source}-Q2`}),null,'another number');
+ assert.equal(answeredQuestionSource(`f-${recheck}-M1`,{recorded:carried}),null,'not an answer of a question');
+ const findings=[{id:answer,raisedAt:leftOpen,questionSource:source}];
+ const after=settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[carriedQuestion],findings);
+ assert.deepEqual([...after.decided.keys()],[carried],'the carried question goes to the Reviewer as decided');
+ assert.deepEqual([...after.findings.values()].map(f=>[f.id,f.question,f.decision]),[[answer,carried,'対象外']],'and its unresolved answer as settled, not as an open finding');
+ // Counterexample: decided before the re-check that left it unresolved, the decision settles neither.
+ const before=settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'))]),'o/r','fix/x',[carriedQuestion],findings);
+ assert.equal(before.decided.size,0);assert.equal(before.findings.size,0);
+ // Without the source the answer stays the original id's (no carried question is guessed by number).
+ const unsourced=settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[carriedQuestion],[{id:answer,raisedAt:leftOpen}]);
+ assert.equal(unsourced.findings.size,0);
+});
+test('inside one chain, a decision before the last re-check that left the question open is not given to the Reviewer as decided',()=>{
+ const asked={id:'r0-Q1',source,raisedAt:'2026-12-01T00:00:00Z',openAt:questionOpenAt({askedBy:[{clean:false,endedAt:leftOpen}]})};
+ assert.equal(asked.openAt,leftOpen);assert.equal(questionOpenAt({askedBy:[{clean:true,endedAt:leftOpen}]}),undefined);
+ assert.equal(settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'))]),'o/r','fix/x',[asked]).decided.size,0);
+ assert.equal(settledQuestionDecisions(gh([comment(1,decide('r0-Q1','保留'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[asked]).decided.get('r0-Q1')?.decision,'保留');
+ // An end time that cannot be read is never taken as earlier than the decision.
+ assert.equal(settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[{...asked,openAt:null}]).decided.size,0);
 });

@@ -58,8 +58,8 @@ test('counterexample: a failing verification names no new first review, and a HE
  const launched=f.launches().length;
  await assert.rejects(f.deps.runHostSession(sessionOptions(launchArgs(line))),/HEAD/);
  assert.equal(f.launches().length,launched,'nothing was launched for the moved HEAD');
- // At the capped HEAD itself nothing ran, so the command names no HEAD of a verification.
+ // At the capped HEAD itself nothing is verified: the last result is shown again, and no HEAD of a verification is named.
  const g=await capped(t);git(g.repo,'reset','-q','--hard','HEAD~1');
- const same=await plain(g);const sameLine=restartLine(same.stdout);
- if(sameLine)assert(!launchArgs(sameLine).includes('--expect-head'),sameLine);
+ const same=await plain(g);
+ assert.match(same.stdout,/前回レビュー済み/);assert.doesNotMatch(same.stdout,/--expect-head/);
 });

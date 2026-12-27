@@ -22,7 +22,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,answeredQuestionSource} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
@@ -1432,7 +1432,7 @@ function earlierOpenFindings(previous,carried){
  const add=(status,statusSha256,result)=>{
   for(const id of openFindingsOf({status,result})??[]){
    const full=findingFullId(statusSha256,id);
-   if(!seen.has(full)){seen.add(full);out.push({id:full,finding:id,statusSha256,raisedAt:reviewEndedAt(status),dir:status.outputDir??null});}
+   if(!seen.has(full)){seen.add(full);const questionSource=answeredQuestionSource(full,{inScope:status.review?.inScopeQuestions});out.push({id:full,finding:id,statusSha256,raisedAt:reviewEndedAt(status),dir:status.outputDir??null,...(questionSource?{questionSource}:{})});}
   }
  };
  for(const item of previous?.items??[])add(item.status,item.statusSha256,item.result);
@@ -1441,7 +1441,8 @@ function earlierOpenFindings(previous,carried){
  for(const item of previous?.items??[])for(const record of item.status.review?.decidedFindings??[]){
   const match=FINDING_FULL_ID.exec(record?.id??'');
   if(!match||seen.has(record.id))continue;
-  seen.add(record.id);out.push({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,dir:null});
+  const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
+  seen.add(record.id);out.push({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,dir:null,...(questionSource?{questionSource}:{})});
  }
  // (CodeRabbit on 01513982e) The completed parts of a split re-check a run takes up again (additionalBranchFindings) are
  // carried with a previous review as well; each file is read only when its hash is the one recorded.
@@ -1474,7 +1475,7 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
   if(chain.ok){
    // #2510: every question the chain identifies (identifiedQuestions, as merge-check and review-run read them), so a
    // finding is bound to the same questions in all three.
-   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
+   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt,openAt:questionOpenAt(q)});
    for(const entry of entries)if(entry.status.review.kind==='initial')for(const e of carriedQuestionAnswerEntries(entry.status.review.carriedQuestions??[]))aliasOf.set(e.id,{alias:e.alias,aliasIn:path.dirname(entry.file)});
   }
  }catch{/* the chain's questions stay undecided */}
