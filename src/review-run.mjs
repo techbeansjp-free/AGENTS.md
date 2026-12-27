@@ -851,6 +851,8 @@ export function addedTestCommand(bound,given){
  return recheckTestCommand(bound,given).replaced?null:given;
 }
 /** #2622: the line of the request of a re-check that says a command was added to the recorded one. */
+/** #2649 (CodeRabbit on 1ca54b5d5): the state of an added command whose output showed no count (testPassed), for the run's record. */
+const addedUnrun=more=>more.unrun?{addedVerification:more.unrunWhy??'unrun'}:{};
 const addedTestLine=({stored,added})=>`追加の検証：再確認では、初回の命令（\`${stored}\`）に加えて、親が--test-commandに渡した命令（\`${added}\`）も実行した。初回の命令は置き換えていない。下の行に、それぞれの結果がある。`;
 /**
  * The command a re-check verifies with when HEAD declares none: the chain's (its first review's, or the one a re-check
@@ -1194,9 +1196,10 @@ export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,for
  if(p.stop)return null;
  // #2649 (PR #2612, re-check 005): the call after the commit (the printed chain) does not repeat the --test-command
  // added before it. Its plan is then the recorded one without `added`: the record of the tested tree (both commands
- // passed) is taken whole, so the added result reaches the Reviewer. Another added command is another plan (run at HEAD).
+ // passed) is taken whole, so the added result reaches the Reviewer. Another added command is another plan (run at HEAD),
+ // and so is the recorded command given again (CodeRabbit on 1ca54b5d5): only a call that names no command leaves it to the record.
  const recordedOwn={...record.plan};delete recordedOwn.added;
- const same=JSON.stringify(p.plan)===JSON.stringify(record.plan)||Boolean(record.plan.added&&record.xAdded&&p.plan&&!p.plan.added)&&JSON.stringify(p.plan)===JSON.stringify(recordedOwn);
+ const same=JSON.stringify(p.plan)===JSON.stringify(record.plan)||Boolean(record.plan.added&&record.xAdded&&o.testCommand===undefined&&p.plan&&!p.plan.added)&&JSON.stringify(p.plan)===JSON.stringify(recordedOwn);
  if(!same)return null;
  return {x:record.x,tree,gate:Boolean(record.plan.gate),head,command:record.plan.declared??null,...(record.plan.added&&record.xAdded?{xAdded:record.xAdded,added:record.plan.added}:{})};
 }
@@ -1865,7 +1868,9 @@ export async function runReviewRun(args,deps={}){
  // setting): the completion and the summary of the same HEAD say what that run verified. A run without the file (an
  // earlier version) is said by the chain's setting, as before.
  const notesOf=state=>state==='unrun'?[UNRUN_NOTE]:state===NO_EVIDENCE?[NO_EVIDENCE_NOTE]:state===HOST_UNCONFIRMED?[HOST_UNCONFIRMED_NOTE]:[];
- const runNotes=run=>{const kept=readJson(path.join(run.dir,VERIFIED_FILE))?.verification;return notesOf(typeof kept==='string'?kept:bound?.verification);};
+ // #2649 (CodeRabbit on 1ca54b5d5): an added command whose output showed no count is said too (the state of the run is the recorded command's).
+ const addedNotes=state=>state===NO_EVIDENCE?[ADDED_NO_EVIDENCE_NOTE]:[];
+ const runNotes=run=>{const own=readJson(path.join(run.dir,VERIFIED_FILE)),kept=own?.verification;return [...notesOf(typeof kept==='string'?kept:bound?.verification),...addedNotes(own?.addedVerification)];};
  // Submittable results must still cover the actual branch's entire open-review record, both on completion and replay.
  // #2389: a record it depends on that changed while it was read repeats the whole check (new captures), bounded.
  const submissionLines=(run,options)=>retryOnConcurrentChange(()=>submissionLinesOnce(run,options),{failed:result=>Boolean(result.problem)});
@@ -2208,7 +2213,7 @@ export async function runReviewRun(args,deps={}){
  if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
   // #2622: the command added to the recorded one ran there too: both and their results go to the Reviewer
-  if(pre.xAdded)verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`).request]};
+  if(pre.xAdded){const more=testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`);verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...more.request],...addedUnrun(more)};}
  }else if(!recheck){
   verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
@@ -2231,7 +2236,7 @@ export async function runReviewRun(args,deps={}){
    const more=verify({worktree,base,head:r.head,r,o:{...o,testCommand:added,noTest:undefined},config:null,decide});
    if(!more.ok){stdout.push(more.message);return done(2);}
    stdout.push(more.shown.replace('ASC review-run: test ','ASC review-run: 追加の命令のtest '));
-   verification={...verification,request:[addedTestLine({stored:storedTest,added}),...verification.request,...more.request]};
+   verification={...verification,request:[addedTestLine({stored:storedTest,added}),...verification.request,...more.request],...addedUnrun(more)};
   }
  }else if(!headDeclares()&&!bound){
   // #2442 (r0-Q1): a chain with no binding (its first review not started by review-run, and not carrying a chain of this
@@ -2265,7 +2270,7 @@ export async function runReviewRun(args,deps={}){
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
  const adoptedTest=recheck&&(!storedTest||replaced)&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand,...(replaced?{replaced:replaced.from,...(replaced.why==='guard'?{replacedWhy:'guard'}:{})}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
- fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
+ fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest,...(verification?.addedVerification?{addedVerification:verification.addedVerification}:{})})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
  const heldAt=recheck?Math.max(since,leftAt,...additions.map(e=>e.at)):seenAt;
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
@@ -2411,7 +2416,7 @@ export async function runReviewRun(args,deps={}){
  // The new first review named after this run goes into the record's next number, past this run (the history read at the
  // start does not hold it yet).
  const restartAfterRun=()=>{try{history=reviewRuns(stateDir);}catch{/* the start's history: the number is checked by host-session */}return restart(run);};
- const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])],restartGuide:restartAfterRun},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
+ const options={notes:[...notesOf(verified),...addedNotes(verification?.addedVerification)],cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])],restartGuide:restartAfterRun},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
  const runEntries=!submission&&run.status.targetHead===r.head?chainEntries(run):null,runDecisions=runEntries?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:runEntries}):null;
  stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:decidedQuestions(runEntries,evidence,runDecisions),cli,findingDecisions:runDecisions,restartGuide:restartAfterRun})));
@@ -2422,6 +2427,7 @@ export async function runReviewRun(args,deps={}){
 const NO_EVIDENCE='no-evidence',HOST_UNCONFIRMED='host-unconfirmed';
 const HOST_UNCONFIRMED_NOTE='ASC review-run: 宣言されたtestを、再確認の前にhost-sessionが確かめられなかった（起動できない、または時間内に終わらない。上のASCの行）。このレビューは検証の結果を確かめていない。報告とPRには「検証未確認」と理由を書き、検証済み・合格と書かない。';
 const NO_EVIDENCE_NOTE='ASC review-run: 検証の命令はexit 0だが、testが走った証拠（件数の行）が出力に無い。このレビューは検証の結果を確かめていない。報告とPRには「検証未確認」と理由を書き、検証済み・合格と書かない。';
+const ADDED_NO_EVIDENCE_NOTE='ASC review-run: 追加の命令（--test-command）はexit 0だが、testが走った証拠（件数の行）が出力に無い。その命令の結果は確かめていない。報告とPRには、その命令を「検証未確認」と理由つきで書き、合格と書かない。';
 const UNRUN_NOTE='ASC review-run: 検証は未実行（--no-test）。このレビューは検証の結果を確かめていない。報告とPRには「検証未実行」と理由を書き、検証済み・合格と書かない。';
 export const LIGHT_FILE='light.json',FAILED_FILE='launch-failed.json';
 /** (CodeRabbit 5th on cddaf73c3) The light verdict holds; only the Stop hook's record of it was not written. */
