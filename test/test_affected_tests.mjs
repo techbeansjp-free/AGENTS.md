@@ -365,6 +365,9 @@ test('a test that reads the repository\'s own files as data, not by an edge of t
   'test/test_dot.mjs':"import test from 'node:test';const check=dir=>dir;\ntest('dot',()=>{check('.');'a.b'.split('.');});\n",
   // Names one file: chosen when that file changes, not for another.
   'test/test_names.mjs':"import test from 'node:test';import fs from 'node:fs';\nconst file='src/a.mjs';\ntest('names',()=>{fs.readFileSync(file,'utf8');});\n",
+  // A URL to a directory, walked up from by a string that names no path: the root.
+  'test/test_url_dir.mjs':"import test from 'node:test';import path from 'node:path';import {fileURLToPath} from 'node:url';\nconst here=fileURLToPath(new URL('.',import.meta.url));\ntest('dir',()=>{void path.join(here,'..');});\n",
+  'test/test_url_slash.mjs':"import test from 'node:test';\nconst dir=new URL('../src/',import.meta.url);\ntest('slash',()=>{void new URL('../b.mjs',dir);});\n",
   'test/test_url.mjs':"import test from 'node:test';import fs from 'node:fs';\ntest('url',()=>{fs.readFileSync(new URL('../src/a.mjs',import.meta.url),'utf8');});\n",
   // A helper that takes the directory: every test file that imports it.
   'test/helpers/root.mjs':"import path from 'node:path';\nexport const ROOT=path.resolve(import.meta.dirname,'..','..');\n",
@@ -374,7 +377,7 @@ test('a test that reads the repository\'s own files as data, not by an edge of t
  write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
  const r=select(root,{env});
  assert.deepEqual(r.fallback,[]);
- for(const f of ['test/test_scan.mjs','test/test_cwd.mjs','test/test_dot.mjs','test/test_via_helper.mjs'])assert(whyOf(r,f).some(w=>w.startsWith('リポジトリの file を読む')),f);
+ for(const f of ['test/test_scan.mjs','test/test_cwd.mjs','test/test_dot.mjs','test/test_via_helper.mjs','test/test_url_dir.mjs','test/test_url_slash.mjs'])assert(whyOf(r,f).some(w=>w.startsWith('リポジトリの file を読む')),f);
  assert(whyOf(r,'test/test_via_helper.mjs').some(w=>w.includes('test/helpers/root.mjs')));
  for(const f of ['test/test_names.mjs','test/test_url.mjs','test/test_add.mjs'])assert(!chosen(r).includes(f),`${f} reads only src/a.mjs`);
  write(root,'src/b.mjs',files['src/b.mjs']);

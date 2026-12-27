@@ -164,7 +164,7 @@ const STRING_METHODS=new Set(['split','join','startsWith','endsWith','includes',
  * of every source file, a test that parses a document): no edge of the graph reaches them from a changed file.
  * Read from the text, on the safe side: `root` when the file takes the repository's directory in any form (it may read
  * anything under it), and the paths it names in strings (a tracked file or directory; new URL('<path>',
- * import.meta.url), which names one path and is not counted as taking the directory). A comment counts too: reading
+ * import.meta.url) with a file, which names one path and is not counted as taking the directory; with a directory it is). A comment counts too: reading
  * more is safe, reading less is a miss.
  */
 export function repositoryReaders(root,files,graph){
@@ -179,8 +179,9 @@ export function repositoryReaders(root,files,graph){
   let rootDir=false;
   const paths=new Set();
   const rest=text.replace(URL_OF,(_,_q,rel)=>{
+   // A directory (its own, '.', a path ending in '/') may be walked up from with any string after it: the root.
    const at=path.posix.normalize(path.posix.join(path.posix.dirname(file),rel||'.'));
-   if(at==='.'||at==='./'||at.startsWith('..'))rootDir=true;else paths.add(at.replace(/\/$/,''));
+   if(rel===''||/(^|\/)\.{0,2}$/.test(rel)||rel.endsWith('/')||at==='.'||at.startsWith('..'))rootDir=true;else paths.add(at);
    return '';
   });
   if(ROOT_ANCHOR.test(rest))rootDir=true;
