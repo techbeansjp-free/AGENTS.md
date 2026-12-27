@@ -38,7 +38,7 @@ export function layerOf(src){
 /** Plan the edits of one file. Returns {edits, tests, manual:[reasons], layer}. */
 export function plan(file,src,{newDir}){
  const ast=parse(src,{sourceType:'module',allowAwaitOutsideFunction:true,errorRecovery:false,plugins:['importAttributes']});
- const manual=[];const edits=[];const hooks=new Set();let testLocal=null;let tests=0;let mockLocal=null;
+ const manual=[];const warnings=[];const edits=[];const hooks=new Set();let testLocal=null;let tests=0;let mockLocal=null;
  const fromDir=path.dirname(path.resolve(ROOT,file));
  const rel=spec=>{
   if(!spec.startsWith('.'))return spec;
@@ -117,6 +117,10 @@ export function plan(file,src,{newDir}){
    const bodySkip=param?.type==='Identifier'&&new RegExp(`\\b${param.name}\\.(?:skip|todo)\\(`).test(body);
    const mayskip=Boolean(optSkip||bodySkip||(fn.type!=='ArrowFunctionExpression'&&fn.type!=='FunctionExpression'));
    tests++;
+   // A test registered under a condition (if, ?:, &&, ||, switch) outside any function may exist on one platform only:
+   // the feature is written from this machine's collection, so it is reported for a check on the other platforms.
+   const fnAt=parents.findLastIndex(x=>/Function/.test(x.type));
+   if(parents.slice(fnAt+1).some(x=>['IfStatement','ConditionalExpression','LogicalExpression','SwitchStatement'].includes(x.type)))warnings.push(`test registered under a condition (line ${node.loc.start.line})`);
    edits.push({start:node.callee.start,end:node.callee.end,text:local('Then')});
    edits.push({start:a[0].start,end:a[0].start,text:`...${local('nodeTest')}(`});
    if(!opts)edits.push({start:fn.start,end:fn.start,text:'undefined,'});
@@ -134,7 +138,7 @@ export function plan(file,src,{newDir}){
   header.push(`${imports.join('')}const ${decl.join(',')};`);
  }
  for(const e of edits)if(e.text.includes('__HOOKS__'))e.text=e.text.replace('__HOOKS__',[...hooks].sort().map(h=>`,${spec(h)}`).join(''));
- return {edits,tests,manual:[...new Set(manual)],layer:layerOf(src),header};
+ return {edits,tests,manual:[...new Set(manual)],warnings,layer:layerOf(src),header};
 }
 
 export function apply(src,edits){
@@ -181,7 +185,7 @@ function convert(file,{layer,prefix,keep,outRoot='test'}){
  const stem=path.basename(file,'.mjs');
  const newDir=path.join(ROOT,outRoot,'steps',layer);
  const p=plan(file,src,{newDir});
- if(p.manual.length)return {file,layer,tests:p.tests,manual:p.manual,converted:false};
+ if(p.manual.length)return {file,layer,tests:p.tests,manual:p.manual,warnings:p.warnings,converted:false};
  fs.mkdirSync(newDir,{recursive:true});
  const stepsFile=path.join(newDir,`${stem}.steps.mjs`);
  fs.writeFileSync(stepsFile,`${p.header.join('\n').replace('<layer>',layer)}\n${apply(src,p.edits)}`);
@@ -190,7 +194,7 @@ function convert(file,{layer,prefix,keep,outRoot='test'}){
  const featureFile=path.join(featureDir,`${stem}.feature`);
  fs.writeFileSync(featureFile,featureText({file,layer,prefix,steps}));
  if(!keep){fs.rmSync(path.resolve(ROOT,file));unlist(file);}
- return {file,layer,prefix,tests:p.tests,scenarios:steps.length,mayskip:steps.filter(s=>s.mayskip).length,converted:true,steps:path.relative(ROOT,stepsFile),feature:path.relative(ROOT,featureFile)};
+ return {file,layer,prefix,tests:p.tests,scenarios:steps.length,mayskip:steps.filter(s=>s.mayskip).length,warnings:p.warnings,converted:true,steps:path.relative(ROOT,stepsFile),feature:path.relative(ROOT,featureFile)};
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){

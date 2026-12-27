@@ -62,6 +62,10 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 
 `rules/asc-rule-graph.json`が試験のfileを名前で指す試験（`test_external_change_guard`・`test_merge_check`・`test_merge_evidence`・`test_merge_guard`・`test_merge_queue_hook`・`test_question_decisions`・`test_review_evidence`・`test_review_evidence_design`・`test_review_run`・`test_review_run_02_recheck`・`test_rule_graph`）は、移すPRで指す先をstepのfileに替え、`node scripts/rule-graph-check.mjs`が通ることを確かめます。
 
+## 全体を数える仕組み
+
+`scripts/test-shard.mjs`は`test/test_*.mjs`だけを数えます。移した試験は`test/test_bdd_suite.mjs`の1 fileに入るので、shardの重みは移行の最後に見直します（CIでは使っていません）。`test/test_temp_dir.mjs`は`test/`の下を再帰で見るので、stepのfileも検査されます。`.agent-skill-chain/file-roles.json`は、`test/features/**`・`test/steps/**`を試験、`test/support/**`を試験の補助、`test/bdd-migration/*.json`を設定とします。stepのfileを試験の役割にするのは、file graphで試験からsrcへのつながりを、移す前と同じようにたどるためです。
+
 ## 移行が終わった後
 
 `test/bdd-migration/`のすべての一覧が空になり、node:testのfileが`test/test_bdd_suite.mjs`だけになったら、`package.json`の`test`をGherkinの実行に替えます（保護されたfileなので、登録のPR→適用のPR）。そのとき、`review-run`がcucumberの件数の行を読めるか、`src/probe.mjs`が扱うrunnerの種類も合わせて確かめます。v0.4から残る`.agent-skill-chain/project-policy.json`の`verification.targetedRunner`は、存在しない`cucumber.targeted.mjs`を指しています。v0.5では実行されませんが、同じ時にこの宣言も実態に合わせます。

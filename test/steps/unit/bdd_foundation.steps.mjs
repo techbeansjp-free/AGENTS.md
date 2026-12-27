@@ -113,3 +113,8 @@ Then('the whole suite reports the shared step as used by no feature',function(){
  assert.deepEqual(stepUsageProblems(this.runs,{wholeSuite:true}),['shared step definition used by no feature: test/steps/common/shared.steps.mjs:1: shared']);
 });
 Then('a run of only some features does not report it',function(){assert.deepEqual(stepUsageProblems(this.runs,{wholeSuite:false}),[]);});
+Then('a stream that writes the step file path with backslashes reports the same unused step',function(){
+ const windows=this.stream.replaceAll('test/steps/unit/x.steps.mjs','test\\\\steps\\\\unit\\\\x.steps.mjs');
+ assert.notEqual(windows,this.stream);
+ assert.deepEqual(unusedStepDefinitions(windows,'test/steps/unit/x.steps.mjs'),['test/steps/unit/x.steps.mjs:4: second']);
+});

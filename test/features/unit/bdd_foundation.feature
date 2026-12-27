@@ -56,6 +56,7 @@ Feature: bdd_foundation
     Given a message stream where "test/steps/unit/x.steps.mjs" defines two steps and a scenario uses only the first
     Then the unused step definitions of "test/steps/unit/x.steps.mjs" are the second step only
     And a step file of another feature is not reported
+    And a stream that writes the step file path with backslashes reports the same unused step
 
   Scenario: SCN-UNIT-BDD-FOUNDATION-009 The step usage check cannot pass silently, and shared steps are checked over the whole suite
     Given a run of "test/features/unit/x.feature" whose stream records step definitions only under another path
