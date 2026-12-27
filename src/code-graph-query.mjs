@@ -13,7 +13,7 @@
 //   empty list does not mean "none". Even when true, it holds only for the kinds the code graph has; outside, the
 //   questions it never answers, comes with every answer.
 import {DEFAULT_QUESTION,brokenFindings} from './code-graph.mjs';
-import {edgeKinds} from './code-graph-ontology.mjs';
+import {kindsWith} from './code-graph-ontology.mjs';
 import {extractGraph,readConfig,repositoryRoot} from './code-graph-check.mjs';
 
 export const QUERY_SCHEMA='code-graph-query/v1';
@@ -38,7 +38,7 @@ const unreadOrder=(a,b)=>compare(key([a.file,a.line,a.node??'',a.what]),key([b.f
  * The answer for one node of a merged graph. Forward walks every edge in its direction, of any kind, as far as it goes,
  * each node once (a cycle ends). Throws when the node is not in the graph.
  */
-export function query(graph,node,{reverse=false}={}){
+export function query(graph,node,{reverse=false,project}={}){
  const nodes=new Map(graph.nodes.map(n=>[n.id,n]));
  if(!nodes.has(node))fail(`点が無い: ${node}。点の ID（種類:名前）で聞く`);
  const direct=graph.edges.filter(edge=>(reverse?edge.to:edge.from)===node).sort(edgeOrder);
@@ -57,6 +57,7 @@ export function query(graph,node,{reverse=false}={}){
   // Walking back is not enough: the edges behind an unread place were never drawn. So every unread place at a node of a
   // kind that some edge kind may draw from, to this node's kind, counts; and one whose node is not known.
   const kind=nodes.get(node).kind;
+  const {edgeKinds}=kindsWith(project);
   const from=new Set(Object.values(edgeKinds).filter(k=>k.to.includes(kind)).flatMap(k=>k.from));
   unread=graph.unread.filter(u=>u.node===null||from.has(nodes.get(u.node)?.kind));
  }
@@ -79,7 +80,7 @@ export async function codeGraphQuery(repo,node,{reverse=false,decide}={}){
  const root=repositoryRoot(repo);
  const config=readConfig(root);
  const {graph}=await extractGraph(root,config,decide);
- const broken=brokenFindings(graph);
+ const broken=brokenFindings(graph,config.project);
  if(broken.length)fail(`コードグラフ自身に問題があるので答えない（${broken.length} 件。code-graph check で一覧を見る）: ${broken.slice(0,5).map(f=>`${f.check} ${f.node}: ${f.detail}`).join('、')}`);
- return query(graph,node,{reverse});
+ return query(graph,node,{reverse,project:config.project});
 }
