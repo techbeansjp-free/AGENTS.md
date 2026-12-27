@@ -142,7 +142,7 @@ Then(...nodeTest('#2510: host-session and review-run settle the findings merge-c
  assert.deepEqual(byMergeCheck,[id]);assert.deepEqual(byHostSession,byMergeCheck);assert.deepEqual(byReviewRun,byMergeCheck);
  // review-run, run again at the same HEAD, says the open finding is settled and names merge-check, not a fix.
  const again=await f.run([],{gh});
- assert.match(again.stdout,new RegExp(`判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${id} → r0-Q1 対象外`));
+ assert.match(again.stdout,new RegExp(`判断者の決定がある指摘（是正しない。merge-checkがGitHubで照合し直す）: ${id} → r0-Q1 対象外`));
  assert.match(again.stdout,/すべて判断者の決定に結び付いている。是正も再確認もしない/);assert.doesNotMatch(again.stdout,/完了ではない/);
  // A later commit (an external review's fix) is re-checked; the request gives M1 as settled, and the status records it.
  f.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n');f.review(CLEAN);

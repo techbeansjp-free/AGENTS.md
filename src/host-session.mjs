@@ -1448,7 +1448,8 @@ function earlierOpenFindings(previous,carried){
 function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
  const none={questions:new Map(),findings:new Map()};
  // The cheap checks first: without a branch or a GitHub origin no decision can be read, so the chain is not read again.
- if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return none;
+ // A finding the decision owner decided directly (asc-finding-decision) needs no question, so findings alone are read too.
+ if(!validBranchName(branch)||!carriedQuestions.length&&!previous&&!findings.length)return none;
  const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
  if(found.host!=='github.com'||!found.repo)return none;
  // The short alias (C1, ...) a first review of the chain gave a carried question, which its result answers with: a
@@ -1472,13 +1473,13 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
  // A question asked again (--in-scope-question) is asked as before, not given as decided; a finding is still bound to it
  // as merge-check binds it (the questions are the same for both).
  const asked=new Set((previous?.inScope??[]).map(q=>q.id));
- if(!candidates.size)return none;
+ if(!candidates.size&&!findings.length)return none;
  const {decided:all,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
  const decided=new Map([...all].filter(([id])=>!asked.has(id)));
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
  const byId=new Map(findings.map(f=>[f.id,f]));
  return {questions:new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d])),
-  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
+  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
 }
 /**
  * #2617: the parent's reasons for the questions this re-check is given as reached (--in-scope-question), read from its

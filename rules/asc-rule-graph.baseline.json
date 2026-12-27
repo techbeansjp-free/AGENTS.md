@@ -54,7 +54,7 @@
    "label": "C3",
    "check": "single-carrier",
    "key": "INV-single-record:q.disposition-record",
-   "note": "1つの処置が4種類の行・2つの場所に分かれる"
+   "note": "1つの処置が5種類の行・2つの場所に分かれる"
   },
   {
    "label": "B4",

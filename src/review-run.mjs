@@ -1130,7 +1130,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
   const v=last?.status.review.verdict;
-  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者が決めた質問に結び付けた指摘（asc-question-finding）だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
+  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
   return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);
@@ -1465,7 +1465,8 @@ function questionReportLines(status,questions){
 }
 /**
  * #2510: the open High and Medium findings of the chain's last review (evidence: a verified chain) and those of them the
- * decision owner settled by binding them to a decided question (asc-question-finding), read with the validator merge-check
+ * decision owner settled by binding them to a decided question (asc-question-finding) or by deciding them directly
+ * (asc-finding-decision), read with the validator merge-check
  * and host-session use (question-decisions.mjs). {open: full ids, settled: Map, revoked: full ids} or null: nothing open
  * and nothing given as settled, the findings cannot be told exactly, or no GitHub origin (then nothing is settled and the
  * findings are fixed as before). (CodeRabbit on 2793ae7ac) `entries`, the records of the chain: the findings an earlier
@@ -1555,7 +1556,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  out.push(...notes);
  // #2179 (observed: trials ended with a Medium open and the parent reporting done): with High or Medium open, the last line says so and
  // names the one command to run next.
- if(settled.size)out.push(`ASC review-run: 判断者が決めた質問に結び付いた指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>`${f.id} → ${f.question} ${f.decision}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
+ if(settled.size)out.push(`ASC review-run: 判断者の決定がある指摘（是正しない。merge-checkがGitHubで照合し直す）: ${[...settled.values()].map(f=>f.question?`${f.id} → ${f.question} ${f.decision}`:`${f.id} ${f.decision} #${f.issue}`).join('、')}${[...settled.values()].some(f=>f.decision==='保留')?'。保留は判断が開いたままなので、毎回の報告の先頭に書く':''}`);
  const unbound=(findingDecisions?.open??[]).filter(id=>!settled.has(id));
  // #2575: the unresolved answer of a reached question is settled by the decision on that question itself, not by a binding.
  const answers=unbound.filter(id=>findingQuestion(id)),toBind=unbound.filter(id=>!findingQuestion(id));
