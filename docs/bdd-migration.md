@@ -85,7 +85,7 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 - `package.json`の`package:check`（`test_package.mjs`）
 - `.agent-skill-chain/light-path.json`の`testConventionCommand`（`test_temp_dir.mjs`）
 
-`rules/asc-rule-graph.json`が試験のfileを名前で指す試験（`test_external_change_guard`・`test_merge_check`・`test_merge_evidence`・`test_merge_guard`・`test_merge_queue_hook`・`test_question_decisions`・`test_review_evidence`・`test_review_evidence_design`・`test_review_run`・`test_review_run_02_recheck`・`test_rule_graph`）は、移すPRで指す先をstepのfileに替え、`node scripts/rule-graph-check.mjs`が通ることを確かめます。
+`rules/asc-rule-graph.json`が試験のfileを名前で指す試験（`test_external_change_guard`・`test_merge_check`・`test_merge_evidence`・`test_merge_guard`・`test_merge_queue_hook`・`test_question_decisions`・`test_review_evidence`・`test_review_evidence_design`・`test_review_run`・`test_review_run_02_recheck`・`test_rule_graph`）は、移すPRで指す先をstepのfileに替え、`node scripts/rule-graph-check.mjs`が通ることを確かめます。`rule-graph-check.mjs`は、stepのfileでは`nodeTest('…'`の名前を試験の名前として読みます（試験の名前は変換で1字も変わりません）。
 
 ## 全体を数える仕組み
 
