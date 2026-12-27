@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Given,When,Then,After} from '@cucumber/cucumber';
-import {verdict,unusedStepDefinitions,stepUsageProblems} from '../../../scripts/bdd-run.mjs';
+import {verdict,unusedStepDefinitions,stepUsageProblems,scenarioResults} from '../../../scripts/bdd-run.mjs';
 import {nodeTest} from '../../support/node-test.mjs';
-import {plan,apply} from '../../../scripts/bdd-codemod.mjs';
+import {plan,apply,layerOf,HELPER_DEPTH} from '../../../scripts/bdd-codemod.mjs';
 import {staticReport} from '../../../scripts/bdd-check.mjs';
 import {stepNames} from '../../../scripts/bdd-proof.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
@@ -151,4 +151,61 @@ Then('a stream that writes the step file path with backslashes reports the same 
  const windows=this.stream.replaceAll('test/steps/unit/x.steps.mjs','test\\\\steps\\\\unit\\\\x.steps.mjs');
  assert.notEqual(windows,this.stream);
  assert.deepEqual(unusedStepDefinitions(windows,'test/steps/unit/x.steps.mjs'),['test/steps/unit/x.steps.mjs:4: second']);
+});
+
+// The layer rule reads helper modules through an injected reader: the files below exist only in this map.
+const HELPER_DIR=path.join(ROOT,'test/helpers');
+const layerWorld=world=>{world.modules??=new Map();return world.modules;};
+const layerOfTest=world=>layerOf(world.src,{file:'test/test_sample.mjs',read:f=>layerWorld(world).get(f)??null,helpersDir:HELPER_DIR});
+const testFile=(world,src)=>{world.modules=new Map();world.src=`import {test} from 'node:test';${src}\ntest('x',()=>{});\n`;};
+Given('a test file that imports only the test helper {string}',function(name){testFile(this,`import {x} from './helpers/${name}';`);});
+Given('a test file that imports {string} outside the test helpers',function(spec){testFile(this,`import {x} from '${spec}';`);});
+Given('the helper {string} imports the helper {string}',function(name,other){layerWorld(this).set(path.join(HELPER_DIR,name),`export {x} from './${other}';\n`);});
+Given('the helper {string} creates a temp dir with mkdtemp',function(name){layerWorld(this).set(path.join(HELPER_DIR,name),"import fs from 'node:fs';const make=fs.mkdtempSync;export const x=()=>make('t');\n");});
+Given('the module {string} creates a temp dir with mkdtemp',function(file){layerWorld(this).set(path.join(ROOT,file),"import fs from 'node:fs';const make=fs.mkdtempSync;export const x=()=>make('t');\n");});
+Given('the helper {string} exports only a number',function(name){layerWorld(this).set(path.join(HELPER_DIR,name),'export const x=1;\n');});
+Given('the helper {string} names bin\\/asc-v05.mjs and spawns git',function(name){
+ // As review-run-fixtures.mjs: it exports the CLI path and runs git, and its users run review-run in process.
+ layerWorld(this).set(path.join(HELPER_DIR,name),"import {spawnSync} from 'node:child_process';export const CLI='../../bin/asc-v05.mjs';export const x=()=>spawnSync('git',['status']);\n");
+});
+Given('a test file whose test helpers import each other in a chain deeper than the bound',function(){
+ testFile(this,"import {x} from './helpers/h0.mjs';");
+ for(let i=0;i<=HELPER_DEPTH;i++)layerWorld(this).set(path.join(HELPER_DIR,`h${i}.mjs`),`export {x} from './h${i+1}.mjs';\n`);
+ layerWorld(this).set(path.join(HELPER_DIR,`h${HELPER_DEPTH+1}.mjs`),'export const x=1;\n');
+});
+Given('a test file that names {string} and calls RegExp exec on a string',function(cli){testFile(this,`const CLI='${cli}';const m=/x(y)/.exec(CLI)?.[1];`);});
+Given('a test file that spawns {string} with spawnSync',function(cli){testFile(this,`import {spawnSync} from 'node:child_process';const r=spawnSync(process.execPath,['${cli}','start']);`);});
+Given('a test file that runs ASC_BIN with execFileSync',function(){testFile(this,"import {execFileSync} from 'node:child_process';import {ASC_BIN} from '../src/x.mjs';execFileSync(process.execPath,[ASC_BIN]);");});
+Given('a test file that runs {string} with exec from node:child_process',function(cli){testFile(this,`import {exec} from 'node:child_process';exec('node ${cli} start');`);});
+Given('a test file that imports only {string} from the test helper {string}',function(name,helper){testFile(this,`import {${name}} from './helpers/${helper}';`);});
+Given('the helper {string} exports the constant {string} and a function that spawns a child',function(helper,name){
+ // As load-bounds.mjs: WAIT_BOUND_MS is a number, spawnBounded spawns; a user of the number only is not integration.
+ layerWorld(this).set(path.join(HELPER_DIR,helper),`import {spawnSync} from 'node:child_process';\nexport const ${name}=5,OTHER=6;\nexport function run(){return spawnSync('git',['status']);}\n`);
+});
+Given('the helper {string} exports the constant {string} and spawns git when it is imported',function(helper,name){
+ layerWorld(this).set(path.join(HELPER_DIR,helper),`import {spawnSync} from 'node:child_process';\nexport const ${name}=5;\nspawnSync('git',['--version']);\n`);
+});
+When('the codemod plans its move to {string} with the layer {string}',function(dir,layer){
+ // A layer given (--layer) is not guessed, so a helper chain deeper than the bound does not stop the move.
+ this.file='test/test_sample.mjs';
+ this.plan=plan(this.file,this.src,{newDir:path.join(ROOT,dir),layer});
+});
+Then('the plan has the layer {string}',function(layer){assert.equal(this.plan.layer,layer);});
+Then('the layer of the test file is {string}',function(layer){assert.equal(layerOfTest(this),layer);});
+Then('the layer of the test file fails with {string}',function(text){assert.throws(()=>layerOfTest(this),e=>e.message.includes(text));});
+Then('the layer of each moved step file under {string} is {string}: {string}',function(dir,layer,stems){
+ for(const stem of stems.split(', ')){
+  const file=`test/steps/${dir}/${stem}.steps.mjs`;
+  assert.equal(layerOf(fs.readFileSync(path.join(ROOT,file),'utf8'),{file}),layer,file);
+ }
+});
+
+Given('a message stream of one scenario whose first step passed and second step failed',function(){
+ const step=(id,status)=>({testStepFinished:{testCaseStartedId:'s',testStepId:id,testStepResult:{status,message:status==='FAILED'?'boom':undefined}}});
+ this.stream=[{pickle:{id:'p',name:'SCN-UNIT-A-001 two steps',uri:'test/features/unit/a.feature',tags:[]}},{testCase:{id:'tc',pickleId:'p'}},{testCaseStarted:{id:'s',testCaseId:'tc'}},step('1','PASSED'),step('2','FAILED'),step('3','SKIPPED')].map(m=>JSON.stringify(m)).join('\n');
+});
+Then('the scenario result is {string}',function(status){
+ const [r]=scenarioResults(this.stream);
+ assert.equal(r.status,status);
+ assert.equal(r.message,'boom');
 });

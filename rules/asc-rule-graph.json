@@ -1762,7 +1762,7 @@
    "refs": [
     "code:src/review-run.mjs#approvedRestart",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_run_02_recheck.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
+    "test:test/steps/e2e/test_review_run_02_recheck.steps.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
    ]
   },
   {
