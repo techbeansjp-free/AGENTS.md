@@ -143,6 +143,11 @@ const STOPPED=[
  // (git log --output=<file>), so no list of read-only forms is used.
  ['git','-c','alias.l=!echo log && git log -1 | head -1','l'],['git','-c','alias.y=!git status --short && git log -1 >/dev/null 2>&1 && git push origin feat','y'],
  ['git','-c','alias.x=!git log -1 --output=.git/HEAD && git push origin feat','x'],['git','-c','alias.x=!git status | head -1','x'],
+ // Every way the shell joins commands, and an alias ending in ; whose call words become the second command.
+ ['git','-c','alias.x=!git status || git push origin feat','x'],['git','-c','alias.x=!git status & git push origin feat','x'],
+ ['git','-c','alias.x=!git status\ngit push origin feat','x'],['git','-c','alias.x=!( git status; git push origin feat )','x'],
+ ['git','-c','alias.x=!{ git status; git push origin feat; }','x'],['git','-c','alias.x=!if git status; then git push origin feat; fi','x'],
+ ['git','-c','alias.x=!git log -1 --output=.git/HEAD;','x','git','push','origin','feat'],
 ];
 
 test('the table: rows 2–5 are read from the words (flags, clusters, values, refspecs, after --)',()=>{
