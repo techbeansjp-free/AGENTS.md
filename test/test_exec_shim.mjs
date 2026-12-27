@@ -95,6 +95,7 @@ const STOPPED=[
  ['git','-c','alias.x=!node w.js','x','git','push','origin','main'],
  ['git','-c','alias.x=!./w.sh','x'],
  ['git','-c','alias.x=!/tmp/echo push','x'],
+ ['git','-c','alias.x=!./git push origin feat','x'],['git','-c','alias.x=!./gh repo view','x'],['git','-c','alias.x=!sort -S 1 --compress-program=./w.sh x','x'],
  ['git','-c','alias.x=!git pf','-c','alias.pf=push --force','x','origin','feat'],
  ['git','-c','alias.x=!echo $(git push --force origin feat)','x'],
  // A program git-<name> on PATH runs before an alias of that name and is not read.

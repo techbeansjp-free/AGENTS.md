@@ -1225,7 +1225,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - 読むだけと分かっている形（`git status`・`git log`・`git -C <dir> diff`・`gh pr view`など）は、Nodeを起動せずにそのまま本物を起動する。それ以外はすべて判定に回す。どの語に`push`・`merge`・`commit`・`api`・`delete`などがあっても判定に回す（`git -C x -c k=v push`のような前のoptionがあるため）。
 - `git`の別名（`alias.pf = push --force`）は、gitと同じように展開して判定する（20段まで。それより長い連鎖と輪は止める）。`git push`の長いoptionは、gitと同じく省略形（`--force-w`は`--force-with-lease`）も読む。
 - gitが自分で起動するprogramの中の`git`は、gitが自分のdirectory（exec-path）をPATHの先頭に置くので、この確認を通らない。そのため、次のように扱う。
-  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。
+  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。
   - 組込みでないsubcommand（`git <名前>`でgitが`git-<名前>`を起動するもの）は、PATHにあるもの（`git-lfs`を除く）を止める。git付属のもの（`git submodule`等）は、語に`push`が無ければ通す。
 - `gh`の別名（`gh alias set`）は、`gh alias list`の値で展開して判定する。`!`の別名と拡張（`gh-<名前>`）は、中の`gh`・`git`がこの確認を通る。
 - 判定に失敗したとき（判定の異常終了・15秒の時間切れ・Nodeが無い・`gh alias list`の失敗）は、1〜5に当たり得る操作（`push`を含む語のある`git`と、組込みの一覧に無いsubcommand（別名かもしれない）の`git`、`merge`・`delete`・`api`・`--admin`の語のある`gh`と、知らない先頭の語の`gh`）を止め、それ以外は通して記録する。
@@ -1248,7 +1248,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - 6（確認を求めるもの）は、起動時には止めない。同じ引数が、利用者が承認した直接のcommandから来たのか、読めないwrapperから来たのかを、引数だけでは区別できないためである。そのため、確認を求める操作は、wrapperを通すと確認なしで実行される（記録には残る）。
 - pushの行き先をupstreamや`push.default`から決める形（`git push`・`git push origin`・`git push origin HEAD`）は、行き先を判定しない。
 - git自身が起動するcommandの中の`git`は、gitのexec-pathが先頭に来るため、この確認を通らない。`!`の別名と外部のsubcommandのほかに、次のものがある。
-  - hook（`.git/hooks`・`core.hooksPath`）、`git submodule foreach`・`git rebase --exec`・`git bisect run`の命令。
+  - hook（`.git/hooks`・`core.hooksPath`）と、引数でcommandを渡す形（`git submodule foreach`・`git rebase --exec`・`git bisect run`・`git filter-branch --tree-filter`・`git difftool -x`等）。
   - commandを値に持つ設定（`core.sshCommand`・`core.fsmonitor`・`core.pager`・`diff.external`・`credential.helper`・`filter.*`等）。呼び出しの`-c`・`--config-env`・環境変数（`GIT_CONFIG_*`・`GIT_SSH_COMMAND`等）で与えたものと、設定fileに書いたものの両方である。
 - 14日を超えて続き、その間に`gh`・`git`を一度も起動せず、再開・要約も無いsessionでは、shimのdirectoryが他のsessionの始めに消され、確認なしで本物が起動する。
 - `git branch -D`・`git clean -fdx`・`gh api -X DELETE`は止めない。

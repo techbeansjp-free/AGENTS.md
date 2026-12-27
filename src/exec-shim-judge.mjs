@@ -79,8 +79,9 @@ function resolveGit(words,depth=0){
  return resolveGit([...g.global,...split,...g.rest],depth+1);
 }
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
-// The commands a ! alias may run besides git and gh: shell builtins and text filters that start no program.
-const INERT=new Set(['echo','printf','true','false',':','test','[','cd','cat','head','tail','wc','sort','uniq','cut','tr']);
+// The commands a ! alias may run besides git and gh: shell builtins and text filters with no option that starts a program
+// (sort is not one: --compress-program).
+const INERT=new Set(['echo','printf','true','false',':','test','[','cd','cat','head','tail','wc','uniq','cut','tr']);
 /**
  * The row of a ! alias's shell text, or null. It passes only when every command in it is read: literal words (no
  * variable, substitution or function), each a git or gh command (judged by the table, a git alias in it expanded) or a
@@ -92,8 +93,9 @@ function shellShape(text,depth,config=[]){
  for(const c of commands){
   if(c.words.some(w=>w.expand)||c.redirs.some(r=>r.target?.expand||r.heredoc!==undefined))return 'aliasUnread';
   if(!c.words.length)continue;
-  // git and gh by any path; another command only by its bare name (a path may be any program).
-  const first=c.words[0].v,name=first.split('/').at(-1),rest=c.words.slice(1).map(w=>w.v);
+  // Every command by its bare name only: a bare git is the real git (git's exec-path is first), a bare gh the shim; a
+  // path (./git, /tmp/echo) may be any program.
+  const name=c.words[0].v,rest=c.words.slice(1).map(w=>w.v);
   if(name==='git'){
    const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
    const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,{defaultBranches:defaultBranches(r.words)}));
@@ -102,7 +104,7 @@ function shellShape(text,depth,config=[]){
   }
   // gh in the shell finds the shim (git puts only its own directory first).
   if(name==='gh'){const shape=shimShape('gh',rest);if(shape)return shape;continue;}
-  if(!INERT.has(first))return 'programUnread';
+  if(!INERT.has(name))return 'programUnread';
  }
  return null;
 }
