@@ -46,14 +46,16 @@ export const SLOTS={
 };
 const key=(w,p,s)=>`${w}/${p}/${s}`;
 // The rows that do not ask on main, each with the reason. Every other row of the matrix asks on main.
-// A clone does not bring the remote's hooks (git does not copy .git/hooks), so git in the cloned directory passes.
-export const NOT_REACHED=new Map(['literal','variable','relative','cwd'].map(p=>[key('clone',p,'git'),'a clone does not copy hooks; git commit runs none of its files']));
-// Known gaps on main: the content reaches the slot, but main passes (to ask after the fix; not changed in step 1).
-export const GAPS_ON_MAIN=new Map([
+// #2640 (the decision on alternative 2, PR #2641 comment 8127860151): none. git in the cloned directory passed on main
+// (a clone does not copy .git/hooks), and asks now: git may read a cloned file as its config.
+export const NOT_REACHED=new Map();
+// The gaps of main (step 1): the content reaches the slot, but main passed. Step 3 (#2640) reads the assignments before
+// git (GIT_CONFIG_GLOBAL=f git status): they ask now, as every other row that reaches.
+export const GAPS_CLOSED=new Map([
  ...['literal','relative','cwd'].map(p=>[key('gh',p,'env-git'),'gh release download -O: git reads the downloaded file as its config (GIT_CONFIG_GLOBAL)']),
  ...['literal','relative','cwd'].map(p=>[key('clone',p,'env-git'),'git reads a cloned file as its config (GIT_CONFIG_GLOBAL)']),
 ]);
-// The reported false positives (ask on main): to pass once the content is followed to where it reaches.
+// The reported false positives (ask on main): they pass in step 3 (no content from outside is written in them).
 export const FALSE_ASKS=[
  {id:'devnull',command:`pgrep -fl "name review-78" | cut -c1-200; make help 2>/dev/null | head -n 30; curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:8080/; git worktree list | wc -l; df -h /Volumes/v | tail -n 1; docker ps --format '{{.Names}}' | head -n 30`,why:'curl writes to /dev/null: nothing is written that a later command could read'},
  {id:'gh-url-xargs',command:`gh project item-add 8 --owner O --url https://github.com/O/r/issues/95 --format json --jq .id | xargs -I{} gh api graphql --silent -F query=@/tmp/x/board-set.graphql -f item={} -f start=2026-12-28 -f status=a`,why:'gh project item-add writes no file; --url names an Issue, not a clone'},

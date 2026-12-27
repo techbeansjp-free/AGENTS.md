@@ -1,9 +1,8 @@
 /**
- * #2640 (step 1, no change of behaviour): the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs)
- * and the replay harness (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row
- * that reaches a slot asks on main, and keeps asking (not denied) after the guard follows written content to where it
- * reaches. The rows that pass on main are listed with their reason (NOT_REACHED, GAPS_ON_MAIN); the reported false
- * positives (FALSE_ASKS) still ask on main and are pinned here, so the change that makes them pass also moves them.
+ * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
+ * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
+ * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
+ * clone too (step 3). NOT_REACHED (the rows that pass, with their reason) is empty; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,10 +11,11 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import util from 'node:util';
-import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
-import {allowed} from '../scripts/guard-redact.mjs';
+import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_CLOSED,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
+import {allowed,redactTrace} from '../scripts/guard-redact.mjs';
 import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,loadGuard,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
+import {scanScript,regexProblems} from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
@@ -31,22 +31,23 @@ test('the matrix covers every writer, path form and slot',()=>{
  assert.deepEqual(new Set(all.map(r=>r.path)),new Set(['literal','variable','relative','cwd']));
  for(const s of ['execute','source','load-awk','load-node','load-make','build','cd-build','git','git-hookspath','env-node','env-python','env-bash','env-git','move-cp','move-mv','move-ln','move-tee'])
   assert.ok(Object.hasOwn(SLOTS,s),s);
- for(const k of [...NOT_REACHED.keys(),...GAPS_ON_MAIN.keys()])assert.ok(all.some(r=>r.key===k),k);
+ for(const k of [...NOT_REACHED.keys(),...GAPS_CLOSED.keys()])assert.ok(all.some(r=>r.key===k),k);
 });
 
+// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too, and so does git after a clone (NOT_REACHED is empty)
 test('every row whose content reaches a slot asks (not deny); the rows that pass are listed with the reason',()=>{
  const wrong=[];
  for(const r of rows()){
-  const want=NOT_REACHED.has(r.key)||GAPS_ON_MAIN.has(r.key)?'pass':'ask',got=d(r.command);
+  const want=NOT_REACHED.has(r.key)?'pass':'ask',got=d(r.command);
   if(got!==want)wrong.push(`${r.key}: ${got}, expected ${want}: ${r.command}`);
  }
  assert.deepEqual(wrong,[]);
 });
 
-// The reported false positives: still asking on main (a known failure, pinned so that CI stays green). The change that
-// follows written content to where it reaches makes them pass: then they move to the controls below.
-test('the reported false positives still ask on main; each half alone passes',()=>{
- for(const f of FALSE_ASKS)assert.equal(d(f.command),'ask',f.id);
+// #2640 (step 3): the reported false positives pass (they asked on main), and the trace says why: no content from outside
+// is written (curl -o /dev/null; gh --url names an Issue, not a clone). Each half alone passes as before.
+test('the reported false positives pass with the reason of the trace; each half alone passes',()=>{
+ for(const f of FALSE_ASKS){const x=decide(guard,{command:f.command,cwd:'/r/repo'});assert.equal(x.decision,'pass',f.id);assert.equal(x.trace?.why,'no-outside-write',f.id);}
  for(const c of CONTROLS)assert.equal(d(c),'pass',c);
 });
 
@@ -92,7 +93,13 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.equal(r.regressions.length,1);assert.equal(r.regressions[0].command,'<command>');
  assert.equal(r.newlyPassing.length,1);
  assert.equal(r.newlyPassing[0].command,'<command> <value>');
- assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['curl -o <value>','git','<command> <value> <value>']);
+ // the writer and why keep only the words of a trace (TRACE); the consumer is redacted as a command
+ assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['<value> <value> <value>','git','<value> <value> <value>']);
+ assert.equal(redactTrace('data-program shell-word /Users/x outside-write not-reached'),'data-program shell-word <value> outside-write <value>');
+ // CodeRabbit: a list of consumers is redacted name by name (a known program after the first is kept, a value hidden)
+ const listed=compare(base,{externalChangeDecision:()=>null,replayTrace:()=>({writer:'outside-write',consumer:['jq','cat','/Users/x/run'],why:'data-program data-program data-program'})},
+  mergeRows([{command:'ac',cwd:null,count:1,tool:'Bash'}]),{realFs:true,fragments});
+ assert.equal(listed.newlyPassing[0].consumer,'jq cat <command>');
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand…');
  assert.equal(r.traced,true);
  // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes
@@ -172,6 +179,10 @@ test('the stub reaches node:fs however a module loads it or copies a function ou
    " ()=>fs.stat('/',()=>{}),()=>util.promisify(fs.exists)('/')];",""].join('\n'));
   const e=await import(pathToFileURL(esc).href);
   for(const [n,f] of e.calls.entries())assert.throws(()=>withFs(stubFs(t),f),{code:'ESTUB'},String(n));
+  // #2640 (L2): a guard that catches the throw (try{fs.opendirSync(p)}catch{}: read as no file) is still an error
+  const catching={externalChangeDecision:()=>{try{fs.opendirSync(t);}catch{/* read as no file */}return null;}};
+  assert.deepEqual(decide(catching,{command:'ls',cwd:t}),{decision:'error',reason:null,error:'ESTUB',trace:null});
+  assert.equal(decide({externalChangeDecision:()=>{fs.statSync(t);return null;}},{command:'ls',cwd:t}).decision,'pass');
   assert.equal(typeof fs.exists[util.promisify.custom],'function');
   assert.equal(await util.promisify(fs.exists)(t),true);
   // nested rows restore the row before
@@ -245,6 +256,23 @@ test('the CLI replays the synthetic matrix of a root against itself with no regr
   assert.equal(ok.status,0,ok.stderr);assert.deepEqual([JSON.parse(ok.stdout).rows,JSON.parse(ok.stdout).skipped],[1,1]);
   const bad=path.join(t,'d.json');fs.writeFileSync(bad,'[{"command":"ls"},3]');
   assert.equal(spawnSync(process.execPath,['scripts/guard-replay.mjs','--base','.','--head','.','--corpus',bad],{cwd:ROOT,encoding:'utf8'}).status,2);
+ }finally{fs.rmSync(t,{recursive:true,force:true});}
+});
+
+// #2640 (the review of #2654): no pattern of the harness may take time that grows with the square of its input (the
+// imports are read from the syntax tree, not by a pattern over the text)
+test('the patterns of the replay harness are linear; localImports reads the imports from the syntax tree',()=>{
+ for(const f of ['guard-replay.mjs','guard-redact.mjs','guard-matrix.mjs'])
+  for(const r of scanScript(fs.readFileSync(path.join(ROOT,'scripts',f),'utf8'),f).regexes)assert.deepEqual(regexProblems(r.pattern,r.flags),[],`${f}:${r.line}`);
+ const t=tempDir('asc-2640-');
+ try{
+  fs.writeFileSync(path.join(t,'a.mjs'),"import\t'./b.mjs';\nexport {x} from './c.mjs';\nconst y=await import('./d.mjs');\n// import './e.mjs'\n");
+  // CodeRabbit: a RegExp whose flags are not a literal leaves the imports read; an import of a name that is not a literal
+  // is refused (it would be missed)
+  for(const f of ['b','c','d'])fs.writeFileSync(path.join(t,`${f}.mjs`),f==='b'?"const flags='i';\nexport const x=RegExp('x',flags);\n":'export const x=1;\n');
+  assert.deepEqual(localImports(path.join(t,'a.mjs')).map(f=>path.basename(f)),['a.mjs','b.mjs','c.mjs','d.mjs']);
+  fs.writeFileSync(path.join(t,'e.mjs'),"const m='./b.mjs';\nawait import(m);\n");
+  assert.throws(()=>localImports(path.join(t,'e.mjs')),/the imports cannot be read/);
  }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 
