@@ -170,6 +170,19 @@ test('the rule layer may not reference process, the global objects, fetch or cod
  assert.deepEqual(run({'src/rule-review.mjs':harmless}).violations,[]);
 });
 
+test('the rule layer may import only files of the layers its row allows: a file with no layer, untracked or by path is a violation',()=>{
+ const imports="import {gitFiles} from '../scripts/tool.mjs';\nimport {x} from './missing.mjs';\nimport {y} from '/abs/path.mjs';\nexport const a=()=>import('file:///abs/z.mjs');\nimport {h} from '../test/helper.mjs';\n";
+ const tree={'src/rule-review.mjs':imports,'src/io-review.mjs':imports,'scripts/tool.mjs':'export const gitFiles=1;\n','test/helper.mjs':'export const h=1;\n'};
+ const result=run(tree);
+ assert.deepEqual(result.violations.map(v=>`${v.file}:${v.line} ${v.uses} ${v.toLayer??''}`),[
+  'src/rule-review.mjs:1 scripts/tool.mjs （層なし）',
+  'src/rule-review.mjs:2 src/missing.mjs （層なし）',
+  'src/rule-review.mjs:3 /abs/path.mjs ',
+  'src/rule-review.mjs:4 file:///abs/z.mjs ',
+  'src/rule-review.mjs:5 test/helper.mjs （層なし）',
+ ]);
+});
+
 test('an import whose specifier cannot be read is a violation in the rule layer and unread elsewhere',()=>{
  const dynamic="export const a=name=>import(name);\nexport const b=x=>import(`./${x}.mjs`);\nexport const c=name=>require(name);\n";
  const result=run({'src/rule-review.mjs':dynamic,'src/io-review.mjs':dynamic});

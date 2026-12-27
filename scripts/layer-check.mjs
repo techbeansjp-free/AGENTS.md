@@ -15,8 +15,8 @@
  *   import() or require() of a module not on effects.allowedModules (node:process, fs, child_process, the network, …,
  *   with or without node:, whatever names are imported), any reference to a global not on effects.allowedGlobals
  *   (the language's own objects; a name the file declares is its own), any reference to a name on effects.deniedNames
- *   (process, globalThis, fetch, eval, …) even when declared, and any import() or require() whose specifier is not a
- *   literal. Both lists say what is allowed or always banned, never the forms of reaching a capability. The rule layer has no
+ *   (process, globalThis, fetch, eval, …) even when declared, any import() or require() whose specifier is not a
+ *   literal, and any import of a file without a layer its row allows (scripts/, test/, an untracked file, a path or URL). Both lists say what is allowed or always banned, never the forms of reaching a capability. The rule layer has no
  *   reason for any of these, so none of them is "unread" there. An exception names the file, what it uses and why; an
  *   exception nothing needs any more is a problem too, so the list only shrinks.
  * - candidates (shown, exit 0): one state file written by code of two or more domains, and a file whose fan-in, fan-out
@@ -51,6 +51,7 @@ const TYPESCRIPT=/\.(?:ts|mts|cts)$/;
  * covered, and one fewer makes the exception wrong, so the count only goes down. */
 const EXCEPTION_KINDS=new Set(['layer','effect']);
 
+const NO_LAYER='（層なし）';
 const fail=message=>{throw new CheckError(`layer-check: ${message}`);};
 const compare=(a,b)=>a<b?-1:a>b?1:0;
 const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -63,6 +64,8 @@ export const builtinName=specifier=>specifier.replace(/^node:/,'').split('/')[0]
 /** The name an imported module is banned and excepted under: node:<name> for a built-in (fs, node:fs and
  * node:fs/promises are one), the package for any other bare specifier (@scope/pkg/x -> @scope/pkg). */
 export const moduleName=specifier=>{
+ // A path or a URL (file:, data:, https:) names no package: the specifier itself.
+ if(specifier.startsWith('/')||/^[a-z][a-z0-9+.-]*:/i.test(specifier)&&!specifier.startsWith('node:'))return specifier;
  if(specifier.startsWith('node:')||builtinModules.includes(builtinName(specifier)))return `node:${builtinName(specifier)}`;
  const parts=specifier.split('/');
  return specifier.startsWith('@')?parts.slice(0,2).join('/'):parts[0];
@@ -248,10 +251,10 @@ export function uses(file,text,names=null){
   const line=node.loc?.start.line??0;
   // Every module the file takes in, by any of the four ways (the names imported do not matter).
   if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source){
-   const s=node.source.value;if(!s.startsWith('.')&&!s.startsWith('/'))modules.push({module:s,line});
+   const s=node.source.value;if(!s.startsWith('.'))modules.push({module:s,line});
   }else if(node.type==='ImportExpression'||node.type==='CallExpression'&&(node.callee.type==='Import'||node.callee.type==='Identifier'&&node.callee.name==='require')){
    const s=literalOf(node.type==='ImportExpression'?node.source:node.arguments[0]);
-   if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))modules.push({module:s,line});
+   if(s!==null&&!s.startsWith('.'))modules.push({module:s,line});
   }
   if(node.type==='Identifier'&&!onlyName(parent,key)&&!isBinding(node)){
    if(names&&(names.deniedNames.has(node.name)||!own.has(node.name)&&!names.allowedGlobals.has(node.name)))ambient.push({name:node.name,line});
@@ -315,8 +318,10 @@ export function check(files,readText,config,roleOf){
   for(const {specifier,line} of found){
    if(!specifier.startsWith('./')&&!specifier.startsWith('../'))continue;
    const target=resolveTracked(specifier,file,tracked);
-   // An import of a file that is not tracked is a problem of scripts/file-graph-check.mjs (unresolved): not counted twice.
+   // An import of a file that is not tracked is a problem of scripts/file-graph-check.mjs (unresolved): not counted twice,
+   // except in a layer without effects, which may import only the files of the layers its row allows (below).
    if(target!==null)imports.push({from:file,to:target,line});
+   else if(pure)violations.push({kind:'layer',file,line,uses:path.posix.normalize(path.posix.join(path.posix.dirname(file),specifier)),layer,toLayer:NO_LAYER});
   }
   // Vendor code is bundled from outside: only its imports are read (the table keeps it from importing ASC code).
   if(roleOf(file)==='vendor')continue;
@@ -331,8 +336,11 @@ export function check(files,readText,config,roleOf){
  }
  const inScope=new Set(scope);
  for(const e of imports){
-  if(!inScope.has(e.to))continue;
-  const from=labels.layerOf.get(e.from),to=labels.layerOf.get(e.to);
+  const from=labels.layerOf.get(e.from);
+  // A layer without effects may import only files that have a layer its row allows: a tracked file outside the shipped
+  // code (scripts/, test/) has no layer and may use anything, so importing it is a violation there.
+  if(!inScope.has(e.to)){if(from!==undefined&&config.pure.has(from))violations.push({kind:'layer',file:e.from,line:e.line,uses:e.to,layer:from,toLayer:NO_LAYER});continue;}
+  const to=labels.layerOf.get(e.to);
   if(from===undefined||to===undefined)continue;
   if(!config.allowed.get(from).has(to))violations.push({kind:'layer',file:e.from,line:e.line,uses:e.to,layer:from,toLayer:to});
  }
