@@ -9,6 +9,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parse} from '@babel/parser';
+import {SCN} from './bdd-check.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const LAYER_TAG={unit:'UNIT',integration:'INT',e2e:'E2E'};
@@ -310,11 +311,15 @@ export function cliArgs(argv){
    const v=rest[++i];
    if(v===undefined||v.startsWith('--'))throw new Error(`${a} needs a value`);
    if(a==='--layer'&&!Object.hasOwn(LAYER_TAG,v))throw new Error(`--layer ${v}: expected one of ${Object.keys(LAYER_TAG).join(', ')}`);
+   // The area goes into every SCN ID of the feature: one that bdd-check.mjs would reject is refused before any file is written.
+   if(a==='--prefix'&&!SCN.test(`SCN-UNIT-${v}-001`))throw new Error(`--prefix ${JSON.stringify(v)}: expected an area of upper-case letters and digits joined by - (MERGE-CHECK)`);
    out[a.slice(2)]=v;continue;
   }
   if(a.startsWith('--'))throw new Error(`unknown option ${a}`);
   files.push(a);
  }
+ // analyze always converts into a scratch tree with the guessed layer and area: an option there would be ignored.
+ if(cmd==='analyze'&&(out.keep||out.layer!==undefined||out.prefix!==undefined))throw new Error('analyze takes files only');
  return out;
 }
 
