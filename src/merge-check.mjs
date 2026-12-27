@@ -1,12 +1,13 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -402,20 +403,14 @@ function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;re
  */
 const FINDING_ASK=`a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes it only for a statement of the decision owner in this conversation; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
 function findingSettlement(chain,entries,settle){
- const open=chain.counts.high+chain.counts.medium,findings=new Map();
- if(open){
-  for(const item of chain.last.items){
-   const {ids,why}=openFindingsDetail(item);
-   if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified: ${why}`};
-   for(const id of ids)findings.set(findingFullId(item.statusSha256,id),{id:findingFullId(item.statusSha256,id),raisedAt:reviewEndedAt(item.status),file:item.file});
-  }
- }
+ const open=chain.counts.high+chain.counts.medium;
+ // The one list host-session and review-run bind the decisions to as well (chainFindingList).
  const known=new Set(entries.flatMap(entry=>[entry.statusSha256,...(entry.status.review.carried?.statusSha256??[])]));
- for(const entry of entries)for(const record of entry.status.review.decidedFindings??[]){
-  const match=FINDING_FULL_ID.exec(record?.id??'');
-  if(!match||!known.has(match[1]))return {problem:`${entry.file}: review.decidedFindings names ${String(record?.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
-  if(!findings.has(record.id))findings.set(record.id,{id:record.id,raisedAt:record.raisedAt??null,file:entry.file,given:true});
- }
+ const chainList=chainFindingList(open?chain.last.items:[],entries);
+ if(chainList.unread.length)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${chainList.unread[0].file} cannot be identified: ${chainList.unread[0].why}`};
+ const unknown=chainList.malformed[0]??chainList.findings.find(f=>f.given&&!known.has(f.statusSha256));
+ if(unknown)return {problem:`${unknown.file}: review.decidedFindings names ${String(unknown.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
+ const findings=new Map(chainList.findings.map(f=>[f.id,f]));
  if(!findings.size)return {};
  const questions=new Map(identifiedQuestions(chain).map(q=>[q.id,q]));
  let bound,why;
@@ -559,12 +554,17 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
  // 対象内, one that ended after the decision. A later review that was not asked about it confirms nothing.
  const confirmed=(id,after)=>{const a=byId.get(id).askedBy.at(-1);return Boolean(a?.clean&&(after===undefined||Date.parse(a.endedAt)>after));};
+ // The decision owner's 対象外 or 保留 settles a question the parent recorded 対象内 as well, by the rule reviewEvidence
+ // binds the unresolved answer of the same question with (settles): made after the last re-check that left it open.
+ const ownerSettled=id=>records.get(id).disposition==='対象内'&&settles(of(id),questionOpenAt(byId.get(id)));
  const unfixed=expected.filter(id=>{
   const decision=of(id);
+  if(ownerSettled(id))return false;
   if(records.get(id).disposition==='対象内')return !confirmed(id,decision?.decision==='対象内'?decision.time:undefined);
   return decision?.decision==='対象内'&&!confirmed(id,decision.time);
  });
- const undecided=unconfirmed.filter(id=>!of(id)),deferred=unconfirmed.filter(id=>of(id)?.decision==='保留');
+ const settledInScope=expected.filter(ownerSettled);
+ const undecided=unconfirmed.filter(id=>!of(id)),deferred=[...unconfirmed,...settledInScope].filter(id=>of(id)?.decision==='保留');
  Object.assign(extra,{decisions:decided,undecided,deferred,...(ignored.length?{ignored}:{})});
  const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
  if(unfixed.length){
@@ -572,7 +572,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
   const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${shellArg(dir)}`).join(' ')} ${ids} (with nothing left to commit, an explicit reached-question re-check may confirm the same HEAD within the remaining rounds, also after clean merges of the base)`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
   return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
  }
- const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length} 対象内 and re-checked, ${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
+ const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length-settledInScope.length} 対象内 and re-checked, ${settledInScope.length?`${settledInScope.length} 対象内 settled by the decision owner (${settledInScope.map(id=>`${id} ${of(id).decision}`).join(', ')}), `:''}${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
  if(!undecided.length)return item('questions','pass',summary,extra);
  const ask=`the decision owner records, for each, one line in a PR comment: "${QUESTION_DECISION_LINE} <id> 対象内" (fix it as a Medium), "${QUESTION_DECISION_LINE} <id> 対象外" or "${QUESTION_DECISION_LINE} <id> 保留" (merge, the decision stays open). Include "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" in the same comment using the hash in questions.sources. An Agent writes that line only for a decision the owner stated in this conversation. A merge grant, also a standing one, is not consent to merging with unconfirmed questions; report the count at the head of every report until it is decided (review.md「質問の処置」)`;
  let found;

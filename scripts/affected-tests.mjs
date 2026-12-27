@@ -221,7 +221,13 @@ export function select(root,{measurement=null,env=process.env}={}){
   const reverse=new Map();
   for(const e of graph.edges)if(STATIC.has(e.kind)){if(!reverse.has(e.to))reverse.set(e.to,[]);reverse.get(e.to).push(e.from);}
   const fileOf=new Map(graph.nodes.map(n=>[n.id,n.file]));
-  for(const id of reach([...targets],reverse))add(fileOf.get(id),'静的な線');
+  const reached=reach([...targets],reverse);
+  for(const id of reached)add(fileOf.get(id),'静的な線');
+  // A test file npm test does not run itself (a step definition, run by the BDD suite through cucumber) that the change
+  // reaches: the file that runs it is read from the measurement (a run that executed its code), never guessed.
+  const unnamed=new Map();
+  for(const id of reached){const f=fileOf.get(id);if(graph.roleOf.get(f)==='test'&&!allSet.has(f)){if(!unnamed.has(f))unnamed.set(f,[]);unnamed.get(f).push(id);}}
+  for(const [f,ids] of unnamed){if(![...reach(ids,reverse)].some(id=>allSet.has(fileOf.get(id))))continue;unnamed.delete(f);}
   for(const k of graphConfig.known)if(k.check===MISSED_FUNCTION&&targets.has(k.node))for(const file of k.tests)add(file,`known の見落とし（${k.node}）`);
   for(const file of result.all)if(config.always.some(a=>a.test(file)))add(file,'always（integration・e2e）');
   // Measured: the runs of the measurement, when it describes the base.
@@ -236,8 +242,14 @@ export function select(root,{measurement=null,env=process.env}={}){
     if(run.hash&&byId.get(run.test)?.props.hash===run.hash)fresh.add(run.file);
     if(run.executed.some(([id])=>targets.has(id)))add(run.file,'実測の線');
    }
+   for(const [f] of unnamed){
+    const runners=checked.runs.filter(run=>fresh.has(run.file)&&run.executed.some(([id])=>fileOf.get(id)===f||id.includes(`:${f}#`)));
+    for(const run of runners)add(run.file,`実測で ${f} を流す`);
+    if(runners.length)unnamed.delete(f);
+   }
    result.measurement.usable=checked.runs.length;
   }
+  if(unnamed.size){fallBack(`npm test が直接流さない試験の file（${[...unnamed.keys()].sort(compare).join('、')}）に変更が届き、それを流す試験の file が実測から分からない`);return finish();}
   // Always: a test whose static reach is incomplete, without a usable run of it as it is now.
   for(const file of incompleteTests(graph,allSet))if(!fresh.has(file))add(file,measurement?'spawn・動的 import（実測の線が無いか古い）':'spawn・動的 import（実測が無い）');
   result.selected=[...why].map(([file,reasons])=>({file,why:[...reasons].sort(compare)})).sort((a,b)=>compare(a.file,b.file));

@@ -6,6 +6,8 @@
 
 `src/`と`bin/`はv0.5 runtime、`test/`はv0.5のテストです。`npm test`（別名`npm run test:v05`）と`npm run quality`で検証します。cloneや新しいworktreeでは、検証の前に`npm ci --ignore-scripts`で依存を導入します（CIと同じ手順。導入しないと`tsx`を使うテストが失敗します）。`worktree-create`は依存を自動で導入しません（依存の導入はlockfileとHostの権限に従い、CLIはnpm installを自動実行しないため。[v0.5利用手順](../v05/USAGE.md#owner入力)）。旧Step専用runtime・テスト・Hook・Skill・ビルドスクリプトは現行treeから削除し、旧版の参照はGit履歴で行います。
 
+テストの重なりは、同じ規則かではなく、同じ失敗を見つけるかで判断します。片方を消しても、わざと入れた誤りを残りが見つけるテストだけを減らします。同じ規則でも、呼出し元・境界・観測する結果・失敗の条件が違うテストは残します。つなぎ忘れ・権限の付け忘れ・順番や同時の操作・形の食い違い・設定の漏れは、unitテストが全部通っても残り得るので、つなぎ目を通るテスト（実プロセス・実Git等）で確かめます。
+
 試験は宣言どおりGherkin（cucumber-js）へ移しています。`test/features/`のシナリオは`npm test`から`test/test_bdd_suite.mjs`を通して流れます。移し方とnode:testの残りの扱いは[移行手順](bdd-migration.md)を参照します。
 
 `scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIは`scripts/release.mjs`が要求する8件（`linux`、`linux (engines floor)`、Host protocol・worktreeの各2 OS（Ubuntu・Windows）、`macos`、base validatorで品質自己緩和を拒否）と同一で、GitHub rulesetがmergeの条件として強制します。macOSの検査（Host protocol・worktree・Mac native sandbox）は、macOSのrunnerを1台だけ使うよう`native-verification.yml`の`macos` jobにまとめ、落ちた検査はstep名の接頭辞で示します。runnerが割り当てられずに取り消されたjob（stepが0）は、`rerun-not-acquired.yml`が自動で再実行します。再実行するのは`run_attempt`が8未満のrunだけです。8以上で再実行できないときは、再実行せず、手で流し直す命令をPRへのcomment・errorのannotation・summaryに示します（jobは失敗にしません）。同じbranchに新しいrunがあるとき、またはPOSTの直前に読んだrunが既に次のattemptへ進んでいる・まだ終わっていないときは、再実行しません。
@@ -17,6 +19,7 @@
 - 読むもの：HEAD ではなく作業 tree を、変更の base（`origin/main`との merge base。`ASC_FN_TEST_BASE`で指定可）と比べます。全部の試験は`npm test`の`node --test <glob>`に当たる file です。
 - 選ぶ試験：変わった関数（本文が base と違うか新しい関数。関数の外が変わった・関数が消えた・新しい file は、その file の全部の点）に、関数の試験グラフ（`scripts/fn-test-graph.mjs`）の静的な線（calls・may_reach・covers）か実測の線（`--measurement`の記録で、その試験の run が通った）が届く試験、`.agent-skill-chain/fn-test-graph.json`の known の missed-function がその関数に挙げる試験、変わった試験。毎回選ぶもの：`.agent-skill-chain/affected-tests.json`の`always`（integration・e2e。配布版を利用者と同じに作って動かす試験と、CI が OS ごとに別の job で file を名指しして全体を流す、実の Host・process・worktree の試験。`--test-name-pattern`で file の中の 1 件だけを流す file は含めない）と、静的な線が読めない所（計算した path の起動・`import()`・eval）に届き、使える実測の run が無いか、測った後に本文が変わった試験。
 - 全部の試験に倒すとき（理由を出します）：JS 以外の file（文書・`package.json`・`src/runtime-files.json`・`.github/`等）、試験の helper・fixture、選び方の道具とグラフ（`scripts/affected-tests.mjs`とそれが何段でも import する file、`scripts/fn-test-graph-measure.mjs`、選び方とグラフの設定、file の役割）、`npm test`が流さない試験の file、グラフに無い path（消えた・役割が無い）が変わったとき。測定が base の commit でない・未 commit の変更があった・変更が触れていない file の関数の本文の hash が記録と違うとき。`always`のどれかが試験の file に当たらないとき。選び漏れの記録があるとき。判定に失敗したとき。
+- `npm test`が直接流さない試験の file（BDD の step 定義等。`test/test_bdd_suite.mjs`が cucumber で流す）に変更が届いたときは、実測でその file のコードを通った run の試験の file を選びます。実測が無いか、通った run が無ければ全部の試験に倒します。
 - 実測の記録：base の clean な tree で`node scripts/fn-test-graph-measure.mjs measure --out <repo の外の file> --jobs 2`を流して作ります（全部の試験を coverage つきで 1 回流すので時間がかかります。base が進んだら測り直します）。記録が無いと、spawn する試験のほとんどが毎回選ばれ、ほぼ全部になります。
 - 選び漏れの確かめ方：CI は全部の試験を流します。CI で試験が落ちたら、その log（`gh run view <run> --log-failed > <file>`）を同じ tree で`node scripts/affected-tests.mjs audit --log <file> [--measurement <記録>]`に渡します。落ちた試験の file のうち、選び方が選ばなかった file は選び漏れとして`.agent-skill-chain/affected-tests.json`の`misses`に書かれ（exit 2）、以後の選び方は全部の試験に倒します。失敗を示すのに落ちた file を読めない log は、選び漏れ無しとせず exit 1 で断ります。原因（グラフ・抽出器・選び方）を直し、記録を消す変更をレビューに出すまで絞りません。
 

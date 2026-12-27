@@ -331,3 +331,27 @@ test('Git is read in the repository given, whatever GIT_DIR and GIT_INDEX_FILE s
   assert.deepEqual(r.targets,['function:src/a.mjs#add'],'the base of this repository, not the other one');
  }finally{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });
+
+test('a test file npm test does not run itself (a step definition) that the change reaches: its runner comes from the measurement, or it falls back',t=>{
+ const files={...FILES,
+  'test/steps/s.mjs':"import {add} from '../../src/a.mjs';\nexport function step(){return add(1,2);}\n",
+  'test/test_bdd.mjs':"import test from 'node:test';import {spawnSync} from 'node:child_process';\nconst bin=['node_modules','.bin','cucumber'].join('/');\ntest('suite',()=>{spawnSync(bin,[]);});\n",
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs','test/native/*.mjs','test/steps/**'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,base,env}=repo(t,files);
+ const graph=staticGraph(root);
+ const hash=id=>graph.nodes.find(n=>n.id===id).props.hash;
+ const runs=[...ALL,'test/test_bdd.mjs'].sort().map(file=>({test:`test:${file}`,file,hash:hash(`test:${file}`),exit:0,signal:null,processes:1,pass:1,fail:0,expected:null,
+  executed:file==='test/test_bdd.mjs'?[['helper:test/steps/s.mjs#step',hash('helper:test/steps/s.mjs#step')]]:[]}));
+ const m=path.join(tempDir('asc-affected-rec-'),'measurement.json');
+ fs.writeFileSync(m,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit:base,dirty:false,runs}));
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env,measurement:m});
+ assert.deepEqual(r.fallback,[]);
+ assert.deepEqual(whyOf(r,'test/test_bdd.mjs'),['実測で test/steps/s.mjs を流す']);
+ // Without the run that executed it (or without a measurement), the runner is not known: every test file.
+ const none=path.join(path.dirname(m),'none.json');
+ fs.writeFileSync(none,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit:base,dirty:false,runs:runs.map(x=>({...x,executed:[]}))}));
+ assert.match(select(root,{env,measurement:none}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
+ assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
+});
